@@ -55,12 +55,14 @@ export interface DailyTargets {
 /**
  * The day's targets: the profile's overrides when set, else computed from the
  * profile (start weight, as on the setup reveal). The calorie target never goes
- * below the floor for the user's sex, whatever the stored value says.
+ * below the floor for the user's formula basis, whatever the stored value says.
  */
 export function dailyTargets(p: Profile, asOf: string): DailyTargets {
+  // formulaBasis (the server's name since #35); `sex` is the deprecated mirror, for one release
+  const basis = p.formulaBasis ?? p.sex ?? 'average';
   const computed = computeTargets(
     {
-      sex: p.sex,
+      formulaBasis: basis,
       birthDate: p.birthDate,
       heightCm: p.heightCm,
       weightKg: p.startWeightKg,
@@ -70,7 +72,7 @@ export function dailyTargets(p: Profile, asOf: string): DailyTargets {
     asOf,
   );
   return {
-    calories: Math.max(p.calorieTarget ?? computed.calories, CALORIE_FLOOR[p.sex]),
+    calories: Math.max(p.calorieTarget ?? computed.calories, CALORIE_FLOOR[basis]),
     proteinG: p.proteinTargetG ?? computed.proteinG,
   };
 }

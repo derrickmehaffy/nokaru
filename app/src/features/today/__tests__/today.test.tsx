@@ -66,6 +66,7 @@ const SAM_PROFILE: Profile = {
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 178,
   birthDate: '1990-03-10',
+  formulaBasis: 'male',
   sex: 'male',
   activityLevel: 'sedentary',
   startWeightKg: 100,
