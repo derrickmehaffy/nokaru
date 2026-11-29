@@ -30,7 +30,12 @@ export const MealLabel = z.strictObject({
   servingsEaten: z.number().positive(),
 });
 
-/** Local extension: the nutrition-label scan (never sent). */
+/**
+ * Local extension: the nutrition-label scan (never sent).
+ * `notes` is deliberately NOT added: the contract (docs/contracts/sync.md, "Ignored,
+ * never refused") makes it server-owned and ignored on writes, so .strict() refuses it
+ * at enqueue rather than store an edit the server would drop (PM ruling, B4 follow-up).
+ */
 const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional() }).strict();
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();

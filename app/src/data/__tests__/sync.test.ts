@@ -657,10 +657,10 @@ describe('review round 1', () => {
     expect(ops()).toHaveLength(0);
   });
 
-  it('I3b: a synced local day-off older than the server one is tombstoned and deleted on the server', async () => {
+  it('I3b: a synced local day-off clashing with a server one is tombstoned and deleted on the server', async () => {
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
     await flush(db, server.api); // local updatedAt := server stamp
-    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28', 'Other device') }); // newer
+    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28', 'Other device') });
 
     await pull(db, server.api, 'day_offs');
     expect(localDayOffs().filter((d) => !d.deletedAt).map((d) => d.clientId)).toEqual([cid(9)]);
@@ -670,24 +670,33 @@ describe('review round 1', () => {
     expect(server.liveRows('day-offs').map((d) => d.clientId)).toEqual([cid(9)]);
   });
 
-  it('I3b: a newer local edit wins; the server row is stored tombstoned and deleted on the server', async () => {
+  it('I3b: the server row is kept even when the local rival is newer; its note is carried over', async () => {
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
     await flush(db, server.api);
     server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
     // Local edit after the server row was written (local clock is ahead of the fake server's).
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'update', payload: { note: 'Mine' } });
-    // The pending op keeps cid(1)'s fields; the clash is resolved against the live rival.
     await pull(db, server.api, 'day_offs');
 
     const live = localDayOffs().filter((d) => !d.deletedAt);
-    expect(live.map((d) => [d.clientId, d.note])).toEqual([[cid(1), 'Mine']]);
-    expect(ops().map((o) => [o.clientId, o.op])).toEqual([
-      [cid(1), 'update'],
-      [cid(9), 'delete'],
+    expect(live.map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
+    // The rival's pending update became its delete; the note goes onto the server row.
+    expect(ops().map((o) => [o.clientId, o.op, o.payload])).toEqual([
+      [cid(1), 'delete', { deletedAt: expect.any(String) }],
+      [cid(9), 'update', { note: 'Mine' }],
     ]);
 
     expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
-    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(1), 'Mine']]);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
+  });
+
+  it('I3b: a synced rival with the same note as the server row carries nothing over', async () => {
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Rest') });
+    await flush(db, server.api);
+    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28', 'Rest') });
+    await pull(db, server.api, 'day_offs');
+    expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'delete']]);
+    expect(localDayOffs().filter((d) => !d.deletedAt).map((d) => d.clientId)).toEqual([cid(9)]);
   });
 
   it('I3b: a rival whose create may be on the server gets its delete appended after the create', async () => {
@@ -700,7 +709,7 @@ describe('review round 1', () => {
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
-    server.freezeTime('2026-11-29T00:00:00.000Z'); // the other device's row is newer
+    server.freezeTime('2026-11-27T00:00:00.000Z'); // older than the local row: the server row is still kept
     server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
 
     await pull(db, server.api, 'weight_entries');

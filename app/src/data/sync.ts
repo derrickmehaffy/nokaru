@@ -262,20 +262,24 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId'>> = {
 
 type Clash =
   | { kind: 'none' }
-  /** The local rival was never on the server: it's gone; maybe carry its note over. */
-  | { kind: 'replaced'; note?: string }
-  /** The local rival may be on the server and is older: it was tombstoned (+ delete op). */
-  | { kind: 'serverWins' }
-  /** The local rival is newer: the server row is stored tombstoned and deleted on the server. */
-  | { kind: 'localWins' };
+  /**
+   * A live local rival was removed in favour of the server row (dropped if never sent,
+   * else tombstoned with a delete op). `note`: a day-off note to carry over.
+   */
+  | { kind: 'serverKept'; note?: string };
 
 /**
- * Merge by natural key, server wins (policy confirmed by the server):
- *  (a) a rival without documentId whose create was never put on the wire is
- *      dropped (row and ops); a day-off's differing non-null note is re-applied
- *      as an update on the server row;
- *  (b) otherwise the newer updatedAt wins (ties → server) and the loser is
- *      tombstoned locally with a delete op, so the server converges.
+ * Natural-key clash: the server has no uniqueness on day-offs.localDate or
+ * weight-entries.externalId, and "the app merges clashes on its side and keeps the
+ * server's row" (docs/contracts/sync.md, Writes). For a live local rival with the
+ * same key and a different clientId:
+ *  - the server row is always kept;
+ *  - day-offs: a non-null rival note that differs is carried over as an update op on
+ *    the server row (applyServerRow enqueues it once the row is stored);
+ *  - the rival is removed: if it was never sent (no documentId, no create with
+ *    sentAt) its row and ops are dropped; otherwise it is tombstoned locally and its
+ *    delete enqueued (appended after its create when that has sentAt), so the server
+ *    converges on the single kept row.
  */
 function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
   const key = NATURAL_KEY[entity];
@@ -288,7 +292,7 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .select()
     .from(table)
     .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
-    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null; updatedAt: string }) | undefined;
+    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
   const rivalOps = db
@@ -301,19 +305,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
       .where(and(eq(outbox.entity, entity), eq(outbox.clientId, rival.clientId)))
       .run();
     db.delete(table).where(eq(table.clientId, rival.clientId)).run();
-    const note = rival.note;
-    if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'replaced', note };
-    return { kind: 'replaced' };
-  }
-  // Last-writer-wins on updatedAt (device clock vs server clock; ties → server).
-  // Clock skew can only pick the "wrong" winner; it never corrupts data: the
-  // loser is tombstoned (never hard-deleted once it may be on the server) and
-  // both devices converge on the same single live row.
-  if (srv.updatedAt >= rival.updatedAt) {
+  } else {
+    // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
-    return { kind: 'serverWins' };
   }
-  return { kind: 'localWins' };
+  const note = rival.note;
+  if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'serverKept', note };
+  return { kind: 'serverKept' };
 }
 
 /**
@@ -345,8 +343,6 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
-  const stamp = nowIso();
-  if (clash.kind === 'localWins') fields.deletedAt = stamp;
 
   if (!local) {
     db.insert(table)
@@ -359,12 +355,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
       .run();
   }
 
-  if (clash.kind === 'localWins') {
-    db.insert(outbox)
-      .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp })
-      .run();
-  }
-  if (clash.kind === 'replaced' && clash.note !== undefined) {
+  if (clash.kind === 'serverKept' && clash.note !== undefined) {
     enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
   }
   return clash.kind !== 'none';
