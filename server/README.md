@@ -49,10 +49,18 @@ DATABASE_CLIENT=postgres DATABASE_URL=postgres://user:pass@localhost:5432/nokaru
 Tests never call Claude: they swap in a fake estimator. They need no `.env`, because the harness
 generates its own secrets.
 
+## Public recipes
+
+The recipe library is **public read**: `GET /api/recipes` and `/api/recipes/:id` work with no
+token (and with any token, Pending included), and answer `Cache-Control: public, max-age=300`. The
+app fetches them without `Authorization`. Recipes are edited only in the admin; API writes get 403.
+Everything per-user still needs a Member token.
+
 ## Approve a new user
 
 Everyone who signs up gets the **Pending** role. Pending users can only see the "waiting for
-approval" screen (`GET /api/me`), so they can't spend the AI budget. To approve one:
+approval" screen (`GET /api/me`) and the public recipe library, so they can't log anything or
+spend the AI budget. To approve one:
 
 1. Sign in to the admin (`/admin`).
 2. Open **Content Manager → End users → User** and select the person.
