@@ -4,8 +4,8 @@ Status: **confirmed** by `server/tests/api/ownership.test.ts`, `sync.test.ts` an
 `validation.test.ts` and `performance.test.ts`. Roadmap §3.4 is the source; this file records the exact server behaviour.
 Owner: Server session. Changes go through the PM.
 
-Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/api`, Bearer, role
-**Member**).
+Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`
+([`gym.md`](gym.md)) (all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
 token, and with any token (Pending included). The app should call them **without**
@@ -21,7 +21,7 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 | Delete (tombstone) | `PUT /api/<type>/:documentId` with `{ "data": { "deletedAt": "<iso>" } }` | **200**; there is no `DELETE` (it answers 403) |
 
 - **Validation.** `data` is checked against the shared zod schemas in `@nokaru/shared`:
-  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput` and `DayOffInput`. Updates use their
+  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput`, `DayOffInput` and `WorkoutSessionInput`. Updates use their
   `.partial()`, plus `deletedAt` (ISO or `null`). Strings are trimmed, and unknown keys are dropped.
   A mismatch is **400**:
   ```json
@@ -31,8 +31,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 - **`items` holds at most 50** entries (`MAX_ITEMS`) on meal entries and saved meals.
 - **Ignored, never refused:**
   - `owner` is always ignored; the server sets the caller as owner;
-  - the server-owned fields `estimateStatus`, `estimateError`, `notes`, `hasPhoto` and
-    `estimateExact` are ignored;
+  - on meal entries, the server-owned fields `estimateStatus`, `estimateError`, `notes`, `hasPhoto`
+    and `estimateExact` are ignored (`notes` on a workout session is the user's own);
   - on update, `clientId` is ignored as well. It's fixed at create, and changing it answers no
     differently whether or not the value exists.
 - **Idempotent create.** `clientId` (uuid v4) is globally unique. A duplicate gets **409**
