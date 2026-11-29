@@ -1,0 +1,492 @@
+import * as SecureStore from 'expo-secure-store';
+import { Stack } from 'expo-router';
+import { Text } from 'react-native';
+import { render } from '@testing-library/react-native';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Storage from 'expo-sqlite/kv-store';
+import { sql } from 'drizzle-orm';
+
+import About from '@/app/settings/about';
+import Developer from '@/app/settings/developer';
+import SettingsIndex from '@/app/settings/index';
+import Licences from '@/app/settings/licences';
+import { AUTH_TOKEN_KEY } from '@/api/client';
+import { USER_ID_KEY } from '@/auth/accountGuard';
+import { redirectFor } from '@/auth/gate';
+import { ME_CACHE_KEY, useAuth } from '@/auth/state';
+import { createDb, type Db } from '@/data/db';
+import * as syncModule from '@/data/sync';
+import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '@/data/schema';
+import { AppearancePicker } from '@/features/settings/SettingsHome';
+import {
+  checkServerUrl,
+  PROFILE_CACHE_KEY,
+  switchServer,
+  testConnection,
+} from '@/features/settings/serverSwitch';
+import { DevServerFrame } from '@/features/settings/ui';
+import { buildCommit } from '@/features/settings/appInfo';
+import { DEV_OPTIONS_KEY, tapToast, useDevOptions } from '@/state/devOptions';
+import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/serverUrl';
+import { useSession } from '@/state/session';
+import { useSettings } from '@/state/settings';
+import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+// One in-memory DB per test, served to the screens instead of the app's expo DB.
+let mockDb: Db;
+jest.mock('@/data/DbProvider', () => ({
+  useDb: () => mockDb,
+  useOptionalDb: () => mockDb,
+}));
+
+// drizzle's useLiveQuery listens through expo-sqlite; tests fire the change events by hand.
+const mockDbListeners = new Set<(e: { tableName: string }) => void>();
+jest.mock('expo-sqlite', () => ({
+  addDatabaseChangeListener: (l: (e: { tableName: string }) => void) => {
+    mockDbListeners.add(l);
+    return { remove: () => mockDbListeners.delete(l) };
+  },
+}));
+const tableChanged = (tableName: string) => mockDbListeners.forEach((l) => l({ tableName }));
+
+const mockScheme = { value: 'dark' as 'dark' | 'light' };
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: () => mockScheme.value,
+}));
+
+// Fictional sample user only (the repo is public).
+const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
+const PROFILE = {
+  sex: 'male',
+  birthDate: '1990-03-10',
+  heightCm: 178,
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  activityLevel: 'sedentary',
+  timezone: 'UTC',
+  calorieTarget: null,
+  proteinTargetG: null,
+};
+const TOKEN = 'tok_abcdefghijklmnopqrstuvwxyz';
+const NOW = '2026-11-28T12:00:00.000Z';
+
+const calls: { method: string; url: string; auth: string | null }[] = [];
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = typeof input === 'string' ? input : input.toString();
+  const method = (init.method ?? 'GET').toUpperCase();
+  calls.push({ method, url, auth: new Headers(init.headers).get('authorization') });
+  const path = new URL(url).pathname;
+  if (path === '/api/me') return json(200, { user: SAM, role: 'Member', profile: PROFILE });
+  if (path === '/api/auth/sign-out') return json(200, { success: true });
+  if (path === '/api/health') return json(200, { ok: true, strapiVersion: '5.9.0', serverTime: NOW });
+  return json(404, {});
+});
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <Stack screenOptions={{ headerShown: false }} />
+    </ThemeProvider>
+  );
+}
+const routes = {
+  _layout: Root,
+  'settings/index': SettingsIndex,
+  'settings/about': About,
+  'settings/developer': Developer,
+  'settings/licences': Licences,
+  login: () => <Text>Login screen</Text>,
+};
+
+async function openDeveloper() {
+  useDevOptions.getState().setUnlocked(true);
+  await renderRouter(routes, { initialUrl: '/settings/developer' });
+}
+
+function userTables(db: Db): string[] {
+  return (
+    db.all(
+      sql`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '__drizzle%'`,
+    ) as { name: string }[]
+  ).map((r) => r.name);
+}
+const rowCount = (db: Db, table: string) =>
+  (db.get(sql.raw(`select count(*) as n from "${table}"`)) as { n: number }).n;
+
+function seedEverything(db: Db) {
+  const base = { updatedAt: NOW, deletedAt: null };
+  db.insert(mealEntries)
+    .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
+    .run();
+  db.insert(weightEntries)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' } as never)
+    .run();
+  db.insert(savedMeals)
+    .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
+    .run();
+  db.insert(dayOffs)
+    .values({ ...base, clientId: 'd1', localDate: '2026-11-27', note: null } as never)
+    .run();
+  db.insert(syncState).values({ entity: 'meal_entries', cursorUpdatedAt: NOW, cursorDocumentId: 'x' }).run();
+  // Tables added by other features (gym) must be wiped too.
+  db.run(
+    sql`insert into workout_sessions (clientId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio) values ('g1', ${NOW}, '2026-11-28', ${NOW}, 1, 1, '[]', '[]')`,
+  );
+  enqueueOne(db);
+}
+function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
+  db.insert(outbox)
+    .values({ entity: 'meal_entries', clientId: `m-${Math.random()}`, op: 'create', payload: {}, createdAt: NOW, status })
+    .run();
+}
+
+beforeEach(() => {
+  mockDb = createDb('memory');
+  secure.__store.clear();
+  secure.__store.set(AUTH_TOKEN_KEY, TOKEN);
+  for (const k of [SERVER_URL_KEY, ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, DEV_OPTIONS_KEY]) Storage.removeItemSync(k);
+  setServerUrl(null);
+  useDevOptions.setState({ unlocked: false });
+  useSession.setState({ role: 'Member', expired: false });
+  useAuth.setState({ status: 'member' });
+  useSettings.setState({ themePreference: 'dark' });
+  calls.length = 0;
+  fetchMock.mockClear();
+  global.fetch = fetchMock as unknown as typeof fetch;
+  process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP = '1';
+});
+afterAll(() => {
+  delete process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP;
+});
+
+describe('appearance', () => {
+  function Probe() {
+    const { scheme } = useTheme();
+    return <Text testID="scheme">{scheme}</Text>;
+  }
+  it('appearance System follows the OS', async () => {
+    const ui = (
+      <ThemeProvider>
+        <AppearancePicker />
+        <Probe />
+      </ThemeProvider>
+    );
+    mockScheme.value = 'light';
+    await render(ui);
+    expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
+    await fireEvent.press(screen.getByRole('radio', { name: 'System' }));
+    expect(useSettings.getState().themePreference).toBe('system');
+    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked();
+    expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+    mockScheme.value = 'dark';
+    await render(ui); // a fresh tree: the OS scheme changed
+    expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
+    expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+  });
+});
+
+describe('About', () => {
+  it('7 taps unlock developer options; toast from the 4th tap', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/about' });
+    const row = () => screen.getByTestId('version-row');
+    for (let i = 1; i <= 3; i++) {
+      await fireEvent.press(row());
+      expect(screen.queryByTestId('toast')).toBeNull();
+    }
+    const expected = ['3 more taps…', '2 more taps…', '1 more tap…', 'Developer options are on.'];
+    for (const text of expected) {
+      await fireEvent.press(row());
+      expect(screen.getByTestId('toast')).toHaveTextContent(text);
+    }
+    expect(Storage.getItemSync(DEV_OPTIONS_KEY)).toBe('1');
+    expect(useDevOptions.getState().unlocked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Developer options' })).toBeOnTheScreen();
+  });
+
+  it('toast copy', () => {
+    expect([1, 2, 3].map((n) => tapToast(n, false))).toEqual([null, null, null]);
+    expect(tapToast(7, false)).toBe('Developer options are on.');
+  });
+
+  it('shows the commit ("dev" when EXPO_PUBLIC_GIT_SHA is unset) and the server host', async () => {
+    expect(buildCommit(undefined)).toBe('dev');
+    expect(buildCommit('0123456789abcdef')).toBe('0123456');
+    await renderRouter(routes, { initialUrl: '/settings/about' });
+    expect(screen.getByText('Connected to api.nokaru.app')).toBeOnTheScreen();
+  });
+
+  it('the licences screen renders', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/licences' });
+    expect(screen.getByRole('header', { name: 'Open-source licences' })).toBeOnTheScreen();
+    expect(screen.getByText(/Inter, by Rasmus Andersson/)).toBeOnTheScreen();
+    expect(screen.getByText(/Space Grotesk/)).toBeOnTheScreen();
+    expect(screen.getByText(/Material Symbols/)).toBeOnTheScreen();
+    expect(screen.getAllByText(/SIL Open Font License 1\.1/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('server URL validation', () => {
+  it('custom http://example.com is rejected', async () => {
+    expect(checkServerUrl('http://example.com', true)).toMatchObject({ ok: false });
+    expect(checkServerUrl('https://example.com', true)).toEqual({ ok: true, url: 'https://example.com' });
+    expect(checkServerUrl('http://10.0.2.2:1337', true)).toMatchObject({ ok: true });
+    expect(checkServerUrl('http://localhost:1337', true)).toMatchObject({ ok: true });
+    expect(checkServerUrl('http://127.0.0.1:1337/', true)).toMatchObject({ ok: true });
+    // A build without dev http refuses every http URL.
+    expect(checkServerUrl('http://10.0.2.2:1337', false)).toEqual({ ok: false, reason: 'This build only connects over https.' });
+
+    await openDeveloper();
+    await fireEvent.press(screen.getByRole('radio', { name: /Custom/ }));
+    await fireEvent.changeText(screen.getByLabelText('Custom server URL'), 'http://example.com');
+    expect(screen.getByText(/http only works for localhost/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Switch to this server' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBeNull();
+  });
+
+  it('with dev http on, http is accepted only for the hosts the network security config allows', () => {
+    // RFC 1918 passes the app guard, but Android's NSC (no CIDR) would block it: refuse it here too.
+    for (const url of ['http://192.168.1.20:1337', 'http://10.0.0.100:1337', 'http://172.16.0.5', 'http://localhost.evil.com']) {
+      expect(checkServerUrl(url, true)).toMatchObject({ ok: false });
+    }
+    expect(checkServerUrl('http://192.168.1.20:1337', true)).toEqual({
+      ok: false,
+      reason: 'http works only for localhost, 127.0.0.1 or 10.0.2.2. For a computer on your network, use adb reverse.',
+    });
+    expect(checkServerUrl('https://192.168.1.20', true)).toMatchObject({ ok: true });
+  });
+
+  it('http presets are disabled with a note when the build only allows https', async () => {
+    delete process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP;
+    await openDeveloper();
+    const emu = screen.getByRole('radio', { name: /Emulator host/ });
+    expect(emu).toBeDisabled();
+    expect(screen.getAllByText('This build only connects over https.')).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: /Nokaru Cloud/ })).toBeChecked();
+  });
+});
+
+describe('server switch', () => {
+  it('server switch with pending outbox requires sync or discard', async () => {
+    enqueueOne(mockDb);
+    enqueueOne(mockDb, 'failed');
+    const blocked = await switchServer(mockDb, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn: jest.fn() });
+    expect(blocked).toEqual({ ok: false, reason: 'outbox', counts: { pending: 1, failed: 1, total: 2 } });
+
+    useSession.setState({ role: null }); // signed out: Sync first can't run
+    await openDeveloper();
+    await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
+    expect(screen.getByText('2 entries waiting to sync')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Sync first' })).toBeDisabled();
+    expect(screen.getByText('Sign in to sync first.')).toBeOnTheScreen();
+    // Nothing changed yet.
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBeNull();
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
+    expect(rowCount(mockDb, 'outbox')).toBe(2);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Discard and switch' }));
+    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    expect(rowCount(mockDb, 'outbox')).toBe(0);
+  });
+
+  it('Sync first syncs, re-checks, then switches when the outbox is empty', async () => {
+    enqueueOne(mockDb);
+    // Simplest faithful stand-in: the sync clears the outbox.
+    jest.spyOn(syncModule, 'syncAll').mockImplementationOnce(async () => {
+      mockDb.delete(outbox).run();
+      return { sent: 1, remaining: 0 };
+    });
+    await openDeveloper();
+    await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Sync first' }));
+    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+  });
+
+  it('switch signs out, clears the token and every local table, and shows the DEV pill', async () => {
+    seedEverything(mockDb);
+    Storage.setItemSync(ME_CACHE_KEY, JSON.stringify({ role: 'Member', hasProfile: true }));
+    Storage.setItemSync(PROFILE_CACHE_KEY, '{}');
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    const tables = userTables(mockDb);
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions']));
+    for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
+
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <DevServerFrame>
+            <Text>content</Text>
+          </DevServerFrame>
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    expect(screen.queryByTestId('dev-pill')).toBeNull();
+
+    let res: Awaited<ReturnType<typeof switchServer>> | undefined;
+    await act(async () => {
+      res = await switchServer(mockDb, 'http://10.0.2.2:1337/', { discard: true, allowHttp: true });
+    });
+    expect(res).toEqual({ ok: true, url: 'http://10.0.2.2:1337' });
+
+    // Signed out on the old server (best effort, with the token), then everything is gone.
+    const signOutCall = calls.find((c) => c.url.endsWith('/api/auth/sign-out'));
+    expect(signOutCall?.url.startsWith(DEFAULT_SERVER_URL)).toBe(true);
+    expect(signOutCall?.auth).toBe(`Bearer ${TOKEN}`);
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+    expect(useAuth.getState().status).toBe('signedOut');
+    expect(useSession.getState().role).toBeNull();
+    for (const t of tables) expect({ t, n: rowCount(mockDb, t) }).toEqual({ t, n: 0 });
+    for (const k of [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY]) expect(Storage.getItemSync(k)).toBeNull();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
+
+    await waitFor(() => expect(screen.getByTestId('dev-pill')).toBeOnTheScreen());
+    expect(screen.getByTestId('dev-pill')).toHaveTextContent(/DEV · 10\.0\.2\.2:1337$/);
+    expect(screen.getByText('content')).toBeOnTheScreen();
+
+    // Switching back to Nokaru Cloud removes the pill.
+    await act(async () => {
+      await switchServer(mockDb, DEFAULT_SERVER_URL, { allowHttp: true, signOutFn: async () => {} });
+    });
+    await waitFor(() => expect(screen.queryByTestId('dev-pill')).toBeNull());
+  });
+
+  it('re-checks the outbox with sync held: an op enqueued meanwhile blocks the switch', async () => {
+    const signOutFn = jest.fn(async () => {});
+    jest.spyOn(syncModule, 'withSyncStopped').mockImplementationOnce(async (fn) => {
+      enqueueOne(mockDb); // e.g. a write that landed while sync was being stopped
+      return fn();
+    });
+    const res = await switchServer(mockDb, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn });
+    expect(res).toEqual({ ok: false, reason: 'outbox', counts: { pending: 1, failed: 0, total: 1 } });
+    expect(signOutFn).not.toHaveBeenCalled();
+    expect(rowCount(mockDb, 'outbox')).toBe(1);
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBeNull();
+  });
+
+  it('the outbox line on Developer options is live', async () => {
+    await openDeveloper();
+    expect(screen.getByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
+    enqueueOne(mockDb);
+    enqueueOne(mockDb, 'failed');
+    await act(async () => tableChanged('outbox'));
+    expect(screen.getByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
+  });
+
+  it('signed out, the switch makes no network call', async () => {
+    secure.__store.clear();
+    const res = await switchServer(mockDb, 'http://localhost:1337', { allowHttp: true });
+    expect(res).toEqual({ ok: true, url: 'http://localhost:1337' });
+    expect(calls).toHaveLength(0);
+    expect(useAuth.getState().status).toBe('signedOut');
+  });
+
+  it('switching to the server already in use is a no-op', async () => {
+    const signOutFn = jest.fn();
+    expect(await switchServer(mockDb, DEFAULT_SERVER_URL, { signOutFn })).toEqual({ ok: false, reason: 'same' });
+    expect(signOutFn).not.toHaveBeenCalled();
+  });
+});
+
+describe('Test connection', () => {
+  it('GET /api/health shows status, version and latency, without credentials', async () => {
+    let t = 1000;
+    const clock = () => (t += 42) - 42;
+    const r = await testConnection('https://api.nokaru.app', clock);
+    expect(r).toEqual({ ok: true, status: 200, version: '5.9.0', latencyMs: 42 });
+    expect(calls[0]).toMatchObject({ method: 'GET', url: 'https://api.nokaru.app/api/health', auth: null });
+  });
+
+  it('refuses a redirect and reports an unreachable server', async () => {
+    fetchMock.mockImplementationOnce(async () => new Response('', { status: 302 }));
+    expect(await testConnection('https://api.nokaru.app')).toMatchObject({ ok: false, status: 302 });
+    fetchMock.mockImplementationOnce(async () => {
+      throw new TypeError('Network request failed');
+    });
+    expect(await testConnection('https://api.nokaru.app')).toMatchObject({ ok: false, status: null, error: "Couldn't reach the server." });
+  });
+
+  it('the developer screen shows the result line', async () => {
+    await openDeveloper();
+    await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
+    await waitFor(() => expect(screen.getByTestId('health-result')).toHaveTextContent(/OK · Strapi 5\.9\.0 · \d+ ms/));
+  });
+});
+
+describe('sign out', () => {
+  it('sign-out clears the token and keeps the outbox', async () => {
+    enqueueOne(mockDb);
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.getByText('Sam Example')).toBeOnTheScreen();
+    expect(screen.getByText('1,830')).toBeOnTheScreen();
+    expect(screen.getByText('145 g')).toBeOnTheScreen();
+    for (const name of ['Security', 'Saved meals', 'Reminders', 'Connections']) {
+      expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
+    }
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+    expect(rowCount(mockDb, 'outbox')).toBe(1);
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('developer options route', () => {
+  it('locked: /settings/developer redirects to About', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    expect(screen).toHavePathname('/settings/about');
+    expect(screen.queryByText('Developer options')).toBeNull();
+    expect(screen.getByTestId('version-row')).toBeOnTheScreen();
+  });
+
+  it('unlocked: /settings/developer renders', async () => {
+    await openDeveloper();
+    expect(screen).toHavePathname('/settings/developer');
+    expect(screen.getByRole('radio', { name: /Nokaru Cloud/ })).toBeOnTheScreen();
+  });
+});
+
+describe('gate', () => {
+  it('About, licences and Developer options are reachable signed out; Settings is not', () => {
+    expect(redirectFor('signedOut', ['settings', 'about'])).toBeNull();
+    expect(redirectFor('signedOut', ['settings', 'developer'])).toBeNull();
+    expect(redirectFor('signedOut', ['settings', 'licences'])).toBeNull();
+    expect(redirectFor('signedOut', ['settings'])).toBe('/login');
+  });
+});
+
+describe('app config', () => {
+  it('never allows backups and always runs the network security plugin', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const config = require('../../../../app.config').default;
+    expect(config.android.allowBackup).toBe(false);
+    expect(config.plugins).toContain('./plugins/withNetworkSecurity');
+    expect(typeof config.extra.allowDevHttp).toBe('boolean');
+  });
+});

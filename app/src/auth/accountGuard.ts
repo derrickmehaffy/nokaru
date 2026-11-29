@@ -46,7 +46,8 @@ export function readStoredUserId(): StoredUserId {
   }
 }
 
-const DATA_TABLES = [mealEntries, weightEntries, savedMeals, dayOffs, syncState] as const;
+/** Every synced data table plus sync_state (the outbox is separate). */
+export const DATA_TABLES = [mealEntries, weightEntries, savedMeals, dayOffs, syncState] as const;
 
 /**
  * Cancels and awaits any in-flight sync first (and holds new passes off), so a

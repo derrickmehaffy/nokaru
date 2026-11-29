@@ -16,6 +16,15 @@ export function isEmailLinkRoute(segments: readonly string[]): boolean {
   return a === 'verify-email' || a === 'reset-password';
 }
 
+/**
+ * Settings › About, its licences and Developer options also work signed out or
+ * pending: a build pointed at an unreachable server must be able to switch back.
+ */
+export function isPublicSettingsRoute(segments: readonly string[]): boolean {
+  const [group, page] = segments;
+  return group === 'settings' && (page === 'about' || page === 'licences' || page === 'developer');
+}
+
 /** Where `status` must be, or null if the current route is already right. */
 export function redirectFor(status: AuthStatus, segments: readonly string[]): Href | null {
   const [group, page] = segments;
@@ -24,6 +33,7 @@ export function redirectFor(status: AuthStatus, segments: readonly string[]): Hr
   if (isEmailLinkRoute(segments)) return null;
   // A reset link works whatever state the device is in.
   if (inAuth && page === 'reset') return null;
+  if ((status === 'signedOut' || status === 'pending') && isPublicSettingsRoute(segments)) return null;
   switch (status) {
     case 'signedOut':
       return inAuth && page !== 'pending' ? null : '/login';

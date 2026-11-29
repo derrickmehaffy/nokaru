@@ -1,0 +1,197 @@
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+
+import { getMe, signOut } from '@/auth/client';
+import type { MeResponse } from '@/auth/schemas';
+import { useOptionalDb } from '@/data/DbProvider';
+import { useDevOptions } from '@/state/devOptions';
+import { useSettings, type ThemePreference } from '@/state/settings';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, fonts, label, title as titleStyle } from '@/theme/type';
+import { Button } from '@/auth/ui/kit';
+import { Icon } from '@/ui/Icon';
+import { targetSummary } from './appInfo';
+import { outboxCounts, unsyncedPhrase } from './serverSwitch';
+import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
+
+const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
+  { value: 'dark', label: 'Dark', icon: 'dark_mode' },
+  { value: 'light', label: 'Light', icon: 'light_mode' },
+  { value: 'system', label: 'System', icon: 'contrast' },
+];
+
+export function AppearancePicker() {
+  const { t } = useTheme();
+  const pref = useSettings((s) => s.themePreference);
+  const setPref = useSettings((s) => s.setThemePreference);
+  return (
+    <View accessibilityRole="radiogroup" style={[styles.segments, { backgroundColor: t.surface }]}>
+      {THEMES.map((o) => {
+        const on = pref === o.value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="radio"
+            accessibilityLabel={o.label}
+            accessibilityState={{ checked: on, selected: on }}
+            onPress={() => setPref(o.value)}
+            style={[
+              styles.segment,
+              on && { backgroundColor: t.surfaceHi, borderColor: t.accent, borderWidth: 1 },
+            ]}
+          >
+            <Icon name={o.icon} size={18} filled={on} color={on ? t.text : t.muted} />
+            <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+type Me = MeResponse | 'offline' | null;
+
+export function SettingsHome() {
+  const { t } = useTheme();
+  const router = useRouter();
+  const db = useOptionalDb();
+  const devUnlocked = useDevOptions((s) => s.unlocked);
+  const [me, setMe] = useState<Me>(null);
+  const [confirm, setConfirm] = useState<{ unsynced: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getMe()
+      .then((m) => live && setMe(m))
+      .catch(() => live && setMe('offline'));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const user = me && me !== 'offline' ? me.user : null;
+  const targets = me && me !== 'offline' ? targetSummary(me.profile) : null;
+  const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
+
+  const askSignOut = () => setConfirm({ unsynced: db ? outboxCounts(db).total : 0 });
+  const doSignOut = async () => {
+    setBusy(true);
+    try {
+      await signOut();
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  };
+
+  const sheet = confirm ? (
+    <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
+      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
+        Sign out?
+      </Text>
+      {confirm.unsynced > 0 ? (
+        <View accessible accessibilityRole="alert" style={[styles.warn, { backgroundColor: t.surface2 }]}>
+          <Icon name="cloud_off" size={20} color={t.gold} />
+          <Text style={[body, { color: t.text, flex: 1 }]}>
+            {`${unsyncedPhrase(confirm.unsynced)}. ${confirm.unsynced === 1 ? "It's" : "They're"} kept on this device until you sign in again.`}
+          </Text>
+        </View>
+      ) : (
+        <Text style={[body, { color: t.muted }]}>Your entries stay on this device until you sign in again.</Text>
+      )}
+      <Button title="Sign out" icon="logout" busy={busy} onPress={() => void doSignOut()} />
+      <Button variant="plain" title="Cancel" disabled={busy} onPress={() => setConfirm(null)} />
+    </Sheet>
+  ) : null;
+
+  return (
+    <SettingsScreen title="Settings" overlay={sheet}>
+      <Section>
+        <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
+          <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
+            <Text style={{ fontFamily: fonts.numeral700, fontSize: 18, color: t.accent }}>{initial}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+              {user ? (user.name ?? 'No name') : 'Profile'}
+            </Text>
+            <Text style={[label, { color: t.muted }]}>
+              {user ? user.email : me === 'offline' ? "Can't load your profile offline" : 'Loading…'}
+            </Text>
+          </View>
+        </View>
+      </Section>
+
+      <Section>
+        <ComingSoonRow icon="shield" title="Security" last />
+      </Section>
+
+      <Section title="Daily targets">
+        <Row
+          icon="local_fire_department"
+          title="Calories"
+          sub={targets ? (targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
+          value={targets?.calories}
+        />
+        <Row
+          icon="egg_alt"
+          title="Protein"
+          sub={targets ? `${targets.proteinDay} counts as a protein day` : 'Not available yet'}
+          value={targets?.protein}
+          last
+        />
+      </Section>
+
+      <Section title="Food">
+        <ComingSoonRow icon="bookmark" title="Saved meals" last />
+      </Section>
+
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          APPEARANCE
+        </Text>
+        <AppearancePicker />
+      </View>
+
+      <Section title="Reminders">
+        <ComingSoonRow icon="notifications" title="Reminders" last />
+      </Section>
+
+      <Section title="Connections">
+        <ComingSoonRow icon="hub" title="Connections" last />
+      </Section>
+
+      <Section>
+        <Row icon="info" title="About" onPress={() => router.push('/settings/about')} last={!devUnlocked} />
+        {devUnlocked ? (
+          <Row icon="code" title="Developer options" onPress={() => router.push('/settings/developer')} last />
+        ) : null}
+      </Section>
+
+      <Button variant="secondary" icon="logout" title="Sign out" onPress={askSignOut} />
+    </SettingsScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+  avatar: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  segments: { flexDirection: 'row', borderRadius: radii.lg, padding: 4, gap: 4 },
+  segment: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.md,
+    paddingHorizontal: 6,
+  },
+  warn: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: radii.md, alignItems: 'flex-start' },
+  sectionTitle: { fontFamily: fonts.body600, fontSize: 13, lineHeight: 18, letterSpacing: 13 * 0.06, paddingHorizontal: 6 },
+});

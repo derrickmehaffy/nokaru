@@ -13,6 +13,11 @@ export function useDb(): Db {
   return db;
 }
 
+/** The app database, or null outside <DbProvider> (screens that also render without it, e.g. in shells). */
+export function useOptionalDb(): Db | null {
+  return useContext(DbContext);
+}
+
 // Opened once per JS runtime; the root layout and the provider share it.
 let appDb: Db | null = null;
 export function getAppDb(): Db {

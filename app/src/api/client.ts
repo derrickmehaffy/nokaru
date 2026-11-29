@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import type { ZodType } from 'zod';
-import { getServerUrl } from '../state/serverUrl';
+import { resolveServerUrl } from '../state/serverUrl';
 import { isAllowedServerUrl } from './guardUrl';
 
 export const AUTH_TOKEN_KEY = 'auth.token';
@@ -66,8 +66,7 @@ function emit(listeners: Set<Listener>): void {
 }
 
 function baseUrl(): string {
-  const raw = (getServerUrl() ?? process.env.EXPO_PUBLIC_SERVER_URL ?? '').trim();
-  return raw.replace(/\/+$/, '');
+  return resolveServerUrl();
 }
 
 async function parseBody(res: Response): Promise<unknown> {
