@@ -193,17 +193,14 @@ describe('skipped slots and the payload', () => {
 });
 
 describe('reselect', () => {
-  it('re-runs selectExercise from the snapshot; a logged slot stays with onlyUnlogged', () => {
+  it('re-runs selectExercise from the snapshot; a logged slot always stays', () => {
     const big = addGym('Big', 'big-box');
     let d = tickAll(draftAt(big), 'leg-press');
     d = { ...d, equipment: PRESETS.bodyweight };
-    const partial = reselect(d, { onlyUnlogged: true });
+    const partial = reselect(d);
     expect(partial.exercises['leg-press']).toEqual(d.exercises['leg-press']);
     expect(partial.exercises['chest-press']).toMatchObject({ exercise: 'incline-pushup', status: 'swap', weightText: '' });
     expect(partial.exercises['seated-row']).toMatchObject({ exercise: null, status: 'skip', sets: [] });
-    const full = reselect(d);
-    expect(full.exercises['leg-press']).toMatchObject({ exercise: 'box-squat-bw', status: 'swap' });
-    expect(full.exercises['leg-press'].sets.every((s) => !s.done)).toBe(true);
   });
 
   it('keeps a slot whose pick is unchanged, and leaves busy and skipped-for-session slots to their rule', () => {

@@ -88,6 +88,8 @@ export const copy = {
   'lift.swap.wait': 'Wait',
   // added (H1): Not at this gym, when the exercise needs two families (a dumbbell and a bench).
   'lift.swap.notHere.which': "Which one isn't here?",
+  // added (PM ruling on the H review, option b): the swap sheet once the slot has a done set.
+  'lift.swap.logged': "You've logged sets here. Finish on this machine, or do it later.",
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',

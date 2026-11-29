@@ -15,12 +15,14 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { gyms } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -133,7 +135,15 @@ export function initDraft(db: Db): GymDraft {
 
 /** The session's gym as its sessions name it; a removed gym still matches its own history. */
 function gymKeyOf(db: Db, ref: string | null): GymKey | null {
-  return ref ? (findGym(db, ref) ?? { clientId: ref, documentId: null }) : null;
+  if (!ref) return null;
+  // Tombstones included: a gym removed mid-session still knows its documentId, so its
+  // synced history (keyed by documentId) keeps matching.
+  const row = db
+    .select({ clientId: gyms.clientId, documentId: gyms.documentId })
+    .from(gyms)
+    .where(or(eq(gyms.clientId, ref), eq(gyms.documentId, ref)))
+    .get();
+  return row ?? { clientId: ref, documentId: null };
 }
 
 /**
@@ -295,8 +305,13 @@ function GymDay({
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const [lockedHint, setLockedHint] = useState(false);
   const locked = hasLoggedSet(draft);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused are refresh keys
-  const gym = useMemo(() => findGym(db, draft.gymClientId), [db, draft.gymClientId, sessionsVersion, pickerOpen, focused]);
+  // gymEdits: a Remove in the swap sheet edits the gym mid-visit, so the row is re-read.
+  const [gymEdits, bumpGymEdits] = useState(0);
+  const gym = useMemo(
+    () => findGym(db, draft.gymClientId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits are refresh keys
+    [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits],
+  );
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   const gymHours = useHoursChipText(gym);
   const gymChipText = gym
@@ -484,9 +499,18 @@ function GymDay({
   // does this session's snapshot, the one live edit an open session takes (§3.1).
   const swapRemove = (slot: SlotId, family: EquipmentFamily) => {
     closeSwap();
-    if (gym) {
-      updateGym(db, gym.clientId, { equipment: removeFamily(gym.equipment, family) });
-      useGymsNotice.getState().show({ message: gfmt('equip.notHere.done', { gym: gym.name }) });
+    // The gym as it is now (an earlier Remove in this visit already edited it).
+    const live = findGym(db, draftRef.current.gymClientId);
+    if (live && (live.equipment as Record<string, unknown>)[family] !== undefined) {
+      try {
+        updateGym(db, live.clientId, { equipment: removeFamily(live.equipment, family) });
+        useGymsNotice.getState().show({ message: gfmt('equip.notHere.done', { gym: live.name }) });
+        bumpGymEdits((n) => n + 1);
+      } catch {
+        // The gym couldn't be saved (e.g. a family this app doesn't know fails the schema):
+        // this session still takes the edit below.
+        useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+      }
     }
     update((d) => notHere(d, slot, family, last));
   };

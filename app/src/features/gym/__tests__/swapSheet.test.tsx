@@ -24,7 +24,10 @@ import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { listOps } from '@/data/outbox';
 import { syncState } from '@/data/schema';
-import { createGym, findGym } from '@/features/gyms/data';
+import { createGym, findGym, updateGym } from '@/features/gyms/data';
+import { gyms } from '@/features/gyms/schema';
+import { eq } from 'drizzle-orm';
+import { listSessions } from '../data';
 import { useGymsNotice } from '@/features/gyms/notice';
 import type { GymRow } from '@/features/gyms/schema';
 import { useAddGymDraft } from '@/state/addGymDraft';
@@ -405,5 +408,113 @@ describe('layout', () => {
       expect(st.minHeight as number).toBeGreaterThanOrEqual(56);
     }
     for (const t of within(s).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+  });
+});
+
+describe('review fixes: logged sets are never lost', () => {
+  it('Skip is not offered once the slot has a logged set; logged sets are saved', async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    finishOnConfirm();
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    const s = await openSwap('leg-press');
+    expect(within(s).getByText("You've logged sets here. Finish on this machine, or do it later.")).toBeOnTheScreen();
+    expect(within(s).queryByRole('button', { name: 'Skip' })).toBeNull();
+    expect(within(s).getByRole('button', { name: 'Wait' })).toBeOnTheScreen();
+    expect(within(s).getByRole('button', { name: 'Do later' })).toBeOnTheScreen();
+    await fireEvent.press(within(s).getByRole('button', { name: 'Wait' }));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    const [row] = listSessions(db, 1);
+    const leg = row.sets.filter((x) => x.exerciseId === 'leg-press');
+    expect(leg.find((x) => x.setIndex === 1)).toMatchObject({ done: true, weight: 25, swapId: 'box-squat-bw' });
+  });
+
+  it('a slot with a done set offers no swap through any path, and its sets save unchanged', async () => {
+    addGym('Hotel', { preset: 'hotel', isDefault: true });
+    finishOnConfirm();
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '40');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    const before = loadDraft()!.exercises['chest-press'];
+    // A busy reason on another slot doesn't touch it.
+    let s = await openSwap('leg-press');
+    await fireEvent.press(screen.getByTestId('swap-leg-press-box-squat-bw'));
+    expect(loadDraft()!.exercises['chest-press']).toEqual(before);
+    // The sheet: no reasons, no options.
+    s = await openSwap('chest-press');
+    expect(within(s).queryByTestId('swap-reason-busy')).toBeNull();
+    expect(within(s).queryByTestId('swap-reason-missing')).toBeNull();
+    expect(within(s).queryAllByTestId(/^swap-chest-press-/)).toEqual([]);
+    await fireEvent.press(within(s).getByRole('button', { name: 'Wait' }));
+    // Not here from another slot removes its family: the logged slot stays on what was done.
+    s = await openSwap('seated-row');
+    await fireEvent.press(within(s).getByTestId('swap-reason-missing'));
+    await fireEvent.press(within(s).getByTestId('swap-family-dumbbells'));
+    await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
+    expect(loadDraft()!.equipment).not.toHaveProperty('dumbbells');
+    expect(loadDraft()!.exercises['chest-press']).toEqual(before);
+    // The gym chip is locked after a set.
+    await fireEvent.press(screen.getByTestId('gym-chip'));
+    expect(screen.getByTestId('gym-locked-hint')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    expect(loadDraft()!.exercises['chest-press']).toEqual(before);
+    expect(screen.getByTestId('weight-chest-press').props.value).toBe('40');
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    const chest = listSessions(db, 1)[0].sets.filter((x) => x.exerciseId === 'chest-press');
+    expect(chest.every((x) => x.swapId === 'db-bench' && x.weight === 40)).toBe(true);
+    expect(chest.some((x) => x.done)).toBe(true);
+  });
+
+  it('two Removes in one visit leave both families absent, in the row and in the sent op', async () => {
+    const g = addGym('Hotel', { preset: 'hotel', isDefault: true });
+    await openDay();
+    let s = await openSwap('chest-press');
+    await fireEvent.press(within(s).getByTestId('swap-reason-missing'));
+    await fireEvent.press(within(s).getByTestId('swap-family-bench'));
+    await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
+    s = await openSwap('shoulder-press');
+    await fireEvent.press(within(s).getByTestId('swap-reason-missing'));
+    await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
+    for (const eq of [findGym(db, g.clientId)!.equipment, sentEquipment(g), loadDraft()!.equipment]) {
+      expect(eq).not.toHaveProperty('bench');
+      expect(eq).not.toHaveProperty('dumbbells');
+      expect(eq).toHaveProperty('treadmill');
+    }
+  });
+
+  it("a gym that can't be saved: this session still takes the edit, and the toast says it wasn't saved", async () => {
+    const g = addGym('Hotel', { preset: 'hotel', isDefault: true });
+    // A stored value the shared schema refuses (an unknown family is accepted on purpose, brief
+    // §6.5, so an out-of-range incline stands in): the update op can't be validated.
+    db.update(gyms)
+      .set({ equipment: { ...PRESETS.hotel, treadmill: { maxInclinePct: 99 } } as GymRow['equipment'] })
+      .where(eq(gyms.clientId, g.clientId))
+      .run();
+    await openDay();
+    const s = await openSwap('seated-row');
+    await fireEvent.press(within(s).getByTestId('swap-reason-missing'));
+    await fireEvent.press(within(s).getByTestId('swap-family-dumbbells'));
+    await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
+    expect(screen.getByTestId('toast')).toHaveTextContent(/^Couldn't save that\./);
+    expect(screen.queryByText('Updated Hotel.')).toBeNull();
+    expect(findGym(db, g.clientId)!.equipment).toHaveProperty('dumbbells');
+    expect(loadDraft()!.equipment).not.toHaveProperty('dumbbells');
+  });
+
+  it('Remove when the gym already lacks the family: no write and no toast', async () => {
+    const g = addGym('Downtown', { isDefault: true });
+    await openDay();
+    // Edited elsewhere mid-session: the frozen snapshot still has the leg press.
+    const { ['leg-press']: _gone, ...rest } = PRESETS['big-box'] as Record<string, unknown>;
+    updateGym(db, g.clientId, { equipment: rest as GymRow['equipment'] });
+    const opsBefore = listOps(db).length;
+    const s = await openSwap('leg-press');
+    await fireEvent.press(within(s).getByTestId('swap-reason-missing'));
+    await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
+    expect(listOps(db).length).toBe(opsBefore);
+    expect(screen.queryByTestId('toast')).toBeNull();
+    expect(loadDraft()!.equipment).not.toHaveProperty('leg-press');
+    expect(loadDraft()!.exercises['leg-press'].exercise).toBe('goblet-squat');
   });
 });

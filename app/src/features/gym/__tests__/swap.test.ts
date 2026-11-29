@@ -5,7 +5,7 @@
 import { PRESETS, SLOTS } from '@nokaru/shared';
 
 import type { LastWeight } from '../data';
-import { createDraft, possibleSlots, setsLeft, toSessionInput, type GymDraft } from '../draft';
+import { changeGym, createDraft, possibleSlots, setsLeft, toSessionInput, type GymDraft } from '../draft';
 import type { SlotId } from '../library';
 import { familiesToAsk, notHere, pickBusy, skipForSession, swapOptions, swapTo } from '../swap';
 
@@ -39,7 +39,7 @@ describe('swapOptions', () => {
 
 describe('pickBusy', () => {
   it('adds the current exercise to the busy list and takes the tapped option, keeping the sets', () => {
-    const d = tick(draft(), 'leg-press');
+    const d = draft();
     const next = pickBusy(d, 'leg-press', 'box-squat-bw', { 'box-squat-bw': last(0) });
     expect(next.busy).toEqual(['leg-press']);
     expect(next.exercises['leg-press']).toMatchObject({ exercise: 'box-squat-bw', status: 'swap', weightText: '0' });
@@ -100,5 +100,42 @@ describe('skipForSession', () => {
     expect(possibleSlots(next)).not.toContain('leg-press');
     expect(setsLeft(next)).toBe(before - d.exercises['leg-press'].sets.filter((s) => !s.warmup).length);
     expect(toSessionInput(next, T).sets.some((s) => s.exerciseId === 'leg-press')).toBe(false);
+  });
+});
+
+describe('a slot with a done set never changes (review, PM option b)', () => {
+  const logged = () => {
+    const d = swapTo(draft(PRESETS.hotel), 'chest-press', 'db-bench');
+    const e = d.exercises['chest-press'];
+    return {
+      ...d,
+      exercises: { ...d.exercises, 'chest-press': { ...e, weightText: '40', sets: e.sets.map((x, i) => (i === 0 ? { ...x, done: true } : x)) } },
+    };
+  };
+
+  it('no options, and swapTo, pickBusy and Skip leave it as it is', () => {
+    const d = logged();
+    expect(swapOptions(d, 'chest-press')).toEqual([]);
+    expect(swapTo(d, 'chest-press', 'incline-pushup', { 'incline-pushup': last(0) })).toBe(d);
+    expect(pickBusy(d, 'chest-press', 'incline-pushup')).toBe(d);
+    expect(skipForSession(d, 'chest-press')).toBe(d);
+  });
+
+  it("Not here on its own family: the snapshot loses it, the slot stays on what was done", () => {
+    const d = logged();
+    const next = notHere(d, 'chest-press', 'dumbbells', { 'incline-pushup': last(0) });
+    expect(next.equipment).not.toHaveProperty('dumbbells');
+    expect(next.exercises['chest-press']).toEqual(d.exercises['chest-press']);
+    // An unlogged slot that needed it still moves.
+    expect(next.exercises['seated-row']).toMatchObject({ exercise: null, status: 'skip' });
+  });
+
+  it('a gym change never re-picks it', () => {
+    const d = logged();
+    const next = changeGym(d, { gym: null, lastUsed: NO_LAST_USED, last: {} });
+    expect(next.exercises['chest-press']).toBe(d.exercises['chest-press']);
+    expect(next.exercises['leg-press'].exercise).toBe('leg-press');
+    const saved = toSessionInput(next, T).sets.filter((x) => x.exerciseId === 'chest-press');
+    expect(saved.every((x) => x.swapId === 'db-bench' && x.weight === 40)).toBe(true);
   });
 });

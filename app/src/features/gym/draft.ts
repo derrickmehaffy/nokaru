@@ -150,20 +150,26 @@ export function createDraft(args: {
   };
 }
 
+/** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
+export function hasDoneSet(e: Pick<SlotDraft, 'sets'>): boolean {
+  return e.sets.some((s) => s.done);
+}
+
 /**
  * Re-runs selectExercise for every slot from the draft's own snapshot and busy list.
  * The current pick is passed as lastUsed, so it stays while still possible. A slot whose
  * pick changes starts fresh (its sets, and its weight from `last` when given). Slots
- * skipped for this session keep that; with `onlyUnlogged`, a slot with a done set is kept.
+ * skipped for this session keep that, and a slot with a done set is always kept: logged
+ * sets are never lost or re-labelled.
  */
-export function reselect(d: GymDraft, opts: { onlyUnlogged?: boolean; last?: Record<string, LastWeight> } = {}): GymDraft {
+export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> } = {}): GymDraft {
   const { planWeek } = weekOf(d.sequenceNo);
   const ex = { ...d.exercises };
   let changed = false;
   for (const slot of SLOTS as readonly SlotId[]) {
     const cur = d.exercises[slot];
     if (cur.skippedForSession) continue;
-    if (opts.onlyUnlogged && cur.sets.some((s) => s.done)) continue;
+    if (hasDoneSet(cur)) continue;
     const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
@@ -193,8 +199,13 @@ export function changeGym(
   const equipment = clone(a.gym ? a.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const ex = {} as Record<SlotId, SlotDraft>;
   for (const slot of SLOTS as readonly SlotId[]) {
-    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
     const cur = d.exercises[slot];
+    // A slot with a done set is never re-picked (the chip locks after the first set anyway).
+    if (hasDoneSet(cur)) {
+      ex[slot] = cur;
+      continue;
+    }
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
     ex[slot] =
       sel.exercise !== null && sel.exercise === cur.exercise
         ? { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets }

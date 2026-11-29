@@ -11,17 +11,22 @@
  *  - Not at this gym: the family leaves the snapshot (the one live edit an open session
  *    takes, §3.1), and the slots re-select; slots with a logged set keep what they have.
  *  - Skip (nothing else free): the slot is left out of this session only.
+ *
+ * A slot with a done set never changes (PM ruling on the review, option b): no options,
+ * and swapTo, pickBusy, Skip and Not here's re-pick all leave it as it is, so its sets are
+ * never lost and are saved as the exercise that was done. The sheet offers Wait and Do later.
  */
 import { canDo, selectExercise, type EquipmentFamily } from '@nokaru/shared';
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
-import { reselect, type GymDraft, type SlotDraft } from './draft';
+import { hasDoneSet, reselect, type GymDraft, type SlotDraft } from './draft';
 import { candidatesFor, type ExerciseInfo, type SlotId } from './library';
 import { formatWeight } from './plan';
 
 /** What the sheet offers for a slot. */
 export function swapOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
+  if (hasDoneSet(d.exercises[slot])) return [];
   const cur = d.exercises[slot].exercise;
   return candidatesFor(slot).filter((c) => c.id !== cur && canDo(d.equipment, c.id));
 }
@@ -35,6 +40,7 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
  */
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
+  if (hasDoneSet(cur)) return d;
   const prev = last[exercise];
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
@@ -48,6 +54,7 @@ export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record
 
 /** Busy right now: the current exercise joins the busy list and the tapped option is taken. */
 export function pickBusy(d: GymDraft, slot: SlotId, picked: string, last: Record<string, LastWeight> = {}): GymDraft {
+  if (hasDoneSet(d.exercises[slot])) return d;
   const cur = d.exercises[slot].exercise;
   const busy = d.busy.filter((b) => b !== picked);
   if (cur && cur !== picked && !busy.includes(cur)) busy.push(cur);
@@ -70,21 +77,15 @@ export function familiesToAsk(d: GymDraft, slot: SlotId): EquipmentFamily[] {
 
 /**
  * Not at this gym: `family` leaves the snapshot and the slots re-select (lastUsed is the
- * current pick, so a slot that can still do it keeps it). A slot with a logged set keeps
- * what it has, except the one the sheet is for: it moves to the first free option and
- * keeps its sets, or stays as it is when nothing else is possible.
+ * current pick, so a slot that can still do it keeps it). Every slot with a logged set,
+ * the sheet's own included, stays on the exercise that was done.
  */
-export function notHere(d: GymDraft, slot: SlotId, family: EquipmentFamily, last: Record<string, LastWeight> = {}): GymDraft {
-  const equipment = removeFamily(d.equipment, family);
-  const next = reselect({ ...d, equipment }, { onlyUnlogged: true, last });
-  const cur = next.exercises[slot];
-  if (cur.skippedForSession || cur.exercise === null || canDo(equipment, cur.exercise)) return next;
-  const sel = selectExercise({ equipment, slot, busy: next.busy, lastUsed: null });
-  if (sel.exercise === null) return next;
-  return swapTo(next, slot, sel.exercise, last);
+export function notHere(d: GymDraft, _slot: SlotId, family: EquipmentFamily, last: Record<string, LastWeight> = {}): GymDraft {
+  return reselect({ ...d, equipment: removeFamily(d.equipment, family) }, { last });
 }
 
 /** Skip this one for today: the slot is out of this session (no sets, not counted, not saved). */
 export function skipForSession(d: GymDraft, slot: SlotId): GymDraft {
+  if (hasDoneSet(d.exercises[slot])) return d;
   return withSlot(d, slot, { ...d.exercises[slot], exercise: null, status: 'allBusy', sets: [], skippedForSession: true });
 }

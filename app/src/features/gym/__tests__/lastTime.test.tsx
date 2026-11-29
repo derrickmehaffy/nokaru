@@ -12,6 +12,8 @@ import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { syncState } from '@/data/schema';
 import { createGym, deleteGym } from '@/features/gyms/data';
+import { gyms } from '@/features/gyms/schema';
+import { eq } from 'drizzle-orm';
 import type { GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { fmt } from '../copy';
@@ -65,7 +67,7 @@ function train(at: GymRow | null, sets: WorkoutSet[]) {
 }
 
 async function openDay() {
-  await render(
+  return render(
     <SafeAreaProvider initialMetrics={METRICS}>
       <ThemeProvider>
         <GymDayScreen db={db} />
@@ -154,5 +156,19 @@ describe('lastWeights at a gym', () => {
       gymRef: a.clientId,
       previousTop: { weight: 200, unit: 'lb' },
     });
+  });
+
+  it('history keyed by documentId counts as here, at a live gym and at one removed mid-session (review)', async () => {
+    const a = gym('Downtown', true);
+    db.update(gyms).set({ documentId: 'doc-downtown' }).where(eq(gyms.clientId, a.clientId)).run();
+    // A synced session names the gym by its documentId.
+    train({ ...a, clientId: 'doc-downtown' }, legPress(100, [12]));
+    const view = await openDay();
+    expect(lastLine()).toHaveTextContent(/^Last time: 100 lb × 12$/);
+    await view.unmount();
+    // The gym is removed while the session is open: its own history still reads as here.
+    deleteGym(db, a.clientId);
+    await openDay();
+    expect(lastLine()).toHaveTextContent(/^Last time: 100 lb × 12$/);
   });
 });
