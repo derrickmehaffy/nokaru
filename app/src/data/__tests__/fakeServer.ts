@@ -16,16 +16,29 @@
  * Failure injection (none of these apply the write unless stated):
  *  - offline = true          → every request throws ApiError('offline')
  *  - failNext(kind, status)  → the next request throws that ApiError
- *  - failNextWrite(kind, status) → the next POST/PUT throws that ApiError (GETs pass)
+ *  - failNextWrite(kind, status) → the next POST/PUT throws that ApiError (GETs pass);
+ *                              calls queue up: two calls fail the next two writes
  *  - crashNextWrite()        → the next POST/PUT IS applied, then throws CrashError
  *                              (the client never sees the response: a kill after send, before ack)
  *  - freezeTime(iso)         → every write gets exactly this updatedAt (same-millisecond ties)
+ *
+ * Gyms (docs/contracts/gym.md) follow the server's rules:
+ *  - one default per owner: a write (POST, PUT, seed, edit) with `isDefault: true` clears
+ *    it on the owner's other live gyms and moves their updatedAt; a tombstone clears its own;
+ *  - a POST past MAX_GYMS live gyms is 400 `too_many_gyms` (seed() is not capped);
+ *  - a `monthlyCost` without a `currency` (on the row as written) is 400 `currency_required`.
+ * Workout sessions (server #65): a POST/PUT whose non-null `gymId` names no gym the caller
+ * owns (a tombstone still counts as owned) is 400 `gym_not_found`.
+ * Check-ins (`check-ins`, S-CI2) are a plain collection, like the server's: no uniqueness on
+ * `weekOf` (two rows for one week can coexist; the app merges them on pull).
  *
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
  * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
  * plants such rows; rows()/liveRows() show only the caller's rows (allRows() shows all).
  */
+import { MAX_GYMS } from '@nokaru/shared';
+
 import { ApiError, type ApiErrorKind } from '../../api/client';
 import type { Api } from '../sync';
 
@@ -107,7 +120,21 @@ function makeDocumentId(n: number): string {
   return out;
 }
 
+/** Server #84's per-owner natural keys (live rows only; a null key never clashes). */
+const NATURAL_KEYS: Record<string, string> = { 'day-offs': 'localDate', 'weight-entries': 'externalId', 'check-ins': 'weekOf' };
+
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+/** The server's ValidationError, as the client sees it (a 400 with zod-style issues). */
+function validationError(message: string, code: string, path: string): ApiError {
+  const issues = [{ path: [path], message, code: 'custom' }];
+  return new ApiError('invalid', {
+    status: 400,
+    message,
+    issues,
+    body: { error: { status: 400, name: 'ValidationError', message, details: { code, issues } } },
+  });
+}
 
 export function createFakeServer() {
   const tables = new Map<string, ServerRow[]>();
@@ -118,7 +145,7 @@ export function createFakeServer() {
   let frozen: string | null = null;
   let pendingFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
   let crashWrite = false;
-  let pendingWriteFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
+  const pendingWriteFailures: ({ kind: ApiErrorKind; status?: number; issues?: unknown[] } | ApiError)[] = [];
 
   const table = (type: string) => {
     let t = tables.get(type);
@@ -133,7 +160,8 @@ export function createFakeServer() {
     const row: ServerRow = {
       ...data,
       id,
-      documentId: makeDocumentId(id),
+      // seed() may pin a documentId (clash-order tests); every other write gets a generated one.
+      documentId: typeof data.documentId === 'string' ? data.documentId : makeDocumentId(id),
       createdAt: ts,
       updatedAt: ts,
       owner,
@@ -150,7 +178,36 @@ export function createFakeServer() {
       });
     }
     table(type).push(row);
+    applyGymDefault(type, row);
     return row;
+  }
+
+  /** Gyms: a tombstone is never default; a default clears the owner's other live defaults. */
+  function applyGymDefault(type: string, row: ServerRow): void {
+    if (type !== 'gyms') return;
+    if (row.deletedAt) row.isDefault = false;
+    if (row.isDefault !== true) return;
+    for (const other of table(type)) {
+      if (other !== row && other.owner === row.owner && !other.deletedAt && other.isDefault === true) {
+        Object.assign(other, { isDefault: false, updatedAt: stamp() });
+      }
+    }
+  }
+
+  function checkGymWrite(type: string, row: Record<string, unknown>, isCreate: boolean): void {
+    if (type !== 'gyms') return;
+    if (row.monthlyCost != null && !row.currency) {
+      throw validationError('A monthly cost needs a currency', 'currency_required', 'currency');
+    }
+    if (isCreate && table(type).filter((r) => r.owner === server.user && !r.deletedAt).length >= MAX_GYMS) {
+      throw validationError(`At most ${MAX_GYMS} gyms`, 'too_many_gyms', 'clientId');
+    }
+  }
+
+  function checkSessionGym(type: string, data: Record<string, unknown>): void {
+    if (type !== 'workout-sessions' || data.gymId == null) return;
+    const held = table('gyms').some((g) => g.documentId === data.gymId && g.owner === server.user);
+    if (!held) throw validationError('Unknown gym', 'gym_not_found', 'gymId');
   }
 
   function violate(msg: string): never {
@@ -204,7 +261,22 @@ export function createFakeServer() {
         throw new ApiError('invalid', { status: 400, issues: [{ path: ['clientId'], message: 'Required' }] });
       }
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
+      // Server #84 (opt-in): one live row per owner and natural key → 409 already_exists.
+      const field = server.enforceNaturalKeys ? NATURAL_KEYS[type] : undefined;
+      if (field && data[field] != null) {
+        const taken = rows.find((r) => r.owner === server.user && !r.deletedAt && r[field] === data[field]);
+        if (taken) {
+          const details = { code: 'already_exists', field, documentId: taken.documentId, clientId: taken.clientId };
+          throw new ApiError('conflict', {
+            status: 409,
+            message: 'already_exists',
+            body: { error: { status: 409, name: 'ConflictError', message: 'already_exists', details } },
+          });
+        }
+      }
       const { owner: _ignored, ...rest } = data;
+      checkGymWrite(type, rest, true);
+      checkSessionGym(type, rest);
       return respond(insert(type, rest));
     }
 
@@ -218,7 +290,10 @@ export function createFakeServer() {
           delete data[k];
         }
       }
+      checkGymWrite(type, { ...row, ...data }, false);
+      checkSessionGym(type, data);
       Object.assign(row, data, { updatedAt: stamp() });
+      applyGymDefault(type, row);
       return respond(row);
     }
 
@@ -240,9 +315,9 @@ export function createFakeServer() {
       pendingFailure = null;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
-    if (pendingWriteFailure && method !== 'GET') {
-      const f = pendingWriteFailure;
-      pendingWriteFailure = null;
+    if (pendingWriteFailures.length > 0 && method !== 'GET') {
+      const f = pendingWriteFailures.shift()!;
+      if (f instanceof ApiError) throw f;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
     const result = handle(method, path, query, body);
@@ -254,6 +329,8 @@ export function createFakeServer() {
   };
 
   const server = {
+    /** Emulate server #84: a second live row per owner and natural key is 409 already_exists. */
+    enforceNaturalKeys: false,
     api,
     requests,
     /** PUT bodies that contained clientId/owner. Tests assert this stays empty. */
@@ -264,16 +341,24 @@ export function createFakeServer() {
     failNext(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
       pendingFailure = { kind, status, issues };
     },
-    /** The next POST/PUT throws this ApiError without being applied (GETs pass). */
+    /** The next POST/PUT throws this ApiError without being applied (GETs pass). Calls queue up. */
     failNextWrite(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
-      pendingWriteFailure = { kind, status, issues };
+      pendingWriteFailures.push({ kind, status, issues });
+    },
+    /** The next POST/PUT gets the server's 400 `gym_not_found` (details.code), not applied. Queues with failNextWrite. */
+    failNextWriteGymNotFound() {
+      pendingWriteFailures.push(validationError('Unknown gym', 'gym_not_found', 'gymId'));
+    },
+    /** The next POST/PUT throws exactly this ApiError, not applied. Queues with failNextWrite. */
+    failNextWriteWith(err: ApiError) {
+      pendingWriteFailures.push(err);
     },
     crashNextWrite() {
       crashWrite = true;
     },
     disarmCrash() {
       crashWrite = false;
-      pendingWriteFailure = null;
+      pendingWriteFailures.length = 0;
     },
     freezeTime(iso: string | null) {
       frozen = iso;
@@ -292,6 +377,7 @@ export function createFakeServer() {
       const row = table(type).find((r) => r.documentId === documentId);
       if (!row) throw new Error(`fakeServer: no ${type} ${documentId}`);
       Object.assign(row, data, { updatedAt: stamp() });
+      applyGymDefault(type, row);
       return clone(row);
     },
     /** The caller's rows (server.user). */

@@ -1,0 +1,143 @@
+/**
+ * The hero (the trend's change this week, "since you started", the rate line) and the stats
+ * (spec §8.5): average calories and protein days with 7-day bars and a target tick, average steps
+ * (only with a steps source), active minutes of 150 (information only), strength and bonus
+ * sessions, and days logged. A stat with no data reads `checkin.stat.noData`.
+ */
+import type { ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { formatWeight, type LossRateResult, type Units } from '@nokaru/shared';
+
+import { HERO_MAX_SCALE } from '@/features/today/logic';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, display, fonts, label } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { cfmt, checkinCopy } from '../copy';
+import type { CheckInStats } from '../inputs';
+import { Card, groupThousands, MiniBars, signedWeight } from './ui';
+
+/** Under this change (in the shown units) the hero says "about the same". */
+const SAME_UNDER = 0.1;
+
+const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), units).split(' ')[0]);
+
+/** "0.51" from 0.512: two decimals at most, no trailing zeros. */
+const pct = (x: number) => String(Number(x.toFixed(2)));
+
+export function rateLine(rate: LossRateResult, units: Units): string {
+  if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
+  if (rate.status === 'notEnoughData') return checkinCopy['checkin.rate.notEnough'];
+  const sign = rate.lossPctPerWeek < 0 ? '−' : '';
+  return cfmt('checkin.rate.value', {
+    pct: `${sign}${pct(Math.abs(rate.lossPctPerWeek))}`,
+    w: `${sign}${formatWeight(Math.abs(rate.lossKgPerWeek), units)}`,
+  });
+}
+
+export function HeroCard({
+  stats,
+  rate,
+  units,
+  onTrack,
+}: {
+  stats: CheckInStats;
+  rate: LossRateResult;
+  units: Units;
+  /** The decision found the pace steady (`offer.onTrack`, the optional line). */
+  onTrack: boolean;
+}) {
+  const { t } = useTheme();
+  const change = stats.trendChangeKg;
+  const heroLine =
+    change === null
+      ? checkinCopy['checkin.stat.noData']
+      : inUnits(change, units) < SAME_UNDER
+        ? checkinCopy['checkin.hero.same']
+        : cfmt(change < 0 ? 'checkin.hero.down' : 'checkin.hero.up', { w: formatWeight(Math.abs(change), units) });
+  return (
+    <Card testID="card-hero" tone="surfaceHi" style={{ borderWidth: 1, borderColor: t.accentSoft }}>
+      {change !== null ? (
+        <Text accessible={false} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.accent }]}>
+          {signedWeight(change, units)}
+        </Text>
+      ) : null}
+      <Text style={[styles.heroLine, { color: t.text }]}>{heroLine}</Text>
+      {stats.sinceStartKg !== null ? (
+        <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units) })}</Text>
+      ) : null}
+      <Text style={[label, { color: t.muted }]}>{rateLine(rate, units)}</Text>
+      {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
+    </Card>
+  );
+}
+
+function StatRow({ icon, color, line, bars }: { icon: string; color: string; line: string; bars?: ReactNode }) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.row}>
+      <Icon name={icon} size={20} color={color} />
+      <Text style={[body, styles.flex, { color: t.text }]}>{line}</Text>
+      {bars}
+    </View>
+  );
+}
+
+export function StatsCard({
+  stats,
+  showSteps,
+  targets,
+}: {
+  stats: CheckInStats;
+  /** Only with a steps source (PR ruling: hidden while there is none). */
+  showSteps: boolean;
+  targets: { calories: number; proteinDayG: number };
+}) {
+  const { t } = useTheme();
+  const none = checkinCopy['checkin.stat.noData'];
+  const sessions = stats.strength + stats.bonus;
+  return (
+    <Card testID="card-stats">
+      <StatRow
+        icon="local_fire_department"
+        color={t.accent}
+        line={stats.avgKcal === null ? none : cfmt('checkin.stat.kcal', { n: groupThousands(stats.avgKcal) })}
+        bars={stats.avgKcal === null ? null : <MiniBars values={stats.daily.kcal} target={targets.calories} color={t.accent} />}
+      />
+      <StatRow
+        icon="egg_alt"
+        color={t.protein}
+        line={stats.proteinDays.of === 0 ? none : cfmt('checkin.stat.protein', { n: stats.proteinDays.reached, m: stats.proteinDays.of })}
+        bars={stats.proteinDays.of === 0 ? null : <MiniBars values={stats.daily.proteinG} target={targets.proteinDayG} color={t.protein} />}
+      />
+      {showSteps ? (
+        <StatRow
+          icon="directions_walk"
+          color={t.steps}
+          line={stats.avgSteps === null ? none : cfmt('checkin.stat.steps', { n: groupThousands(stats.avgSteps) })}
+        />
+      ) : null}
+      <StatRow
+        icon="timer"
+        color={t.muted}
+        line={sessions === 0 && stats.activeMinutes === 0 ? none : cfmt('checkin.stat.active', { n: stats.activeMinutes })}
+      />
+      <StatRow
+        icon="fitness_center"
+        color={t.accent}
+        line={sessions === 0 ? none : cfmt('checkin.stat.strength', { n: stats.strength, b: stats.bonus })}
+      />
+      <StatRow
+        icon="edit_calendar"
+        color={t.muted}
+        line={stats.loggedDays === 0 ? none : cfmt('checkin.stat.logged', { n: stats.loggedDays })}
+      />
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  heroLine: { fontFamily: fonts.body600, fontSize: 18, lineHeight: 24 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 40, borderRadius: radii.md },
+  flex: { flex: 1, flexShrink: 1 },
+});

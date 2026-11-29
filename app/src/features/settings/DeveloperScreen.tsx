@@ -14,6 +14,7 @@ import { useSession } from '@/state/session';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
+import { DevRestTester } from '@/features/gym/DevRestTester';
 import { Icon } from '@/ui/Icon';
 import {
   checkServerUrl,
@@ -77,6 +78,15 @@ function Radio({
     </Pressable>
   );
 }
+
+/**
+ * Check-in sample weeks (K5): __DEV__ only, required lazily so a release bundle never contains
+ * the seed (its functions also refuse outside __DEV__).
+ */
+const DevSeedRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/checkin/DevSeedRows') as typeof import('@/features/checkin/DevSeedRows')).DevSeedRows
+  : null;
 
 export function DeveloperScreen() {
   const { t } = useTheme();
@@ -302,6 +312,20 @@ export function DeveloperScreen() {
           </Text>
         </View>
       </View>
+
+      {DevSeedRows ? (
+        <Section title="Check-in">
+          <DevSeedRows />
+        </Section>
+      ) : null}
+
+      {__DEV__ ? (
+        <Section title="Gym">
+          <View style={{ padding: 12 }}>
+            <DevRestTester />
+          </View>
+        </Section>
+      ) : null}
 
       <Section>
         <Row

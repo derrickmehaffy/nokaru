@@ -12,7 +12,11 @@ import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
+import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
+import { gymsCopy } from '@/features/gyms/copy';
 import { targetSummary } from './appInfo';
+import { RestAlertsRow } from './RestAlertsRow';
 import { outboxCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
@@ -149,6 +153,16 @@ export function SettingsHome() {
 
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" last />
+      </Section>
+
+      <Section title="Gym">
+        <Row
+          icon="fitness_center"
+          title={gymsCopy['gyms.title']}
+          onPress={() => router.push('/settings/gyms')}
+        />
+        {exactAlarmSupported() ? <RestAlertsRow /> : null}
+        <CheckInReminderRow />
       </Section>
 
       <View style={{ gap: 8 }}>

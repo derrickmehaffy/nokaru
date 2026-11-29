@@ -1,0 +1,950 @@
+/**
+ * K5: the weekly check-in sheet (spec §8.5, §10; CheckInSheet-cover / -inner; copy-deck-checkin).
+ * Dates are device-local (this suite runs under UTC, Pacific/Auckland and America/New_York), so
+ * every clock below is a local wall time built with the local Date constructor.
+ *
+ * The fictional sample user (constraints.md): male basis, start 100 kg, goal 82 kg, 1,830 kcal,
+ * TDEE 2,325, 145 g protein (protein day 120 g). Started Monday 2026-11-02, so Monday 2026-11-30
+ * is day 29: the week-4 check-in, reviewing Nov 23–29, with the rate over days 8–28.
+ */
+import { Stack } from 'expo-router';
+import { StyleSheet } from 'react-native';
+import { render } from '@testing-library/react-native';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
+import { eq } from 'drizzle-orm';
+
+import CheckInRoute from '@/app/checkin';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
+import { resetSyncRuntime } from '@/data/sync';
+import { checkinCopy } from '@/features/checkin/copy';
+import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
+import * as inputsModule from '@/features/checkin/inputs';
+import { buildCheckInWeek, resetCheckInWeekCache } from '@/features/checkin/model';
+import { areaSuggestion } from '@/features/checkin/cards/IfThenCard';
+import { OfferCard } from '@/features/checkin/cards/OfferCard';
+import { StepsCard } from '@/features/checkin/cards/StepsCard';
+import { workoutSessions } from '@/features/gym/schema';
+import { TodayScreen } from '@/features/today/TodayScreen';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { setServerUrl } from '@/state/serverUrl';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+const mockFlags = { ui: true, med: false };
+jest.mock('@/features/checkin/flags', () => ({
+  get CHECKIN_UI_ENABLED() {
+    return mockFlags.ui;
+  },
+  get MEDICATION_MODE_ENABLED() {
+    return mockFlags.med;
+  },
+}));
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => 'test-token'),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
+
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+/** A local wall time on a `YYYY-MM-DD` date, in the process zone. */
+const local = (date: string, h = 12, m = 0) => {
+  const [y, mo, d] = date.split('-').map(Number);
+  return new Date(y, mo - 1, d, h, m).getTime();
+};
+
+const START = '2026-11-02';
+const day = (n: number, start = START) => dateOfTrackingDay(start, n);
+const MONDAY = '2026-11-30';
+
+const SAM: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-02T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: START,
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: 'America/Los_Angeles',
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+let clockMs: number;
+let seq = 0;
+const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
+const NOW_ISO = '2026-11-30T12:00:00.000Z';
+
+// ---------------------------------------------------------------------------
+// Local rows (inserted directly: synced rows, no outbox ops)
+
+function weigh(date: string, weightKg: number) {
+  db.insert(weightEntries)
+    .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg, source: 'manual' })
+    .run();
+}
+function meal(date: string, calories: number, proteinG = 100) {
+  db.insert(mealEntries)
+    .values({
+      clientId: uuid(),
+      updatedAt: NOW_ISO,
+      eatenAt: `${date}T12:00:00.000Z`,
+      localDate: date,
+      slot: 'lunch',
+      description: 'a sample meal',
+      calories,
+      proteinG,
+      source: 'manual',
+    })
+    .run();
+}
+function dayOff(date: string) {
+  db.insert(dayOffs).values({ clientId: uuid(), updatedAt: NOW_ISO, localDate: date }).run();
+}
+function session(date: string, strength: boolean, cardioMinutes: number) {
+  db.insert(workoutSessions)
+    .values({
+      clientId: uuid(),
+      updatedAt: NOW_ISO,
+      localDate: date,
+      startedAt: `${date}T17:00:00.000Z`,
+      endedAt: `${date}T18:00:00.000Z`,
+      sequenceNo: ++seq,
+      planWeek: 1,
+      sets: strength
+        ? [{ exerciseId: 'goblet-squat', swapId: null, setIndex: 0, warmup: false, weight: 40, unit: 'lb', reps: 10, done: true }]
+        : [],
+      cardio: cardioMinutes ? [{ kind: 'incline_walk', minutes: cardioMinutes, inclinePct: null, speed: null }] : [],
+    })
+    .run();
+}
+
+/**
+ * Weeks of data: a daily weigh-in losing `kgPerWeek` (from 100 kg on day 1) and `logged` days of
+ * meals at `kcal` a day, for tracking weeks 1…`weeks`.
+ */
+function seedWeeks(o: { kgPerWeek: number; weeks?: number; kcal?: number; logged?: number; weighInsPerWeek?: number; start?: string }) {
+  const weeks = o.weeks ?? 4;
+  const start = o.start ?? START;
+  for (let w = 1; w <= weeks; w++) {
+    for (let i = 0; i < 7; i++) {
+      const n = 7 * (w - 1) + 1 + i;
+      if (i < (o.weighInsPerWeek ?? 7)) weigh(day(n, start), Math.round((100 - (o.kgPerWeek * (n - 1)) / 7) * 1000) / 1000);
+      if (i < (o.logged ?? 6)) meal(day(n, start), o.kcal ?? 1800);
+    }
+  }
+}
+
+/** A past check-in row (synced: no op), as `check_ins` holds it. */
+function pastCheckIn(weekNo: number, fields: Record<string, unknown>, start = START) {
+  completeCheckIn(db, { weekOf: day(7 * weekNo + 1, start), weekNo, ...fields });
+  db.delete(outbox).run();
+}
+
+// ---------------------------------------------------------------------------
+// The fake server: GET /api/me (the fresh profile before a change) and PUT /api/me/profile
+
+type Handler = (body: unknown) => Response | Promise<Response>;
+let profileHandler: Handler | null;
+let meHandler: Handler | null;
+/** The server's copy of the profile; null: the same as the device's cached one. */
+let serverProfile: Profile | null;
+const calls: { method: string; path: string; body: unknown }[] = [];
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const saved = (body: unknown): Response => {
+  const data = (body as { data: Profile }).data;
+  serverProfile = { ...data, documentId: 'prof1', updatedAt: '2026-11-30T12:00:00.000Z', favoriteRecipes: data.favoriteRecipes ?? [] };
+  return json(200, serverProfile);
+};
+const me = (): Response =>
+  json(200, {
+    user: { documentId: 'user1', name: 'Sam Example', email: 'sam@example.com' },
+    role: 'Member',
+    profile: serverProfile ?? useProfile.getState().profile,
+  });
+const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = new URL(typeof input === 'string' ? input : input.toString());
+  const method = (init.method ?? 'GET').toUpperCase();
+  const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : undefined;
+  calls.push({ method, path: url.pathname, body });
+  if (method === 'PUT' && url.pathname === '/api/me/profile' && profileHandler) return profileHandler(body);
+  if (method === 'GET' && url.pathname === '/api/me' && meHandler) return meHandler(body);
+  return new Promise<Response>(() => undefined); // anything else hangs: nothing may wait on it
+});
+const meGets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/me');
+const profilePuts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/api/me/profile');
+const realFetch = globalThis.fetch;
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = { _layout: Root, index: TodayScreen, checkin: CheckInRoute };
+
+async function openSheet() {
+  await renderRouter(routes, { initialUrl: '/checkin' });
+  return screen.findByTestId('checkin-sheet');
+}
+
+const treeText = () => JSON.stringify(screen.toJSON());
+/** Where each testID first appears in the rendered tree (−1: absent). */
+const at = (id: string) => treeText().indexOf(`"testID":"${id}"`);
+const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
+const thisWeek = () => findCheckIn(db, MONDAY);
+const weekOps = () =>
+  db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.entity, 'check_ins'))
+    .all();
+
+const isRed = (c: string) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c);
+  if (!m) return /red/i.test(c);
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16));
+  return r > 170 && g < 110 && b < 110;
+};
+function colours(node: unknown, out: string[] = []): string[] {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    node.forEach((n) => colours(n, out));
+    return out;
+  }
+  const n = node as { props?: { style?: unknown }; children?: unknown };
+  const style = StyleSheet.flatten(n.props?.style as never) as Record<string, unknown> | undefined;
+  for (const [k, v] of Object.entries(style ?? {})) if (/color/i.test(k) && typeof v === 'string') out.push(v);
+  colours(n.children, out);
+  return out;
+}
+
+/** The deck's "Words to avoid" (copy-deck-checkin.md). */
+const AVOID = [/great progress/i, /crushing it/i, /plateau/i, /stalled/i, /\bstuck\b/i, /failed to/i, /warning/i, /danger/i, /alarming/i, /cut calories/i, /broke your plan/i, /skinny jab/i, /cheating/i];
+
+beforeEach(() => {
+  mockFlags.ui = true;
+  mockFlags.med = false;
+  seq = 0;
+  clockMs = local(MONDAY);
+  setClock(() => clockMs);
+  resetSyncRuntime();
+  resetCheckInWeekCache();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: SAM });
+  useLogDraft.getState().reset();
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  setDims({ width: 360, fontScale: 1 });
+  setServerUrl('http://localhost:1337');
+  calls.length = 0;
+  profileHandler = saved;
+  meHandler = me;
+  serverProfile = null;
+  fetchMock.mockClear();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+  globalThis.fetch = realFetch;
+  jest.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+
+describe('the check-in sheet: order and safety', () => {
+  it('the order is safety, hero and stats, if-then, offer', async () => {
+    seedWeeks({ kgPerWeek: 1.2 }); // fast: a safety card
+    pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
+    await openSheet();
+    const order = ['card-safety-fast', 'card-hero', 'card-stats', 'card-ifthen'].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(screen.getByText('Week 4')).toBeOnTheScreen();
+  });
+
+  it('a slow week orders hero and stats, if-then, then the offer', async () => {
+    seedWeeks({ kgPerWeek: 0.1, kcal: 1800 });
+    await openSheet();
+    const order = ['card-hero', 'card-stats', 'card-ifthen', 'card-offer'].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(at('card-safety-fast')).toBe(-1);
+  });
+
+  it('fast loss shows safety.fast with Accept / Not now; Accept sets the target +200 and shows safety.fast.accepted with Undo', async () => {
+    seedWeeks({ kgPerWeek: 1.2 });
+    await openSheet();
+    const card = within(screen.getByTestId('card-safety-fast'));
+    expect(card.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    expect(card.getByRole('button', { name: 'Not now' })).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(0);
+    await fireEvent.press(card.getByRole('button', { name: 'Accept' }));
+    expect(await screen.findByText('Target is now 2,030 kcal.')).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(1);
+    const body = profilePuts()[0].body as { data: Record<string, unknown> };
+    expect(body.data.calorieTarget).toBe(2030);
+    // The whole profile goes back (the server's PUT nulls what's left out), the rest unchanged
+    expect(body.data).toMatchObject({ heightCm: 178, startDate: START, goalWeightKg: 82, units: 'imperial', formulaBasis: 'male' });
+    expect(body.data).not.toHaveProperty('medicationMode');
+    expect(useProfile.getState().profile?.calorieTarget).toBe(2030);
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'safety.fast', from: null, newTarget: 2030 } });
+
+    // Undo puts the target back (the computed one: null) and the answer back to null
+    await press('Undo');
+    await waitFor(() => expect(useProfile.getState().profile?.calorieTarget).toBeNull());
+    expect((profilePuts()[1].body as { data: Record<string, unknown> }).data.calorieTarget).toBeNull();
+    await waitFor(() => expect(thisWeek()?.adjustmentResponse).toBeNull());
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeOnTheScreen();
+  });
+
+  it('the fast +200 is capped at TDEE (2,325 → 2,330)', async () => {
+    useProfile.setState({ profile: { ...SAM, calorieTarget: 2200 } });
+    seedWeeks({ kgPerWeek: 1.2 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText('Target is now 2,330 kcal.')).toBeOnTheScreen();
+  });
+
+  it('Not now records nothing and closes the card', async () => {
+    seedWeeks({ kgPerWeek: 1.2 });
+    await openSheet();
+    await press('Not now');
+    expect(screen.queryByText(checkinCopy['safety.fast'])).toBeNull();
+    expect(thisWeek()).toBeUndefined();
+    expect(profilePuts()).toHaveLength(0);
+  });
+
+  it('the doctor line sits inside the fast card as a second paragraph', async () => {
+    seedWeeks({ kgPerWeek: 1.7 });
+    await openSheet();
+    const card = within(screen.getByTestId('card-safety-fast'));
+    expect(card.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    expect(card.getByText(checkinCopy['safety.doctor'])).toBeOnTheScreen();
+    expect(screen.getAllByText(checkinCopy['safety.doctor'])).toHaveLength(1);
+  });
+
+  it('medication mode shows safety.fast.med with OK and no offer', async () => {
+    mockFlags.med = true;
+    useProfile.setState({ profile: { ...SAM, medicationMode: true } });
+    seedWeeks({ kgPerWeek: 1.7 });
+    await openSheet();
+    const card = within(screen.getByTestId('card-safety-fast'));
+    expect(card.getByText(checkinCopy['safety.fast.med'])).toBeOnTheScreen();
+    expect(card.getByText(checkinCopy['safety.doctor.med'])).toBeOnTheScreen();
+    expect(card.getByRole('button', { name: 'OK' })).toBeOnTheScreen();
+    expect(card.queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    await press('OK');
+    expect(screen.queryByText(checkinCopy['safety.fast.med'])).toBeNull();
+    expect(profilePuts()).toHaveLength(0);
+  });
+
+  it('medication mode is unreachable in the app until its toggle ships', async () => {
+    useProfile.setState({ profile: { ...SAM, medicationMode: true } }); // flag off
+    seedWeeks({ kgPerWeek: 1.7 });
+    await openSheet();
+    expect(screen.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    expect(screen.queryByText(checkinCopy['safety.fast.med'])).toBeNull();
+  });
+
+  it('the low-intake card is its own card; two low weeks add safety.lowIntake.doctor', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 3 });
+    for (const n of [22, 23, 24, 25, 26, 27]) meal(day(n), 900);
+    await openSheet();
+    const low = within(screen.getByTestId('card-safety-low'));
+    expect(low.getByText(checkinCopy['safety.lowWeek'])).toBeOnTheScreen();
+    expect(low.queryByText(checkinCopy['safety.lowIntake.doctor'])).toBeNull();
+    expect(at('card-safety-fast')).toBe(-1);
+  });
+
+  it('two low weeks: the low-intake card adds safety.lowIntake.doctor', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 2 });
+    for (const n of [15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27]) meal(day(n), 900);
+    await openSheet();
+    const low = within(screen.getByTestId('card-safety-low'));
+    expect(low.getByText(checkinCopy['safety.lowWeek'])).toBeOnTheScreen();
+    expect(low.getByText(checkinCopy['safety.lowIntake.doctor'])).toBeOnTheScreen();
+    await fireEvent.press(low.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByTestId('card-safety-low')).toBeNull();
+  });
+
+  it('with fast loss and low intake, the low-intake card comes after the fast card', async () => {
+    seedWeeks({ kgPerWeek: 1.2, weeks: 3 });
+    for (const n of [22, 23, 24, 25, 26, 27]) {
+      meal(day(n), 900);
+      weigh(day(n), 96.2 - (n - 22) * 0.17);
+    }
+    await openSheet();
+    expect(at('card-safety-fast')).toBeGreaterThan(-1);
+    expect(at('card-safety-low')).toBeGreaterThan(at('card-safety-fast'));
+  });
+
+  it('no red and no warning icons in any card', async () => {
+    seedWeeks({ kgPerWeek: 1.7 });
+    pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
+    await openSheet();
+    expect(colours(screen.toJSON()).filter(isRed)).toEqual([]);
+    for (const icon of ['warning', 'error', 'report', 'dangerous', 'priority_high']) expect(screen.queryByText(icon)).toBeNull();
+  });
+});
+
+describe('hero and stats', () => {
+  it('before week 4 the rate line reads checkin.rate.tooEarly', async () => {
+    useProfile.setState({ profile: { ...SAM, startDate: '2026-11-16' } });
+    seedWeeks({ kgPerWeek: 0.5, weeks: 2, start: '2026-11-16' });
+    await openSheet();
+    expect(screen.getByText(checkinCopy['checkin.rate.tooEarly'])).toBeOnTheScreen();
+    expect(screen.getByText('Week 2')).toBeOnTheScreen();
+  });
+
+  it('with too few weigh-ins, checkin.rate.notEnough', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weighInsPerWeek: 2 });
+    await openSheet();
+    expect(screen.getByText(checkinCopy['checkin.rate.notEnough'])).toBeOnTheScreen();
+  });
+
+  it('with an ok rate, the rate line and the hero read the trend', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    expect(screen.getByText(/^About 0\.\d+% a week \(1\.\d lb a week\) over the last 3 weeks$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^Trend down \d\.\d lb this week$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^−\d\.\d lb since you started$/)).toBeOnTheScreen();
+    expect(screen.getByText(checkinCopy['offer.onTrack'])).toBeOnTheScreen();
+  });
+
+  it('stats show average kcal, "3 of 5 protein days", active minutes of 150, "Strength n of 3 · bonus b" and "n of 7 days logged"', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 3 });
+    // The week in review (days 22–28): 5 counted days, 3 of them protein days, a day off, an empty day
+    [130, 125, 121, 100, 90].forEach((p, i) => meal(day(22 + i), 1800, p));
+    dayOff(day(27));
+    session(day(23), true, 20);
+    session(day(25), false, 30);
+    await openSheet();
+    const stats = within(screen.getByTestId('card-stats'));
+    expect(stats.getByText('1,800 kcal a day on average')).toBeOnTheScreen();
+    expect(stats.getByText('3 of 5 protein days')).toBeOnTheScreen();
+    expect(stats.getByText('50 of 150 active minutes')).toBeOnTheScreen();
+    expect(stats.getByText('Strength 1 of 3 · bonus 1')).toBeOnTheScreen();
+    expect(stats.getByText('6 of 7 days logged')).toBeOnTheScreen();
+  });
+
+  it('a stat with no data reads "Nothing logged for this yet"', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 3 }); // nothing at all in the week in review
+    await openSheet();
+    const stats = within(screen.getByTestId('card-stats'));
+    // kcal, protein, active minutes, strength, days logged: no data
+    expect(stats.getAllByText(checkinCopy['checkin.stat.noData'])).toHaveLength(5);
+  });
+
+  it('with no step data there is no steps line, no steps card and no steps offer', async () => {
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.queryByText(/steps a day on average/)).toBeNull();
+    expect(screen.queryByTestId('card-steps')).toBeNull();
+    expect(screen.queryByText(/^Add .* steps a day/)).toBeNull();
+  });
+});
+
+describe('the adaptive offer', () => {
+  it('the slow offer shows "Eat 150 less a day (1,680 kcal)"; Accept changes the profile, never silently', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const card = within(screen.getByTestId('card-offer'));
+    expect(card.getByText(checkinCopy['offer.slow'])).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(0);
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+    await fireEvent.press(card.getByRole('button', { name: 'Accept' }));
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1680);
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'offer.slow', option: { kind: 'decreaseKcal', newTarget: 1680 } } });
+  });
+
+  it('the steps option reads "Add 3,000 steps a day (target …)" with its note', async () => {
+    // Steps need a steps source (PR 13): the card is rendered here from the offer itself
+    await render(
+      <ThemeProvider>
+        <OfferCard
+          offer={{ key: 'offer.slow', options: [{ kind: 'decreaseKcal', newTarget: 1680, delta: -150 }, { kind: 'increaseSteps', newStepsTarget: 9000, delta: 3000 }] }}
+          floor={1500}
+          medicationMode={false}
+          answered={null}
+          error={false}
+          busy={false}
+          onAccept={jest.fn()}
+          onDecline={jest.fn()}
+          onLater={jest.fn()}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(screen.getByText('Add 3,000 steps a day (target 9,000)')).toBeOnTheScreen();
+    expect(screen.getByText(checkinCopy['offer.slow.steps.note'])).toBeOnTheScreen();
+  });
+
+  it('an offer clamped to the floor reads offer.slow.kcal.floor', async () => {
+    useProfile.setState({ profile: { ...SAM, calorieTarget: 1600 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.getByText('Lower to 1,500 kcal, the lowest Nokaru sets')).toBeOnTheScreen();
+  });
+
+  it('No thanks records a decline, and the offer doesn\'t return for 14 days', async () => {
+    seedWeeks({ kgPerWeek: 0.1, weeks: 6 });
+    await openSheet();
+    await press('No thanks');
+    expect(await screen.findByText(checkinCopy['offer.declined'])).toBeOnTheScreen();
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'declined' });
+    expect(profilePuts()).toHaveLength(0);
+    await press('Done');
+    const next = (date: string) => buildCheckInWeek(db, { today: date, profile: SAM, timeZone: undefined });
+    expect(next('2026-12-07')?.decision.noOfferReason).toBe('declinedRecently');
+    expect(next('2026-12-14')?.decision.offer?.key).toBe('offer.slow');
+  });
+
+  it('Ask me next week records nothing and re-asks at the next check-in', async () => {
+    seedWeeks({ kgPerWeek: 0.1, weeks: 5 });
+    await openSheet();
+    await press('Ask me next week');
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(thisWeek()).toBeUndefined();
+    await press('Done');
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: null, adjustmentOffered: null });
+    expect(buildCheckInWeek(db, { today: '2026-12-07', profile: SAM })?.decision.offer?.key).toBe('offer.slow');
+  });
+
+  it.each([
+    ['notEnoughLogging', () => seedWeeks({ kgPerWeek: 0.1, logged: 4 })],
+    [
+      'changeTooRecent',
+      () => {
+        seedWeeks({ kgPerWeek: 0.1 });
+        pastCheckIn(3, { adjustmentOffered: { key: 'offer.slow' }, adjustmentResponse: 'accepted' });
+      },
+    ],
+    [
+      'declinedRecently',
+      () => {
+        seedWeeks({ kgPerWeek: 0.1 });
+        pastCheckIn(3, { adjustmentOffered: { key: 'offer.slow' }, adjustmentResponse: 'declined' });
+      },
+    ],
+    [
+      'noOptionLeft',
+      () => {
+        useProfile.setState({ profile: { ...SAM, calorieTarget: 1500 } });
+        seedWeeks({ kgPerWeek: 0.1 });
+      },
+    ],
+  ])('no offer card for %s', async (reason, seed) => {
+    seed();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.noOfferReason).toBe(reason);
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.queryByText(checkinCopy['offer.slow'])).toBeNull();
+  });
+
+  it('a failed save (offline) keeps the offer open, records no answer and no op; a later success records it', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    useNetwork.setState({ online: false });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(screen.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+    expect(profilePuts()).toHaveLength(0);
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+
+    // The server refuses (500): still nothing recorded
+    useNetwork.setState({ online: true });
+    profileHandler = () => json(500, { error: { status: 500 } });
+    await press('Accept');
+    await waitFor(() => expect(profilePuts()).toHaveLength(1));
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+
+    // Back online and the server answers: recorded
+    profileHandler = saved;
+    await press('Accept');
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(screen.queryByText(checkinCopy['checkin.saveFailed'])).toBeNull();
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted' });
+    expect(weekOps()).toHaveLength(1);
+  });
+
+  it('a failed fast +200 save records nothing either', async () => {
+    seedWeeks({ kgPerWeek: 1.2 });
+    useNetwork.setState({ online: false });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(screen.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+  });
+
+  it('no target changes without Accept, except the steps raise, which shows Keep {old}', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Done');
+    expect(profilePuts()).toHaveLength(0);
+    expect(useProfile.getState().profile).toBe(SAM);
+
+    // The raise (with step data, PR 13 / K6): told, with a one-tap Keep {old}
+    const onKeep = jest.fn();
+    await render(
+      <ThemeProvider>
+        <StepsCard ramp={{ action: 'raise', stepsTarget: 5600, twoWeekAvg: 4750, undo: { copyKey: 'steps.raise.undo', stepsTarget: 4600 } }} onKeep={onKeep} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("You've been meeting 4,600 steps, so your target is now 5,600.")).toBeOnTheScreen();
+    await press('Keep 4,600');
+    expect(onKeep).toHaveBeenCalledWith(4600);
+  });
+});
+
+describe('if-then plans', () => {
+  const plannedAtWeek3 = () =>
+    pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
+
+  it('if-then: Try it / Another / Skip; the cue is editable; Try it adds a pending plan and shows ifthen.added', async () => {
+    seedWeeks({ kgPerWeek: 0.5 }); // protein days 0 of 6: the protein gap
+    await openSheet();
+    const card = within(screen.getByTestId('card-ifthen'));
+    expect(card.getByText(checkinCopy['ifthen.title'])).toBeOnTheScreen();
+    expect(card.getByText("After my gym session, I'll have a shake.")).toBeOnTheScreen();
+    for (const b of ['Try it', 'Another', 'Skip']) expect(card.getByRole('button', { name: b })).toBeOnTheScreen();
+
+    await fireEvent.press(card.getByRole('button', { name: 'Change "my gym session"' }));
+    await fireEvent.changeText(screen.getByTestId('ifthen-cue-input'), 'my evening walk');
+    expect(screen.getByText("After my evening walk, I'll have a shake.")).toBeOnTheScreen();
+    await press('Try it');
+    expect(await screen.findByText(checkinCopy['ifthen.added'])).toBeOnTheScreen();
+    expect(thisWeek()?.ifThenEvents).toEqual([
+      { week: 4, type: 'checkIn' },
+      { week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my evening walk', action: 'have a shake' },
+    ]);
+    expect(thisWeek()).toMatchObject({ suggestionResponse: 'tried', suggestion: { area: 'protein' } });
+    // Next week it is asked about
+    await press('Done');
+    expect(buildCheckInWeek(db, { today: '2026-12-07', profile: SAM })?.ifThen.askDidItStick).toEqual([1]);
+  });
+
+  it('Another shows a different area; Skip records the skip and hides it', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    await press('Another');
+    expect(screen.queryByText("After my gym session, I'll have a shake.")).toBeNull();
+    expect(screen.getByText(/^After .*, I'll .*\.$/)).toBeOnTheScreen();
+    await press('Skip');
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(thisWeek()).toMatchObject({ suggestionResponse: 'skipped' });
+  });
+
+  it('each area example reads the deck example exactly', () => {
+    for (const area of ['logging', 'protein', 'steps', 'workouts'] as const) {
+      const s = areaSuggestion(area);
+      expect(`After ${s.cue}, I'll ${s.action}.`).toBe(checkinCopy[`ifthen.example.${area}`]);
+    }
+  });
+
+  it('"Did it stick?" Yes keeps it', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    expect(screen.getByText('Did "After my gym session, I\'ll have a shake" stick?')).toBeOnTheScreen();
+    await press('Yes');
+    expect(await screen.findByText(checkinCopy['ifthen.stick.yes.done'])).toBeOnTheScreen();
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'stuckYes', id: 1 }]);
+  });
+
+  it('Not really offers the barrier version or another plan', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    await press('Not really');
+    expect(await screen.findByText('Want a backup? "If a busy day gets in the way, I\'ll have a shake."')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: checkinCopy['ifthen.barrier.another'] })).toBeOnTheScreen();
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'stuckNo', id: 1 }]);
+    await press('Try it');
+    expect(await screen.findByText(checkinCopy['ifthen.added'])).toBeOnTheScreen();
+    expect(thisWeek()?.ifThenEvents?.[2]).toEqual({ week: 4, type: 'tryIt', area: 'protein', kind: 'barrier', cue: 'a busy day', action: 'have a shake' });
+  });
+
+  it('Not really, then "Or try a different plan" shows a new suggestion', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    await press('Not really');
+    await press(checkinCopy['ifthen.barrier.another']);
+    expect(screen.getByRole('button', { name: 'Try it' })).toBeOnTheScreen();
+    expect(screen.getByText(checkinCopy['ifthen.title'])).toBeOnTheScreen();
+  });
+
+  it('a safety week has no if-then suggestion but still asks stick questions', async () => {
+    seedWeeks({ kgPerWeek: 1.2 });
+    plannedAtWeek3();
+    await openSheet();
+    expect(screen.getByText('Did "After my gym session, I\'ll have a shake" stick?')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(screen.queryByText(checkinCopy['ifthen.title'])).toBeNull();
+  });
+
+  it('at 3 counted plans the card shows ifthen.full', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    pastCheckIn(3, {
+      ifThenEvents: [
+        { week: 3, type: 'checkIn' },
+        { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' },
+        { week: 3, type: 'tryIt', area: 'logging', cue: 'I sit down to eat', action: "type what's on the plate" },
+        { week: 3, type: 'tryIt', area: 'steps', cue: 'lunch', action: 'walk for 10 minutes' },
+      ],
+    });
+    await openSheet();
+    expect(screen.getByText(checkinCopy['ifthen.full'])).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+  });
+
+  it('a plan 8 weeks after Yes shows ifthen.habit once', async () => {
+    const start = '2026-09-21'; // Monday Nov 30 is day 71: week 10
+    useProfile.setState({ profile: { ...SAM, startDate: start } });
+    pastCheckIn(1, { ifThenEvents: [{ week: 1, type: 'checkIn' }, { week: 1, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] }, start);
+    pastCheckIn(2, { ifThenEvents: [{ week: 2, type: 'checkIn' }, { week: 2, type: 'stuckYes', id: 1 }] }, start);
+    await openSheet();
+    expect(screen.getByText('"After my gym session, I\'ll have a shake" has been part of your week for 8 weeks. It\'s yours now.')).toBeOnTheScreen();
+    await press('Done');
+    expect(buildCheckInWeek(db, { today: '2026-12-07', profile: { ...SAM, startDate: start } })?.ifThen.graduated).toEqual([]);
+  });
+});
+
+describe('completing, layout and copy', () => {
+  it('completing works offline: the check-in row is queued and the banner goes', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    useNetwork.setState({ online: false });
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByTestId('checkin-banner'));
+    await screen.findByTestId('checkin-sheet');
+    await press('Done');
+    expect(await screen.findByTestId('today')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.queryByTestId('checkin-banner')).toBeNull());
+    expect(thisWeek()?.completedAt).toBe(new Date(clockMs).toISOString());
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }]);
+    const ops = weekOps();
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ op: 'create' });
+    expect(calls.filter((c) => /check-ins/.test(c.path))).toEqual([]);
+  });
+
+  it('Later closes the sheet and records nothing', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    await press('Later');
+    expect(await screen.findByTestId('today')).toBeOnTheScreen();
+    expect(thisWeek()).toBeUndefined();
+  });
+
+  it('the banner and the sheet share one computation per data change', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    const spy = jest.spyOn(inputsModule, 'assembleInputs');
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByTestId('checkin-banner'));
+    await screen.findByTestId('checkin-sheet');
+    expect(spy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      meal(day(26), 400);
+    });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    // Settled: nothing else recomputes it
+    for (let i = 0; i < 5; i++) await act(async () => Promise.resolve());
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('cover: a full-height sheet at 360 dp; fontScale 2 without clipping', async () => {
+    seedWeeks({ kgPerWeek: 1.7 });
+    setDims({ width: 360, fontScale: 2 });
+    const sheet = await openSheet();
+    const style = StyleSheet.flatten(sheet.props.style);
+    expect(style.flex).toBe(1);
+    expect(style.borderTopLeftRadius).toBe(24);
+    expect(screen.getByTestId('checkin-scroll').type).toBe('RCTScrollView');
+    expect(screen.queryByTestId('checkin-pane')).toBeNull();
+    for (const t of within(sheet).getAllByText(/./)) {
+      expect(t.props.numberOfLines).toBeUndefined();
+      expect(StyleSheet.flatten(t.props.style)?.height).toBeUndefined();
+    }
+    for (const b of within(sheet).getAllByRole('button')) {
+      expect(StyleSheet.flatten(b.props.style)?.minHeight ?? 0).toBeGreaterThanOrEqual(48);
+    }
+  });
+
+  it('752: the right pane per CheckInSheet-inner, two columns', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    setDims({ width: 752, fontScale: 1 });
+    await openSheet();
+    expect(screen.getByTestId('checkin-pane')).toBeOnTheScreen();
+    const left = within(screen.getByTestId('checkin-col-left'));
+    const right = within(screen.getByTestId('checkin-col-right'));
+    expect(left.getByTestId('card-hero')).toBeOnTheScreen();
+    expect(left.getByTestId('card-ifthen')).toBeOnTheScreen();
+    expect(right.getByTestId('card-stats')).toBeOnTheScreen();
+    expect(right.getByTestId('card-offer')).toBeOnTheScreen();
+    setDims({ width: 752, fontScale: 2 });
+    for (const t of screen.getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+  });
+
+  it('copy avoids the deck\'s "avoid" words', async () => {
+    for (const text of Object.values(checkinCopy)) for (const w of AVOID) expect(text).not.toMatch(w);
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const all = screen.getAllByText(/./).map((t) => String(t.props.children));
+    for (const text of all) for (const w of AVOID) expect(text).not.toMatch(w);
+  });
+
+  it('with the flag off /checkin goes back to Today', async () => {
+    mockFlags.ui = false;
+    await renderRouter(routes, { initialUrl: '/checkin' });
+    expect(await screen.findByTestId('today')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checkin-sheet')).toBeNull();
+  });
+});
+
+describe('review fixes', () => {
+  it('a floor-clamped Accept still shows offer.accepted.kcal when the new target leaves no option', async () => {
+    useProfile.setState({ profile: { ...SAM, calorieTarget: 1600 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText('Target is now 1,500 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    // At the floor the live decision has no option left: the answer still shows, from the row
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.noOfferReason).toBe('noOptionLeft');
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+  });
+
+  it('the change goes onto a fresh profile: a newer server value survives the Accept PUT', async () => {
+    serverProfile = { ...SAM, goalWeightKg: 80, updatedAt: '2026-11-29T09:00:00.000Z' };
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(meGets()).toHaveLength(1);
+    const data = (profilePuts()[0].body as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ goalWeightKg: 80, calorieTarget: 1680 });
+    expect(useProfile.getState().profile?.goalWeightKg).toBe(80);
+  });
+
+  it('a non-empty favoriteRecipes round-trips through the PUT', async () => {
+    serverProfile = { ...SAM, favoriteRecipes: ['rec1', 'rec2'] };
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.');
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.favoriteRecipes).toEqual(['rec1', 'rec2']);
+    expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['rec1', 'rec2']);
+  });
+
+  it('a failed GET /api/me is a failed save: no PUT, the offer stays, nothing recorded', async () => {
+    meHandler = () => json(500, { error: { status: 500 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(0);
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+  });
+
+  it('a double tap saves once, and Done and Later wait while the save is in flight', async () => {
+    let release: (r: Response) => void = () => undefined;
+    meHandler = () => new Promise<Response>((r) => (release = r));
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const accept = screen.getByRole('button', { name: 'Accept' });
+    await fireEvent.press(accept);
+    await fireEvent.press(accept);
+    expect(meGets()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
+    await act(async () => release(me()));
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+  });
+
+  it('an answered but never completed week has its checkIn event in the history', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('No thanks');
+    await screen.findByText(checkinCopy['offer.declined']);
+    expect(thisWeek()?.completedAt).toBeNull();
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }]);
+  });
+
+  it('Another never offers steps without a steps source, nor workouts without a plan', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      seen.add(String(screen.getByText(/^After .*, I'll .*\.$/).props.children));
+      await press('Another');
+    }
+    expect([...seen].sort()).toEqual([checkinCopy['ifthen.example.logging'], checkinCopy['ifthen.example.protein']].sort());
+  });
+});

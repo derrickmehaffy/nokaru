@@ -5,6 +5,9 @@ import { createDb } from '../db';
 import { mealsForDay } from '../queries';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../schema';
 import { workoutSessions } from '@/features/gym/schema';
+import { gyms } from '@/features/gyms/schema';
+import { inclineFeedback } from '@/features/gym/inclineSchema';
+import { checkIns } from '@/features/checkin/schema';
 
 const NOW = '2026-11-28T12:00:00.000Z';
 
@@ -29,7 +32,19 @@ describe('local database', () => {
     );
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
-      ['day_offs', 'meal_entries', 'outbox', 'saved_meals', 'sync_state', 'weight_entries', 'workout_sessions'].sort(),
+      [
+        'check_ins',
+        'day_offs',
+        'gyms',
+        'incline_feedback',
+        'meal_entries',
+        'outbox',
+        'rekey_map',
+        'saved_meals',
+        'sync_state',
+        'weight_entries',
+        'workout_sessions',
+      ].sort(),
     );
   });
 
@@ -72,9 +87,17 @@ describe('local database', () => {
     expect(() => db.insert(dayOffs).values(row('b0000000-0000-4000-8000-000000000002')).run()).toThrow();
   });
 
+  it('two live check-ins for the same weekOf are rejected; a tombstone may share it', () => {
+    const db = createDb('memory');
+    const row = (clientId: string, deletedAt: string | null = null) => ({ clientId, weekOf: '2027-01-04', weekNo: 4, updatedAt: NOW, deletedAt });
+    db.insert(checkIns).values(row('c1000000-0000-4000-8000-000000000001', NOW)).run();
+    db.insert(checkIns).values(row('c1000000-0000-4000-8000-000000000002')).run();
+    expect(() => db.insert(checkIns).values(row('c1000000-0000-4000-8000-000000000003')).run()).toThrow();
+  });
+
   it('migrated tables match schema.ts (drift guard)', () => {
     const db = createDb('memory');
-    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, workoutSessions]) {
+    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, workoutSessions, gyms, inclineFeedback, checkIns]) {
       const cfg = getTableConfig(table);
       const actual = db
         .all<{ name: string }>(sql.raw(`pragma table_info('${cfg.name}')`))

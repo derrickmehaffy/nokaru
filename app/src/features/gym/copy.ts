@@ -43,20 +43,31 @@ export const copy = {
 
   // Gym day header
   'gym.header': 'Session {n} · Week {w}',
-  'gym.header.sub': 'Full body · ~{min} min · 6 machines',
+  // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
+  'gym.header.sub': 'Full body · ~{min} min · {n} {liftWord}',
   'gym.header.week1': 'Session {n} · Week 1 · Easy start',
 
   // Warm-up
   'warmup.title': 'Warm-up',
-  'warmup.body': '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
+  // Phase 2 brief §3.5: {machine} is the session's cardio machine (cardio.machine.*, see cardio.ts).
+  'warmup.body': '5 min easy {machine}. Easy means you could chat in full sentences, or breathe comfortably.',
+  // added (I1): the same line at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
+  'warmup.body.move': '5 min {move}. Easy means you could chat in full sentences, or breathe comfortably.',
   'warmup.start': 'Start 5:00',
-  'warmup.sets': 'Then one light set (about half weight) before leg press and seated row.',
+  // I1: {lifts} names this session's picks that have a warm-up set (joined with warmup.sets.and).
+  'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
+  // added (I1)
+  'warmup.sets.and': '{a} and {b}',
+  // Bodyweight, band and assisted picks: no "half weight" (copy deck, PM 2026-11-29).
+  'warmup.sets.easy': 'Then one easy practice set before {lifts}.',
 
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
+  // A bodyweight, band or assisted pick: "half weight" doesn't apply (shared load).
+  'lift.warmup.easy': 'One easy practice set first',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
   'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
@@ -72,12 +83,31 @@ export const copy = {
   'lift.finish.yes': 'Finish',
   'lift.finish.no': 'Keep going',
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
-  'lift.swap': 'Machine busy? Swap',
-  'lift.swap.list': 'Same muscles, different equipment',
+  // Phase 2 brief §4.4 (D11): the text changed from "Machine busy? Swap".
+  'lift.swap': 'Busy or not here? Swap',
   // added
   'lift.swap.instead': 'Instead of {machine}',
-  'lift.swap.machine': '{machine} (the machine)',
   'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
+  // Phase 2 brief §4.4: the swap sheet's reasons and the skipped row.
+  'lift.swap.reason.busy': 'Busy right now',
+  'lift.swap.reason.missing': 'Not at this gym',
+  'lift.swap.needs': 'Needs: {equipment}',
+  'lift.swap.later': 'Do later',
+  'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
+  'lift.swap.skip': 'Skip',
+  'lift.swap.wait': 'Wait',
+  // added (H1): Not at this gym, when the exercise needs two families (a dumbbell and a bench).
+  'lift.swap.notHere.which': "Which one isn't here?",
+  // added (PM ruling on the H review, option b): the swap sheet once the slot has a done set.
+  'lift.swap.logged': "You've logged sets here. Finish this one, or do it later.",
+  'lift.skip.row': '{machine} · not possible here',
+  'lift.skip.change': 'Change equipment',
+  'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
+  // By load: bodyweight and band show reps only; assisted shows help, not weight.
+  'lift.last.reps': 'Last time: {reps} reps',
+  'lift.last.reps.otherGym': 'Last time: {reps} reps at {gym}',
+  'lift.help': '{weight} of help',
+  'lift.help.none': 'no help',
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
@@ -88,6 +118,31 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
+  // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
+  'hint.reduceAssist': 'Next time: {nextWeight} of help',
+  'hint.unassisted': 'Next time: try it with no help',
+  'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
+  'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
+  'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // Bodyweight and band: no weight is ever suggested.
+  'hint.repsTo12': 'Next time: aim for 12 on every set',
+  'hint.harder': 'Next time: make it a little harder',
+  'harder.box-squat-bw': 'Next time: a lower seat, or pause at the bottom',
+  'harder.incline-pushup': 'Next time: hands on a lower surface',
+  'harder.glute-bridge': 'Next time: hold 3 seconds at the top',
+  'harder.band-row': 'Next time: a stronger band, or sit further back',
+  'harder.band-pulldown': 'Next time: a stronger band, or kneel further back',
+  'harder.band-overhead-press': 'Next time: a stronger band, or feet wider on it',
+
+  // Phase 2 brief §4.4: which gym today
+  'session.gym.chip': 'At {gym}',
+  'session.gym.none': 'Add your gym',
+  'session.gym.pick': 'Where are you training today?',
+  'session.gym.useFor': 'Use {gym} for:',
+  'session.gym.thisSession': 'This session',
+  'session.gym.until': 'Until {date}',
+  'session.gym.trip': 'Using {gym} until {date} · End trip',
+  'session.gym.locked': "The gym is set once you've logged a set.",
 
   // Rest timer
   'rest.title': 'Rest',
@@ -98,9 +153,26 @@ export const copy = {
   // added
   'rest.notif.title': 'Rest done',
   'rest.notif.next': 'Next: {exercise}',
+  // added (PM wording): the one-time ask for on-time rest alerts, and its Settings row
+  'rest.exact.ask': 'For on-time rest alerts, allow Alarms & reminders.',
+  'rest.exact.allow': 'Allow',
+  'rest.exact.notNow': 'Not now',
+  'rest.exact.row': 'Rest alerts on time',
+  'rest.exact.row.sub': 'Uses Alarms & reminders',
+  'rest.exact.on': 'On',
+  'rest.exact.off': 'Off',
+  // added: dev-only tester (Developer options, __DEV__ builds only)
+  'rest.dev.test': 'Test rest timer (90 s)',
 
   // Cardio
-  'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',
+  // Phase 2 brief §3.5 / plan I1: {machine} is cardio.machine.*.
+  'cardio.finisher': 'Finisher · easy {machine} · 10:00',
+  // added (I1; shortened by PM decision for PR 10): the finisher at a gym with no cardio
+  // machine. The card's first line is then cardio.fallback, word for word (cardio.ts).
+  'cardio.finisher.move': 'Finisher · 10:00',
+  'cardio.machine.bike': 'bike',
+  'cardio.machine.elliptical': 'elliptical',
+  'cardio.machine.treadmill': 'treadmill',
   'cardio.talk.easy': 'Easy: you could chat in full sentences, or breathe comfortably',
   'cardio.fallback': 'Brisk walk, marching or seated marching',
   'cardio.talk.moderate': 'Moderate: you can talk, but not sing',
@@ -110,6 +182,47 @@ export const copy = {
   'cardio.markDone': 'Mark done',
   'finisher.short': 'Finisher',
   'cardio.doneLabel': 'Done · {min} min',
+  // Phase 2 brief §4.4: the bonus incline walk
+  'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
+  'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
+  // added (I2 review): the capped line when the time changed this walk (no "Same time").
+  'cardio.incline.cappedOnly': '{n} % today, the most this treadmill goes',
+  // Copy deck, "Cardio timer": the walk timer (spec §9.2)
+  'cardio.block': '{incline}% · {speed} mph',
+  'cardio.rail': 'A light hand for balance is fine. If you have to grip to keep up, ease off.',
+  'cardio.pause': 'Pause',
+  'cardio.skip': 'Skip block (long-press)',
+  'cardio.end': 'End early and save',
+  'cardio.rate.ask': 'How did that feel?',
+  'cardio.rate.options': 'Easy · Moderate · Hard · Very hard',
+  'cardio.cap': "You're at 45 minutes. From here, only the incline goes up.",
+  // Copy deck (PM ruling, PR 10): after the rating; incline.ts nextTimeLine picks the half of {…}.
+  'cardio.rate.next.up': 'Next time: {+5 min / +1% on the steepest part}',
+  'cardio.rate.next.hold': 'Next time: same as today',
+  'cardio.rate.next.back': "Next time: back to last week's version",
+  // Copy deck: the heads-up in the last 10 s of a block.
+  'cardio.next': 'Next: {incline}% at {speed} mph in {s} s',
+  // Plan I2, open question 11: asked at the next walk, about the last one.
+  'cardio.pain.ask': 'Did anything hurt for more than a day after your last walk?',
+  'cardio.pain.yes': 'Yes',
+  'cardio.pain.no': 'No',
+  // added (I2): the walk screen, from the Cardio mockups
+  'cardio.walk.title': 'Rolling incline walk',
+  'cardio.walk.sub': 'Week {w} · bonus',
+  'cardio.walk.plan': '{min} min · up to {pct} %',
+  'cardio.block.warm': 'Warm-up',
+  'cardio.block.climb': 'Climb {n}',
+  'cardio.block.cool': 'Cool-down',
+  'cardio.now': 'Now · {block}',
+  'cardio.progress': '{elapsed} / {total}',
+  'cardio.unit.incline': 'incline',
+  'cardio.unit.speed': 'mph',
+  'cardio.left': 'left in this block',
+  'cardio.next.block': 'Next · {block} · {min} min',
+  'cardio.next.last': 'Last block',
+  'cardio.resume': 'Resume',
+  'cardio.paused': 'Paused',
+  'cardio.saved': 'Walk saved',
 
   // Stop signs
   'stop.title': 'Stop signs',
@@ -135,6 +248,8 @@ export const copy = {
   'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
   // added
   'summary.done': 'Done',
+  // Phase 2 brief §4.4; {liftWord} from liftWord()
+  'summary.skipped': '{n} {liftWord} not possible here',
 
   // Move tab
   'move.empty.noPlan':
@@ -150,6 +265,15 @@ export const copy = {
   'move.resume': 'Resume session {n}',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
+  // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
+  'gym.today.bonus': 'Optional: incline walk · ~{min} min',
+  // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.
+  'gym.today.bonus.finisher': 'Optional: easy finisher · 10 min',
+  'cardio.tooShort': 'Under 5 minutes, so it wasn\'t saved.',
+  // added (I2): a bonus walk or finisher in Recent sessions (it has no sets).
+  'move.recent.walk': 'Bonus walk · {date} · {min} min',
+  // added (I2 review): the no-treadmill fallback in Recent sessions.
+  'move.recent.finisher': 'Bonus finisher · {date} · {min} min',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
@@ -162,6 +286,11 @@ export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
+/** `{liftWord}` for summary.skipped: "1 lift" / "2 lifts" (brief §4.4, same helper as `{setsWord}`). */
+export function liftWord(n: number): string {
+  return plural(n, 'lift', 'lifts');
+}
+
 /** Fill `{name}` placeholders. */
 export function fmt(key: CopyKey, vars: Record<string, string | number> = {}): string {
   return copy[key].replace(/\{([^}]+)\}/g, (whole, name: string) =>
@@ -169,7 +298,7 @@ export function fmt(key: CopyKey, vars: Record<string, string | number> = {}): s
   );
 }
 
-/** Library stopSigns ids → copy deck keys, in display order. */
+/** The library's stop-sign ids (STOP_SIGN_IDS in library.ts) → copy deck keys, in display order. */
 export const stopSignKeys: Record<string, CopyKey[]> = {
   'stop.cardiac': ['stop.cardiac', 'stop.emergency'],
   'care.rhabdo': ['stop.rhabdo'],

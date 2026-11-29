@@ -14,23 +14,23 @@ const updated = '2026-11-29';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>29 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* PM: this policy describes what is on main as of 2026-11-29. Health Connect, the Claude connector (MCP), two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
+    {/* PM: this policy describes what is on main as of 2026-11-29. Photo logging, Health Connect, the Claude connector (MCP), two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
       <ul>
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
-        <li>To estimate a meal, the server sends the meal's text or photo to Anthropic (Claude). Photo metadata is removed first, and only a small thumbnail of a meal photo is kept.</li>
+        <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
         <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
-        <li>You can delete entries in the app, and delete your whole account and everything you logged at any time.</li>
+        <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
       </ul>
     </section>
 
     <h2 id="who">Who this covers</h2>
     <p>
       This policy covers the Nokaru Android app, this website (<code>nokaru.app</code>), and the
-      default Nokaru server at <code>api.nokaru.app</code>, which the author runs on Strapi Cloud.
+      default Nokaru server at <code>api.nokaru.app</code>, which the owner runs on Strapi Cloud.
       Nokaru is a personal, open-source project, not a company.
     </p>
     <p>
@@ -46,7 +46,7 @@ const updated = '2026-11-29';
       <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>IP address</strong> and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. A session is removed when you sign out of it.</li>
       <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. These counters are short-lived.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
-      <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites. For a meal photo, a 512 px thumbnail (see below).</li>
+      <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites.</li>
       <li><strong>Body and activity:</strong> weigh-ins, workouts and the sets you log, steps per day, other activity sessions, days off, and weekly check-ins.</li>
       <li><strong>Estimate usage:</strong> for each estimate, the date, the model used and the number of tokens and cost. This enforces the daily limit and the monthly budget. It holds no meal content.</li>
     </ul>
@@ -66,10 +66,8 @@ const updated = '2026-11-29';
     </p>
     <ul>
       <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
-      <li><strong>Photos</strong> (a plate, a nutrition label or a scale display): the server sends the image and any note you added. It does not send your name, email, profile or other entries.</li>
-      <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone also shrinks the photo before uploading it.</li>
-      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it, and it is never included in other answers. Label and scale photos keep no image at all.</li>
-      <li>Recipes, saved meals and label readings use exact numbers and need no estimate.</li>
+      <li>Recipes and saved meals use exact numbers and need no estimate.</li>
+      <li>Photo estimates are planned, not in the app yet: see <a href="#photos">Photo logging</a>.</li>
     </ul>
     <p>
       Anthropic processes these requests under its
@@ -82,7 +80,8 @@ const updated = '2026-11-29';
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts, location or other apps' data. The camera is used only when you take a photo to log.</li>
+      <li>No access to your contacts, location or other apps' data. The app doesn't use the camera yet (see <a href="#photos">Photo logging</a>).</li>
+      <li>No push notifications from a server. The only notification is the gym rest timer, scheduled on your phone, and only if you allow notifications.</li>
     </ul>
 
     <h2 id="services">Other services involved</h2>
@@ -101,7 +100,7 @@ const updated = '2026-11-29';
 
     <h2 id="deletion">Deleting your data</h2>
     <ul>
-      <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away, and a meal's photo thumbnail is removed. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
+      <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
       <li><strong>Sessions:</strong> signing out removes that session and its IP address and device type.</li>
       <li>
@@ -110,10 +109,10 @@ const updated = '2026-11-29';
         deletes, at once, your profile, your sign-in details and sessions, and everything you
         logged: meals and their photo thumbnails, weigh-ins, saved meals, days off and workouts,
         including entries you had already deleted. It can't be undone.
-        {/* PM: DELETE /api/me is on main (#40), but the app has no Delete account screen yet. Once it ships, say where it is (Settings › Delete account) and drop the email line below. */}
-        The <em>Delete account</em> button is coming to the app's Settings; until it arrives, email
+        {/* PM: the Delete account screen lands with app PR #51. When it merges, say where it is (Settings › Delete account) and drop the email route below. */}
+        A <em>Delete account</em> button in Settings is coming in the next app update. Until then, email
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
-        with, and the author runs the same deletion and confirms by email.
+        with, and the owner runs the same deletion and confirms by email.
       </li>
       <li><strong>Estimate usage records</strong> are kept after your account is deleted, for the monthly budget, but anonymised: they no longer say who made them, and never held meal content.</li>
       <li><strong>Backups:</strong> deleted data is not removed from the hosting provider's database backups at once. A copy can remain in a backup until that backup expires, under Strapi Cloud's own backup policy.</li>
@@ -127,14 +126,27 @@ const updated = '2026-11-29';
       the top changes.
     </p>
 
-    <h3 id="health-connect">Health Connect</h3>
+    <h3 id="photos">Photo logging</h3>
     <p>
-      Health Connect is Android's on-device health store. Nokaru will read from it only with
-      the permissions you grant, one data type at a time, and will work without it if you say no.
+      The server already handles photos, but the app can't take them yet. When it can, you will be
+      able to photograph a plate, a nutrition label or a scale display to log a meal.
     </p>
     <ul>
-      <li><strong>It will read:</strong> steps per day, exercise sessions, calories burned during those sessions (shown only, never used to change your targets), and weight.</li>
-      <li><strong>It will write</strong>, each with its own switch in Settings: your workouts as exercise sessions (on by default), and weight and meals (off by default). Nokaru never writes heart rate or calories burned.</li>
+      <li>The server will send the image, and any note you add, to Anthropic for the estimate. It will not send your name, email, profile or other entries.</li>
+      <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone will also shrink the photo before uploading it.</li>
+      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it. Label and scale photos keep no image at all.</li>
+      <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
+      <li>The camera will be used only when you take a photo to log.</li>
+    </ul>
+
+    <h3 id="health-connect">Health Connect</h3>
+    <p>
+      Health Connect is Android's on-device health store. Nokaru will ask for one permission,
+      reading your steps, and will work without it if you say no.
+    </p>
+    <ul>
+      <li><strong>It will read steps only</strong>, as a daily count. It will not write anything to Health Connect.</li>
+      <li>Other data, such as exercise sessions or weight, may be added later, with a new permission prompt. Nothing beyond steps is read unless you grant that new permission.</li>
       <li>What Nokaru reads will be stored on your phone and synced to your server, like any other entry. Nokaru will send none of it to Google, Samsung or anyone else, and will never use it for advertising.</li>
       <li>You can revoke any permission in Android's Health Connect settings at any time. Data already synced stays on your server until you delete it.</li>
     </ul>

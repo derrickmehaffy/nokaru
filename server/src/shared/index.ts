@@ -1,3 +1,4 @@
+export * from './checkin';
 export * from './dates';
 export * from './gym';
 export * from './label';

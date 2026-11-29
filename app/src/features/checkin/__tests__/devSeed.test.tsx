@@ -1,0 +1,177 @@
+/**
+ * K5 device step: Developer options › "Seed sample weeks" writes the vectors' fictional sample
+ * user on this device only (no outbox op, no request, the profile only in the local cache), and
+ * can't exist in a release build (__DEV__ false: no row, and the functions refuse).
+ */
+import { render, screen } from '@testing-library/react-native';
+import type { Profile } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
+
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { listOps } from '@/data/outbox';
+import { mealEntries, weightEntries } from '@/data/schema';
+import { finishCheckIn, recordOffer } from '@/features/checkin/complete';
+import { DevSeedRows } from '@/features/checkin/DevSeedRows';
+import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
+import { buildCheckInWeek } from '@/features/checkin/model';
+import { checkIns } from '@/features/checkin/schema';
+import { writeProfileChange } from '@/features/checkin/profileChange';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+const OWN: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-29T12:00:00.000Z',
+  heightCm: 170,
+  birthDate: '1985-06-01',
+  formulaBasis: 'female',
+  activityLevel: 'light',
+  startWeightKg: 80,
+  goalWeightKg: 70,
+  startDate: '2026-11-29',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'metric',
+  timezone: 'UTC',
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+const fetchMock = jest.fn(() => new Promise<Response>(() => undefined));
+const realFetch = globalThis.fetch;
+const dev = globalThis as unknown as { __DEV__: boolean };
+
+beforeEach(() => {
+  db = createMemoryDb();
+  Storage.removeItemSync(DEV_SAMPLE_KEY);
+  useProfile.setState({ profile: OWN });
+  useNetwork.setState({ online: true });
+  setClock(() => Date.parse('2026-11-30T12:00:00.000Z'));
+  fetchMock.mockClear();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+});
+afterEach(() => {
+  dev.__DEV__ = true;
+  setClock(null);
+  globalThis.fetch = realFetch;
+});
+
+describe('Seed sample weeks (dev builds)', () => {
+  it('writes four weeks locally with no op and no request: this Monday is a week-4 check-in with an offer', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    expect(hasSampleWeeks()).toBe(true);
+    expect(listOps(db)).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.select().from(weightEntries).all()).toHaveLength(28);
+    const p = useProfile.getState().profile!;
+    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'male', startWeightKg: 100, goalWeightKg: 82, heightCm: 178 });
+    // The owner's own settings stay
+    expect(p).toMatchObject({ units: 'metric', timezone: 'UTC', theme: 'dark' });
+
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile: p });
+    expect(week?.weekNo).toBe(4);
+    expect(week?.decision.offer?.key).toBe('offer.slow');
+    expect(week?.inputs.stats).toMatchObject({ proteinDays: { reached: 3, of: 5 }, strength: 1, bonus: 1, loggedDays: 6 });
+  });
+
+  it('while the sample is here the profile write refuses: the sample profile is never sent', async () => {
+    seedSampleWeeks(db, '2026-11-30');
+    await expect(writeProfileChange({ calorieTarget: 1680 })).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Remove sample weeks deletes exactly its rows and restores the profile', () => {
+    db.insert(mealEntries)
+      .values({
+        clientId: '00000000-0000-4000-8000-000000000001',
+        updatedAt: '2026-11-29T12:00:00.000Z',
+        eatenAt: '2026-11-29T12:00:00.000Z',
+        localDate: '2026-11-29',
+        slot: 'lunch',
+        description: 'my own meal',
+        calories: 500,
+        proteinG: 30,
+        source: 'manual',
+      })
+      .run();
+    seedSampleWeeks(db, '2026-11-30');
+    removeSampleWeeks(db);
+    expect(hasSampleWeeks()).toBe(false);
+    expect(db.select().from(weightEntries).all()).toHaveLength(0);
+    expect(db.select().from(mealEntries).all().map((m) => m.description)).toEqual(['my own meal']);
+    expect(useProfile.getState().profile).toEqual(OWN);
+  });
+
+  it('the row shows in a dev build', async () => {
+    await render(
+      <ThemeProvider>
+        <DbProvider db={db}>
+          <DevSeedRows />
+        </DbProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('Seed sample weeks')).toBeOnTheScreen();
+  });
+});
+
+describe('release builds (__DEV__ false)', () => {
+  it('the row is not rendered', async () => {
+    dev.__DEV__ = false;
+    await render(
+      <ThemeProvider>
+        <DbProvider db={db}>
+          <DevSeedRows />
+        </DbProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByText('Seed sample weeks')).toBeNull();
+  });
+
+  it('seeding and removing refuse and write nothing', () => {
+    dev.__DEV__ = false;
+    expect(() => seedSampleWeeks(db, '2026-11-30')).toThrow('development tool only');
+    expect(() => removeSampleWeeks(db)).toThrow('development tool only');
+    expect(db.select().from(weightEntries).all()).toHaveLength(0);
+    expect(useProfile.getState().profile).toEqual(OWN);
+    expect(Storage.getItemSync(DEV_SAMPLE_KEY)).toBeNull();
+  });
+
+  it('Developer options require the rows only under __DEV__', () => {
+    // A static import would put the seed in a release bundle: it must stay a guarded require
+    const src = jest.requireActual<typeof import('fs')>('fs').readFileSync(
+      require.resolve('@/features/settings/DeveloperScreen'),
+      'utf8',
+    );
+    expect(src).not.toMatch(/import [^;]*features\/checkin\/(DevSeedRows|devSeed)/);
+    expect(src).toMatch(/__DEV__\s*\?[\s\S]{0,120}require\('@\/features\/checkin\/DevSeedRows'\)/);
+  });
+});
+
+describe('check-in answers while the sample is here (review fix)', () => {
+  it('Done while seeded leaves no outbox op, and Remove leaves no check_ins row', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile: useProfile.getState().profile })!;
+    recordOffer(db, week, { key: 'offer.slow', option: week.decision.offer!.options[0], options: week.decision.offer!.options }, 'declined');
+    finishCheckIn(db, buildCheckInWeek(db, { today: '2026-11-30', profile: useProfile.getState().profile }) ?? week);
+    expect(db.select().from(checkIns).all()).toHaveLength(1);
+    expect(listOps(db)).toEqual([]);
+    removeSampleWeeks(db);
+    expect(db.select().from(checkIns).all()).toEqual([]);
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('without the sample, the same answers are queued as usual', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    const profile = useProfile.getState().profile;
+    Storage.removeItemSync(DEV_SAMPLE_KEY); // as if the rows were the user's own
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile })!;
+    finishCheckIn(db, week);
+    expect(listOps(db)).toHaveLength(1);
+  });
+});

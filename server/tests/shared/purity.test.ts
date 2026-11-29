@@ -18,7 +18,8 @@ describe('src/shared stays pure', () => {
   it.each(files)('%s imports only zod and ./', (file) => {
     const source = fs.readFileSync(path.join(SHARED, file), 'utf8');
     const specifiers = [...source.matchAll(/(?:from|import|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
-    for (const s of specifiers) expect(s === 'zod' || s.startsWith('./')).toBe(true);
+    // zod, and other shared files: ./x, or ../x from a sub-folder (never out of src/shared)
+    for (const s of specifiers) expect(s === 'zod' || s.startsWith('./') || (file.includes('/') && /^\.\.\/[a-z-]+$/.test(s))).toBe(true);
     expect(source).not.toMatch(/\b(process|Buffer|__dirname|require|strapi)\b/);
   });
 });

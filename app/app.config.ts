@@ -100,7 +100,17 @@ export const BLOCKED_PERMISSIONS = [
   'me.everything.badger.permission.BADGE_COUNT_WRITE',
   // FCM (merged by expo-notifications): the app only uses local notifications.
   'com.google.android.c2dm.permission.RECEIVE',
+  // On-time rest alerts use SCHEDULE_EXACT_ALARM (user-granted, ANDROID_PERMISSIONS below).
+  // Never USE_EXACT_ALARM: it is reserved for alarm-clock and calendar apps on Play.
+  'android.permission.USE_EXACT_ALARM',
 ] as const;
+
+/**
+ * Permissions the app adds on top of what Expo and its libraries declare. SCHEDULE_EXACT_ALARM:
+ * on-time rest alerts (setAlarmClock), granted by the user under "Alarms & reminders";
+ * without it the rest notification stays inexact.
+ */
+export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM'] as const;
 
 const config: ExpoConfig = {
   name: 'Nokaru',
@@ -120,6 +130,7 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     // Never back up the token, outbox or caches (also forced in the manifest by withNetworkSecurity).
     allowBackup: false,
+    permissions: [...ANDROID_PERMISSIONS],
     blockedPermissions: [...BLOCKED_PERMISSIONS],
     ...(intentFilters.length ? { intentFilters } : {}),
   },
@@ -127,6 +138,7 @@ const config: ExpoConfig = {
     'expo-router',
     ['expo-dev-client', { addGeneratedScheme: addDevClientScheme }],
     './plugins/withReleaseSigning',
+    './plugins/withReleaseGuard',
     './plugins/withNetworkSecurity',
     [
       'expo-splash-screen',

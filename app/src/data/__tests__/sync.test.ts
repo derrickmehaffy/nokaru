@@ -21,6 +21,8 @@ import {
   syncAll,
 } from '../sync';
 import { workoutSessions } from '../../features/gym/schema';
+import { gyms } from '../../features/gyms/schema';
+import { checkIns } from '../../features/checkin/schema';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -546,7 +548,9 @@ describe('pull', () => {
       weight_entries: weightEntries,
       saved_meals: savedMeals,
       day_offs: dayOffs,
+      gyms,
       workout_sessions: workoutSessions,
+      check_ins: checkIns,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {
@@ -667,7 +671,7 @@ describe('review round 1', () => {
   it('I3b: a synced local day-off clashing with a server one is tombstoned and deleted on the server', async () => {
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
     await flush(db, server.api); // local updatedAt := server stamp
-    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28', 'Other device') });
+    server.seed('day-offs', { clientId: cid(9), documentId: '000000000000000000000000', ...dayOff('2026-11-28', 'Other device') });
 
     await pull(db, server.api, 'day_offs');
     expect(localDayOffs().filter((d) => !d.deletedAt).map((d) => d.clientId)).toEqual([cid(9)]);
@@ -680,7 +684,7 @@ describe('review round 1', () => {
   it('I3b: the server row is kept even when the local rival is newer; its note is carried over', async () => {
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
     await flush(db, server.api);
-    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    server.seed('day-offs', { clientId: cid(9), documentId: '000000000000000000000000', ...dayOff('2026-11-28') });
     // Local edit after the server row was written (local clock is ahead of the fake server's).
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'update', payload: { note: 'Mine' } });
     await pull(db, server.api, 'day_offs');
@@ -700,7 +704,7 @@ describe('review round 1', () => {
   it('I3b: a synced rival with the same note as the server row carries nothing over', async () => {
     await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Rest') });
     await flush(db, server.api);
-    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28', 'Rest') });
+    server.seed('day-offs', { clientId: cid(9), documentId: '000000000000000000000000', ...dayOff('2026-11-28', 'Rest') });
     await pull(db, server.api, 'day_offs');
     expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'delete']]);
     expect(localDayOffs().filter((d) => !d.deletedAt).map((d) => d.clientId)).toEqual([cid(9)]);
@@ -720,12 +724,11 @@ describe('review round 1', () => {
     server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
 
     await pull(db, server.api, 'weight_entries');
-    expect(ops().map((o) => [o.clientId, o.op])).toEqual([
-      [cid(1), 'create'],
-      [cid(1), 'delete'],
-    ]);
+    // The pull also brought cid(1)'s own row (its POST had landed): that create is settled
+    // (sync.ts settleCreate), so only the delete is left to send.
+    expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'delete']]);
 
-    expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
     expect(server.liveRows('weight-entries').map((r) => r.clientId)).toEqual([cid(9)]);
     expect(localWeight(cid(1))?.deletedAt).not.toBeNull();
   });
@@ -1085,3 +1088,245 @@ describe('sync property', () => {
 function ops2(d: Db) {
   return d.select().from(outbox).all();
 }
+
+describe('settling a create the server already has (review fixes)', () => {
+  const reversed = (o: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(o)
+        .reverse()
+        .map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? reversed(v as Record<string, unknown>) : v]),
+    );
+  const hotel = {
+    'dumbbells': { maxLb: 50 },
+    'bench': { adjustable: false },
+    'bike': {},
+    'treadmill': { maxInclinePct: 12 },
+  };
+
+  it('a pull whose settle leaves an update emits onEnqueued (a weight entry: generic, not just gyms)', async () => {
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    // Edited while the create is still queued: coalesced into its payload.
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    let seen = 0;
+    const off = onEnqueued(() => seen++);
+    await pull(db, server.api, 'weight_entries');
+    off();
+    expect(seen).toBe(1);
+    expect(ops().map((o) => [o.op, o.status, o.payload])).toEqual([['update', 'pending', { weightKg: 99 }]]);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(server.rows('weight-entries')[0]).toMatchObject({ weightKg: 99 });
+  });
+
+  it('a failed create whose settle leaves an update is re-armed as a pending update', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    server.failNextWrite('invalid', 400, [{ path: ['weightKg'], message: 'Rejected' }]);
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(1);
+    // The server holds the row after all, with a different value.
+    server.seed('weight-entries', { clientId: cid(1), ...weight(98) });
+    await pull(db, server.api, 'weight_entries');
+    expect(failedCount(db)).toBe(0);
+    expect(ops().map((o) => [o.op, o.status, o.failedAt, o.payload])).toEqual([['update', 'pending', null, { weightKg: 100 }]]);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(ops()).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('reordered equipment keys from the server are not a change: no {equipment} PUT after a pull settle', async () => {
+    // The default, so the first-pull promotion (PM ruling) adds no PUT of its own.
+    await enqueue(db, {
+      entity: 'gyms',
+      clientId: cid(1),
+      op: 'create',
+      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: true },
+    });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    const srv = server.rows('gyms')[0];
+    server.edit('gyms', srv.documentId, { equipment: reversed(hotel) });
+    await pull(db, server.api, 'gyms');
+    expect(ops()).toEqual([]);
+    server.clearRequests();
+    await flush(db, server.api);
+    expect(byMethod('PUT')).toEqual([]);
+  });
+
+  it('reordered equipment keys from the server are not a change: no {equipment} PUT after a 409', async () => {
+    await enqueue(db, {
+      entity: 'gyms',
+      clientId: cid(1),
+      op: 'create',
+      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: false },
+    });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    const srv = server.rows('gyms')[0];
+    server.edit('gyms', srv.documentId, { equipment: reversed(hotel) });
+    server.clearRequests();
+    await flush(db, server.api);
+    expect(byMethod('PUT')).toEqual([]);
+    expect(ops()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Crossed natural-key merges: the lower documentId is kept on every device
+
+describe('natural-key clash: the lower documentId wins on every device', () => {
+  const HIGH = 'zzzzzzzzzzzzzzzzzzzzzzzz';
+  const dayOff = (localDate: string, note: string | null = null) => ({ localDate, note });
+  const live = <T extends { deletedAt: string | null }>(rows: T[]) => rows.filter((r) => !r.deletedAt);
+
+  it('a synced local rival with the lower documentId is kept; the pulled row is stored tombstoned and deleted', async () => {
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
+    await flush(db, server.api);
+    server.seed('day-offs', { clientId: cid(9), documentId: HIGH, ...dayOff('2026-11-28', 'Other device') });
+    await pull(db, server.api, 'day_offs');
+    const rows = db.select().from(dayOffs).all();
+    expect(live(rows).map((d) => [d.clientId, d.note])).toEqual([[cid(1), 'Other device']]);
+    expect(rows.find((d) => d.clientId === cid(9))).toMatchObject({ documentId: HIGH, deletedAt: expect.any(String) });
+    // The pulled row's delete, and its note filling the kept row's empty note.
+    expect(ops().map((o) => [o.clientId, o.op, o.payload])).toEqual([
+      [cid(9), 'delete', { deletedAt: expect.any(String) }],
+      [cid(1), 'update', { note: 'Other device' }],
+    ]);
+    await flush(db, server.api);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(1), 'Other device']]);
+    // Pulling again changes nothing.
+    await pull(db, server.api, 'day_offs');
+    expect(ops()).toHaveLength(0);
+    expect(live(db.select().from(dayOffs).all()).map((d) => d.clientId)).toEqual([cid(1)]);
+  });
+
+  /** Two devices on one account, each with a synced row for the same key, pulling in crossed order. */
+  async function crossed<T extends { clientId: string; deletedAt: string | null }>(
+    a: { entity: 'day_offs' | 'weight_entries'; type: string; payloadA: Record<string, unknown>; payloadB: Record<string, unknown>; rows: (d: Db) => T[] },
+  ) {
+    const dbB = createDb('memory');
+    await enqueue(db, { entity: a.entity, clientId: cid(1), op: 'create', payload: a.payloadA });
+    await flush(db, server.api);
+    await enqueue(dbB, { entity: a.entity, clientId: cid(2), op: 'create', payload: a.payloadB });
+    await flush(dbB, server.api);
+    const [x, y] = [cid(1), cid(2)].map((c) => server.rows(a.type).find((r) => r.clientId === c)!);
+    const winner = x.documentId < y.documentId ? cid(1) : cid(2);
+    // Crossed: each device pulls the other's row before either flushes its merge.
+    await pull(db, server.api, a.entity);
+    await pull(dbB, server.api, a.entity);
+    for (let i = 0; i < 2; i++) {
+      await syncAll(db, server.api);
+      await syncAll(dbB, server.api);
+    }
+    expect(server.liveRows(a.type).map((r) => r.clientId)).toEqual([winner]);
+    for (const d of [db, dbB]) {
+      expect(live(a.rows(d)).map((r) => r.clientId)).toEqual([winner]);
+      expect(d.select().from(outbox).all()).toHaveLength(0);
+    }
+    return { winner, dbB };
+  }
+
+  it('day-offs: crossed pulls end with one live row on both devices and the server, notes merged', async () => {
+    const { winner, dbB } = await crossed({
+      entity: 'day_offs',
+      type: 'day-offs',
+      payloadA: dayOff('2026-11-28', 'Rest day'),
+      payloadB: dayOff('2026-11-28'),
+      rows: (d) => d.select().from(dayOffs).all(),
+    });
+    // Whichever row won, the one note survives on both devices and the server.
+    expect(server.liveRows('day-offs')).toEqual([expect.objectContaining({ clientId: winner, note: 'Rest day' })]);
+    for (const d of [db, dbB]) expect(live(d.select().from(dayOffs).all())[0].note).toBe('Rest day');
+  });
+
+  it('weight entries (same externalId): crossed pulls end with one live row everywhere', async () => {
+    await crossed({
+      entity: 'weight_entries',
+      type: 'weight-entries',
+      payloadA: { ...weight(80), externalId: 'hc-1' },
+      payloadB: { ...weight(80), externalId: 'hc-1' },
+      rows: (d) => d.select().from(weightEntries).all(),
+    });
+  });
+
+  it('a never-sent local rival still always loses (nobody else can see it)', async () => {
+    server.seed('day-offs', { clientId: cid(9), documentId: HIGH, ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Mine') });
+    await pull(db, server.api, 'day_offs');
+    expect(live(db.select().from(dayOffs).all()).map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Server #84: a create for a taken natural key is 409 already_exists → adopt the server row
+
+describe('409 already_exists: the server row is adopted, never a failed op', () => {
+  const dayOff = (localDate: string, note: string | null = null) => ({ localDate, note });
+  const live = <T extends { deletedAt: string | null }>(rows: T[]) => rows.filter((r) => !r.deletedAt);
+  beforeEach(() => {
+    server.enforceNaturalKeys = true;
+  });
+
+  it('day-offs: our create is refused; the server row is kept locally with our note merged, nothing failed', async () => {
+    const srv = server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Mine') });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(live(db.select().from(dayOffs).all()).map((d) => [d.clientId, d.documentId, d.note])).toEqual([[cid(9), srv.documentId, 'Mine']]);
+    // The note went up as one update on the server's row; our row never reached the server.
+    expect(ops()).toHaveLength(0);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
+    expect(server.rows('day-offs').some((d) => d.clientId === cid(1))).toBe(false);
+  });
+
+  it('weight entries (same externalId): the server reading is kept; one live row, nothing failed', async () => {
+    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: { ...weight(81), externalId: 'hc-1' } });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(live(db.select().from(weightEntries).all()).map((w) => [w.clientId, w.documentId, w.weightKg])).toEqual([[cid(9), srv.documentId, 80]]);
+    expect(ops()).toHaveLength(0);
+    expect(server.liveRows('weight-entries')).toHaveLength(1);
+  });
+
+  it('a later edit queued on our row before the 409 is merged too (fill-only note)', async () => {
+    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'update', payload: { note: 'Added later' } });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Added later']]);
+  });
+
+  it('if the taken row is gone by the time we look, the op backs off (not failed) and the next POST lands', async () => {
+    const srv = server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Mine') });
+    const api: Api = async <T,>(path: string, init?: RequestInit) => {
+      if (path.includes('filters[documentId]') || path.includes('filters%5BdocumentId%5D')) server.edit('day-offs', srv.documentId, { deletedAt: '2026-11-28T10:00:00.000Z' });
+      return server.api<T>(path, init);
+    };
+    await flush(db, api);
+    expect(failedCount(db)).toBe(0);
+    expect(ops()).toHaveLength(1);
+    advance(10 * 60_000);
+    await flush(db, server.api);
+    expect(server.liveRows('day-offs').map((d) => d.clientId)).toEqual([cid(1)]);
+  });
+
+  it('any other 409 code keeps the clientId path (GET by clientId, then re-key)', async () => {
+    server.enforceNaturalKeys = false;
+    server.failNextWriteWith(
+      new ApiError('conflict', { status: 409, body: { error: { status: 409, details: { code: 'something_else', documentId: 'x' } } } }),
+    );
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
+    await flush(db, server.api);
+    // Nothing on the server under that clientId → re-keyed once and sent again.
+    expect(failedCount(db)).toBe(0);
+    expect(server.liveRows('day-offs')).toHaveLength(1);
+    expect(server.liveRows('day-offs')[0].clientId).not.toBe(cid(1));
+  });
+});

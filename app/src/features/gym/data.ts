@@ -5,11 +5,14 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
+import { exerciseLoad, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
+
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
-import { planWeek, type WeightUnit } from './plan';
+import { gyms } from '@/features/gyms/schema';
+import { atGymWhere, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -29,6 +32,11 @@ export interface SessionDraftInput {
   sets: WorkoutSet[];
   cardio: WorkoutCardio[];
   notes?: string | null;
+  /**
+   * The gym it was at: a gym's clientId (or documentId). Flush sends the documentId,
+   * waiting behind the gym's create while it is queued (src/data/refs.ts).
+   */
+  gymId?: string | null;
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -64,10 +72,12 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   if (existing) return existing;
   const input = WorkoutSessionInput.parse({
     ...draft,
-    planWeek: planWeek(draft.sequenceNo),
+    planWeek: weekOf(draft.sequenceNo).planWeek,
     notes: draft.notes ?? null,
   });
   const payload: Record<string, unknown> = { ...input, notes: input.notes ?? null, endedAt: input.endedAt ?? null };
+  // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
+  if (payload.gymId == null) delete payload.gymId;
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
@@ -129,33 +139,35 @@ export interface LastWeight {
   previousTop: { weight: number; unit: WeightUnit } | null;
 }
 
-/** How far back lastWeights looks for a variant it hasn't found yet. */
+/** A session with sets (not a bonus walk). */
+export const hasSets = sql`json_array_length(${workoutSessions.sets}) > 0`;
+
+/** How far back lastWeights looks for a variant it hasn't found yet (sessions with sets). */
 const LOOKBACK = 30;
 
-const KG_PER_LB = 0.45359237;
-const kg = (s: Pick<WorkoutSet, 'weight' | 'unit'>) => (s.unit === 'kg' ? s.weight : s.weight * KG_PER_LB);
 
-function topWorking(sets: WorkoutSet[]): WorkoutSet | null {
-  const working = sets.filter((x) => x.done && !x.warmup);
-  if (working.length === 0) return null;
-  return working.reduce((a, b) => (kg(b) > kg(a) ? b : a));
-}
+
+/** Per variant, the last session's sets, plus `ref`: the gym that session was at (see refOf). */
+type Found = LastWeight & { ref: string | null };
 
 /**
- * Per variant: the last session with a done working set. The key is the swap
- * id for a swapped set, otherwise the machine's exercise id, so each variant
- * prefills from its own history (A5). The weight is the top working weight (A7).
+ * Per variant: the newest of `rows` with a done working set. The key is the swap id for a
+ * swapped set, otherwise the machine's exercise id, so each variant prefills from its own
+ * history (A5). The weight is the top working weight (A7). `previousTop` is the top of the
+ * next older session with one; with `refOf`, only an older session at the same gym counts.
  */
-export function lastWeights(db: Db): Record<string, LastWeight> {
-  const out: Record<string, LastWeight> = {};
-  for (const s of listSessions(db, LOOKBACK)) {
+function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => string | null): Record<string, Found> {
+  const out: Record<string, Found> = {};
+  for (const s of rows) {
     const byVariant = new Map<string, WorkoutSet[]>();
     for (const set of s.sets) {
       const key = set.swapId ?? set.exerciseId;
       byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
     }
+    const ref = refOf ? refOf(s) : null;
     for (const [key, sets] of byVariant) {
-      const top = topWorking(sets);
+      // The hardest completed working set: the heaviest, or the least help when assisted (#75).
+      const top = topWorkingWeight(sets, exerciseLoad(key));
       if (!top) continue;
       const found = out[key];
       if (!found) {
@@ -167,11 +179,78 @@ export function lastWeights(db: Db): Record<string, LastWeight> {
           sequenceNo: s.sequenceNo,
           sets,
           previousTop: null,
+          ref,
         };
-      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo) {
+      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo && (!refOf || ref === found.ref)) {
         found.previousTop = { weight: top.weight, unit: top.unit };
       }
     }
+  }
+  return out;
+}
+
+const plain = ({ ref: _ref, ...w }: Found): LastWeight => w;
+
+/** Last time for one variant, by gym (brief §3.2, D8). */
+export interface LastWeightAt {
+  /** At this gym (the null gym included), when it has any. */
+  here: LastWeight | null;
+  /**
+   * Only when `here` is null: the newest at any gym, and that gym (its clientId when this
+   * device knows it, else the ref the session stored; null for the null gym).
+   */
+  elsewhere: (LastWeight & { gymRef: string | null }) | null;
+}
+
+/**
+ * Per variant: its last session with a done working set (any gym). With `gym`, by gym:
+ * the last sets at that gym when there are any, else the newest anywhere; each one's
+ * previousTop comes from the same gym as its sets (the back-off rule).
+ */
+export function lastWeights(db: Db): Record<string, LastWeight>;
+export function lastWeights(db: Db, opts: { gym: GymKey | null }): Record<string, LastWeightAt>;
+export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<string, LastWeight> | Record<string, LastWeightAt> {
+  // Sessions with sets only: a run of bonus walks (no sets) never pushes lifts out of the lookback.
+  const any = db
+    .select()
+    .from(workoutSessions)
+    .where(and(isNull(workoutSessions.deletedAt), hasSets))
+    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .limit(LOOKBACK)
+    .all();
+  if (!opts) return Object.fromEntries(Object.entries(collect(any)).map(([k, v]) => [k, plain(v)]));
+  const here = collect(
+    db
+      .select()
+      .from(workoutSessions)
+      .where(and(isNull(workoutSessions.deletedAt), hasSets, atGymWhere(opts.gym)))
+      .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+      .limit(LOOKBACK)
+      .all(),
+  );
+  // One gym can be named by its clientId or its documentId: compare by clientId.
+  const byDoc = new Map<string, string>();
+  for (const g of db.select({ c: gyms.clientId, d: gyms.documentId }).from(gyms).all()) if (g.d) byDoc.set(g.d, g.c);
+  const refOf = (s: WorkoutSessionRow) => {
+    const r = s.gymId ?? s.gymClientId ?? null;
+    return r ? (byDoc.get(r) ?? r) : null;
+  };
+  const anywhere = collect(any, refOf);
+  const out: Record<string, LastWeightAt> = {};
+  for (const key of new Set([...Object.keys(here), ...Object.keys(anywhere)])) {
+    const h = here[key];
+    const e = anywhere[key];
+    out[key] = h ? { here: plain(h), elsewhere: null } : { here: null, elsewhere: { ...plain(e), gymRef: e.ref } };
+  }
+  return out;
+}
+
+/** The sets a prefill or hint uses: here, else elsewhere (brief §3.2). */
+export function nearestLast(at: Record<string, LastWeightAt>): Record<string, LastWeight> {
+  const out: Record<string, LastWeight> = {};
+  for (const [k, v] of Object.entries(at)) {
+    const w = v.here ?? v.elsewhere;
+    if (w) out[k] = w;
   }
   return out;
 }

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useIsFocused, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
+import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
 import { deviceTimeZone } from '@/setup/profile';
@@ -47,6 +49,8 @@ export function TodayScreen() {
   const db = useDb();
   const router = useRouter();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  // Re-read on focus: a session opened or saved on Move shows here on return.
+  const focused = useIsFocused();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -191,6 +195,10 @@ export function TodayScreen() {
     />
   );
 
+  // The Monday check-in, under the sync slot (both can show); local reads only.
+  const checkIn = useCheckInBanner(db);
+  const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
+
   const heroEl = (
     <Hero
       state={hero}
@@ -204,6 +212,8 @@ export function TodayScreen() {
   const logEl = (
     <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} />
   );
+  // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
+  const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
   const listEl = (
     <MealList
       meals={meals}
@@ -226,6 +236,8 @@ export function TodayScreen() {
             </View>
             <View style={styles.right}>
               {bannerEl}
+              {checkInEl}
+              {workoutEl}
               {logEl}
               {listEl}
             </View>
@@ -233,8 +245,10 @@ export function TodayScreen() {
         ) : (
           <>
             {bannerEl}
+            {checkInEl}
             {heroEl}
             <StatChips chips={chips} />
+            {workoutEl}
             {logEl}
             {listEl}
           </>

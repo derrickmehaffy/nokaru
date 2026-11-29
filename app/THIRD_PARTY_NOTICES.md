@@ -15,7 +15,7 @@ It is built on the open-source work below. Each entry links to its licence text.
 
 - React, by Meta Platforms, Inc. MIT License: https://github.com/facebook/react/blob/main/LICENSE
 - React Native, by Meta Platforms, Inc. MIT License: https://github.com/facebook/react-native/blob/main/LICENSE
-- Expo and its modules (expo-router, expo-sqlite, expo-secure-store, expo-application and others), by 650 Industries, Inc. MIT License: https://github.com/expo/expo/blob/main/LICENSE
+- Expo and its modules (expo-router, expo-sqlite, expo-secure-store, expo-application, expo-localization and others), by 650 Industries, Inc. MIT License: https://github.com/expo/expo/blob/main/LICENSE
 - React Native Reanimated, Gesture Handler, Screens and Worklets, by Software Mansion. MIT License: https://github.com/software-mansion/react-native-reanimated/blob/main/LICENSE
 - react-native-safe-area-context, by Th3rd Wave. MIT License: https://github.com/AppAndFlow/react-native-safe-area-context/blob/main/LICENSE
 - Drizzle ORM, by Drizzle Team. Apache License 2.0: https://github.com/drizzle-team/drizzle-orm/blob/main/LICENSE

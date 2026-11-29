@@ -108,6 +108,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const write = { ...parsed.data, formulaBasis: formulaBasisOfInput(parsed.data) };
       const data = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, (write as Record<string, unknown>)[f] ?? null]));
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
+      // Medication mode (S-CI3) is safety-relevant: an app that doesn't send it (an older release)
+      // leaves it as it is, rather than turning it off
+      for (const f of ['medicationMode', 'medicationStartDate'] as const) {
+        if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
+      }
 
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });
