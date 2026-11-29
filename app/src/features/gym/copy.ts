@@ -98,6 +98,16 @@ export const copy = {
   // added
   'rest.notif.title': 'Rest done',
   'rest.notif.next': 'Next: {exercise}',
+  // added (PM wording): the one-time ask for on-time rest alerts, and its Settings row
+  'rest.exact.ask': 'For on-time rest alerts, allow Alarms & reminders.',
+  'rest.exact.allow': 'Allow',
+  'rest.exact.notNow': 'Not now',
+  'rest.exact.row': 'Rest alerts on time',
+  'rest.exact.row.sub': 'Uses Alarms & reminders',
+  'rest.exact.on': 'On',
+  'rest.exact.off': 'Off',
+  // added: dev-only tester (Developer options, __DEV__ builds only)
+  'rest.dev.test': 'Test rest timer (90 s)',
 
   // Cardio
   'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',
