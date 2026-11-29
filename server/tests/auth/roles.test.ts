@@ -1,0 +1,48 @@
+import { as, createUser, rolesOf } from '../helpers/users';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+
+beforeAll(async () => {
+  await setupStrapi();
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+it('new sign-ups get the Pending role', async () => {
+  const { documentId } = await createUser({ role: 'Pending' });
+  expect(await rolesOf(documentId)).toEqual(['Pending']);
+});
+
+it('createUser can approve a user to Member (replacing Pending)', async () => {
+  const { documentId } = await createUser({ role: 'Member' });
+  expect(await rolesOf(documentId)).toEqual(['Member']);
+});
+
+it('Pending has no Content API permissions', async () => {
+  const pending = await getStrapi().db.query('plugin::end-users.role').findOne({
+    where: { name: 'Pending' },
+    populate: ['permissions'],
+  });
+  expect(pending.permissions).toEqual([]);
+});
+
+it('Pending user GET /api/users/me → 403 (what Authenticated may do, Pending may not)', async () => {
+  const { token } = await createUser({ role: 'Pending' });
+  const res = await request().get('/api/users/me').set(as(token));
+  expect(res.status).toBe(403);
+});
+
+it('ensureRoles is idempotent', async () => {
+  const { ensureRoles } = await import('../../src/bootstrap/roles');
+  await ensureRoles(getStrapi());
+  await ensureRoles(getStrapi());
+  const roles = await getStrapi().db.query('plugin::end-users.role').findMany({
+    where: { name: { $in: ['Pending', 'Member'] } },
+  });
+  expect(roles.map((r: { name: string }) => r.name).sort()).toEqual(['Member', 'Pending']);
+});
+
+// The recipe type arrives in task C3.
+it.todo('Pending user GET /api/recipes → 403');
+it.todo('Member user GET /api/recipes → 200');

@@ -13,6 +13,12 @@ let sequence = 0;
 
 module.exports = {
   init(providerOptions = {}, settings = {}) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        '@nokaru/provider-email-file writes sign-in links to disk and refuses to run in production. ' +
+          'Set EMAIL_PROVIDER to a real provider.'
+      );
+    }
     const dir = path.resolve(providerOptions.dir || path.join(process.cwd(), '.tmp', 'emails'));
 
     return {
