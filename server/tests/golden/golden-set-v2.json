@@ -1,0 +1,1673 @@
+{
+  "version": "2.0",
+  "date": "2026-11-28",
+  "bands": {
+    "exact": "±15%",
+    "typical": "±25%",
+    "restaurant": "±30%",
+    "chain": "±12%",
+    "proteinMinHalfWidthG": 3
+  },
+  "note": "Range = reference ± band (kcal rounded to 10). Protein uses the same band with a minimum half-width of 3 g. Holdout cases must not be used when tuning prompts.",
+  "cases": [
+    {
+      "id": "bk-01",
+      "category": "breakfast",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Two scrambled eggs and two slices of buttered toast",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 404,
+        "proteinG": 17.4
+      },
+      "kcal": {
+        "min": 300,
+        "max": 500
+      },
+      "proteinG": {
+        "min": 13,
+        "max": 22
+      },
+      "portionAssumption": "2 large eggs scrambled (122 g cooked, FDC portion), 2 slices white bread (29 g each), 1 tsp butter per slice",
+      "components": [
+        {
+          "label": "2 eggs, scrambled",
+          "fdcId": 172187,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Egg, whole, cooked, scrambled",
+          "grams": 122,
+          "kcal": 181.8,
+          "proteinG": 12.2,
+          "url": "https://fdc.nal.usda.gov/food-details/172187/nutrients"
+        },
+        {
+          "label": "2 slices white bread",
+          "fdcId": 174924,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Bread, white, commercially prepared (includes soft bread crumbs)",
+          "grams": 58,
+          "kcal": 154.3,
+          "proteinG": 5.1,
+          "url": "https://fdc.nal.usda.gov/food-details/174924/nutrients"
+        },
+        {
+          "label": "2 tsp butter",
+          "fdcId": 173410,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Butter, salted",
+          "grams": 9.4,
+          "kcal": 67.4,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/173410/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "bk-02",
+      "category": "breakfast",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Oatmeal with brown sugar and a banana",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 311,
+        "proteinG": 6.6
+      },
+      "kcal": {
+        "min": 230,
+        "max": 390
+      },
+      "proteinG": {
+        "min": 4,
+        "max": 10
+      },
+      "portionAssumption": "1 cup oatmeal cooked in water, 1 tbsp brown sugar (13.8 g), 1 medium banana (118 g)",
+      "components": [
+        {
+          "label": "1 cup oatmeal, water",
+          "fdcId": 2708381,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Oatmeal, regular or quick, made with water, no added fat",
+          "grams": 240,
+          "kcal": 153.6,
+          "proteinG": 5.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2708381/nutrients"
+        },
+        {
+          "label": "1 tbsp brown sugar",
+          "fdcId": 168833,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Sugars, brown",
+          "grams": 13.8,
+          "kcal": 52.4,
+          "proteinG": 0.0,
+          "url": "https://fdc.nal.usda.gov/food-details/168833/nutrients"
+        },
+        {
+          "label": "1 medium banana",
+          "fdcId": 173944,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Bananas, raw",
+          "grams": 118,
+          "kcal": 105.0,
+          "proteinG": 1.3,
+          "url": "https://fdc.nal.usda.gov/food-details/173944/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "bk-03",
+      "category": "breakfast",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "3 egg omelette with cheddar, cooked in butter",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 396,
+        "proteinG": 24.7
+      },
+      "kcal": {
+        "min": 340,
+        "max": 460
+      },
+      "proteinG": {
+        "min": 21,
+        "max": 28
+      },
+      "portionAssumption": "3-egg cheese omelette made with butter, 65 g per egg (FNDDS portion)",
+      "components": [
+        {
+          "label": "3-egg cheese omelette, butter",
+          "fdcId": 2707209,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Egg omelet or scrambled egg, with cheese, made with butter",
+          "grams": 195,
+          "kcal": 395.9,
+          "proteinG": 24.7,
+          "url": "https://fdc.nal.usda.gov/food-details/2707209/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "bk-04",
+      "category": "breakfast",
+      "specificity": "restaurant",
+      "holdout": true,
+      "description": "Stack of 3 pancakes with butter and syrup at a diner",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 1083,
+        "proteinG": 19.4
+      },
+      "kcal": {
+        "min": 760,
+        "max": 1410
+      },
+      "proteinG": {
+        "min": 14,
+        "max": 25
+      },
+      "portionAssumption": "3 large restaurant pancakes (90 g each), 2 pats butter (10 g), 1/4 cup syrup (78 g)",
+      "components": [
+        {
+          "label": "3 large restaurant pancakes",
+          "fdcId": 2708299,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Pancakes, plain, fast food / restaurant",
+          "grams": 270,
+          "kcal": 828.9,
+          "proteinG": 19.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2708299/nutrients"
+        },
+        {
+          "label": "2 pats butter",
+          "fdcId": 173410,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Butter, salted",
+          "grams": 10,
+          "kcal": 71.7,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/173410/nutrients"
+        },
+        {
+          "label": "1/4 cup pancake syrup",
+          "fdcId": 169578,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Syrups, table blends, pancake",
+          "grams": 78,
+          "kcal": 182.5,
+          "proteinG": 0.0,
+          "url": "https://fdc.nal.usda.gov/food-details/169578/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "bk-05",
+      "category": "breakfast",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Bagel with cream cheese",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 380,
+        "proteinG": 12.8
+      },
+      "kcal": {
+        "min": 290,
+        "max": 480
+      },
+      "proteinG": {
+        "min": 10,
+        "max": 16
+      },
+      "portionAssumption": "1 medium plain bagel (105 g), 2 tbsp regular cream cheese (30 g)",
+      "components": [
+        {
+          "label": "medium plain bagel",
+          "fdcId": 174899,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)",
+          "grams": 105,
+          "kcal": 277.2,
+          "proteinG": 11.1,
+          "url": "https://fdc.nal.usda.gov/food-details/174899/nutrients"
+        },
+        {
+          "label": "2 tbsp cream cheese",
+          "fdcId": 2705760,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Cream cheese, regular, plain",
+          "grams": 30,
+          "kcal": 102.9,
+          "proteinG": 1.7,
+          "url": "https://fdc.nal.usda.gov/food-details/2705760/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-01",
+      "category": "snack",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Banana",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 105,
+        "proteinG": 1.3
+      },
+      "kcal": {
+        "min": 80,
+        "max": 130
+      },
+      "proteinG": {
+        "min": 0,
+        "max": 4
+      },
+      "portionAssumption": "1 medium banana (118 g)",
+      "components": [
+        {
+          "label": "1 medium banana",
+          "fdcId": 173944,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Bananas, raw",
+          "grams": 118,
+          "kcal": 105.0,
+          "proteinG": 1.3,
+          "url": "https://fdc.nal.usda.gov/food-details/173944/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-02",
+      "category": "snack",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Handful of almonds",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 164,
+        "proteinG": 6.0
+      },
+      "kcal": {
+        "min": 120,
+        "max": 210
+      },
+      "proteinG": {
+        "min": 3,
+        "max": 9
+      },
+      "portionAssumption": "1 oz (23 almonds, 28.35 g)",
+      "components": [
+        {
+          "label": "1 oz almonds",
+          "fdcId": 170567,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Nuts, almonds",
+          "grams": 28.35,
+          "kcal": 164.1,
+          "proteinG": 6.0,
+          "url": "https://fdc.nal.usda.gov/food-details/170567/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-03",
+      "category": "snack",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Protein shake with one scoop of whey protein and water",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 113,
+        "proteinG": 25.0
+      },
+      "kcal": {
+        "min": 100,
+        "max": 130
+      },
+      "proteinG": {
+        "min": 21,
+        "max": 29
+      },
+      "portionAssumption": "1 scoop whey = 1/3 cup (32 g, FDC portion); brand scoops vary 25-35 g",
+      "components": [
+        {
+          "label": "1 scoop whey protein powder",
+          "fdcId": 173180,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Beverages, Protein powder whey based",
+          "grams": 32,
+          "kcal": 112.6,
+          "proteinG": 25.0,
+          "url": "https://fdc.nal.usda.gov/food-details/173180/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-04",
+      "category": "snack",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Cup of nonfat Greek yogurt with a tablespoon of honey",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 208,
+        "proteinG": 25.3
+      },
+      "kcal": {
+        "min": 180,
+        "max": 240
+      },
+      "proteinG": {
+        "min": 22,
+        "max": 29
+      },
+      "portionAssumption": "1 cup (245 g) nonfat plain Greek yogurt, 1 tbsp honey (21 g)",
+      "components": [
+        {
+          "label": "1 cup nonfat Greek yogurt",
+          "fdcId": 2705424,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Yogurt, Greek, nonfat milk, plain",
+          "grams": 245,
+          "kcal": 144.6,
+          "proteinG": 25.2,
+          "url": "https://fdc.nal.usda.gov/food-details/2705424/nutrients"
+        },
+        {
+          "label": "1 tbsp honey",
+          "fdcId": 169640,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Honey",
+          "grams": 21,
+          "kcal": 63.8,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/169640/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-05",
+      "category": "snack",
+      "specificity": "typical",
+      "holdout": true,
+      "description": "Peanut butter on a slice of toast",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 268,
+        "proteinG": 9.7
+      },
+      "kcal": {
+        "min": 200,
+        "max": 340
+      },
+      "proteinG": {
+        "min": 7,
+        "max": 13
+      },
+      "portionAssumption": "1 slice white bread (29 g), 2 tbsp peanut butter (32 g)",
+      "components": [
+        {
+          "label": "1 slice white bread",
+          "fdcId": 174924,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Bread, white, commercially prepared (includes soft bread crumbs)",
+          "grams": 29,
+          "kcal": 77.1,
+          "proteinG": 2.6,
+          "url": "https://fdc.nal.usda.gov/food-details/174924/nutrients"
+        },
+        {
+          "label": "2 tbsp peanut butter",
+          "fdcId": 172470,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Peanut butter, smooth style, without salt",
+          "grams": 32,
+          "kcal": 191.4,
+          "proteinG": 7.1,
+          "url": "https://fdc.nal.usda.gov/food-details/172470/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "sn-06",
+      "category": "snack",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Small bag of potato chips",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 149,
+        "proteinG": 1.8
+      },
+      "kcal": {
+        "min": 130,
+        "max": 170
+      },
+      "proteinG": {
+        "min": 0,
+        "max": 5
+      },
+      "portionAssumption": "1 small single-serve bag (28 g)",
+      "components": [
+        {
+          "label": "small bag plain chips",
+          "fdcId": 2709422,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Potato chips, plain",
+          "grams": 28,
+          "kcal": 149.0,
+          "proteinG": 1.8,
+          "url": "https://fdc.nal.usda.gov/food-details/2709422/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-01",
+      "category": "rice-pasta",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Spaghetti and meatballs",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 634,
+        "proteinG": 37.1
+      },
+      "kcal": {
+        "min": 480,
+        "max": 790
+      },
+      "proteinG": {
+        "min": 28,
+        "max": 46
+      },
+      "portionAssumption": "1.5 cups cooked spaghetti (210 g), 1/2 cup marinara (125 g), 3 meatballs with sauce (129 g)",
+      "components": [
+        {
+          "label": "1.5 cups cooked spaghetti",
+          "fdcId": 169737,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Pasta, cooked, enriched, without added salt",
+          "grams": 210,
+          "kcal": 331.8,
+          "proteinG": 12.2,
+          "url": "https://fdc.nal.usda.gov/food-details/169737/nutrients"
+        },
+        {
+          "label": "1/2 cup marinara",
+          "fdcId": 171192,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Sauce, pasta, spaghetti/marinara, ready-to-serve",
+          "grams": 125,
+          "kcal": 62.5,
+          "proteinG": 1.7,
+          "url": "https://fdc.nal.usda.gov/food-details/171192/nutrients"
+        },
+        {
+          "label": "3 meatballs with sauce",
+          "fdcId": 2706467,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Meatballs, NS as to type of meat, with sauce",
+          "grams": 129,
+          "kcal": 239.9,
+          "proteinG": 23.2,
+          "url": "https://fdc.nal.usda.gov/food-details/2706467/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-02",
+      "category": "rice-pasta",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Fettuccine alfredo at a restaurant",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 1275,
+        "proteinG": 23.2
+      },
+      "kcal": {
+        "min": 890,
+        "max": 1660
+      },
+      "proteinG": {
+        "min": 16,
+        "max": 30
+      },
+      "portionAssumption": "2.5 cups restaurant pasta with cream sauce (625 g); restaurant entrées run 2-3 cups",
+      "components": [
+        {
+          "label": "2.5 cups pasta with cream sauce, restaurant",
+          "fdcId": 2708855,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Pasta with cream sauce, restaurant",
+          "grams": 625,
+          "kcal": 1275.0,
+          "proteinG": 23.2,
+          "url": "https://fdc.nal.usda.gov/food-details/2708855/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-03",
+      "category": "rice-pasta",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Beef fried rice from Chinese takeout",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 705,
+        "proteinG": 31.1
+      },
+      "kcal": {
+        "min": 490,
+        "max": 920
+      },
+      "proteinG": {
+        "min": 22,
+        "max": 40
+      },
+      "portionAssumption": "1 takeout container = 2 cups (396 g)",
+      "components": [
+        {
+          "label": "2 cups beef fried rice",
+          "fdcId": 2708955,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Rice, fried, with beef",
+          "grams": 396,
+          "kcal": 704.9,
+          "proteinG": 31.1,
+          "url": "https://fdc.nal.usda.gov/food-details/2708955/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-04",
+      "category": "rice-pasta",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "A cup of boxed mac and cheese",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 412,
+        "proteinG": 10.7
+      },
+      "kcal": {
+        "min": 350,
+        "max": 470
+      },
+      "proteinG": {
+        "min": 8,
+        "max": 14
+      },
+      "portionAssumption": "1 cup prepared from packaged mix (230 g)",
+      "components": [
+        {
+          "label": "1 cup boxed mac and cheese",
+          "fdcId": 2708813,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Macaroni or noodles with cheese, made from packaged mix",
+          "grams": 230,
+          "kcal": 411.7,
+          "proteinG": 10.7,
+          "url": "https://fdc.nal.usda.gov/food-details/2708813/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-05",
+      "category": "rice-pasta",
+      "specificity": "restaurant",
+      "holdout": true,
+      "description": "Chicken pad thai from a Thai restaurant",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 770,
+        "proteinG": 40.7
+      },
+      "kcal": {
+        "min": 540,
+        "max": 1000
+      },
+      "proteinG": {
+        "min": 28,
+        "max": 53
+      },
+      "portionAssumption": "2.5 cups (500 g); FNDDS cup = 200 g",
+      "components": [
+        {
+          "label": "2.5 cups chicken pad thai",
+          "fdcId": 2708806,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Pad Thai with chicken",
+          "grams": 500,
+          "kcal": 770.0,
+          "proteinG": 40.7,
+          "url": "https://fdc.nal.usda.gov/food-details/2708806/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "rp-06",
+      "category": "rice-pasta",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Chicken curry with rice",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 464,
+        "proteinG": 19.8
+      },
+      "kcal": {
+        "min": 350,
+        "max": 580
+      },
+      "proteinG": {
+        "min": 15,
+        "max": 25
+      },
+      "portionAssumption": "2 cups chicken curry with rice (400 g)",
+      "components": [
+        {
+          "label": "2 cups chicken curry with rice",
+          "fdcId": 2706438,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Chicken curry with rice",
+          "grams": 400,
+          "kcal": 464.0,
+          "proteinG": 19.8,
+          "url": "https://fdc.nal.usda.gov/food-details/2706438/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-01",
+      "category": "mixed",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Bowl of beef chili with a piece of cornbread",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 638,
+        "proteinG": 41.8
+      },
+      "kcal": {
+        "min": 480,
+        "max": 800
+      },
+      "proteinG": {
+        "min": 31,
+        "max": 52
+      },
+      "portionAssumption": "1.5 cups chili with meat and beans (383 g), 1 piece homemade cornbread (65 g)",
+      "components": [
+        {
+          "label": "1.5 cups chili",
+          "fdcId": 2706375,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Chili with meat and beans",
+          "grams": 383,
+          "kcal": 451.9,
+          "proteinG": 37.5,
+          "url": "https://fdc.nal.usda.gov/food-details/2706375/nutrients"
+        },
+        {
+          "label": "1 piece cornbread",
+          "fdcId": 2707811,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Cornbread, made from home recipe",
+          "grams": 65,
+          "kcal": 186.6,
+          "proteinG": 4.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2707811/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-02",
+      "category": "mixed",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Two beef tacos with cheese on corn tortillas",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 523,
+        "proteinG": 32.5
+      },
+      "kcal": {
+        "min": 390,
+        "max": 650
+      },
+      "proteinG": {
+        "min": 24,
+        "max": 41
+      },
+      "portionAssumption": "2 regular tacos (105 g each)",
+      "components": [
+        {
+          "label": "2 beef & cheese corn tacos",
+          "fdcId": 2708515,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Taco, corn tortilla, beef, cheese",
+          "grams": 210,
+          "kcal": 522.9,
+          "proteinG": 32.5,
+          "url": "https://fdc.nal.usda.gov/food-details/2708515/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-03",
+      "category": "mixed",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Meat lasagna at an Italian restaurant",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 555,
+        "proteinG": 32.5
+      },
+      "kcal": {
+        "min": 390,
+        "max": 720
+      },
+      "proteinG": {
+        "min": 23,
+        "max": 42
+      },
+      "portionAssumption": "1 restaurant portion = 300 g (FNDDS cup = 250 g)",
+      "components": [
+        {
+          "label": "restaurant meat lasagna",
+          "fdcId": 2708752,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Lasagna with meat, from restaurant",
+          "grams": 300,
+          "kcal": 555.0,
+          "proteinG": 32.5,
+          "url": "https://fdc.nal.usda.gov/food-details/2708752/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-04",
+      "category": "mixed",
+      "specificity": "typical",
+      "holdout": false,
+      "description": "Turkey sandwich, chips, Diet Coke",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 371,
+        "proteinG": 17.2
+      },
+      "kcal": {
+        "min": 280,
+        "max": 460
+      },
+      "proteinG": {
+        "min": 13,
+        "max": 22
+      },
+      "portionAssumption": "1 regular turkey sandwich on wheat (115 g), small bag chips (28 g), 12 oz diet cola",
+      "components": [
+        {
+          "label": "turkey sandwich on wheat",
+          "fdcId": 2706983,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Turkey sandwich on wheat",
+          "grams": 115,
+          "kcal": 215.1,
+          "proteinG": 15.0,
+          "url": "https://fdc.nal.usda.gov/food-details/2706983/nutrients"
+        },
+        {
+          "label": "small bag chips",
+          "fdcId": 2709422,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Potato chips, plain",
+          "grams": 28,
+          "kcal": 149.0,
+          "proteinG": 1.8,
+          "url": "https://fdc.nal.usda.gov/food-details/2709422/nutrients"
+        },
+        {
+          "label": "12 oz diet cola",
+          "fdcId": 2710542,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Soft drink, cola, diet",
+          "grams": 360,
+          "kcal": 7.2,
+          "proteinG": 0.4,
+          "url": "https://fdc.nal.usda.gov/food-details/2710542/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-05",
+      "category": "mixed",
+      "specificity": "restaurant",
+      "holdout": true,
+      "description": "Sushi: a California roll and a spicy tuna roll",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 439,
+        "proteinG": 18.7
+      },
+      "kcal": {
+        "min": 310,
+        "max": 570
+      },
+      "proteinG": {
+        "min": 13,
+        "max": 24
+      },
+      "portionAssumption": "2 rolls of 6 pieces (180 g each); spicy = +1 tbsp mayo (14 g)",
+      "components": [
+        {
+          "label": "California roll",
+          "fdcId": 2708961,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Sushi roll, California",
+          "grams": 180,
+          "kcal": 169.2,
+          "proteinG": 5.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2708961/nutrients"
+        },
+        {
+          "label": "tuna roll",
+          "fdcId": 2708965,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Sushi roll tuna",
+          "grams": 180,
+          "kcal": 174.6,
+          "proteinG": 13.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2708965/nutrients"
+        },
+        {
+          "label": "spicy mayo (1 tbsp mayo)",
+          "fdcId": 171009,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Salad dressing, mayonnaise, regular",
+          "grams": 14,
+          "kcal": 95.2,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/171009/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-06",
+      "category": "mixed",
+      "specificity": "typical",
+      "holdout": true,
+      "description": "Caesar salad with dressing and croutons",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 435,
+        "proteinG": 12.3
+      },
+      "kcal": {
+        "min": 330,
+        "max": 540
+      },
+      "proteinG": {
+        "min": 9,
+        "max": 15
+      },
+      "portionAssumption": "3 cups Caesar salad (237 g), 2 tbsp Caesar dressing (29 g), 1/2 cup croutons (20 g)",
+      "components": [
+        {
+          "label": "3 cups Caesar salad, no dressing",
+          "fdcId": 2709591,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Caesar salad, with romaine, no dressing",
+          "grams": 237,
+          "kcal": 182.5,
+          "proteinG": 9.5,
+          "url": "https://fdc.nal.usda.gov/food-details/2709591/nutrients"
+        },
+        {
+          "label": "2 tbsp Caesar dressing",
+          "fdcId": 2710199,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Caesar dressing",
+          "grams": 29.4,
+          "kcal": 159.3,
+          "proteinG": 0.6,
+          "url": "https://fdc.nal.usda.gov/food-details/2710199/nutrients"
+        },
+        {
+          "label": "1/2 cup croutons",
+          "fdcId": 2707697,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Croutons",
+          "grams": 20,
+          "kcal": 93.0,
+          "proteinG": 2.2,
+          "url": "https://fdc.nal.usda.gov/food-details/2707697/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "mx-07",
+      "category": "mixed",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Beef and vegetable stir fry from takeout, no rice",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 330,
+        "proteinG": 34.8
+      },
+      "kcal": {
+        "min": 230,
+        "max": 430
+      },
+      "proteinG": {
+        "min": 24,
+        "max": 45
+      },
+      "portionAssumption": "2 cups (324 g) stir-fried beef and vegetables in soy sauce",
+      "components": [
+        {
+          "label": "2 cups beef & veg stir fry",
+          "fdcId": 2706751,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Stir fried beef and vegetables in soy sauce",
+          "grams": 324,
+          "kcal": 330.5,
+          "proteinG": 34.8,
+          "url": "https://fdc.nal.usda.gov/food-details/2706751/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "hf-01",
+      "category": "high-fat",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Ribeye steak, baked potato with butter and sour cream, side salad",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 1302,
+        "proteinG": 75.1
+      },
+      "kcal": {
+        "min": 910,
+        "max": 1690
+      },
+      "proteinG": {
+        "min": 53,
+        "max": 98
+      },
+      "portionAssumption": "12 oz ribeye (menu = raw weight, 340 g), large baked potato (299 g), 1 tbsp butter, 2 tbsp sour cream, side salad 2 cups romaine + 2 tbsp Italian dressing",
+      "components": [
+        {
+          "label": "12 oz ribeye (raw weight)",
+          "fdcId": 173402,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Beef, rib eye steak, boneless, lip off, separable lean and fat, trimmed to 0\" fat, all grades, raw",
+          "grams": 340,
+          "kcal": 775.2,
+          "proteinG": 65.5,
+          "url": "https://fdc.nal.usda.gov/food-details/173402/nutrients"
+        },
+        {
+          "label": "large baked potato",
+          "fdcId": 170093,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Potatoes, baked, flesh and skin, without salt",
+          "grams": 299,
+          "kcal": 278.1,
+          "proteinG": 7.5,
+          "url": "https://fdc.nal.usda.gov/food-details/170093/nutrients"
+        },
+        {
+          "label": "1 tbsp butter",
+          "fdcId": 173410,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Butter, salted",
+          "grams": 14.2,
+          "kcal": 101.8,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/173410/nutrients"
+        },
+        {
+          "label": "2 tbsp sour cream",
+          "fdcId": 171257,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Cream, sour, cultured",
+          "grams": 30,
+          "kcal": 59.4,
+          "proteinG": 0.7,
+          "url": "https://fdc.nal.usda.gov/food-details/171257/nutrients"
+        },
+        {
+          "label": "2 cups romaine",
+          "fdcId": 169247,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Lettuce, cos or romaine, raw",
+          "grams": 94,
+          "kcal": 16.0,
+          "proteinG": 1.2,
+          "url": "https://fdc.nal.usda.gov/food-details/169247/nutrients"
+        },
+        {
+          "label": "2 tbsp Italian dressing",
+          "fdcId": 171019,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Salad dressing, italian dressing, commercial, regular",
+          "grams": 30,
+          "kcal": 72.0,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/171019/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "hf-02",
+      "category": "high-fat",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Steak and eggs: 8 oz sirloin, two fried eggs",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 637,
+        "proteinG": 58.6
+      },
+      "kcal": {
+        "min": 540,
+        "max": 730
+      },
+      "proteinG": {
+        "min": 50,
+        "max": 67
+      },
+      "portionAssumption": "8 oz top sirloin raw weight (227 g), 2 large fried eggs (46 g each)",
+      "components": [
+        {
+          "label": "8 oz top sirloin, raw",
+          "fdcId": 168726,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Beef, top sirloin, steak, separable lean and fat, trimmed to 1/8\" fat, all grades, raw",
+          "grams": 227,
+          "kcal": 456.3,
+          "proteinG": 46.1,
+          "url": "https://fdc.nal.usda.gov/food-details/168726/nutrients"
+        },
+        {
+          "label": "2 fried eggs",
+          "fdcId": 173423,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Egg, whole, cooked, fried",
+          "grams": 92,
+          "kcal": 180.3,
+          "proteinG": 12.5,
+          "url": "https://fdc.nal.usda.gov/food-details/173423/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "hf-03",
+      "category": "high-fat",
+      "specificity": "restaurant",
+      "holdout": true,
+      "description": "Order of beef nachos at a bar",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 662,
+        "proteinG": 26.8
+      },
+      "kcal": {
+        "min": 460,
+        "max": 860
+      },
+      "proteinG": {
+        "min": 19,
+        "max": 35
+      },
+      "portionAssumption": "1 order (250 g, FNDDS portion); bar orders are often larger",
+      "components": [
+        {
+          "label": "1 order beef nachos",
+          "fdcId": 2708578,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Nachos, beef or pork",
+          "grams": 250,
+          "kcal": 662.5,
+          "proteinG": 26.8,
+          "url": "https://fdc.nal.usda.gov/food-details/2708578/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "hf-04",
+      "category": "high-fat",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "A pint of IPA",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 278,
+        "proteinG": 4.3
+      },
+      "kcal": {
+        "min": 240,
+        "max": 320
+      },
+      "proteinG": {
+        "min": 1,
+        "max": 7
+      },
+      "portionAssumption": "16 fl oz higher-alcohol beer (480 g); IPAs 6-7% ABV",
+      "components": [
+        {
+          "label": "16 oz IPA",
+          "fdcId": 2710618,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Beer, higher alcohol",
+          "grams": 480,
+          "kcal": 278.4,
+          "proteinG": 4.3,
+          "url": "https://fdc.nal.usda.gov/food-details/2710618/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ho-01",
+      "category": "hidden-oil",
+      "specificity": "restaurant",
+      "holdout": true,
+      "description": "Home fries on the side at a diner",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 426,
+        "proteinG": 3.7
+      },
+      "kcal": {
+        "min": 300,
+        "max": 550
+      },
+      "proteinG": {
+        "min": 1,
+        "max": 7
+      },
+      "portionAssumption": "1 cup restaurant home fries (200 g)",
+      "components": [
+        {
+          "label": "1 cup restaurant home fries",
+          "fdcId": 2709473,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Potato, home fries, from restaurant / fast food",
+          "grams": 200,
+          "kcal": 426.0,
+          "proteinG": 3.7,
+          "url": "https://fdc.nal.usda.gov/food-details/2709473/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ho-02",
+      "category": "hidden-oil",
+      "specificity": "restaurant",
+      "holdout": false,
+      "description": "Side of hash browns at a diner",
+      "servings": 1,
+      "restaurantPortion": true,
+      "reference": {
+        "kcal": 435,
+        "proteinG": 4.1
+      },
+      "kcal": {
+        "min": 300,
+        "max": 570
+      },
+      "proteinG": {
+        "min": 1,
+        "max": 7
+      },
+      "portionAssumption": "1 cup restaurant hash browns (160 g)",
+      "components": [
+        {
+          "label": "1 cup hash browns",
+          "fdcId": 2709480,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Potato, hash brown, from restaurant",
+          "grams": 160,
+          "kcal": 435.2,
+          "proteinG": 4.1,
+          "url": "https://fdc.nal.usda.gov/food-details/2709480/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ho-03",
+      "category": "hidden-oil",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Beef stir fry I made: 5 oz flank steak, broccoli and a pepper, cooked in a tablespoon of oil with soy sauce",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 410,
+        "proteinG": 35.2
+      },
+      "kcal": {
+        "min": 350,
+        "max": 470
+      },
+      "proteinG": {
+        "min": 30,
+        "max": 40
+      },
+      "portionAssumption": "5 oz flank raw (142 g), 1 cup broccoli (91 g), 1 medium pepper (119 g), 1 tbsp oil (13.5 g), 1 tbsp soy sauce",
+      "components": [
+        {
+          "label": "5 oz flank, raw",
+          "fdcId": 169563,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Beef, flank, steak, separable lean and fat, trimmed to 0\" fat, all grades, raw",
+          "grams": 142,
+          "kcal": 220.1,
+          "proteinG": 30.1,
+          "url": "https://fdc.nal.usda.gov/food-details/169563/nutrients"
+        },
+        {
+          "label": "1 cup broccoli",
+          "fdcId": 170379,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Broccoli, raw",
+          "grams": 91,
+          "kcal": 30.9,
+          "proteinG": 2.6,
+          "url": "https://fdc.nal.usda.gov/food-details/170379/nutrients"
+        },
+        {
+          "label": "1 medium bell pepper",
+          "fdcId": 170108,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Peppers, sweet, red, raw",
+          "grams": 119,
+          "kcal": 30.9,
+          "proteinG": 1.2,
+          "url": "https://fdc.nal.usda.gov/food-details/170108/nutrients"
+        },
+        {
+          "label": "1 tbsp oil",
+          "fdcId": 172336,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Oil, canola",
+          "grams": 13.5,
+          "kcal": 119.3,
+          "proteinG": 0.0,
+          "url": "https://fdc.nal.usda.gov/food-details/172336/nutrients"
+        },
+        {
+          "label": "1 tbsp soy sauce",
+          "fdcId": 174277,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Soy sauce made from soy and wheat (shoyu)",
+          "grams": 16,
+          "kcal": 8.5,
+          "proteinG": 1.3,
+          "url": "https://fdc.nal.usda.gov/food-details/174277/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ho-04",
+      "category": "hidden-oil",
+      "specificity": "exact",
+      "holdout": false,
+      "description": "Two eggs fried in a tablespoon of butter",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 245,
+        "proteinG": 12.7
+      },
+      "kcal": {
+        "min": 210,
+        "max": 280
+      },
+      "proteinG": {
+        "min": 10,
+        "max": 16
+      },
+      "portionAssumption": "2 large eggs (100 g raw) + 1 tbsp butter (14.2 g), all counted",
+      "components": [
+        {
+          "label": "2 large eggs",
+          "fdcId": 171287,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Egg, whole, raw, fresh",
+          "grams": 100,
+          "kcal": 143.0,
+          "proteinG": 12.6,
+          "url": "https://fdc.nal.usda.gov/food-details/171287/nutrients"
+        },
+        {
+          "label": "1 tbsp butter",
+          "fdcId": 173410,
+          "dataset": "SR Legacy",
+          "fdcDescription": "Butter, salted",
+          "grams": 14.2,
+          "kcal": 101.8,
+          "proteinG": 0.1,
+          "url": "https://fdc.nal.usda.gov/food-details/173410/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-01",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": false,
+      "description": "Chipotle chicken burrito bowl with white rice, black beans, fresh tomato salsa, cheese and guac",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 885,
+        "proteinG": 52
+      },
+      "kcal": {
+        "min": 780,
+        "max": 990
+      },
+      "proteinG": {
+        "min": 46,
+        "max": 58
+      },
+      "portionAssumption": "Chipotle standard portions: chicken 4 oz, rice 4 oz, beans 4 oz, salsa 4 oz, cheese 1 oz, guacamole 4 oz",
+      "components": [
+        {
+          "label": "Chipotle bowl (sum of components)",
+          "kcal": 885,
+          "proteinG": 52,
+          "url": "https://www.chipotle.com/content/dam/chipotle/menu/nutrition/US-Nutrition-Facts-Paper-Menu-3-2025.pdf",
+          "verified": "✅",
+          "note": "chicken 180/32, rice 210/4, black beans 130/8, salsa 25/0, cheese 110/6, guacamole 230/2"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-02",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": false,
+      "description": "Subway 6 inch oven roasted turkey sub",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 470,
+        "proteinG": 25
+      },
+      "kcal": {
+        "min": 410,
+        "max": 530
+      },
+      "proteinG": {
+        "min": 22,
+        "max": 28
+      },
+      "portionAssumption": "Chain default build, 229 g",
+      "components": [
+        {
+          "label": "Subway 6\" Oven-Roasted Turkey",
+          "kcal": 470,
+          "proteinG": 25,
+          "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+          "verified": "✅",
+          "note": "Oct 2026 PDF; a Jan 2026 PDF lists 480 kcal / 26 g"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-03",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": true,
+      "description": "Chick-fil-A chicken sandwich",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 420,
+        "proteinG": 29
+      },
+      "kcal": {
+        "min": 370,
+        "max": 470
+      },
+      "proteinG": {
+        "min": 26,
+        "max": 32
+      },
+      "portionAssumption": "Original sandwich, 183 g",
+      "components": [
+        {
+          "label": "Chick-fil-A Chicken Sandwich",
+          "kcal": 420,
+          "proteinG": 29,
+          "url": "https://www.chick-fil-a.com/nutrition-allergens",
+          "verified": "✅",
+          "note": ""
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-04",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": false,
+      "description": "Two slices of Domino's medium hand tossed pepperoni pizza and a can of Coke",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 571,
+        "proteinG": 16.0
+      },
+      "kcal": {
+        "min": 500,
+        "max": 640
+      },
+      "proteinG": {
+        "min": 13,
+        "max": 19
+      },
+      "portionAssumption": "2 of 8 slices, 12\" hand-tossed pepperoni (210 kcal/8 g per slice, summed from guide components); 12 oz cola (FDC)",
+      "components": [
+        {
+          "label": "2 slices Domino's medium hand-tossed pepperoni",
+          "kcal": 420,
+          "proteinG": 16,
+          "url": "https://cache.dominos.com/olo/6_163_0/assets/build/market/US/_en/pdf/DominosNutritionGuide.pdf",
+          "verified": "✅",
+          "note": "per slice = crust 110 + garlic oil 10 + sauce 10 + cheese 50 + pepperoni 30"
+        },
+        {
+          "label": "12 oz can cola",
+          "fdcId": 2710541,
+          "dataset": "FNDDS 2024",
+          "fdcDescription": "Soft drink, cola",
+          "grams": 360,
+          "kcal": 151.2,
+          "proteinG": 0.0,
+          "url": "https://fdc.nal.usda.gov/food-details/2710541/nutrients"
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-05",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": false,
+      "description": "Five Guys cheeseburger with no toppings and a regular fries",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 1933,
+        "proteinG": 61
+      },
+      "kcal": {
+        "min": 1700,
+        "max": 2160
+      },
+      "proteinG": {
+        "min": 54,
+        "max": 68
+      },
+      "portionAssumption": "Cheeseburger = 2 patties, bun, 2 cheese (980 kcal listed); regular Five Guys Style fries (411 g, 953 kcal)",
+      "components": [
+        {
+          "label": "Five Guys Cheeseburger, no toppings",
+          "kcal": 980,
+          "proteinG": 46,
+          "url": "https://www.fiveguys.com/wp-content/uploads/2026/09/Five-Guys-US-Nutrition-Allergen-Guide-English-September-2026.pdf",
+          "verified": "✅",
+          "note": "protein summed from components (45-47 g); mayo would add ~105 kcal"
+        },
+        {
+          "label": "Five Guys Regular fries",
+          "kcal": 953,
+          "proteinG": 15,
+          "url": "https://www.fiveguys.com/wp-content/uploads/2026/09/Five-Guys-US-Nutrition-Allergen-Guide-English-September-2026.pdf",
+          "verified": "✅",
+          "note": ""
+        }
+      ],
+      "verified": "✅"
+    },
+    {
+      "id": "ch-06",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": false,
+      "description": "Grande latte from Starbucks",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 190,
+        "proteinG": 13
+      },
+      "kcal": {
+        "min": 170,
+        "max": 210
+      },
+      "proteinG": {
+        "min": 10,
+        "max": 16
+      },
+      "portionAssumption": "Grande (16 fl oz), default milk (2%)",
+      "components": [
+        {
+          "label": "Starbucks Caffè Latte, Grande",
+          "kcal": 190,
+          "proteinG": 13,
+          "url": "https://www.starbucks.com/menu/product/407/hot/nutrition",
+          "verified": "⚠️",
+          "note": "search-engine snippet of the official page (JS); 2% default not confirmed"
+        }
+      ],
+      "verified": "⚠️"
+    },
+    {
+      "id": "ch-07",
+      "category": "chain",
+      "specificity": "chain",
+      "holdout": true,
+      "description": "Wendy's Dave's Single",
+      "servings": 1,
+      "restaurantPortion": false,
+      "reference": {
+        "kcal": 560,
+        "proteinG": 29
+      },
+      "kcal": {
+        "min": 490,
+        "max": 630
+      },
+      "proteinG": {
+        "min": 26,
+        "max": 32
+      },
+      "portionAssumption": "Default build, 1/4 lb patty pre-cook",
+      "components": [
+        {
+          "label": "Wendy's Dave's Single",
+          "kcal": 560,
+          "proteinG": 29,
+          "url": "https://order.wendys.com/category/100/hamburgers?lang=en_US",
+          "verified": "⚠️",
+          "note": "kcal read from the official page; protein from a snippet of it"
+        }
+      ],
+      "verified": "⚠️"
+    }
+  ]
+}

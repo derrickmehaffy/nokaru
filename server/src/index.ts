@@ -5,6 +5,8 @@ import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { ownerMiddleware } from './middlewares/document/owner';
+import { effortFrom } from './services/estimator';
+import { DEFAULT_TEXT_EFFORT, DEFAULT_TEXT_MODEL, createAnthropicEstimator } from './services/estimator/anthropic';
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
@@ -17,5 +19,21 @@ export default {
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (apiKey) {
+      strapi
+        .service('api::estimator.estimator')
+        .use(
+          createAnthropicEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL,
+            effort: process.env.AI_EFFORT_TEXT ? effortFrom(process.env.AI_EFFORT_TEXT) : DEFAULT_TEXT_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] model call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
+    } else if (process.env.NODE_ENV !== 'test') {
+      strapi.log.warn('[estimator] ANTHROPIC_API_KEY is not set: meal estimates will fail (estimateStatus "failed").');
+    }
   },
 };

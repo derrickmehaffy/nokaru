@@ -1,0 +1,304 @@
+import { createEstimator } from '../../src/services/estimator';
+import { uuid } from '../helpers/fixtures';
+import { burgerEstimate, fakeAnthropic, fakeAnthropicWithLatency, type FakeReply } from '../helpers/fake-anthropic';
+import { as, createUser } from '../helpers/users';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+
+const MEALS = '/api/meal-entries';
+
+const meal = (over: Record<string, unknown> = {}) => ({
+  clientId: uuid(),
+  eatenAt: '2026-11-28T18:30:00.000Z',
+  localDate: '2026-11-28',
+  slot: 'lunch',
+  description: 'Cheeseburger with ketchup and a side salad',
+  calories: null,
+  source: 'ai',
+  ...over,
+});
+
+let fake: ReturnType<typeof fakeAnthropic>;
+const useFake = (...replies: FakeReply[]) => {
+  fake = fakeAnthropic(...replies);
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+};
+
+const usageRows = () => getStrapi().db.query('api::ai-usage.ai-usage');
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+
+let member: { token: string; documentId: string };
+
+beforeAll(async () => {
+  await setupStrapi();
+  member = await createUser({ role: 'Member' });
+});
+
+beforeEach(async () => {
+  useFake({ kind: 'ok', output: burgerEstimate });
+  await usageRows().deleteMany({ where: {} });
+  delete process.env.AI_MONTHLY_BUDGET_USD;
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+it('create with calories null returns estimateStatus done and items', async () => {
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.status).toBe(201);
+  expect(res.body.data.estimateStatus).toBe('done');
+  expect(res.body.data.items).toHaveLength(3);
+  expect(res.body.data.notes).toMatch(/quarter-pound/);
+  expect(fake.calls).toHaveLength(1);
+});
+
+it('totals are recomputed from items', async () => {
+  const lying = { ...burgerEstimate, calories: 9999, proteinG: 1 } as typeof burgerEstimate;
+  useFake({ kind: 'ok', output: lying });
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal({ calories: null, proteinG: 5 }) });
+  expect(res.body.data.calories).toBe(620);
+  expect(res.body.data.proteinG).toBe(32);
+});
+
+it('records one ai-usage row with the cost of the call', async () => {
+  await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  const rows = await usageRows().findMany({ populate: ['owner'] });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ inputTokens: 900, outputTokens: 300, model: 'claude-haiku-5-5', localDate: todayUtc() });
+  // 900 × $0.10/MTok + 300 × $0.50/MTok
+  expect(Number(rows[0].costUsd)).toBeCloseTo(0.00024, 8);
+  expect(rows[0].owner.documentId).toBe(member.documentId);
+});
+
+it('a server-side fallback is charged per attempt, the rescue at the serving model\'s price', async () => {
+  fake = fakeAnthropic({ kind: 'ok', output: burgerEstimate, fallbackTo: 'claude-opus-4-8' });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-sonnet-5-5' }));
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.body.data.estimateStatus).toBe('done');
+  const [row] = await usageRows().findMany({});
+  // Declined before output: Sonnet 5.5 900 in / 0 out ($0.0018) + Opus 4.8 rescue 900 in / 300 out ($0.012)
+  expect(Number(row.costUsd)).toBeCloseTo(0.0018 + 0.012, 8);
+  expect(row.inputTokens).toBe(1800);
+  expect(row.outputTokens).toBe(300);
+  expect(row.model).toBe('claude-opus-4-8');
+});
+
+it('a reservation for a model with fallbacks covers a full rescue at the dearest price', async () => {
+  const slow = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: slow.client, model: 'claude-sonnet-5-5' }));
+  const pending = request().post(MEALS).set(as(member.token)).send({ data: meal() }).then((r) => r);
+  await new Promise((r) => setTimeout(r, 150));
+  const [reserved] = await usageRows().findMany({});
+  // 4,000 in / 8,000 out at Sonnet 5.5 ($0.088) + the same at the dearest listed ($0.22)
+  expect(Number(reserved.costUsd)).toBeCloseTo(0.088 + 0.22, 6);
+  await pending;
+});
+
+it('ai-usage has no public routes', async () => {
+  expect((await request().get('/api/ai-usages').set(as(member.token))).status).toBe(404);
+});
+
+it('create with calories set does not call the estimator', async () => {
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal({ calories: 450, proteinG: 30, source: 'manual' }) });
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ calories: 450, estimateStatus: 'done' });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('an empty description is refused before any estimate', async () => {
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal({ description: '' }) });
+  expect(res.status).toBe(400);
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('61st estimate in a day → failed with estimateError daily_limit', async () => {
+  const user = await createUser({ role: 'Member' });
+  for (let i = 0; i < 60; i += 1) {
+    await usageRows().create({
+      data: { owner: (await userRow(user.documentId)).id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' },
+    });
+  }
+  const res = await request().post(MEALS).set(as(user.token)).send({ data: meal() });
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'daily_limit', calories: null });
+  expect(fake.calls).toHaveLength(0);
+
+  // Another user is unaffected
+  const other = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(other.body.data.estimateStatus).toBe('done');
+});
+
+it('monthly budget exhausted → failed with budget', async () => {
+  process.env.AI_MONTHLY_BUDGET_USD = '0.5';
+  await usageRows().create({
+    data: { owner: (await userRow(member.documentId)).id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' },
+  });
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget' });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('pending user cannot create meals', async () => {
+  const pending = await createUser({ role: 'Pending' });
+  const res = await request().post(MEALS).set(as(pending.token)).send({ data: meal() });
+  expect(res.status).toBe(403);
+  expect(fake.calls).toHaveLength(0);
+  expect(await usageRows().count()).toBe(0);
+});
+
+it('restaurantPortion update re-estimates', async () => {
+  const created = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  const bigger = { ...burgerEstimate, items: [{ name: 'Restaurant cheeseburger', portion: '1 large', calories: 900, proteinG: 45 }] };
+  useFake({ kind: 'ok', output: bigger });
+
+  const res = await request()
+    .put(`${MEALS}/${created.body.data.documentId}`)
+    .set(as(member.token))
+    .send({ data: { restaurantPortion: true } });
+  expect(res.status).toBe(200);
+  expect(res.body.data).toMatchObject({ restaurantPortion: true, calories: 900, proteinG: 45, estimateStatus: 'done' });
+  expect(fake.calls).toHaveLength(1);
+  expect(JSON.stringify(fake.calls[0].messages)).toMatch(/restaurant/i);
+
+  // Unchanged (already true): no new estimate
+  await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  expect(fake.calls).toHaveLength(1);
+});
+
+it('an update that is not a restaurantPortion change does not re-estimate', async () => {
+  const created = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  useFake({ kind: 'ok', output: burgerEstimate });
+  await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { slot: 'dinner' } });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('estimator failure still saves the entry with status failed', async () => {
+  useFake({ kind: 'throw' });
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model', calories: null });
+
+  useFake({ kind: 'refusal' });
+  const refused = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(refused.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model' });
+  // Both attempts count: the thrown call at the reserved (conservative) cost, the refusal at its real usage
+  const rows = await usageRows().findMany({ orderBy: { id: 'asc' } });
+  expect(rows).toHaveLength(2);
+  expect(Number(rows[0].costUsd)).toBeGreaterThan(0.001);
+  expect(rows[1]).toMatchObject({ inputTokens: 900, outputTokens: 300 });
+});
+
+it('parallel creates cannot exceed the daily limit', async () => {
+  const user = await createUser({ role: 'Member' });
+  const id = (await userRow(user.documentId)).id;
+  for (let i = 0; i < 57; i += 1) {
+    await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' } });
+  }
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => request().post(MEALS).set(as(user.token)).send({ data: meal() }))
+  );
+  const statuses = results.map((r) => r.body.data.estimateStatus);
+  expect(statuses.filter((s) => s === 'done')).toHaveLength(3);
+  expect(statuses.filter((s) => s === 'failed')).toHaveLength(5);
+  expect(await usageRows().count({ where: { owner: { id } } })).toBe(60);
+});
+
+it('servings outside the schema are never sent to the model', async () => {
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal({ servings: 1e9 }) });
+  expect(fake.calls).toHaveLength(0);
+  expect(await usageRows().count()).toBe(0);
+  expect(res.status).toBe(400);
+});
+
+it('a retry storm of one clientId reaches the model once: 1 call, 1 ledger row, 1×201 and 9×409', async () => {
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+  const data = meal();
+  const results = await Promise.all(
+    Array.from({ length: 10 }, () => request().post(MEALS).set(as(member.token)).send({ data }))
+  );
+  const statuses = results.map((r) => r.status).sort();
+  expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+  expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+  expect(fake.calls).toHaveLength(1);
+  expect(await usageRows().count()).toBe(1);
+  expect(results.find((r) => r.status === 201)!.body.data.estimateStatus).toBe('done');
+});
+
+it("another user's clientId: 409, no model call, and never an un-estimated save", async () => {
+  const B = await createUser({ role: 'Member' });
+  const data = meal();
+  await request().post(MEALS).set(as(member.token)).send({ data });
+  const callsBefore = fake.calls.length;
+  const res = await request().post(MEALS).set(as(B.token)).send({ data });
+  expect(res.status).toBe(409);
+  expect(fake.calls).toHaveLength(callsBefore);
+  const rows = await getStrapi().db.query('api::meal-entry.meal-entry').findMany({ where: { clientId: data.clientId }, populate: ['owner'] });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].owner.documentId).toBe(member.documentId);
+});
+
+it('B reusing a clientId does not stop B\'s own new meals being estimated', async () => {
+  const B = await createUser({ role: 'Member' });
+  await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  const mine = await request().post(MEALS).set(as(B.token)).send({ data: meal() });
+  expect(mine.body.data.estimateStatus).toBe('done');
+});
+
+it('over the limit, the client\'s own items are kept with totals recomputed from them', async () => {
+  process.env.AI_MONTHLY_BUDGET_USD = '0';
+  const items = [
+    { name: 'Egg', portion: '1', calories: 70, proteinG: 6.2 },
+    { name: 'Toast', portion: '1 slice', calories: 80, proteinG: 3 },
+  ];
+  const withItems = await request().post(MEALS).set(as(member.token)).send({ data: meal({ items }) });
+  expect(withItems.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget', calories: 150, proteinG: 9.2 });
+  expect(withItems.body.data.items).toHaveLength(2);
+
+  const without = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(without.body.data).toMatchObject({ items: [], calories: null, proteinG: null });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('model output over a cap: failed, model_output_invalid, usage recorded, nothing invalid stored, never a 500', async () => {
+  useFake({ kind: 'ok', output: { ...burgerEstimate, items: [{ name: 'x', portion: '1', calories: 1e12, proteinG: 1 }] } });
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model_output_invalid', calories: null, items: [] });
+  expect(await usageRows().count()).toBe(1);
+  expect((await usageRows().findOne({})).inputTokens).toBe(900);
+});
+
+it('the monthly spend is one SUM over this month only', async () => {
+  const { monthSpentUsd } = await import('../../src/middlewares/meal-estimate');
+  const id = (await userRow(member.documentId)).id;
+  await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.25, model: 'm' } });
+  await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' } });
+  await usageRows().create({ data: { owner: id, month: '2020-01', localDate: '2020-01-15', inputTokens: 1, outputTokens: 1, costUsd: 99, model: 'm' } });
+  expect(await monthSpentUsd(getStrapi())).toBeCloseTo(0.75, 6);
+  // A row with no month counts (fail closed)
+  const { tableName } = getStrapi().db.metadata.get('api::ai-usage.ai-usage');
+  await getStrapi().db.connection(tableName).insert({ month: null, local_date: '2020-01-01', input_tokens: 0, output_tokens: 0, cost_usd: 1, model: 'm' });
+  expect(await monthSpentUsd(getStrapi())).toBeCloseTo(1.75, 6);
+});
+
+it('a duplicate clientId is a 409 and is not estimated again', async () => {
+  const data = meal();
+  await request().post(MEALS).set(as(member.token)).send({ data });
+  const again = await request().post(MEALS).set(as(member.token)).send({ data });
+  expect(again.status).toBe(409);
+  expect(fake.calls).toHaveLength(1);
+});
+
+async function userRow(documentId: string): Promise<{ id: number }> {
+  return getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } });
+}
