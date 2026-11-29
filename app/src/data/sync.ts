@@ -34,6 +34,7 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
+import { rekeyRefs, resolveRefs } from './refs';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
@@ -426,6 +427,8 @@ export function resetSyncRuntime(): void {
  *    not allowed): stop; op kept as is (not the op's fault)
  *  - POST 409 whose clientId belongs to another account: re-key once, then 'failed'
  * Later ops for a clientId whose earlier op was skipped or failed wait too (order per row).
+ * An op whose ref (refs.ts: a session's gymId) names a row whose create is still queued
+ * waits too: skipped for this pass with no attempt counted, keeping its place.
  * Non-ApiErrors (bugs, a simulated crash) propagate; the op stays in place.
  */
 export function flush(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushResult> {
@@ -507,9 +510,19 @@ function localDocumentId(db: Db, entity: PushEntity, clientId: string): string |
   return db.select({ d: table.documentId }).from(table).where(eq(table.clientId, clientId)).get()?.d ?? null;
 }
 
-async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions, run: Run): Promise<Outcome> {
-  const entity = o.entity as PushEntity;
+async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: Run): Promise<Outcome> {
+  const entity = queued.entity as PushEntity;
   const base = `/api/${ENTITY_PATHS[entity]}`;
+  // Refs to other rows (refs.ts): a ref whose target's create is still queued waits
+  // (no attempt counted, the op keeps its place); a resolved ref is stored on the op
+  // before anything is sent, so a re-send, a 409 diff and the in-flight check all see it.
+  const resolved = resolveRefs(db, entity, queued.payload);
+  if (resolved.kind === 'wait') return 'wait';
+  let o = queued;
+  if (resolved.payload !== queued.payload) {
+    db.update(outbox).set({ payload: resolved.payload }).where(eq(outbox.id, queued.id)).run();
+    o = { ...queued, payload: resolved.payload };
+  }
   const sentSnapshot = { op: o.op, payload: json(o.payload) };
 
   try {
@@ -617,6 +630,8 @@ function rekey(db: Db, entity: PushEntity, from: string, to: string): void {
         .where(eq(outbox.id, op.id))
         .run();
     }
+    // Sessions that name this row by its clientId follow it to the new one.
+    rekeyRefs(tx as unknown as Db, entity, from, to);
   });
 }
 

@@ -30,6 +30,11 @@ export interface SessionDraftInput {
   sets: WorkoutSet[];
   cardio: WorkoutCardio[];
   notes?: string | null;
+  /**
+   * The gym it was at: a gym's clientId (or documentId). Flush sends the documentId,
+   * waiting behind the gym's create while it is queued (src/data/refs.ts).
+   */
+  gymId?: string | null;
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -69,6 +74,8 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
     notes: draft.notes ?? null,
   });
   const payload: Record<string, unknown> = { ...input, notes: input.notes ?? null, endedAt: input.endedAt ?? null };
+  // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
+  if (payload.gymId == null) delete payload.gymId;
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
