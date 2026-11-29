@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { createUser } from '../helpers/users';
+import { createUser, roleDocumentId } from '../helpers/users';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const MCP = '/api/end-users-mcp/mcp';
@@ -12,10 +12,12 @@ const origin = 'http://localhost:1337';
 const get = (path: string) => request().get(path).set('Host', 'localhost:1337');
 const post = (path: string) => request().post(path).set('Host', 'localhost:1337');
 let userId: number;
+let memberDocumentId: string;
 
 beforeAll(async () => {
   await setupStrapi();
   const member = await createUser({ role: 'Member' });
+  memberDocumentId = member.documentId;
   const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: member.documentId } });
   userId = row.id;
 });
@@ -137,5 +139,32 @@ describe('the 401 gate, before the MCP handler', () => {
     const raw = await issue();
     const res = await post(MCP).set('Authorization', `Bearer ${raw}`).send({});
     expect(res.status).toBe(501);
+  });
+});
+
+describe('SEC-021: role and ban are checked on every call', () => {
+  const users = () => getStrapi().plugin('end-users').service('user');
+
+  it('a user demoted to Pending loses access on the next call; restored, it comes back', async () => {
+    const raw = await issue();
+    expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
+    await users().update(memberDocumentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Pending') }] } } });
+    try {
+      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+    } finally {
+      await users().update(memberDocumentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Member') }] } } });
+    }
+  });
+
+  it('a banned user loses access; an expired ban does not block', async () => {
+    const raw = await issue();
+    await users().update(memberDocumentId, { data: { banned: true } });
+    try {
+      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+      await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banExpires: new Date(Date.now() - 1000) } });
+      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
+    } finally {
+      await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banned: false, banExpires: null } });
+    }
   });
 });

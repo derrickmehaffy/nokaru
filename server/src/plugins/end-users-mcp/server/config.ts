@@ -21,6 +21,8 @@ export interface McpPluginConfig {
   scope: string;
   /** The name Claude shows for the resource (PRM `resource_name`). */
   resourceName: string;
+  /** End-users roles that may connect an app and use its tokens (a Pending user may not). */
+  allowedRoles: string[];
 }
 
 export const PLUGIN_PATH = '/api/end-users-mcp';
@@ -40,6 +42,7 @@ export const defaultConfig: McpPluginConfig = {
   oauthRateLimitPerMinute: 30,
   scope: 'nokaru.read',
   resourceName: 'Nokaru',
+  allowedRoles: ['Member'],
 };
 
 const positive = (value: unknown, name: string) => {
@@ -67,6 +70,7 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.rateLimit?.perMinute, 'rateLimit.perMinute');
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
+  if (!Array.isArray(config.allowedRoles) || config.allowedRoles.some((r) => typeof r !== 'string' || !r)) throw new Error('end-users-mcp: allowedRoles must be a list of role names');
   if (typeof config.scope !== 'string' || !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
 }
 

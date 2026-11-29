@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
+import { inGoodStanding } from '../lib/standing';
+import { pluginConfig } from '../routes';
+
 const TOKEN = 'plugin::end-users-mcp.mcp-token';
 
 /** Tokens are stored only as their SHA-256 (hex). */
@@ -9,6 +12,7 @@ export const hashToken = (raw: string): string => createHash('sha256').update(ra
 
 export interface AccessGrant {
   userId: number;
+  userDocumentId: string;
   grantId: number;
   clientId: string;
   scope: string[];
@@ -18,14 +22,16 @@ export interface AccessGrant {
 /**
  * Looks up a presented access token. Answers the grant behind it, or null when the token is
  * unknown, not an access token, expired, revoked, issued for another resource (audience), or its
- * grant is revoked or has no user.
+ * grant is revoked, or its user is gone, banned or no longer holds an allowed role (SEC-021: checked
+ * on every call, so a demotion or a ban takes effect at once). An end-users session token or a
+ * Strapi JWT is simply unknown here.
  */
 export default ({ strapi }: { strapi: Core.Strapi }) => ({
   async verifyAccess(raw: string, resource: string, now = new Date()): Promise<AccessGrant | null> {
     if (!raw || raw.length > 512) return null;
     const row = (await strapi.db.query(TOKEN).findOne({
       where: { tokenHash: hashToken(raw) },
-      populate: { grant: { populate: { user: { select: ['id'] } } } },
+      populate: { grant: { populate: { user: { select: ['id', 'documentId'] } } } },
     })) as null | {
       kind: string;
       resource: string;
@@ -33,15 +39,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; user: null | { id: number } };
+      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; user: null | { id: number; documentId: string } };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
     if (row.resource !== resource) return null;
     const grant = row.grant;
     if (!grant || grant.revokedAt || !grant.user) return null;
+    if (!(await inGoodStanding(strapi, grant.user.documentId, pluginConfig().allowedRoles, now.getTime()))) return null;
     return {
       userId: grant.user.id,
+      userDocumentId: grant.user.documentId,
       grantId: grant.id,
       clientId: row.clientId,
       scope: (row.scope ?? '').split(' ').filter(Boolean),
