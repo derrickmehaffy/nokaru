@@ -24,7 +24,6 @@
     "pretest": "npm run build:plugins",
     "pretypecheck": "npm run build:plugins",
     "golden": "ts-node --transpile-only scripts/golden/run.ts",
-    "golden:tune": "ts-node --transpile-only scripts/golden/tune.ts",
     "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts"
   },
   "dependencies": {
