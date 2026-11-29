@@ -834,7 +834,7 @@ describe('removing a plan (the plan menu)', () => {
     expect(screen.queryByText(`Did "${SHAKE}" stick?`)).toBeNull();
     expect(screen.queryByRole('button', { name: `Plan options for "${SHAKE}"` })).toBeNull();
     // Through the check-in write path: the row (not completed: an unanswered week) and one op
-    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1 }]);
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1, area: 'protein', kind: 'plan' }]);
     expect(thisWeek()?.completedAt).toBeNull();
     expect(weekOps()).toHaveLength(1);
   });
@@ -886,7 +886,7 @@ describe('removing a plan (the plan menu)', () => {
     expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
     expect(screen.queryByText(plan)).toBeNull();
     expect(screen.queryByText(checkinCopy['ifthen.plans'])).toBeNull();
-    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1 }]);
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1, area: 'logging', kind: 'plan' }]);
   });
 
   it('a plan added this week can be removed: "Added." gives way to "Removed."', async () => {
@@ -901,7 +901,7 @@ describe('removing a plan (the plan menu)', () => {
     expect(thisWeek()?.ifThenEvents).toEqual([
       { week: 4, type: 'checkIn' },
       { week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' },
-      { week: 4, type: 'remove', id: 1 },
+      { week: 4, type: 'remove', id: 1, area: 'protein', kind: 'plan' },
     ]);
     await press('Done');
     expect(buildCheckInWeek(db, { today: '2026-12-07', profile: SAM })?.ifThen.askDidItStick).toEqual([]);

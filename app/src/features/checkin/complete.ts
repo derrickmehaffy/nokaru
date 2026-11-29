@@ -9,7 +9,7 @@
  * `ifThenEvents` is the week's whole list and always starts with this week's `checkIn` event
  * (model.ts), so replaying the history next week sees the check-in (drops, graduations).
  */
-import type { IfThenEventRecord, OfferOption } from '@nokaru/shared';
+import type { IfThenEventRecord, OfferOption, PlanArea } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { completeCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
@@ -81,8 +81,10 @@ export function recordIfThen(
  * `ifThenReduce` replays as removed on every device (merge key `remove:week:id`). Not a
  * completion: the week stays due.
  */
-export function recordRemove(db: Db, week: CheckInWeekModel, id: number): CheckInRow {
-  return recordIfThen(db, week, [{ week: week.weekNo, type: 'remove', id }]);
+export function recordRemove(db: Db, week: CheckInWeekModel, plan: { id: number; area: PlanArea; kind: 'plan' | 'barrier' }): CheckInRow {
+  // The plan's area and kind ride along: after a crossed merge renumbers the week's plans, a remove
+  // that no longer names this plan is skipped instead of taking another (inputs.ts)
+  return recordIfThen(db, week, [{ week: week.weekNo, type: 'remove', id: plan.id, area: plan.area, kind: plan.kind }]);
 }
 
 /** Skip: the suggestion and its answer, no event. */

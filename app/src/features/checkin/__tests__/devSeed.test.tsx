@@ -171,11 +171,11 @@ describe('check-in answers while the sample is here (review fix)', () => {
     const profile = useProfile.getState().profile;
     const week = buildCheckInWeek(db, { today: '2026-11-30', profile })!;
     recordIfThen(db, week, [{ week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' }]);
-    recordRemove(db, buildCheckInWeek(db, { today: '2026-11-30', profile })!, 1);
+    recordRemove(db, buildCheckInWeek(db, { today: '2026-11-30', profile })!, { id: 1, area: 'protein', kind: 'plan' });
     expect(db.select().from(checkIns).all()[0].ifThenEvents).toEqual([
       { week: 4, type: 'checkIn' },
       { week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' },
-      { week: 4, type: 'remove', id: 1 },
+      { week: 4, type: 'remove', id: 1, area: 'protein', kind: 'plan' },
     ]);
     expect(listOps(db)).toEqual([]);
     removeSampleWeeks(db);

@@ -141,11 +141,13 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const safetyWeek = decision.messages.length > 0;
   // Plans removed this week (the plan menu): gone at once, their slot and area free (A29, A31).
   // The other answers keep their own flow (a Not really offers the barrier first, not a slot).
-  const removedNow = new Set(answers.flatMap((e) => (e.type === 'remove' && e.id !== undefined ? [e.id] : [])));
-  const plans = week.ifThen.plans.map((p) => (removedNow.has(p.id) ? { ...p, status: 'removed' as const } : p));
-  const counted = plans.filter(isCounted);
   // The plans as they stand now, this week's answers applied (a plan added this week included)
   const current = applyIfThenEvents(week.ifThen.plans, answers);
+  const before = new Map(week.ifThen.plans.map((p) => [p.id, p.status]));
+  // Removed this week: by what the replay removed, not by the events' ids (a skipped remove counts not)
+  const removedNow = new Set(current.filter((p) => p.status === 'removed' && before.get(p.id) !== 'removed').map((p) => p.id));
+  const plans = week.ifThen.plans.map((p) => (removedNow.has(p.id) ? { ...p, status: 'removed' as const } : p));
+  const counted = plans.filter(isCounted);
   const askDidItStick = week.ifThen.askDidItStick.filter((id) => !removedNow.has(id));
   const ifThenView = {
     plans,
@@ -168,7 +170,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     removedNow: removedNow.size > 0,
     addedThenRemoved: current.some((p) => p.createdWeek === week.weekNo && p.kind === 'plan' && p.status === 'removed'),
   };
-  const onRemove = (id: number) => recordRemove(db, week, id);
+  const onRemove = (id: number) => {
+    const plan = current.find((p) => p.id === id);
+    if (plan) recordRemove(db, week, plan);
+  };
   const onTry = (record: IfThenEventRecord, s: Suggestion | null) =>
     recordIfThen(db, week, [{ ...record, week: week.weekNo }], s ? { suggestion: { ...s }, response: 'tried' } : undefined);
   const onSkip = (s: Suggestion) => recordSkip(db, week, { ...s });

@@ -591,6 +591,40 @@ describe('check-ins: crossed merges and 409 already_exists', () => {
     }
   });
 
+  it('a crossed merge renumbers this week\'s plans: a remove that names another area is skipped, so the other device\'s plan survives', () => {
+    // Plan 1 from week 3. Week 4: A tries protein (plan 2 on A) and removes it; B tries logging.
+    const week3 = { weekOf: mondayOfWeek(3), weekNo: 3, completedOn: '2027-01-04', adjustmentResponse: null, stepsChange: null,
+      ifThenEvents: [ev({ week: 3, type: 'checkIn' }), ev({ week: 3, type: 'tryIt', area: 'steps', cue: 'lunch', action: 'walk for 10 minutes' })] };
+    const onA = [
+      ev({ week: 4, type: 'checkIn' }),
+      ev({ week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' }),
+      ev({ week: 4, type: 'remove', id: 2, area: 'protein', kind: 'plan' }),
+    ];
+    const onB = [ev({ week: 4, type: 'checkIn' }), ev({ week: 4, type: 'tryIt', area: 'logging', kind: 'plan', cue: 'I sit down to eat', action: "type what's on the plate" })];
+    // On A alone, the remove takes its own plan
+    expect(replayPlans([week3, { ...week3, weekNo: 4, ifThenEvents: onA }]).find((p) => p.area === 'protein')?.status).toBe('removed');
+    // B's row kept, A's events appended: logging is plan 2 now, protein plan 3
+    const merged = checkInCarryOver({ ifThenEvents: onA }, { ifThenEvents: onB })?.ifThenEvents as IfThenEventRecord[];
+    expect(merged.map(ifThenEventKey)).toEqual(['checkIn:4', 'tryIt:4:logging:plan', 'tryIt:4:protein:plan', 'remove:4:2']);
+    const plans = replayPlans([week3, { ...week3, weekNo: 4, ifThenEvents: merged }]);
+    expect(plans.find((p) => p.area === 'logging')).toMatchObject({ id: 2, status: 'pending' });
+    expect(plans.find((p) => p.id === 1)).toMatchObject({ area: 'steps', status: 'pending' });
+  });
+
+  it('a remove without area or kind (as stored before them) still removes its plan', () => {
+    const week3 = { weekOf: mondayOfWeek(3), weekNo: 3, completedOn: null, adjustmentResponse: null, stepsChange: null,
+      ifThenEvents: [ev({ week: 3, type: 'checkIn' }), ev({ week: 3, type: 'tryIt', area: 'steps' }), ev({ week: 3, type: 'remove', id: 1 })] };
+    expect(replayPlans([week3])).toEqual([expect.objectContaining({ id: 1, status: 'removed' })]);
+  });
+
+  it('a remove with area and kind passes the strict CheckInInput, and both survive the server\'s parse', async () => {
+    const e = ev({ week: 4, type: 'remove', id: 2, area: 'protein', kind: 'plan' });
+    saveCheckIn(db, { weekOf: W4, weekNo: 4, ifThenEvents: [ev({ week: 4, type: 'checkIn' }), e] });
+    await flush(db, server.api);
+    expect(server.liveRows('check-ins')[0].ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, e]);
+    expect(CheckInInput.parse({ ...serverCheckIn(3), ifThenEvents: [e] }).ifThenEvents).toEqual([e]);
+  });
+
   it('a create refused with 409 already_exists adopts the server\'s week with our answers merged, nothing failed', async () => {
     server.enforceNaturalKeys = true;
     const srv = server.seed('check-ins', serverCheckIn(9));
