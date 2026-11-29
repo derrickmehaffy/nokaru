@@ -482,7 +482,7 @@ describe('B4.4 input validators', () => {
     expect(run('meal_entries', { clientId: cid(1), ...meal, description: '  ' })).not.toBeNull();
     expect(run('meal_entries', { clientId: 'not-a-uuid', ...meal })).not.toBeNull();
     expect(run('weight_entries', { ...weight(90), localDate: '2026-02-30' }, 'update')).not.toBeNull();
-    expect(run('meal_entries', { clientId: cid(1), ...meal, source: 'photo' })).not.toBeNull();
+    expect(run('meal_entries', { clientId: cid(1), ...meal, source: 'telepathy' })).not.toBeNull(); // 'photo'/'label' became valid sources in server #12 (phase 1b)
     expect(run('day_offs', { note: 'x'.repeat(501) }, 'update')).not.toBeNull();
     expect(run('day_offs', { note: 'x'.repeat(500) }, 'update')).toBeNull();
   });

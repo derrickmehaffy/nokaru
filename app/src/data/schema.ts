@@ -27,10 +27,11 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type EstimateStatus = z.infer<typeof SharedEstimateStatus>;
 export type EstimateError = z.infer<typeof SharedEstimateError>;
 /**
- * The shared sources plus local-only ones reserved for camera capture (roadmap 1b).
- * The validator only accepts the shared values, so 'photo' / 'label' can't be sent yet.
+ * Meal sources come from the shared schema. Since server #12 it includes 'photo' and 'label'
+ * (camera capture, roadmap 1b); the app does not produce them yet.
+ * TODO(1b): the local-only `label` column (LOCAL_ONLY_FIELDS) must become the shared LabelValues.
  */
-export type MealSource = z.infer<typeof SharedMealSource> | 'photo' | 'label';
+export type MealSource = z.infer<typeof SharedMealSource>;
 export type WeightSource = z.infer<typeof SharedWeightSource>;
 export type OutboxOpKind = 'create' | 'update' | 'delete';
 /**
