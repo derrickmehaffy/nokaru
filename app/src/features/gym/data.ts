@@ -2,6 +2,7 @@
  * Gym data helpers over the local SQLite db. Every save is the local row plus a
  * `workout_sessions` create in the outbox, in one transaction (docs/contracts/gym.md).
  */
+import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
 import { ApiError } from '@/api/client';
@@ -32,9 +33,23 @@ export interface SessionDraftInput {
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
 const listeners = new Set<() => void>();
+let sessionsVersion = 0;
 export function onSessionsChanged(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+function emitSessionsChanged(): void {
+  sessionsVersion++;
+  listeners.forEach((l) => l());
+}
+
+/**
+ * A number that changes whenever sessions change (save, pull). Use it as a memo
+ * dependency for reads of the table: the React Compiler memoizes plain calls such
+ * as nextSequenceNo(db) on `db` alone, so a bare re-render would not re-read.
+ */
+export function useSessionsVersion(): number {
+  return useSyncExternalStore(onSessionsChanged, () => sessionsVersion, () => sessionsVersion);
 }
 
 /**
@@ -59,13 +74,13 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
     enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
   });
   emitEnqueued();
-  listeners.forEach((l) => l());
+  emitSessionsChanged();
   return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;
 }
 
 /** Tell the Move summary that sessions changed (sync calls it after a pull). */
 export function notifySessionsChanged(): void {
-  listeners.forEach((l) => l());
+  emitSessionsChanged();
 }
 
 /** Most recent non-deleted sessions, newest first. */

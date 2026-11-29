@@ -17,8 +17,8 @@ export default function Move() {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
-  // Re-render on focus: an unfinished draft (Resume) or a save shows on return.
-  useIsFocused();
+  // Re-read on focus: an unfinished draft (Resume) shows on return.
+  const focused = useIsFocused();
   // Sessions pulled from another device refresh the summary and the sequence.
   useEffect(() => onPulled((entity) => entity === 'workout_sessions' && notifySessionsChanged()), []);
 
@@ -26,7 +26,7 @@ export default function Move() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Move" />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-        <MoveSummary db={db} onStart={() => router.push('/gym/day')} />
+        <MoveSummary db={db} refreshKey={focused} onStart={() => router.push('/gym/day')} />
       </ScrollView>
     </View>
   );
