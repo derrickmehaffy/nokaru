@@ -336,3 +336,63 @@ it('a duplicate clientId is a 409 and is not estimated again', async () => {
 async function userRow(documentId: string): Promise<{ id: number }> {
   return getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } });
 }
+
+describe('a failed estimate never erases what the user entered (data-loss fix)', () => {
+  const manual = {
+    items: [
+      { name: 'Grilled salmon', portion: '6 oz', calories: 350, proteinG: 34 },
+      { name: 'Rice', portion: '1 cup', calories: 205, proteinG: 4.3 },
+    ],
+    calories: 555,
+    proteinG: 38.3,
+    source: 'manual',
+  };
+  const kept = { calories: 555, proteinG: 38.3, items: manual.items };
+
+  /** A manual meal, then a restaurantPortion re-estimate that fails for `reason`. */
+  const reEstimateFailing = async (setup: () => Promise<void>) => {
+    const created = await request().post(MEALS).set(as(member.token)).send({ data: meal(manual) });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject(kept);
+    await setup();
+    const res = await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+    expect(res.status).toBe(200);
+    const stored = await request().get(`${MEALS}/${created.body.data.documentId}`).set(as(member.token));
+    return { answer: res.body.data, stored: stored.body.data };
+  };
+
+  it.each<[string, string, () => Promise<void>]>([
+    ['the model call throws', 'model', async () => useFake({ kind: 'throw' })],
+    ['the model refuses', 'model', async () => useFake({ kind: 'refusal' })],
+    ['the answer breaks a cap', 'model_output_invalid', async () => useFake({ kind: 'ok', output: { ...burgerEstimate, items: [{ name: 'x', portion: 'y', calories: 1e9, proteinG: 1 }] } })],
+    [
+      'the daily limit is reached',
+      'daily_limit',
+      async () => {
+        const id = (await userRow(member.documentId)).id;
+        for (let i = 0; i < 60; i += 1) {
+          await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' } });
+        }
+      },
+    ],
+    ['the monthly budget is spent', 'budget', async () => { process.env.AI_MONTHLY_BUDGET_USD = '0'; }],
+  ])('re-estimate fails because %s: numbers kept, only status and error change', async (_reason, error, setup) => {
+    const { answer, stored } = await reEstimateFailing(setup);
+    for (const row of [answer, stored]) {
+      expect(row).toMatchObject({ ...kept, estimateStatus: 'failed', estimateError: error, restaurantPortion: true });
+    }
+  });
+
+  it('a successful re-estimate still replaces them, as before', async () => {
+    const { answer } = await reEstimateFailing(async () => useFake({ kind: 'ok', output: burgerEstimate }));
+    expect(answer).toMatchObject({ calories: 620, proteinG: 32, estimateStatus: 'done', estimateError: null });
+  });
+
+  it('a first estimate that fails on create keeps what the client sent (null if nothing)', async () => {
+    useFake({ kind: 'throw' });
+    const none = await request().post(MEALS).set(as(member.token)).send({ data: meal({ calories: null }) });
+    expect(none.body.data).toMatchObject({ calories: null, proteinG: null, items: [], estimateStatus: 'failed', estimateError: 'model' });
+    const withProtein = await request().post(MEALS).set(as(member.token)).send({ data: meal({ calories: null, proteinG: 25 }) });
+    expect(withProtein.body.data).toMatchObject({ calories: null, proteinG: 25, estimateStatus: 'failed' });
+  });
+});
