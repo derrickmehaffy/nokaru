@@ -284,6 +284,19 @@ describe('setup', () => {
     expect(screen).toHavePathname('/');
   });
 
+  it('the start weigh-in is dated in the device zone: noon UTC on the 28th is the 29th in Auckland', async () => {
+    tzSpy = jest.spyOn(device, 'resolvedTimeZone').mockReturnValue('Pacific/Auckland');
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    await waitFor(() => expect(db.select().from(weightEntries).all()).toHaveLength(1));
+    expect(db.select().from(weightEntries).all()[0]).toMatchObject({ weightKg: 100, localDate: '2026-11-29' });
+  });
+
   it('the start weight becomes the first weigh-in, only once', async () => {
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
     const finishWith = async (startLb: string) => {

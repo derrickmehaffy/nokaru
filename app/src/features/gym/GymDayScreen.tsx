@@ -53,8 +53,8 @@ import {
   onDraftGymRekeyed,
   possibleSlots,
   MAX_WEIGHT,
+  nextLabelAfter,
   restNextLabel,
-  slotName,
   parseWeight,
   PLANNED_MINUTES,
   sanitizeWeightText,
@@ -119,8 +119,6 @@ export function deviceLocalDate(now: number): string {
  * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
  */
 export function initDraft(db: Db): GymDraft {
-  // A gym re-key a kill interrupted: the stored draft names the new clientId before it's read.
-  catchUpGymRekeys(db);
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
@@ -263,9 +261,9 @@ function GymDay({
     minutes: number;
     sets: number;
     skipped: number;
-    /** The saved session, and the sync pass count when it was saved (the "will sync" line). */
+    /** The saved session, and the last sync pass number started when it was saved (the "will sync" line). */
     clientId: string;
-    passesAtSave: number;
+    startedAtSave: number;
   } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
@@ -295,6 +293,10 @@ function GymDay({
     const off = onDraftGymRekeyed((from, to) => {
       if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
     });
+    // Fallback for a re-key whose follow-up is still pending (the root layout normally
+    // catches up before any screen renders): run now, outside render; the listener above
+    // hears the draft move.
+    catchUpGymRekeys(db);
     // A re-key between initDraft's read and this subscription moved only the stored draft:
     // adopt its gym (same session only), so it isn't written back over.
     const stored = loadDraft();
@@ -304,7 +306,7 @@ function GymDay({
       update((d) => ({ ...d, gymClientId }));
     }
     return off;
-  }, [update]);
+  }, [db, update]);
 
   // The gym chip and picker (brief §3.1): changeable until the first set is logged.
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
@@ -353,8 +355,8 @@ function GymDay({
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
-    (nextLabel: string, nextSlot: SlotId | null) => {
-      const rest = newRest(Date.now(), nextLabel, undefined, nextSlot);
+    (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }) => {
+      const rest = newRest(Date.now(), nextLabel, undefined, after);
       bumpNow();
       update((d) => ({ ...d, rest }));
       restStarted(rest);
@@ -422,15 +424,9 @@ function GymDay({
       sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
     }));
     if (nowDone) {
-      const remainingHere = draftRef.current.exercises[e.slot].sets.some((s) => !s.done);
-      // The next slot done this session, in the day's order (skipped ones are passed over).
-      const open = possibleSlots(draftRef.current);
-      const order = slotOrder(draftRef.current);
-      const afterSlot = order.slice(order.indexOf(e.slot) + 1).find((s) => open.includes(s));
-      // Named as it's done this session: a swapped slot reads as its swap.
-      const nextSlot = remainingHere ? e.slot : (afterSlot ?? null);
-      const nextName = nextSlot ? slotName(draftRef.current, nextSlot) : copy['finisher.short'];
-      startRest(nextName, nextSlot);
+      // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
+      const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
+      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
     }
   };
 
@@ -455,8 +451,8 @@ function GymDay({
   const doSave = () => {
     const d = draftRef.current;
     const n = Date.now();
-    // Noted before the save nudges sync: a later pass count means a push was attempted.
-    const passesAtSave = useSyncStatus.getState().passes;
+    // Noted before the save nudges sync: only a pass started after this can carry it.
+    const startedAtSave = useSyncStatus.getState().startedSeq;
     try {
       saveSession(db, toSessionInput(d, n));
     } catch {
@@ -473,7 +469,7 @@ function GymDay({
       sets: doneSetCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
       clientId: d.clientId,
-      passesAtSave,
+      startedAtSave,
     });
   };
 
@@ -582,7 +578,7 @@ function GymDay({
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
           ) : null}
-          <WillSyncLine db={db} clientId={saved.clientId} passesAtSave={saved.passesAtSave} />
+          <WillSyncLine db={db} clientId={saved.clientId} startedAtSave={saved.startedAtSave} />
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -779,15 +775,16 @@ function GymDay({
 
 /**
  * "Saved on your phone. It'll sync when you're back online.", only while it's true: the
- * device is offline, or a push was attempted since the save and the session is still
- * queued. Online with the push accepted (or not attempted yet): no line. Re-read on every
- * network change and finished sync pass.
+ * device is offline, or a pass that STARTED after the save has finished and the session is
+ * still queued. Online with the push accepted (or not attempted yet, or only a pass that was
+ * already running at the save, e.g. mid-pull): no line. Re-read on every network change
+ * and finished sync pass.
  */
-function WillSyncLine({ db, clientId, passesAtSave }: { db: Db; clientId: string; passesAtSave: number }) {
+function WillSyncLine({ db, clientId, startedAtSave }: { db: Db; clientId: string; startedAtSave: number }) {
   const online = useNetwork((s) => s.online);
-  const passes = useSyncStatus((s) => s.passes);
+  const lastFinishedStart = useSyncStatus((s) => s.lastFinishedStart);
   const queued = hasPendingOps(db, 'workout_sessions', clientId);
-  const show = queued && (online === false || passes > passesAtSave);
+  const show = queued && (online === false || lastFinishedStart > startedAtSave);
   return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
 }
 

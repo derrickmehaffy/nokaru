@@ -17,6 +17,7 @@ import {
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import type { LastWeight, SessionDraftInput } from './data';
+import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, warmupWeight } from './plan';
 import type { WorkoutCardio, WorkoutSet } from './schema';
@@ -64,10 +65,12 @@ export interface RestState {
   /** Name of what comes next (exercise or finisher), for the panel and notification. */
   nextLabel: string;
   /**
-   * The slot that comes next (null: the finisher; absent in rests stored before it). The
-   * label follows that slot's current pick, so a swap during the rest renames it.
+   * The slot whose set started this rest, and its place in the day's order then (absent in
+   * rests stored before them). "Next" is recomputed from them (nextSlotAfter), so a swap,
+   * Skip, Do later or Not here during the rest renames it.
    */
-  nextSlot?: SlotId | null;
+  afterSlot?: SlotId;
+  afterIndex?: number;
 }
 
 /**
@@ -100,9 +103,36 @@ export function slotName(d: GymDraft, slot: SlotId): string {
   return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
-/** The rest's "next" name for the draft as it is now (a swap during the rest renames it). */
+const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
+
+/**
+ * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now:
+ *  - `afterSlot` itself while it is still done this session and has a set to do;
+ *  - else the next slot done this session in the day's order (skipped ones passed over).
+ * `afterIndex` is its place in the order when the rest started: a Do later since then
+ * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
+ * when nothing else is left).
+ */
+export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
+  const open = possibleSlots(d);
+  const order = slotOrder(d);
+  const at = order.indexOf(afterSlot);
+  const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
+  const deferred = afterIndex !== undefined && at > afterIndex;
+  if (stillHere && !deferred) return afterSlot;
+  const from = deferred ? afterIndex : at + 1;
+  return order.slice(from).find((s) => s !== afterSlot && open.includes(s)) ?? (stillHere ? afterSlot : null);
+}
+
+/** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
+export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
+  const next = nextSlotAfter(d, afterSlot, afterIndex);
+  return next ? slotName(d, next) : copy['finisher.short'];
+}
+
+/** The rest's "next" name for the draft as it is now (recomputed: see nextSlotAfter). */
 export function restNextLabel(d: GymDraft, rest: RestState): string {
-  return rest.nextSlot ? slotName(d, rest.nextSlot) : rest.nextLabel;
+  return rest.afterSlot ? nextLabelAfter(d, rest.afterSlot, rest.afterIndex) : rest.nextLabel;
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });

@@ -11,13 +11,23 @@ interface SyncStatus {
   /** The last flush stopped because the server couldn't be reached (offline-kind or 5xx). */
   unreachable: boolean;
   /**
-   * Finished sync passes so far (any outcome). A screen notes it when it writes, and a
-   * higher count means a push was attempted since (e.g. the gym summary's "will sync").
+   * Sync passes are numbered when they START (beginPass). A screen notes `startedSeq` when it
+   * writes; once `lastFinishedStart` (the number of the last pass that finished) is higher,
+   * a push that began after the write has been attempted (the gym summary's "will sync").
+   * A pass already running at the write (e.g. mid-pull) never counts: it can't carry it.
    */
-  passes: number;
+  startedSeq: number;
+  lastFinishedStart: number;
 }
 
-export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false, passes: 0 }));
+export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false, startedSeq: 0, lastFinishedStart: 0 }));
+
+/** A sync pass is starting: its number (see `startedSeq`). */
+export function beginPass(): number {
+  const seq = useSyncStatus.getState().startedSeq + 1;
+  useSyncStatus.setState({ startedSeq: seq });
+  return seq;
+}
 
 /** Kinds of stop that mean "the server wasn't reached; try again soon". */
 export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'server']);
@@ -27,8 +37,10 @@ export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'serve
  * "Unreachable" is set only while expo-network reports the device online: offline is the
  * Offline banner's job.
  */
-export function recordPass(stoppedBy: string | undefined): void {
-  useSyncStatus.setState((s) => ({ passes: s.passes + 1 }));
+export function recordPass(stoppedBy: string | undefined, startedAs?: number): void {
+  if (startedAs !== undefined) {
+    useSyncStatus.setState((s) => ({ lastFinishedStart: Math.max(s.lastFinishedStart, startedAs) }));
+  }
   if (stoppedBy === undefined || stoppedBy === 'limit') useSyncStatus.setState({ unreachable: false });
   else if (UNREACHABLE_STOPS.has(stoppedBy) && useNetwork.getState().online === true) {
     useSyncStatus.setState({ unreachable: true });

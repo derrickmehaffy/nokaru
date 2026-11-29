@@ -2,15 +2,18 @@
  * Hygiene item 1: a gym re-key survives a kill before the re-key hooks run. The re-key
  * transaction records {from → to} durably (rekey_map); a kill between that commit and the
  * hooks leaves the draft, the trip and the pick naming the old clientId. On the next start
- * (or the next initDraft / trip / pick read) they are translated through the map, the
- * session saves with the gym's documentId, and the entry is cleared.
+ * (or, as a fallback, when the gym day or the Move card mounts) they are translated through
+ * the map, the session saves with the gym's documentId, and the entry is cleared. The cold
+ * start through the root layout is src/__tests__/rootCatchUp.test.tsx.
  *
  * This file does NOT import features/gyms/syncHooks: the "kill" is a re-key whose only
  * registered hook throws (the real hook never runs). "Restart" unregisters it and registers
  * the real one, followGymRekey, as syncHooks does at launch (registered by hand here so it
  * can be unregistered between tests).
  */
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
@@ -22,10 +25,12 @@ import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { createGym, listGyms } from '@/features/gyms/data';
 import { useGymChoice } from '@/state/gymChoice';
 import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
 import { lastWeights, saveSession } from '../data';
 import { createDraft, DRAFT_KEY, loadDraft, saveDraft, toSessionInput } from '../draft';
-import { initDraft } from '../GymDayScreen';
-import { followGymRekey, gymForSession, loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
+import { GymDayScreen } from '../GymDayScreen';
+import { catchUpGymRekeys, followGymRekey, gymForSession, loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
+import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { lastUsedBySlot } from '../lastUsed';
 
 jest.mock('expo-secure-store', () => ({
@@ -83,6 +88,7 @@ afterEach(() => {
   setIdSource(null);
   Storage.removeItemSync(DRAFT_KEY);
   Storage.removeItemSync(TRIP_KEY);
+  jest.restoreAllMocks();
   expect(server.violations).toEqual([]);
 });
 
@@ -166,24 +172,38 @@ describe('a gym re-key survives a kill before the hooks run', () => {
     expect(server.rows('workout-sessions')[0]).toMatchObject({ gymId: mine.documentId });
   });
 
-  it('initDraft translates the stored draft without a startup pass', async () => {
+  it('the gym day catches up on mount (fallback, outside render): the next edit keeps the new id', async () => {
     const { g, op } = await setUp();
     const mine = await rekeyThenKill(g, op);
     restart();
-    expect(initDraft(db).gymClientId).toBe(mine.clientId);
-    expect(loadDraft()?.gymClientId).toBe(mine.clientId);
+    const errors = jest.spyOn(console, 'error');
+    Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+    resetReadinessCache();
+    setReadiness({ tier: 'start', date: TODAY, cleared: false, notes: { disease: false, joint: false } });
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <GymDayScreen db={db} />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
     expect(pendingRekeys(db)).toEqual([]);
+    await fireEvent.press(screen.getByTestId('warmup-card-done'));
+    expect(loadDraft()).toMatchObject({ gymClientId: mine.clientId, warmup: { doneMinutes: 5 } });
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/Cannot update a component/);
     saveSession(db, toSessionInput(loadDraft()!, T0 + 50 * 60_000));
     await flush(db, server.api);
     expect(server.rows('workout-sessions')[0]).toMatchObject({ gymId: mine.documentId });
   });
 
-  it('the trip and the pick resolve on the next gym read, not the default', async () => {
+  it('catchUpGymRekeys moves the trip (a new session then starts at the trip gym) and reports it once', async () => {
     const { g, op } = await setUp();
     const mine = await rekeyThenKill(g, op);
     restart();
     // The pick is in memory and gone after a real kill: the trip alone must still win.
     useGymChoice.getState().clear();
+    expect(catchUpGymRekeys(db)).toBe(true);
+    expect(catchUpGymRekeys(db)).toBe(false);
     expect(gymForSession(db, TODAY)?.clientId).toBe(mine.clientId);
     expect(loadTrip()?.gymClientId).toBe(mine.clientId);
     expect(listGyms(db).find((x) => x.name === 'Hotel')?.clientId).toBe(mine.clientId);

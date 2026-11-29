@@ -122,6 +122,36 @@ describe('the summary\'s "will sync" line', () => {
     expect(screen.getByText(LINE)).toBeOnTheScreen();
   });
 
+  it('a pass already running when the session is saved (mid-pull) does not show it (review N1)', async () => {
+    // The first GET (the pull) waits until released: the save lands during it.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let first = true;
+    const api = (async (path: string, init?: RequestInit) => {
+      if (first && (!init?.method || init.method === 'GET')) {
+        first = false;
+        await held;
+      }
+      return server.api(path, init);
+    }) as typeof server.api;
+    let pass!: Promise<unknown>;
+    await act(async () => {
+      pass = syncAll(db, api);
+    });
+    const clientId = await finishASession();
+    await act(async () => {
+      release();
+      await pass;
+    });
+    // That pass started before the save, so it couldn't carry it: still queued, no line.
+    expect(hasPendingOps(db, 'workout_sessions', clientId)).toBe(true);
+    expect(screen.queryByText(LINE)).toBeNull();
+    // A pass started after the save that leaves it queued does show it.
+    server.offline = true;
+    await push();
+    expect(screen.getByText(LINE)).toBeOnTheScreen();
+  });
+
   it('going offline on the summary shows it; the push landing later hides it', async () => {
     const clientId = await finishASession();
     expect(screen.queryByText(LINE)).toBeNull();

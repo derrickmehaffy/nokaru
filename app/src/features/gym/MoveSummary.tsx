@@ -105,10 +105,13 @@ export function MoveSummary({
   const choiceId = useGymChoice((s) => s.gymClientId);
   const choiceDate = useGymChoice((s) => s.forDate);
   const today = useDeviceToday();
+  // Fallback for a gym re-key whose follow-up is still pending (the root layout normally
+  // catches up before any screen renders): outside render, then re-read the draft and trip.
+  useEffect(() => {
+    if (catchUpGymRekeys(db)) bumpGym();
+  }, [db]);
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
   const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
-    // A gym re-key a kill interrupted: the draft and the trip follow before they're read.
-    catchUpGymRekeys(db);
     const d = loadDraft();
     const n = nextSequenceNo(db);
     const all = listGyms(db);

@@ -20,7 +20,7 @@ import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
-import { recordPass } from '../state/syncStatus';
+import { beginPass, recordPass } from '../state/syncStatus';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
 import { newClientId } from './ids';
@@ -1088,14 +1088,17 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
     let result: FlushResult;
     let passes = 0;
     let progressed = false;
+    let startedAs = 0;
     do {
       flight.dirty = false;
       const before = outboxSize(db);
+      // Numbered as it starts: a write during this pass isn't counted as pushed by it.
+      startedAs = beginPass();
       result = await syncPass(db, api, opts, run);
       progressed = result.remaining < before;
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
-    recordPass(result.stoppedBy);
+    recordPass(result.stoppedBy, startedAs);
     // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
     // Flush limit hit: one more run for the rest, but only while the outbox shrinks
     // (a run that makes no progress must not re-arm forever).

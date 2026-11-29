@@ -565,4 +565,40 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     expect(await lastNotificationBody()).toBe('Next: Dumbbell bench press');
     expect(loadDraft()?.rest?.nextLabel).toBe('Dumbbell bench press');
   });
+
+  /** The name the logger shows for `slot` (its swap when swapped). */
+  const nameOf = (slot: string) => String(screen.getByTestId(`name-${slot}`).props.children);
+
+  it('Skip of the next slot during the rest moves "Next:" on to the slot after it (review M2)', async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    await openDay();
+    await finishSlot('leg-press');
+    expect(within(restPanel()).getByText(`of 1:30 · Next: ${nameOf('chest-press')}`)).toBeOnTheScreen();
+    const after = nameOf('seated-leg-curl');
+    const s = await openSwap('chest-press');
+    await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${after}$`))).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe(`Next: ${after}`);
+  });
+
+  it('Do later of the next slot during the rest moves "Next:" on to the slot after it (review M2)', async () => {
+    await openDay();
+    await finishSlot('leg-press');
+    expect(within(restPanel()).getByText(/Next: Chest press$/)).toBeOnTheScreen();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId('swap-later'));
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${nameOf('seated-row')}$`))).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe(`Next: ${nameOf('seated-row')}`);
+  });
+
+  it('Do later of the slot being rested on (sets logged) names the slot after it (review M2)', async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(within(restPanel()).getByText(/Next: Leg press$/)).toBeOnTheScreen();
+    await openSwap('leg-press');
+    await fireEvent.press(screen.getByTestId('swap-later'));
+    expect(loadDraft()?.order?.at(-1)).toBe('leg-press');
+    expect(within(restPanel()).getByText(/Next: Chest press$/)).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe('Next: Chest press');
+  });
 });

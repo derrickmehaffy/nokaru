@@ -14,9 +14,14 @@ export function isRunning(endAt: number | null, now: number): boolean {
   return endAt !== null && endAt > now;
 }
 
-export function newRest(now: number, nextLabel: string, seconds = REST_SECONDS, nextSlot?: SlotId | null): RestState {
+export function newRest(
+  now: number,
+  nextLabel: string,
+  seconds = REST_SECONDS,
+  after?: { afterSlot: SlotId; afterIndex: number },
+): RestState {
   const durationMs = seconds * 1000;
-  return { endAt: now + durationMs, durationMs, nextLabel, ...(nextSlot !== undefined ? { nextSlot } : {}) };
+  return { endAt: now + durationMs, durationMs, nextLabel, ...(after ?? {}) };
 }
 
 export function extendRest(rest: RestState, now: number, seconds: number): RestState {
