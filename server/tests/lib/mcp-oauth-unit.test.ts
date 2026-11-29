@@ -130,3 +130,16 @@ describe('CIMD fetch (SSRF)', () => {
     expect(cacheSeconds(undefined, 300, 86400)).toBe(300);
   });
 });
+
+describe('cursors', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createCursors } = require('../../src/plugins/end-users-mcp/server/lib/cursor');
+  const c = createCursors('secret');
+  it('round-trips only for the same user and tool, and only when signed with the same secret', () => {
+    const cursor = c.encode(1, 'list_meals', { value: '2026-11-01', id: 5 });
+    expect(c.decode(1, 'list_meals', cursor)).toEqual({ value: '2026-11-01', id: 5 });
+    expect(() => c.decode(2, 'list_meals', cursor)).toThrow(/another user or tool/);
+    expect(() => c.decode(1, 'get_weights', cursor)).toThrow(/another user or tool/);
+    expect(() => createCursors('other').decode(1, 'list_meals', cursor)).toThrow(/invalid/);
+  });
+});

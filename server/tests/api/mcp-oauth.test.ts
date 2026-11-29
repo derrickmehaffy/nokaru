@@ -122,7 +122,7 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(token.body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'nokaru.read offline_access' });
     expect(token.body.refresh_token).toEqual(expect.any(String));
     const mcp = await post(`${BASE}/mcp`).set('Authorization', `Bearer ${token.body.access_token}`).send({});
-    expect(mcp.status).toBe(501);
+    expect([401, 403]).not.toContain(mcp.status);
   });
 
   it('the consent screen names the client by its client_id host and the redirect host; no loopback warning', async () => {

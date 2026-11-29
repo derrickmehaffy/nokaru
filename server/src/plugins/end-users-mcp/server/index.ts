@@ -10,6 +10,7 @@ import audit from './services/audit';
 import clients from './services/clients';
 import grants from './services/grants';
 import maintenance from './services/maintenance';
+import registry from './services/registry';
 import oauthService from './services/oauth';
 import tokens from './services/tokens';
 import mcpAudit from './content-types/mcp-audit/schema.json';
@@ -22,7 +23,8 @@ import mcpToken from './content-types/mcp-token/schema.json';
 /**
  * `end-users-mcp`: a Claude connector for the end-users plugin (spec §14). Generic: the app
  * registers its own read-only tools. So far: the private stores, the Host/Origin guard, the audit
- * log, discovery (PRM and AS metadata), the 401 bearer gate and the OAuth authorization server.
+ * log, discovery (PRM and AS metadata), the 401 bearer gate, the OAuth authorization server and the
+ * MCP endpoint with its tool registry.
  */
 export default {
   config: {
@@ -38,7 +40,7 @@ export default {
     'mcp-audit': { schema: mcpAudit },
   },
   controllers: { mcp, oauth },
-  services: { audit, tokens, clients, grants, oauth: oauthService, maintenance },
+  services: { audit, tokens, clients, grants, oauth: oauthService, maintenance, registry },
   routes,
   register({ strapi }: { strapi: Core.Strapi }) {
     // The discovery documents live at the site root, outside /api

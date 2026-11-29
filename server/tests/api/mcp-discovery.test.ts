@@ -135,10 +135,10 @@ describe('the 401 gate, before the MCP handler', () => {
     expect(res.headers['www-authenticate']).toBe(challenge('insufficient_scope'));
   });
 
-  it('a valid token passes the gate (501 until M4)', async () => {
+  it('a valid token passes the gate (reaches the MCP handler)', async () => {
     const raw = await issue();
     const res = await post(MCP).set('Authorization', `Bearer ${raw}`).send({});
-    expect(res.status).toBe(501);
+    expect([401, 403]).not.toContain(res.status);
   });
 });
 

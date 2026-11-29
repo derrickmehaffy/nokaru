@@ -1,0 +1,196 @@
+import { randomBytes } from 'node:crypto';
+
+import { z } from 'zod';
+
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { createUser, roleDocumentId } from '../helpers/users';
+import { listOwned } from '../../src/lib/owned';
+import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
+
+const HOST = 'localhost:1337';
+const MCP = '/api/end-users-mcp/mcp';
+const RESOURCE = `http://${HOST}${MCP}`;
+const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+
+type User = { id: number; documentId: string; token: string };
+let alice: User;
+let bob: User;
+
+const userRow = async (documentId: string) => getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } });
+
+const issue = async (userId: number, over: { resource?: string } = {}) => {
+  const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').create({ data: { user: userId, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', scope: 'nokaru.read' } });
+  const raw = randomBytes(32).toString('base64url');
+  await getStrapi().db.query('plugin::end-users-mcp.mcp-token').create({
+    data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: grant.id, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', resource: over.resource ?? RESOURCE, scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
+  });
+  return raw;
+};
+
+const rpc = (token: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+  let r = request().post(MCP).set('Host', HOST).set('Authorization', `Bearer ${token}`).set('Accept', 'application/json, text/event-stream').set('Content-Type', 'application/json');
+  for (const [k, v] of Object.entries(headers)) r = r.set(k, v);
+  return r.send(JSON.stringify(body));
+};
+
+/** The JSON-RPC message of a response: plain JSON (2026-07-28) or one SSE `data:` line (legacy). */
+const messageOf = (res: { headers: Record<string, string>; text: string }) => {
+  if (String(res.headers['content-type']).startsWith('text/event-stream')) {
+    const line = res.text.split('\n').find((l) => l.startsWith('data: '));
+    return JSON.parse((line as string).slice(6));
+  }
+  return JSON.parse(res.text);
+};
+
+const modernCall = (token: string, name: string, args: Record<string, unknown> = {}) =>
+  rpc(token, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args, _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name });
+
+beforeAll(async () => {
+  await setupStrapi();
+  getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  for (const [key, name] of [['alice', 'Alice Sample'], ['bob', 'Bob Sample']] as const) {
+    const made = await createUser({ role: 'Member', name });
+    const row = await userRow(made.documentId);
+    const user = { id: row.id, documentId: made.documentId, token: made.token };
+    if (key === 'alice') alice = user;
+    else bob = user;
+  }
+  const registry = getStrapi().plugin('end-users-mcp').service('registry');
+  registry.registerTool({
+    name: 'test_weights',
+    title: 'Test: my weights',
+    description: 'Test tool: the caller’s weight entries, two per page.',
+    inputSchema: z.object({ cursor: z.string().optional() }),
+    annotations: { readOnlyHint: true },
+    handler: async (args: { cursor?: string }, ctx: { grant: { userId: number }; cursor(p: unknown): string; position(c: unknown): unknown }) => {
+      const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
+      const page = await listOwned(getStrapi(), 'api::weight-entry.weight-entry', ctx.grant.userId, { fields: ['weightKg', 'localDate'], orderBy: 'localDate', limit: 2, after });
+      return { entries: page.rows.map((r) => ({ date: r.localDate, weightKg: Number(r.weightKg) })), nextCursor: page.next ? ctx.cursor(page.next) : null };
+    },
+  });
+  registry.registerTool({ name: 'test_fail', title: 'Test: fails', description: 'Always fails.', annotations: { readOnlyHint: true }, handler: async () => { throw new Error('boom'); } });
+  registry.registerTool({ name: 'test_big', title: 'Test: too big', description: 'Too large.', annotations: { readOnlyHint: true }, handler: async () => ({ text: 'x'.repeat(100_001) }) });
+
+  for (const [user, kg] of [[alice, [80, 79.5, 79, 78.4]], [bob, [90]]] as const) {
+    for (const [i, weightKg] of kg.entries()) {
+      await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: user.id, clientId: randomBytes(16).toString('hex'), localDate: `2026-11-2${i}`, measuredAt: new Date(`2026-11-2${i}T08:00:00Z`), weightKg, source: 'manual' } });
+    }
+  }
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+describe('audience and token misuse', () => {
+  it('an end-users session token (the app\'s Bearer) gets 401', async () => {
+    const res = await rpc(alice.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toContain('error="invalid_token"');
+  });
+
+  it('a token minted for another resource gets 401', async () => {
+    const raw = await issue(alice.id, { resource: 'https://other.example.test/api/end-users-mcp/mcp' });
+    expect((await modernCall(raw, 'test_weights')).status).toBe(401);
+  });
+
+  it('a demoted user\'s token (no longer Member) gets 401 at once', async () => {
+    const carol = await createUser({ role: 'Member', name: 'Carol Sample' });
+    const row = await userRow(carol.documentId);
+    const raw = await issue(row.id);
+    expect((await modernCall(raw, 'test_weights')).status).toBe(200);
+    await getStrapi().plugin('end-users').service('user').update(carol.documentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Pending') }] } } });
+    expect((await modernCall(raw, 'test_weights')).status).toBe(401);
+  });
+});
+
+describe('both protocol eras', () => {
+  it('2025 legacy: initialize, then tools/list and tools/call (stateless)', async () => {
+    const raw = await issue(alice.id);
+    const init = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }));
+    expect(init.result.serverInfo.name).toBe('Nokaru');
+    const list = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'MCP-Protocol-Version': '2025-06-18' }));
+    const tool = list.result.tools.find((t: { name: string }) => t.name === 'test_weights');
+    expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    expect(tool.title).toBe('Test: my weights');
+    const call = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'test_weights', arguments: {} } }, { 'MCP-Protocol-Version': '2025-06-18' }));
+    expect(call.result.structuredContent.entries).toHaveLength(2);
+  });
+
+  it('2026-07-28: server/discover, then tools/call with Mcp-Method and Mcp-Name', async () => {
+    const raw = await issue(alice.id);
+    const discover = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'server/discover' }));
+    expect(discover.result.supportedVersions).toContain('2026-07-28');
+    const call = messageOf(await modernCall(raw, 'test_weights'));
+    expect(call.result.structuredContent.entries).toHaveLength(2);
+  });
+});
+
+describe('the registry', () => {
+  const registry = () => getStrapi().plugin('end-users-mcp').service('registry');
+  const base = { name: 'test_bad', title: 'Bad', description: 'd', annotations: { readOnlyHint: true }, handler: async () => ({}) };
+
+  it('refuses a tool without readOnlyHint, without a title, destructive, or with a bad name', () => {
+    expect(() => registry().registerTool({ ...base, annotations: {} })).toThrow(/readOnlyHint/);
+    expect(() => registry().registerTool({ ...base, title: '' })).toThrow(/title/);
+    expect(() => registry().registerTool({ ...base, annotations: { readOnlyHint: true, destructiveHint: true } })).toThrow(/destructive/);
+    expect(() => registry().registerTool({ ...base, name: 'x'.repeat(65) })).toThrow(/name/);
+    expect(() => registry().registerTool({ ...base, name: 'Bad-Name' })).toThrow(/name/);
+  });
+
+  it('the text twin always equals the structured content', async () => {
+    const call = messageOf(await modernCall(await issue(alice.id), 'test_weights'));
+    expect(JSON.parse(call.result.content[0].text)).toEqual(call.result.structuredContent);
+  });
+
+  it('owner-scoped: each user sees only their own rows, paged by an opaque cursor', async () => {
+    const aliceToken = await issue(alice.id);
+    const first = messageOf(await modernCall(aliceToken, 'test_weights')).result.structuredContent;
+    expect(first.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([80, 79.5]);
+    const second = messageOf(await modernCall(aliceToken, 'test_weights', { cursor: first.nextCursor })).result.structuredContent;
+    expect(second.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([79, 78.4]);
+    expect(second.nextCursor).toBeNull();
+    const bobs = messageOf(await modernCall(await issue(bob.id), 'test_weights')).result.structuredContent;
+    expect(bobs.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([90]);
+  });
+
+  it('a cursor from another user, a forged one, or garbage is refused (isError, no data)', async () => {
+    const first = messageOf(await modernCall(await issue(alice.id), 'test_weights')).result.structuredContent;
+    const bobToken = await issue(bob.id);
+    for (const cursor of [first.nextCursor, `${first.nextCursor}x`, 'garbage']) {
+      const answer = messageOf(await modernCall(bobToken, 'test_weights', { cursor })).result;
+      expect(answer.isError).toBe(true);
+      expect(answer.structuredContent).toBeUndefined();
+      expect(answer.content[0].text).toMatch(/cursor is not valid/);
+    }
+  });
+
+  it('a failing tool is isError with neutral text; a too-large result is refused; both are audited without data', async () => {
+    const raw = await issue(alice.id);
+    const failed = messageOf(await modernCall(raw, 'test_fail')).result;
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0].text).not.toContain('boom');
+    const big = messageOf(await modernCall(raw, 'test_big')).result;
+    expect(big.isError).toBe(true);
+    expect(big.content[0].text).toMatch(/too large/);
+    const rows = await getStrapi().db.query('plugin::end-users-mcp.mcp-audit').findMany({ where: { tool: { $in: ['test_fail', 'test_big'] } } });
+    expect(rows.map((r: { status: string }) => r.status).sort()).toEqual(['error', 'too_large']);
+    expect(JSON.stringify(rows)).not.toContain('xxxxxxxx');
+  });
+});
+
+describe('per-user rate limit', () => {
+  it('past the per-minute limit: 429 with Retry-After', async () => {
+    getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 2, perDay: 100_000 });
+    try {
+      const raw = await issue(bob.id);
+      expect((await modernCall(raw, 'test_weights')).status).toBe(200);
+      expect((await modernCall(raw, 'test_weights')).status).toBe(200);
+      const third = await modernCall(raw, 'test_weights');
+      expect(third.status).toBe(429);
+      expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
+    } finally {
+      getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+    }
+  });
+});

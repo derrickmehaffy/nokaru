@@ -417,6 +417,26 @@ that PR.
 
 ---
 
+## EU-019: No owner-scoped query outside a Content API request
+
+- **Upstream location:** the "is the owner" permission condition (`services/condition.ts`) and how
+  it scopes `find`/`findOne` for Content API requests.
+- **Observed:** the Claude connector reads a user's data on behalf of a verified MCP token, outside
+  any Content API request, so the plugin's "is the owner" condition never runs. Every read has to
+  re-implement the owner filter by hand (`owner = user`), and a forgotten filter would leak another
+  user's data.
+- **Expected:** a documented helper that applies the same conditions as a Content API request for
+  a given end user, for example `service('permission').queryAs({ userDocumentId }, uid)` returning a
+  scoped `findMany`/`findOne`, or a way to run the Document Service with an end-users auth context.
+- **Nokaru workaround:** `server/src/lib/owned.ts` (`listOwned`, `getOwned`): the owner filter and
+  the tombstone filter fixed in one place, callers can't override them, and tests check that each
+  user sees only their own rows. **Delete once fixed:** use `queryAs`.
+- **Suggested fix:** expose the condition evaluation used by the Content API permission check.
+- **Acceptance test:** a plugin test where `queryAs(userA)` on an owner-scoped type returns only A's
+  entries and `findOne` of B's entry returns null.
+
+---
+
 ## Local patches
 
 None. Nothing under `server/src/plugins/end-users/` differs from upstream `898ca17`, and
