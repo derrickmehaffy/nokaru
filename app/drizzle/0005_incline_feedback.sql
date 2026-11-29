@@ -7,7 +7,8 @@ CREATE TABLE `incline_feedback` (
 	`lastChange` text,
 	`rating` text,
 	`painOverADay` integer,
-	`recordedAt` text NOT NULL
+	`recordedAt` text NOT NULL,
+	`localDate` text NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX `incline_feedback_recordedAt_idx` ON `incline_feedback` (`recordedAt`);

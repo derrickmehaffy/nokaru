@@ -7,7 +7,10 @@
  *  - the state is the last device-only feedback row (incline_feedback); without one (a new
  *    device), the last synced `incline_walk` block, with `lastChange` null; else 25 min, 4 %;
  *  - `lastSession` is that row's rating and its next-day pain answer (asked at the next walk);
- *  - `changedThisWeek`: a walk this plan week already progressed or stepped back.
+ *  - `today` and `lastChangeDate` (device-local dates): a step up needs 7 days since the last
+ *    change, up or back (shared #77); the change's date is the feedback row's `localDate`;
+ *  - `firstWalkDate` and `walksLogged`: the saved walk sessions (sets-empty, with an incline
+ *    walk or the finisher), which unlock the walk without strength sessions (28 days, 6 walks).
  * With no treadmill the walk is the finisher instead (`cardio.incline.unavailable`): no
  * `incline_walk` block and no feedback row are saved, so the state doesn't move and the next
  * walk at a treadmill picks up where it left off.
@@ -53,9 +56,30 @@ const CLIMB_MIN = 10;
 const MIN_WALK = 25;
 const MAX_WALK = 45;
 
-/** Whether Move offers the bonus walk in this plan week (from week 5). */
-export function bonusWalkOffered(planWeek: number): boolean {
-  return planWeek >= INCLINE_START_WEEK;
+/**
+ * Whether Move offers the bonus walk: from plan week 5, or once walks alone unlock it (shared
+ * #77: 28 days since the first logged walk and at least 6 walks).
+ */
+export function bonusWalkOffered(planWeek: number, db?: Db, now: number = clockNow()): boolean {
+  if (planWeek >= INCLINE_START_WEEK) return true;
+  if (!db) return false;
+  return inclineStep({ ...inclineInputs(db, { planWeek, now }) }).action !== 'locked';
+}
+
+/** The saved walk sessions (sets-empty, with an incline_walk or finisher block): count and first date. */
+export function loggedWalks(db: Db): { count: number; firstDate: string | null } {
+  const row = db
+    .select({ n: sql<number>`count(*)`, first: sql<string | null>`min(${workoutSessions.localDate})` })
+    .from(workoutSessions)
+    .where(
+      and(
+        isNull(workoutSessions.deletedAt),
+        sql`json_array_length(${workoutSessions.sets}) = 0`,
+        sql`exists (select 1 from json_each(${workoutSessions.cardio}) where json_extract(value, '$.kind') in ('incline_walk', 'finisher'))`,
+      ),
+    )
+    .get();
+  return { count: Number(row?.n ?? 0), firstDate: row?.first ?? null };
 }
 
 /** The equipment a walk started now would use: the gym's, or big-box with no gym (as a session). */
@@ -129,13 +153,25 @@ export function inclineInputs(
   const unanswered = last !== null && last.painOverADay === null && walkedToday(last, a.now ?? clockNow());
   const lastSession =
     last && last.rating && !unanswered ? { rating: last.rating, painOverADay: last.painOverADay === true } : null;
-  const changed = db
-    .select({ id: inclineFeedback.sessionClientId })
+  // The last change, up or back: 7 days must pass before the next step up (calendar days, so a
+  // walks-only user's plan week, which never moves, can't freeze it).
+  const lastChange = db
+    .select({ localDate: inclineFeedback.localDate })
     .from(inclineFeedback)
-    .where(and(eq(inclineFeedback.planWeek, a.planWeek), sql`${inclineFeedback.action} in ('progress', 'stepBack')`))
+    .where(sql`${inclineFeedback.action} in ('progress', 'stepBack')`)
+    .orderBy(desc(inclineFeedback.recordedAt))
     .limit(1)
     .get();
-  return { state, lastSession, planWeek: a.planWeek, changedThisWeek: changed !== undefined };
+  const walks = loggedWalks(db);
+  return {
+    state,
+    lastSession,
+    planWeek: a.planWeek,
+    today: localToday(a.now ?? clockNow()),
+    lastChangeDate: lastChange?.localDate ?? null,
+    firstWalkDate: walks.firstDate,
+    walksLogged: walks.count,
+  };
 }
 
 export type WalkAtGym =
@@ -451,6 +487,7 @@ export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | nul
         rating: a.rating,
         painOverADay: null,
         recordedAt: new Date(a.now).toISOString(),
+        localDate: localToday(a.now),
       })
       .onConflictDoNothing()
       .run();

@@ -28,6 +28,11 @@ export const inclineFeedback = sqliteTable(
     /** Asked at the next walk; null until answered. */
     painOverADay: integer('painOverADay', { mode: 'boolean' }),
     recordedAt: text('recordedAt').notNull(),
+    /**
+     * The walk's device-local date (YYYY-MM-DD, localDateOf at save). The newest `progress` or
+     * `stepBack` row's localDate is inclineStep's `lastChangeDate` (7 days between steps up).
+     */
+    localDate: text('localDate').notNull(),
   },
   (t) => [index('incline_feedback_recordedAt_idx').on(t.recordedAt)],
 );

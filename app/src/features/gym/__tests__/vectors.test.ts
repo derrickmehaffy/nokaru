@@ -54,7 +54,7 @@ describe('vectors: progression hint', () => {
 });
 
 describe('vectors: cardio (incline walk)', () => {
-  it('has 13 cases', () => expect(vectors.cardio).toHaveLength(13));
+  it('has 35 cases', () => expect(vectors.cardio).toHaveLength(35));
   it.each(vectors.cardio.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     expect(inclineStep(c.input as InclineArgs)).toEqual(c.expected);
   });

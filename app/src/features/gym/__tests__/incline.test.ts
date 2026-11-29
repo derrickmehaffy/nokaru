@@ -5,6 +5,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
+import { setClock } from '@/data/clock';
 import { inclineCap, inclineStep, PRESETS, type InclineState } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
@@ -23,6 +24,7 @@ import {
   INCLINE_START,
   inclineInputs,
   loadWalk,
+  loggedWalks,
   pendingPainAsk,
   planWalk,
   saveWalk,
@@ -33,6 +35,7 @@ import {
   type WalkDraft,
 } from '../incline';
 import { inclineFeedback } from '../inclineSchema';
+import { localToday } from '../readiness';
 import { workoutSessions, type WorkoutSet } from '../schema';
 
 jest.mock('expo-secure-store', () => ({
@@ -53,7 +56,12 @@ let db: Db;
 beforeEach(() => {
   db = createDb('memory');
   Storage.removeItemSync(WALK_KEY);
+  setClock(() => T0);
 });
+afterEach(() => setClock(null));
+
+/** A device-local date `days` after T0's. */
+const dayOf = (days: number) => localToday(T0 + days * 86_400_000);
 
 const workingSet: WorkoutSet = { exerciseId: 'leg-press', swapId: null, setIndex: 1, warmup: false, weight: 90, unit: 'lb', reps: 10, done: true };
 
@@ -75,7 +83,7 @@ function strength(count: number) {
 /** A walk planned at `equipment`, run to the end (or for `walkedMin`), then saved with `rating`. */
 function doWalk(n: number, equipment: EquipmentProfileValue, rating: Parameters<typeof saveWalk>[1]['rating'], at = T0 + n * 86_400_000) {
   const sequenceNo = nextSequenceNo(db);
-  const plan = planWalk(db, { sequenceNo, equipment });
+  const plan = planWalk(db, { sequenceNo, equipment, now: at });
   const draft = createWalkDraft({ clientId: uuid(n), sequenceNo, gymClientId: null, plan, now: at });
   const end = at + draft.blocks.reduce((a, b) => a + b.minutes, 0) * MIN;
   return { draft, plan, row: saveWalk(db, { draft, rating, now: end }) };
@@ -97,7 +105,15 @@ describe('inputs and state', () => {
     strength(12);
     expect(INCLINE_START).toEqual({ durationMin: 25, peakInclinePct: 4, lastChange: null });
     const inputs = inclineInputs(db, { planWeek: 5 });
-    expect(inputs).toEqual({ state: INCLINE_START, lastSession: null, planWeek: 5, changedThisWeek: false });
+    expect(inputs).toEqual({
+      state: INCLINE_START,
+      lastSession: null,
+      planWeek: 5,
+      today: localToday(T0),
+      lastChangeDate: null,
+      firstWalkDate: null,
+      walksLogged: 0,
+    });
     const plan = planWalk(db, { sequenceNo: 13, equipment: BIG_BOX });
     expect(plan.step).toMatchObject({ action: 'hold', durationMin: 25, peakInclinePct: 4 });
     expect(plan.at).toMatchObject({ kind: 'walk', durationMin: 25, inclinePct: 4, capped: false });
@@ -128,31 +144,66 @@ describe('inputs and state', () => {
         rating: 'easy',
         painOverADay: false,
         recordedAt: '2026-12-11T17:40:00.000Z',
+        localDate: '2026-12-11',
       })
       .run();
     expect(inclineInputs(db, { planWeek: 6 })).toEqual({
       state: { durationMin: 30, peakInclinePct: 6, lastChange: 'incline' },
       lastSession: { rating: 'easy', painOverADay: false },
       planWeek: 6,
-      changedThisWeek: false,
+      today: localToday(T0),
+      lastChangeDate: '2026-12-11',
+      firstWalkDate: '2026-12-10',
+      walksLogged: 1,
     });
   });
 
-  it('one change a week: after a progress walk, a second walk the same week holds', () => {
+  it('one step up per 7 days (shared #77): a progress 3 days ago holds; 7 days later it may change', () => {
     strength(12);
     db.insert(inclineFeedback)
-      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'hold', durationMin: 25, peakInclinePct: 4, lastChange: null, rating: 'easy', painOverADay: false, recordedAt: '2026-12-08T17:30:00.000Z' })
+      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'hold', durationMin: 25, peakInclinePct: 4, lastChange: null, rating: 'easy', painOverADay: false, recordedAt: '2026-12-08T17:30:00.000Z', localDate: dayOf(-7) })
       .run();
-    // Week 5 again: the first walk held, so this one may change.
-    const second = planWalk(db, { sequenceNo: 13, equipment: BIG_BOX });
-    expect(second.step).toMatchObject({ action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' });
+    // No change yet: this walk may step up.
+    expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX }).step).toMatchObject({ action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' });
     db.insert(inclineFeedback)
-      .values({ sessionClientId: uuid(2), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'easy', painOverADay: false, recordedAt: '2026-12-10T17:30:00.000Z' })
+      .values({ sessionClientId: uuid(2), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'easy', painOverADay: false, recordedAt: new Date(T0 - 3 * 86_400_000).toISOString(), localDate: dayOf(-3) })
       .run();
-    expect(inclineInputs(db, { planWeek: 5 }).changedThisWeek).toBe(true);
+    expect(inclineInputs(db, { planWeek: 5 }).lastChangeDate).toBe(dayOf(-3));
     expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX }).step).toMatchObject({ action: 'hold', durationMin: 30, peakInclinePct: 4 });
-    // The next week may change again.
-    expect(planWalk(db, { sequenceNo: 16, equipment: BIG_BOX }).step).toMatchObject({ action: 'progress', durationMin: 30, peakInclinePct: 5, lastChange: 'incline' });
+    // Calendar days, not plan weeks: 6 days after the change still holds, 7 days steps up, in the same plan week.
+    expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX, now: T0 + 3 * 86_400_000 }).step).toMatchObject({ action: 'hold' });
+    expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX, now: T0 + 4 * 86_400_000 }).step).toMatchObject({ action: 'progress', durationMin: 30, peakInclinePct: 5, lastChange: 'incline' });
+  });
+});
+
+describe('the walks-only unlock (shared #77: 28 days and 6 walks)', () => {
+  /** A saved walk session on `day` (days after T0), without strength sessions. */
+  const walkOn = (n: number, day: number) =>
+    saveSession(db, {
+      clientId: uuid(100 + n),
+      localDate: dayOf(day),
+      startedAt: new Date(T0 + day * 86_400_000).toISOString(),
+      endedAt: new Date(T0 + day * 86_400_000 + 25 * MIN).toISOString(),
+      sequenceNo: 1,
+      sets: [],
+      cardio: [{ kind: 'incline_walk', minutes: 25, inclinePct: 4, speed: 3 }],
+    });
+
+  it('only saved walk sessions count: their number and the first one\'s date', () => {
+    strength(2);
+    walkOn(1, -30);
+    walkOn(2, -20);
+    expect(loggedWalks(db)).toEqual({ count: 2, firstDate: dayOf(-30) });
+  });
+
+  it('6 walks over 28 days unlock the walk at plan week 1; 5 walks, or 27 days, do not', () => {
+    for (let n = 1; n <= 5; n++) walkOn(n, -28 + (n - 1) * 5);
+    expect(bonusWalkOffered(1, db)).toBe(false); // 5 walks
+    walkOn(6, -2);
+    expect(bonusWalkOffered(1, db)).toBe(true); // 6 walks, 28 days
+    expect(bonusWalkOffered(1, db, T0 - 86_400_000)).toBe(false); // 27 days
+    expect(planWalk(db, { sequenceNo: 1, equipment: BIG_BOX }).step.action).not.toBe('locked');
+    expect(bonusWalkOffered(1)).toBe(false); // without the database, plan week only
   });
 });
 
@@ -163,7 +214,10 @@ describe('the treadmill', () => {
     const before = inclineInputs(db, { planWeek: 5 });
     const { plan } = doWalk(2, BODYWEIGHT, null);
     expect(plan.at).toEqual({ kind: 'unavailable' });
-    expect(inclineInputs(db, { planWeek: 5 })).toEqual(before);
+    // The finisher counts as a logged walk (the walks-only unlock), but the incline state,
+    // the last session and the last change don't move.
+    const after = inclineInputs(db, { planWeek: 5 });
+    expect(after).toEqual({ ...before, walksLogged: before.walksLogged! + 1 });
     expect(feedbackRows()).toHaveLength(1);
   });
 
@@ -208,7 +262,7 @@ describe('the treadmill', () => {
     const row = (state: InclineState, n: number) =>
       db
         .insert(inclineFeedback)
-        .values({ sessionClientId: uuid(n), planWeek: 6, action: 'progress', ...state, rating: 'moderate', painOverADay: false, recordedAt: `2026-12-0${n}T17:00:00.000Z` })
+        .values({ sessionClientId: uuid(n), planWeek: 6, action: 'progress', ...state, rating: 'moderate', painOverADay: false, recordedAt: `2026-12-0${n}T17:00:00.000Z`, localDate: dayOf(-14) })
         .run();
     row({ durationMin: 35, peakInclinePct: 6, lastChange: 'duration' }, 1);
     const next = planWalk(db, { sequenceNo: 19, equipment: TREADMILL_6 });
@@ -271,16 +325,31 @@ describe('feedback', () => {
     expect(feedbackRows()).toEqual([]);
   });
 
-  // Pending a shared fix (PM-confirmed; Server is changing inclineStep): pain or a hard walk must
-  // step back even after this week's change. Today inclineStep checks changedThisWeek first and
-  // holds. Un-skip when @nokaru/shared ships the fix.
-  it.skip('a hard walk after this week\'s progress steps back in the same plan week (pending the shared inclineStep fix)', () => {
+  it('a hard walk right after a step up steps back (shared #77: safety first, however recent the change)', () => {
     strength(12);
     db.insert(inclineFeedback)
-      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'hard', painOverADay: false, recordedAt: '2026-12-08T17:30:00.000Z' })
+      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'hard', painOverADay: false, recordedAt: new Date(T0 - 2 * 86_400_000).toISOString(), localDate: dayOf(-2) })
       .run();
-    expect(inclineInputs(db, { planWeek: 5 }).changedThisWeek).toBe(true);
     expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX }).step).toMatchObject({ action: 'stepBack', durationMin: 25, peakInclinePct: 4 });
+  });
+
+  it('pain over a day right after a step up steps back too', () => {
+    strength(12);
+    db.insert(inclineFeedback)
+      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 5, lastChange: 'incline', rating: 'easy', painOverADay: true, recordedAt: new Date(T0 - 2 * 86_400_000).toISOString(), localDate: dayOf(-2) })
+      .run();
+    expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX }).step).toMatchObject({ action: 'stepBack', durationMin: 30, peakInclinePct: 4 });
+  });
+
+  it('a step back stores its local date, so the next step up waits 7 days from it', () => {
+    strength(12);
+    db.insert(inclineFeedback)
+      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'hard', painOverADay: false, recordedAt: new Date(T0 - 10 * 86_400_000).toISOString(), localDate: dayOf(-10) })
+      .run();
+    const { row } = doWalk(2, BIG_BOX, 'easy');
+    const saved = feedbackRows().find((r) => r.sessionClientId === row.clientId)!;
+    expect(saved).toMatchObject({ action: 'stepBack', localDate: localToday(T0 + 2 * 86_400_000 + 25 * MIN) });
+    expect(inclineInputs(db, { planWeek: 5, now: T0 + 5 * 86_400_000 }).lastChangeDate).toBe(saved.localDate);
   });
 
   it('an unrated walk asks nothing and holds next time', () => {

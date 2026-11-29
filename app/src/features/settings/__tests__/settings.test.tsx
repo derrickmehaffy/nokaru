@@ -152,8 +152,8 @@ function seedEverything(db: Db) {
   // A pending gym re-key names this account's gyms: wiped with them.
   db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', 'gym1', ${NOW})`);
   // The device-only walk feedback (rating, pain) belongs to this account: wiped too.
-  db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, rating, recordedAt)
-    values ('g1', 5, 'hold', 25, 4, 'easy', ${NOW})`);
+  db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, rating, recordedAt, localDate)
+    values ('g1', 5, 'hold', 25, 4, 'easy', ${NOW}, '2026-11-29')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {

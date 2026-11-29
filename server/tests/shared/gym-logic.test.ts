@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   EXERCISE_LIBRARY,
   inclineStep,
+  type InclineState,
+  type WalkRating,
   progressionHint,
   setsFor,
   slotOf,
@@ -18,13 +20,28 @@ const vectors = read('gym-logic-vectors.json') as {
   sets: Array<{ input: { planWeek: number; exercise: string; lighterWeek: boolean }; expected: unknown }>;
   progression: Array<{ name: string; input: Parameters<typeof progressionHint>[0]; expected: unknown }>;
   cardio: Array<{ name: string; input: Parameters<typeof inclineStep>[0]; expected: unknown }>;
+  progressionByLoad: unknown[];
+  cardioWalkSequence: Array<{
+    name: string;
+    input: { state: InclineState; lastSession: { rating: WalkRating; painOverADay: boolean } | null; planWeek: number; walks: string[] };
+    expected: { actions: string[]; finalState: InclineState };
+  }>;
 };
 
 describe('the research vectors (gym-logic-vectors.json)', () => {
-  it('are the agreed set: 40 sequence, 16 sets, 18 progression, 13 cardio', () => {
-    expect(vectors.version).toBe('1.0');
-    expect([vectors.sequence.length, vectors.sets.length, vectors.progression.length, vectors.cardio.length]).toEqual([40, 16, 18, 13]);
+  it('are the agreed set (v1.4): 40 sequence, 16 sets, 18 progression, 35 cardio, 1 walk sequence, 28 by load', () => {
+    expect(vectors.version).toBe('1.4');
+    expect([
+      vectors.sequence.length,
+      vectors.sets.length,
+      vectors.progression.length,
+      vectors.cardio.length,
+      vectors.cardioWalkSequence.length,
+      vectors.progressionByLoad.length,
+    ]).toEqual([40, 16, 18, 35, 1, 28]);
   });
+  // progressionByLoad needs the load-aware progressionHint (#75, in the app's combined PR #76); its
+  // runner lands with that change.
 
   it.each(vectors.sequence.map((c) => [c.input.sequenceNo, c] as const))('sequence %i', (_n, c) => {
     expect(weekOf(c.input.sequenceNo)).toEqual(c.expected);
@@ -43,6 +60,21 @@ describe('the research vectors (gym-logic-vectors.json)', () => {
 
   it.each(vectors.cardio.map((c) => [c.name, c] as const))('incline walk: %s', (_name, c) => {
     expect(inclineStep(c.input)).toEqual(c.expected);
+  });
+
+  /** A walk-by-walk run: each walk date is `today`; `lastChangeDate` follows progress and stepBack. */
+  it.each(vectors.cardioWalkSequence.map((c) => [c.name, c] as const))('walk sequence: %s', (_name, c) => {
+    let state = c.input.state;
+    let lastChangeDate: string | null = null;
+    const actions: string[] = [];
+    for (const today of c.input.walks) {
+      const r = inclineStep({ state, lastSession: c.input.lastSession, planWeek: c.input.planWeek, lastChangeDate, today });
+      actions.push(r.action);
+      if (r.action === 'progress' || r.action === 'stepBack') lastChangeDate = today;
+      if (r.action !== 'locked') state = { durationMin: r.durationMin, peakInclinePct: r.peakInclinePct, lastChange: r.lastChange };
+    }
+    expect(actions).toEqual(c.expected.actions);
+    expect(state).toEqual(c.expected.finalState);
   });
 });
 
