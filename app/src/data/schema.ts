@@ -1,0 +1,148 @@
+/**
+ * Local SQLite schema (drizzle). Column names mirror the Strapi content types
+ * (camelCase, spec §12 + server plan B4/C2) so sync maps 1:1.
+ *
+ * Common columns on every entity table:
+ *  - clientId   text PK, uuid v4, generated on the device.
+ *  - documentId text, nullable, unique; filled once the server has the row.
+ *  - updatedAt  ISO-8601 text (the pull cursor compares against it).
+ *  - deletedAt  ISO-8601 text, null unless tombstoned. Rows are never hard-deleted.
+ *
+ * JSON columns are text with `{ mode: 'json' }`.
+ */
+import { sql } from 'drizzle-orm';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type EstimateStatus = 'pending' | 'done' | 'low' | 'failed';
+export type EstimateError = 'daily_limit' | 'budget' | 'model';
+export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual';
+export type WeightSource = 'manual' | 'photo' | 'health_connect';
+export type OutboxOpKind = 'create' | 'update' | 'delete';
+/**
+ * Synced per-user entities. Recipes are NOT here: read-only shared data is
+ * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
+ */
+export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'day_offs';
+
+export interface MealItem {
+  name: string;
+  portion: string;
+  calories: number;
+  proteinG: number;
+}
+export interface MealLabel {
+  servingSize: string;
+  kcalPerServing: number;
+  proteinPerServing: number;
+  servingsEaten: number;
+}
+
+// A function: each table needs its own column builders (the unique index name
+// is derived from the table the builder is first attached to).
+const common = () => ({
+  clientId: text('clientId').primaryKey(),
+  documentId: text('documentId').unique(),
+  updatedAt: text('updatedAt').notNull(),
+  deletedAt: text('deletedAt'),
+});
+
+export const mealEntries = sqliteTable(
+  'meal_entries',
+  {
+    ...common(),
+    eatenAt: text('eatenAt').notNull(),
+    localDate: text('localDate').notNull(),
+    slot: text('slot').$type<Slot>().notNull(),
+    description: text('description').notNull(),
+    items: text('items', { mode: 'json' }).$type<MealItem[]>(),
+    label: text('label', { mode: 'json' }).$type<MealLabel>(),
+    calories: integer('calories'),
+    proteinG: real('proteinG'),
+    source: text('source').$type<MealSource>().notNull(),
+    recipe: text('recipe'),
+    savedMeal: text('savedMeal'),
+    servings: real('servings').notNull().default(1),
+    restaurantPortion: integer('restaurantPortion', { mode: 'boolean' }).notNull().default(false),
+    estimateStatus: text('estimateStatus').$type<EstimateStatus>().notNull().default('pending'),
+    estimateError: text('estimateError').$type<EstimateError>(),
+    notes: text('notes'),
+  },
+  (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
+);
+
+export const weightEntries = sqliteTable(
+  'weight_entries',
+  {
+    ...common(),
+    measuredAt: text('measuredAt').notNull(),
+    localDate: text('localDate').notNull(),
+    weightKg: real('weightKg').notNull(),
+    source: text('source').$type<WeightSource>().notNull(),
+    externalId: text('externalId'),
+  },
+  (t) => [
+    index('weight_entries_localDate_idx').on(t.localDate),
+    // Unique among live rows only: a tombstone must not block a re-created row.
+    uniqueIndex('weight_entries_externalId_live_unique')
+      .on(t.externalId)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+export const savedMeals = sqliteTable('saved_meals', {
+  ...common(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  items: text('items', { mode: 'json' }).$type<MealItem[]>().notNull(),
+  calories: integer('calories').notNull(),
+  proteinG: real('proteinG').notNull(),
+});
+
+export const dayOffs = sqliteTable(
+  'day_offs',
+  {
+    ...common(),
+    localDate: text('localDate').notNull(),
+    note: text('note'),
+  },
+  (t) => [
+    // One live day-off per date; tombstones may share the date.
+    uniqueIndex('day_offs_localDate_live_unique')
+      .on(t.localDate)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+export const outbox = sqliteTable(
+  'outbox',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    entity: text('entity').$type<EntityName>().notNull(),
+    clientId: text('clientId').notNull(),
+    op: text('op').$type<OutboxOpKind>().notNull(),
+    payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('lastError'),
+    /** ISO-8601; null = due now. B3 sets it for backoff. */
+    nextAttemptAt: text('nextAttemptAt'),
+    /**
+     * ISO-8601; set (and committed) before a create is first put on the wire.
+     * Non-null = the server may already have the row, so a later delete must
+     * not cancel the create locally (see outbox.ts).
+     */
+    sentAt: text('sentAt'),
+    createdAt: text('createdAt').notNull(),
+  },
+  (t) => [index('outbox_entity_clientId_idx').on(t.entity, t.clientId)],
+);
+
+/** Pull cursor per entity: the (updatedAt, documentId) of the last row received (roadmap §3.4). */
+export const syncState = sqliteTable('sync_state', {
+  entity: text('entity').$type<EntityName>().primaryKey(),
+  cursorUpdatedAt: text('cursorUpdatedAt'),
+  cursorDocumentId: text('cursorDocumentId'),
+});
+
+export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState };
+export type Schema = typeof schema;
