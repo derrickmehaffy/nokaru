@@ -8,7 +8,7 @@ export type CheckInRate = {
   lossKgPerWeek?: number;
 };
 
-export type CheckInInput = {
+export type CheckInDecisionInput = {
   completeWeeks: number;
   /** The check-in's tracking day. */
   asOfDay: number;
@@ -67,7 +67,7 @@ export type CheckInDecision = {
  *   `safety.lowIntake.doctor` (A16: any week, any basis, `null` averages never fire).
  * A7: the rate rules need an `ok` rate, so they first run at the week-4 check-in.
  */
-function safetyMessages(input: CheckInInput): { messages: SafetyMessage[]; fast: boolean } {
+function safetyMessages(input: CheckInDecisionInput): { messages: SafetyMessage[]; fast: boolean } {
   const messages: SafetyMessage[] = [];
   const { rate, medicationMode } = input;
   let fast = false;
@@ -98,7 +98,7 @@ function safetyMessages(input: CheckInInput): { messages: SafetyMessage[]; fast:
  *   at the floor it's left out; A13: never in medication mode;
  * - `increaseSteps`: steps target + 3,000, up to 15,000 (A12: past the 8,000 ramp cap is fine).
  */
-function slowOptions(input: CheckInInput): OfferOption[] {
+function slowOptions(input: CheckInDecisionInput): OfferOption[] {
   const options: OfferOption[] = [];
   const floor = C.calorieFloor[input.formulaBasis];
   if (!input.medicationMode && input.target > floor) {
@@ -124,7 +124,7 @@ function slowOptions(input: CheckInInput): OfferOption[] {
  * 7. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
-export function checkInDecision(input: CheckInInput): CheckInDecision {
+export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
   const { messages, fast } = safetyMessages(input);
   const none = (noOfferReason: NoOfferReason): CheckInDecision => ({ messages, offer: null, noOfferReason });
 

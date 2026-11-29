@@ -27,8 +27,9 @@ describe('check-ins (S-CI2)', () => {
 
   it.each<[string, Record<string, unknown>, string]>([
     ['a weekOf that is not a Monday', { weekOf: '2027-01-05' }, 'weekOf'],
-    ['an unknown if-then event type', { ifThenEvents: [{ type: 'explode' }] }, 'ifThenEvents'],
-    ['more than 50 events', { ifThenEvents: Array.from({ length: 51 }, () => ({ type: 'checkIn' })) }, 'ifThenEvents'],
+    ['an unknown if-then event type', { ifThenEvents: [{ type: 'explode', week: 1 }] }, 'ifThenEvents'],
+    ['more than 50 events', { ifThenEvents: Array.from({ length: 51 }, () => ({ type: 'checkIn', week: 1 })) }, 'ifThenEvents'],
+    ['an event without its week', { ifThenEvents: [{ type: 'checkIn' }] }, 'ifThenEvents'],
     ['an unknown adjustment response', { adjustmentResponse: 'maybe' }, 'adjustmentResponse'],
     ['stats over 4,000 characters', { stats: { blob: 'x'.repeat(4001) } }, 'stats'],
     ['weekNo 0', { weekNo: 0 }, 'weekNo'],

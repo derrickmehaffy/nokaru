@@ -216,16 +216,24 @@ const Monday = LocalDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() ==
 
 const PlanArea = z.enum(['logging', 'protein', 'steps', 'workouts']);
 
-/** One event of the if-then plans (replayed with the shared `ifThenReduce`). */
-export const IfThenEvent = z.object({
+/**
+ * One stored event of the if-then plans, in the shape the shared `ifThenReduce` replays (so the
+ * plan list is rebuilt from the events alone), plus the plan's own words (`cue`, `action`).
+ */
+export const IfThenEventRecord = z.object({
+  week: z.int().min(1).max(520),
   type: z.enum(['checkIn', 'tryIt', 'stuckYes', 'stuckNo', 'remove']),
-  week: z.int().min(1).max(520).optional(),
+  /** checkIn: a safety message showed that week (no suggestion, A30). */
+  safetyMessage: z.boolean().optional(),
+  /** tryIt */
   area: PlanArea.optional(),
-  planId: z.int().min(1).max(10_000).optional(),
+  kind: z.enum(['plan', 'barrier']).optional(),
+  /** stuckYes / stuckNo / remove: the plan's id */
+  id: z.int().min(1).max(10_000).optional(),
   cue: z.string().trim().max(200).optional(),
   action: z.string().trim().max(200).optional(),
 });
-export type IfThenEvent = z.infer<typeof IfThenEvent>;
+export type IfThenEventRecord = z.infer<typeof IfThenEventRecord>;
 
 const JsonObject = z.record(z.string().max(64), z.unknown());
 
@@ -243,7 +251,7 @@ export const CheckInInput = z.object({
   safety: z.array(z.string().trim().min(1).max(64)).max(10).default([]),
   suggestion: Nullable(BoundedJson(JsonObject, 2000)),
   suggestionResponse: Nullable(z.string().trim().max(32)),
-  ifThenEvents: z.array(IfThenEvent).max(50).default([]),
+  ifThenEvents: z.array(IfThenEventRecord).max(50).default([]),
   adjustmentOffered: Nullable(BoundedJson(JsonObject, 2000)),
   adjustmentResponse: Nullable(z.enum(['accepted', 'declined', 'later'])),
   stepsChange: Nullable(

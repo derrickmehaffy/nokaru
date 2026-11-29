@@ -116,3 +116,13 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
     it.each(rows(vectors.suggestionArea))('%s', (_n, c) => expect(suggestionArea(c.input)).toEqual(c.expected));
   });
 });
+
+describe('stored if-then events (check-ins.ifThenEvents)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { IfThenEventRecord } = require('../../src/shared/schemas');
+  it('every vector event is a valid stored record, so the plans can be rebuilt from storage', () => {
+    for (const c of (vectors.ifThen as Array<{ steps: Array<{ event: unknown }> }>)) {
+      for (const step of c.steps) expect(IfThenEventRecord.safeParse(step.event).success).toBe(true);
+    }
+  });
+});

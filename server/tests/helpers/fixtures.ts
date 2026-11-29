@@ -94,7 +94,7 @@ export const TYPES: TypeCase[] = [
       safety: [],
       suggestion: { area: 'protein' },
       suggestionResponse: null,
-      ifThenEvents: [{ type: 'checkIn', week: 4 }, { type: 'tryIt', week: 4, area: 'protein', cue: 'After breakfast', action: 'Add a yogurt' }],
+      ifThenEvents: [{ type: 'checkIn', week: 4 }, { type: 'tryIt', week: 4, area: 'protein', kind: 'plan', cue: 'After breakfast', action: 'Add a yogurt' }],
       adjustmentOffered: null,
       adjustmentResponse: null,
       stepsChange: { action: 'raise', from: 4600, to: 5600, undone: false },
