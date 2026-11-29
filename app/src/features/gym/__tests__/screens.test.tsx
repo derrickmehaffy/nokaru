@@ -38,6 +38,7 @@ jest.mock('expo-notifications', () => ({
   requestExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
   addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 const notif = jest.requireMock<{

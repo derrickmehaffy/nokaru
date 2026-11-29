@@ -46,6 +46,7 @@ jest.mock('expo-notifications', () => ({
   getExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
   addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
