@@ -33,6 +33,14 @@ const owned = (uid: string, action: string): PermissionRow => ({
   conditions: [{ name: 'plugin::end-users.is-owner', params: { field: 'owner' } }],
 });
 
+/** An unconditioned read of a shared type. */
+const read = (uid: string, action: string): PermissionRow => ({
+  action: `${uid}.${action}`,
+  subject: null,
+  properties: {},
+  conditions: [],
+});
+
 /** A route-level grant (a custom route: no subject, no fields, no conditions). */
 const route = (action: string): PermissionRow => ({ action, subject: null, properties: {}, conditions: [] });
 
@@ -52,6 +60,8 @@ export const memberPermissions = (): PermissionRow[] => [
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
+  read('api::recipe.recipe', 'find'),
+  read('api::recipe.recipe', 'findOne'),
 ];
 
 const findRole = async (strapi: Core.Strapi, name: string): Promise<Row | null> =>

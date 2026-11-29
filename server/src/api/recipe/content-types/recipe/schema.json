@@ -1,0 +1,23 @@
+{
+  "kind": "collectionType",
+  "collectionName": "recipes",
+  "info": {
+    "singularName": "recipe",
+    "pluralName": "recipes",
+    "displayName": "Recipe",
+    "description": "Shared recipe library. Edited in the admin only; Members read it."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "i18n": { "localized": false } },
+  "attributes": {
+    "title": { "type": "string", "required": true, "maxLength": 120 },
+    "summary": { "type": "text" },
+    "ingredients": { "type": "json", "required": true },
+    "steps": { "type": "json", "required": true },
+    "prepMinutes": { "type": "integer", "min": 0, "required": true },
+    "servings": { "type": "decimal", "min": 0, "required": true, "columnType": { "type": "decimal", "args": [6, 2] } },
+    "caloriesPerServing": { "type": "integer", "min": 1, "required": true },
+    "proteinPerServing": { "type": "decimal", "min": 0, "required": true, "columnType": { "type": "decimal", "args": [6, 1] } },
+    "tags": { "type": "json" }
+  }
+}

@@ -43,6 +43,12 @@ it('ensureRoles is idempotent', async () => {
   expect(roles.map((r: { name: string }) => r.name).sort()).toEqual(['Member', 'Pending']);
 });
 
-// The recipe type arrives in task C3.
-it.todo('Pending user GET /api/recipes → 403');
-it.todo('Member user GET /api/recipes → 200');
+it('Pending user GET /api/recipes → 403', async () => {
+  const { token } = await createUser({ role: 'Pending' });
+  expect((await request().get('/api/recipes').set(as(token))).status).toBe(403);
+});
+
+it('Member user GET /api/recipes → 200', async () => {
+  const { token } = await createUser({ role: 'Member' });
+  expect((await request().get('/api/recipes').set(as(token))).status).toBe(200);
+});
