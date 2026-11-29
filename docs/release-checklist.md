@@ -6,6 +6,7 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 - [ ] Every PR that should ship is QA-approved and merged into `main`, and CI (`app-checks`) is green on `main`.
 - [ ] The build is made from a **clean checkout of `origin/main`**, never from a feature branch or a local merge. Record the commit SHA.
 - [ ] The server it talks to is live and on the matching `main`. `GET https://api.nokaru.app/api/health` answers `ok: true`, and its `commit` is the expected one or newer.
+- [ ] The server has every server change the app relies on. Phase 2 gyms need `6b46e82` (#34 workout-session.gymId, which includes #33 gyms) or newer: the server rejects unknown `fields[]`, so an older server fails every session save. If `/api/health` reports `commit: unknown`, confirm the deployed commit another way before building.
 
 ## 2. Build
 - [ ] In the **same shell** that runs both prebuild and Gradle, `export EXPO_PUBLIC_SERVER_URL=https://api.nokaru.app` and `export EXPO_PUBLIC_GIT_SHA=<short sha>`. The JS bundle is built inside `assembleRelease`, so a variable set only for prebuild, or in another terminal, silently goes missing.
@@ -45,7 +46,7 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
 
 ## 6. Smoke test (emulator, guarded wrapper only)
 - [ ] Install with `app/scripts/adb-emu.sh install -r <apk>` on `emulator-5554`. The app launches with no FATAL in logcat.
-- [ ] Settings › About shows the expected short commit SHA, not `dev`. If it shows `dev`, `EXPO_PUBLIC_GIT_SHA` didn't reach the bundle: rebuild.
+- [ ] Settings › About shows the expected short commit SHA (not `dev`) and the server host `api.nokaru.app`. Either one wrong means an `EXPO_PUBLIC_*` variable didn't reach the bundle: rebuild.
 - [ ] Developer options › Test connection reaches `api.nokaru.app`, and the http presets are disabled.
 - [ ] At most one `@example.test` sign-up reaches "Check your email". Never create real-looking accounts on the live server.
 
