@@ -65,10 +65,20 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   | `not_food` | **phase 1b:** the photo shows no food (or a scale, on a meal create) |
 
   The meal is saved in every case; the app offers manual entry.
-- **No uniqueness on `day-offs.localDate`, `weight-entries.externalId`, `check-ins.weekOf` or
-  `daily-steps.localDate`.** Duplicates are accepted, and the app merges clashes on its side and
-  keeps the server's row (for daily steps, carrying a higher Health Connect total over as an
-  update). A `check-ins.weekOf` must be a Monday.
+- **One live row per owner and key** for `day-offs.localDate`, `weight-entries.externalId` (when
+  not null or empty) and `check-ins.weekOf`. "Live" means `deletedAt` is null.
+  - A create, or an update that changes the key or brings a tombstoned row back, is refused with
+    **409** while the owner has another live row with that key.
+  - The 409's `error.details` is `{ code: "already_exists", field, documentId, clientId }`: the
+    owner's existing row, for the app to adopt. A clientId clash is also 409, but without these
+    details.
+  - After a tombstone the key is free again. Other users can use the same key.
+  - Rows duplicated before this rule stay as they are, and can still be edited and deleted.
+    `docs/ops/duplicate-live-keys.sql` counts them, read-only.
+  - **`daily-steps.localDate` has no uniqueness.** Duplicates are accepted, and the app merges
+    clashes on its side and keeps the server's row, carrying a higher Health Connect total over
+    as an update.
+  - A `check-ins.weekOf` must be a Monday.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
 
