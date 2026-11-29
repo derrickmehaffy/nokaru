@@ -135,6 +135,10 @@ export function setRestNotification(endAt: number | null, title = '', body = '')
       if (!(await ensurePermission())) return;
       await ensureChannel();
       const exact = await exactAlarmGranted();
+      // "Rest done" sets no lock-screen visibility of its own: expo-notifications 58 has no
+      // Android per-notification visibility. Android's default is PRIVATE, and QA measured
+      // vis=PRIVATE on the device. The content isn't sensitive. The PM decided on 2026-11-29
+      // that neither a second notification path nor a native patch is worth it.
       const id = await Notifications.scheduleNotificationAsync({
         content: { title, body, data: { kind: REST_KIND } },
         trigger: {
