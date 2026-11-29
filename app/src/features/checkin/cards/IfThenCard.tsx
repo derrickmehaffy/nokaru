@@ -60,6 +60,8 @@ export interface IfThenView {
   hasSteps: boolean;
   /** A workout plan is active: without one, never a workouts plan. */
   planActive: boolean;
+  /** A gym plan to speak of (model.ts hasGymPlan): without one, never the gym-session cue (protein). */
+  hasGym: boolean;
   /** This week's answers so far (the row's events after `checkIn`). */
   answers: IfThenEventRecord[];
   skipped: boolean;
@@ -85,6 +87,8 @@ function candidates(v: IfThenView): PlanArea[] {
   // Areas with nothing to act on are never suggested (no steps source, no active workout plan)
   if (!v.hasSteps) taken.add('steps');
   if (!v.planActive) taken.add('workouts');
+  // The protein example's cue is the gym session (QA): not offered to someone with no gym plan
+  if (!v.hasGym) taken.add('protein');
   const first = v.area && !taken.has(v.area) ? [v.area] : [];
   const rest = [...v.gaps, ...AREAS].filter((a) => !taken.has(a) && !first.includes(a));
   return [...new Set([...first, ...rest])];

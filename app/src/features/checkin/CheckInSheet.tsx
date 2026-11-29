@@ -158,6 +158,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     canSuggest: !safetyWeek && counted.length < CHECKIN_CONSTANTS.maxActivePlans,
     hasSteps: week.hasSteps,
     planActive: week.inputs.ifThen.area.planActive,
+    hasGym: week.hasGym,
     answers,
     skipped: row?.suggestionResponse === 'skipped',
     removable: current.filter(isCounted),

@@ -22,8 +22,8 @@ const SAME_UNDER = 0.1;
 
 const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), units).split(' ')[0]);
 
-/** "0.51" from 0.512: two decimals at most, no trailing zeros. */
-const pct = (x: number) => String(Number(x.toFixed(2)));
+/** One decimal, always (QA): "1.7" from 1.667, "1.0" from 1. */
+const pct = (x: number) => x.toFixed(1);
 
 export function rateLine(rate: LossRateResult, units: Units): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];

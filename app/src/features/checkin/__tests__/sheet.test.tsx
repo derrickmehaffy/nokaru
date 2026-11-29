@@ -11,7 +11,7 @@ import { Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
+import { dateOfTrackingDay, type LossRateResult, type Profile } from '@nokaru/shared';
 import { eq } from 'drizzle-orm';
 
 import CheckInRoute from '@/app/checkin';
@@ -27,9 +27,11 @@ import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
 import * as inputsModule from '@/features/checkin/inputs';
 import { buildCheckInWeek, resetCheckInWeekCache } from '@/features/checkin/model';
 import { areaSuggestion } from '@/features/checkin/cards/IfThenCard';
+import { rateLine } from '@/features/checkin/cards/HeroStats';
 import { OfferCard } from '@/features/checkin/cards/OfferCard';
 import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
+import { gyms } from '@/features/gyms/schema';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -177,6 +179,11 @@ function seedWeeks(o: { kgPerWeek: number; weeks?: number; kcal?: number; logged
       if (i < (o.logged ?? 6)) meal(day(n, start), o.kcal ?? 1800);
     }
   }
+}
+
+/** A saved gym (synced: no op): the gym-session cue is offered with one (QA). */
+function gym() {
+  db.insert(gyms).values({ clientId: uuid(), updatedAt: NOW_ISO, name: 'A gym', equipment: {} as never }).run();
 }
 
 /** A past check-in row (synced: no op), as `check_ins` holds it. */
@@ -458,10 +465,18 @@ describe('hero and stats', () => {
     expect(screen.getByText(checkinCopy['checkin.rate.notEnough'])).toBeOnTheScreen();
   });
 
+  it('the rate shows one decimal: "1.7%", "0.5%", "1.0%"', () => {
+    const ok = (lossPctPerWeek: number) => rateLine({ status: 'ok', lossPctPerWeek, lossKgPerWeek: 0.8 } as LossRateResult, 'metric');
+    expect(ok(1.6667)).toBe('About 1.7% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(0.51)).toBe('About 0.5% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(1)).toBe('About 1.0% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(0.04)).toMatch(/^About 0\.0% a week/);
+  });
+
   it('with an ok rate, the rate line and the hero read the trend', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
     await openSheet();
-    expect(screen.getByText(/^About 0\.\d+% a week \(1\.\d lb a week\) over the last 3 weeks$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^About 0\.\d% a week \(1\.\d lb a week\) over the last 3 weeks$/)).toBeOnTheScreen();
     expect(screen.getByText(/^Trend down \d\.\d lb this week$/)).toBeOnTheScreen();
     expect(screen.getByText(/^−\d\.\d lb since you started$/)).toBeOnTheScreen();
     expect(screen.getByText(checkinCopy['offer.onTrack'])).toBeOnTheScreen();
@@ -662,6 +677,7 @@ describe('the adaptive offer', () => {
 });
 
 describe('if-then plans', () => {
+  beforeEach(gym);
   const plannedAtWeek3 = () =>
     pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
 
@@ -776,6 +792,7 @@ describe('if-then plans', () => {
 });
 
 describe('removing a plan (the plan menu)', () => {
+  beforeEach(gym);
   const SHAKE = "After my gym session, I'll have a shake";
   const menuOf = (plan: string) => screen.getByRole('button', { name: `Plan options for "${plan}"` });
   const plannedAtWeek3 = () =>
@@ -912,6 +929,48 @@ describe('removing a plan (the plan menu)', () => {
     for (const t of within(card).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
     expect(colours(screen.toJSON()).filter(isRed)).toEqual([]);
     for (const w of AVOID) expect(checkinCopy['ifthen.remove.confirm']).not.toMatch(w);
+  });
+});
+
+describe('the gym-session cue needs a gym (QA)', () => {
+  const GYM_CUE = /my gym session/;
+  const shownTexts = () => screen.getAllByText(/./).map((t) => String(t.props.children));
+  const seesGymCue = async () => {
+    // The first suggestion and every one Another cycles through
+    const seen: string[] = [...shownTexts()];
+    for (let i = 0; i < 6 && screen.queryByRole('button', { name: 'Another' }); i++) {
+      await press('Another');
+      seen.push(...shownTexts());
+    }
+    return seen.some((t) => GYM_CUE.test(t));
+  };
+
+  it('no strength session ever logged and no gym saved: never offered, Another included', async () => {
+    seedWeeks({ kgPerWeek: 0.5 }); // the protein gap, the gym cue's area
+    await openSheet();
+    expect(screen.getByRole('button', { name: 'Try it' })).toBeOnTheScreen();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('a bonus walk alone is not a gym plan: still not offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    session(day(10), false, 30);
+    await openSheet();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('a strength session logged (any week): offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    session(day(3), true, 0);
+    await openSheet();
+    expect(screen.getByText("After my gym session, I'll have a shake.")).toBeOnTheScreen();
+  });
+
+  it('a gym saved: offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    gym();
+    await openSheet();
+    expect(screen.getByText("After my gym session, I'll have a shake.")).toBeOnTheScreen();
   });
 });
 
@@ -1079,6 +1138,7 @@ describe('review fixes', () => {
 
   it('Another never offers steps without a steps source, nor workouts without a plan', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
+    gym();
     await openSheet();
     const seen = new Set<string>();
     for (let i = 0; i < 6; i++) {
