@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -106,6 +107,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   const { t } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= 600;
+  const insets = useSafeAreaInsets();
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   const [saved, setSaved] = useState<{ minutes: number; sets: number } | null>(null);
@@ -129,7 +131,6 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   const [now, bumpNow] = useNow(counting && !saved);
 
   // --- rest timer --------------------------------------------------------
-  const restLabelFor = (exerciseName: string) => fmt('rest.notif.done', { exercise: exerciseName });
 
   const startRest = useCallback(
     (nextLabel: string) => {
@@ -138,7 +139,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
       const rest = newRest(Date.now(), nextLabel);
       bumpNow();
       update((d) => ({ ...d, rest }));
-      void scheduleRestEnd(rest.endAt, copy['rest.notif.title'], nextLabel).then((id) => {
+      void scheduleRestEnd(rest.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel })).then((id) => {
         if (!id) return;
         // Only keep the id if this rest is still the current one.
         if (draftRef.current.rest?.endAt === rest.endAt) {
@@ -165,7 +166,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
     const extended = { ...extendRest(r, Date.now(), 30), notificationId: null };
     bumpNow();
     update((d) => ({ ...d, rest: extended }));
-    void scheduleRestEnd(extended.endAt, copy['rest.notif.title'], extended.nextLabel).then((id) => {
+    void scheduleRestEnd(extended.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: extended.nextLabel })).then((id) => {
       if (id && draftRef.current.rest?.endAt === extended.endAt) {
         update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: id } } : d));
       } else void cancelScheduled(id);
@@ -202,7 +203,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
           update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: null } } : d));
         }
       } else if (state === 'background' && !r.notificationId && r.endAt > Date.now()) {
-        void scheduleRestEnd(r.endAt, copy['rest.notif.title'], r.nextLabel).then((id) => {
+        void scheduleRestEnd(r.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: r.nextLabel })).then((id) => {
           if (id && draftRef.current.rest?.endAt === r.endAt) {
             update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: id } } : d));
           } else void cancelScheduled(id);
@@ -229,7 +230,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
     if (nowDone) {
       const remainingHere = draftRef.current.exercises[e.id].sets.some((s) => !s.done);
       const nextName = remainingHere ? e.name : (exercises[exIdx + 1]?.name ?? copy['finisher.short']);
-      startRest(restLabelFor(nextName));
+      startRest(nextName);
     }
   };
 
@@ -297,7 +298,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
 
   if (saved) {
     return (
-      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg }}>
+      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
           <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
             {copy['summary.title']}
@@ -318,7 +319,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
       : fmt('gym.header', { n: draft.sequenceNo, w: week });
 
   return (
-    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg }}>
+    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
       {draft.rest ? (
         <RestPanel
           remaining={remainingMs(draft.rest.endAt, now)}
@@ -476,7 +477,7 @@ function RestPanel({
       >
         {formatClock(remaining)}
       </Text>
-      <Muted>{`of ${formatClock(total)} · ${next}`}</Muted>
+      <Muted>{`of ${formatClock(total)} · ${fmt('rest.notif.next', { exercise: next })}`}</Muted>
       <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
         <GymButton testID="rest-add" label={copy['rest.add']} onPress={onAdd} style={{ flex: 1 }} />
         <GymButton

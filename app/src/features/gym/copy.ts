@@ -73,6 +73,7 @@ export const copy = {
   'rest.notif.done': 'Rest done. Next: {exercise}',
   // added
   'rest.notif.title': 'Rest done',
+  'rest.notif.next': 'Next: {exercise}',
 
   // Cardio
   'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',

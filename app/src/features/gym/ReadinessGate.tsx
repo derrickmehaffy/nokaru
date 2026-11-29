@@ -5,6 +5,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, headline } from '@/theme/type';
@@ -28,8 +29,9 @@ const TIER_MSG: Record<Exclude<ReadinessTier, 'clear'>, CopyKey> = {
 
 function Shell({ children }: { children: ReactNode }) {
   const { t } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: t.gymBg }}>
+    <View style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}
       >

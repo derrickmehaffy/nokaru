@@ -3,6 +3,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -142,6 +143,7 @@ export function StopSignsPanel() {
 /** One tap from any gym screen to the stop signs. */
 export function StopSignsButton() {
   const { t } = useTheme();
+  const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -152,7 +154,7 @@ export function StopSignsButton() {
         onPress={() => setOpen(true)}
       />
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: t.gymBg }}>
+        <View style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
             <StopSignsPanel />
             <GymButton testID="stop-signs-close" label={copy['stop.close']} onPress={() => setOpen(false)} />

@@ -47,7 +47,7 @@ export interface CardioTimer {
 export interface RestState {
   endAt: number;
   durationMs: number;
-  /** Exercise id + set the user does next, for the notification. */
+  /** Name of what comes next (exercise or finisher), for the panel and notification. */
   nextLabel: string;
   notificationId: string | null;
 }
