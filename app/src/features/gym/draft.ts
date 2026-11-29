@@ -187,7 +187,12 @@ export function loadDraft(): GymDraft | null {
     const raw = Storage.getItemSync(DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GymDraft;
-    return parsed && parsed.v === 1 && typeof parsed.clientId === 'string' ? parsed : null;
+    if (!parsed || parsed.v !== 1 || typeof parsed.clientId !== 'string') return null;
+    // Shared weekOf throws below 1 or on a non-integer. Drop, never clamp: a clamped
+    // number could mis-number the session; the screen starts a fresh draft instead.
+    const seq: unknown = parsed.sequenceNo;
+    if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1) return null;
+    return parsed;
   } catch {
     return null;
   }

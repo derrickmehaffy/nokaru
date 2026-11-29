@@ -14,6 +14,7 @@ import { useSession } from '@/state/session';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
+import { DevRestTester } from '@/features/gym/DevRestTester';
 import { Icon } from '@/ui/Icon';
 import {
   checkServerUrl,
@@ -302,6 +303,14 @@ export function DeveloperScreen() {
           </Text>
         </View>
       </View>
+
+      {__DEV__ ? (
+        <Section title="Gym">
+          <View style={{ padding: 12 }}>
+            <DevRestTester />
+          </View>
+        </Section>
+      ) : null}
 
       <Section>
         <Row
