@@ -155,7 +155,7 @@ export const gymsCopy = {
   'gyms.preview.picked': 'Picked for this gym',
   'gyms.preview.possible': 'Possible here',
   'gyms.preview.incline': 'Incline walk',
-  'gyms.preview.incline.cap': 'Treadmill, up to {n} %',
+  'gyms.preview.incline.cap': 'Treadmill, up to {n}%',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;

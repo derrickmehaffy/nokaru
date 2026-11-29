@@ -1,12 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const { applyReleaseGuard, DEV_FLAGS, RELEASE_SERVER_URL } = require('../withReleaseGuard');
+const { applyReleaseGuard, DEV_FLAGS, prebuildProblems, RELEASE_SERVER_URL } = require('../withReleaseGuard');
 const { applyReleaseSigning } = require('../withReleaseSigning');
 
 const template = fs.readFileSync(path.join(__dirname, 'fixtures/app.build.gradle'), 'utf8');
 
+/** A clean release prebuild environment. */
+const RELEASE_ENV = { EXPO_PUBLIC_SERVER_URL: 'https://api.nokaru.app' };
+
 describe('withReleaseGuard', () => {
-  const out = applyReleaseGuard(template);
+  const out = applyReleaseGuard(template, RELEASE_ENV);
   const guard = out.slice(template.length);
 
   it('appends the guard and leaves the template as it was', () => {
@@ -40,15 +43,62 @@ describe('withReleaseGuard', () => {
     expect(guard).toContain('flag + " is set: it is a dev-only flag. Unset it for a release build."');
   });
 
-  it('refuses any app/.env*.local file, naming it', () => {
+  it('refuses any app/.env file the bundler reads, naming it', () => {
     expect(guard).toContain('def appDir = rootProject.projectDir.parentFile');
-    // The Groovy regex, with its backslashes intact.
-    expect(guard).toContain('f.name ==~ /\\.env.*\\.local/');
-    const re = /^\.env.*\.local$/;
-    for (const name of ['.env.local', '.env.production.local', '.env.development.local']) expect(re.test(name)).toBe(true);
-    for (const name of ['.env', '.env.production', 'env.local', '.env.local.bak']) expect(re.test(name)).toBe(false);
+    // The Groovy regexes, with their backslashes intact.
+    for (const re of ['/\\.env/', '/\\.env.*\\.local/', '/\\.env\\.production.*/', '/\\.env\\.development.*/']) {
+      expect(guard).toContain(`f.name ==~ ${re}`);
+    }
+    // The same patterns as JS, full-match like Groovy's ==~.
+    const refused = (name) => [/^\.env$/, /^\.env.*\.local$/, /^\.env\.production.*$/, /^\.env\.development.*$/].some((r) => r.test(name));
+    for (const name of ['.env', '.env.local', '.env.production', '.env.production.local', '.env.development', '.env.development.local']) {
+      expect(refused(name)).toBe(true);
+    }
+    for (const name of ['env.local', '.envrc', '.env.example', '.env.test']) expect(refused(name)).toBe(false);
     expect(guard).toContain("exists: Expo's bundler reads it");
     expect(guard).toContain('Build from a clean checkout without it.');
+  });
+
+  it('records a clean prebuild as no problems', () => {
+    expect(prebuildProblems(RELEASE_ENV)).toEqual([]);
+    expect(guard).toContain('def nokaruPrebuildProblems = []');
+    expect(guard).toContain('problems.addAll(nokaruPrebuildProblems)');
+    // Recorded outside whenReady, but only refused inside the release branch.
+    const release = guard.slice(guard.indexOf('if (releaseTask != null)'));
+    expect(release).toContain('problems.addAll(nokaruPrebuildProblems)');
+  });
+
+  it('records dev flags and the server URL as they were at prebuild, so a release refuses them', () => {
+    const env = { EXPO_PUBLIC_SERVER_URL: 'http://10.0.2.2:1341', NOKARU_DEV_CLIENT: '1', NOKARU_ALLOW_DEV_HTTP: '' };
+    const g = applyReleaseGuard(template, env).slice(template.length);
+    const line = g.split('\n').find((l) => l.startsWith('def nokaruPrebuildProblems = '));
+    expect(line).toContain("'At prebuild, EXPO_PUBLIC_SERVER_URL was \\'http://10.0.2.2:1341\\': a release needs exactly https://api.nokaru.app.");
+    expect(line).toContain("'At prebuild, NOKARU_ALLOW_DEV_HTTP was set: it is a dev-only flag.");
+    expect(line).toContain("'At prebuild, NOKARU_DEV_CLIENT was set: it is a dev-only flag.");
+    expect(line).not.toContain('EXPO_PUBLIC_ALLOW_DEV_HTTP');
+    expect(prebuildProblems({})).toEqual([expect.stringContaining('At prebuild, EXPO_PUBLIC_SERVER_URL was not set')]);
+  });
+
+  it('writes recorded values as single-quoted Groovy strings, so $ and quotes stay literal', () => {
+    const env = { EXPO_PUBLIC_SERVER_URL: "http://x/${evil}'\\" };
+    const g = applyReleaseGuard(template, env).slice(template.length);
+    const line = g.split('\n').find((l) => l.startsWith('def nokaruPrebuildProblems = '));
+    // Undo the single-quote escaping as Groovy reads it: the message comes back exactly.
+    const literal = line.slice(line.indexOf("['") + 2, line.lastIndexOf("']"));
+    expect(literal.replace(/\\(.)/g, '$1')).toBe(prebuildProblems(env)[0]);
+    expect(literal).toContain('${evil}');
+    expect(line).not.toMatch(/"/);
+  });
+
+  it('replaces an earlier guard rather than keeping a stale recording', () => {
+    const dev = applyReleaseGuard(template, { NOKARU_DEV_CLIENT: '1' });
+    const again = applyReleaseGuard(dev, RELEASE_ENV);
+    expect(again).toBe(out);
+    expect(again.match(/\/\/ nokaru: release guard:/g)).toHaveLength(1);
+  });
+
+  it('notes that whenReady does not run on a configuration-cache hit', () => {
+    expect(guard).toContain('whenReady does not run on a configuration-cache hit');
   });
 
   it('collects every problem into one GradleException', () => {
@@ -59,13 +109,17 @@ describe('withReleaseGuard', () => {
   it('has no JS template leftovers', () => {
     expect(guard).not.toContain('${');
     expect(guard).not.toContain('undefined');
+    expect(guard.trimEnd().endsWith('// nokaru: release guard end')).toBe(true);
   });
 
   it('is idempotent and composes with withReleaseSigning in either order', () => {
-    expect(applyReleaseGuard(out)).toBe(out);
-    const both = applyReleaseGuard(applyReleaseSigning(template));
+    expect(applyReleaseGuard(out, RELEASE_ENV)).toBe(out);
+    const both = applyReleaseGuard(applyReleaseSigning(template), RELEASE_ENV);
     expect(both).toContain('// nokaru: release signing');
     expect(both).toContain('// nokaru: release guard');
-    expect(applyReleaseSigning(applyReleaseGuard(template))).toContain('// nokaru: release guard');
+    expect(applyReleaseSigning(applyReleaseGuard(template, RELEASE_ENV))).toContain('// nokaru: release guard');
+    // Signing applied after the guard still leaves exactly one guard on a re-run.
+    const rerun = applyReleaseGuard(applyReleaseSigning(applyReleaseGuard(template, RELEASE_ENV)), RELEASE_ENV);
+    expect(rerun.match(/\/\/ nokaru: release guard:/g)).toHaveLength(1);
   });
 });

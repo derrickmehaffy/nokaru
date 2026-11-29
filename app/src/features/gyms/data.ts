@@ -161,14 +161,18 @@ export function setDefaultGym(db: Db, clientId: string): void {
 /**
  * After the first complete gyms pull (PM ruling): when live gyms exist and none is the
  * default, locally or from the pull, the earliest-created one becomes the default, once.
- * Runs inside the pull's transaction (the page that sets `pulledAt`), as a normal local
- * update plus one outbox op, like setDefaultGym. Returns the promoted gym's clientId.
+ * Runs inside the pull's transaction (the page that sets `pulledAt`; registered through
+ * sync's onFirstPull by ./syncHooks), as a normal local update plus one outbox op, like
+ * setDefaultGym. Returns the promoted gym's clientId.
  *
- * "Earliest-created" is the local creation order: SQLite's rowid, the order rows were
- * inserted on this device. The rows carry no creation time: the gym columns (and so the
- * pull's `fields[]`) have no `createdAt`, and adding one would take a migration and a
- * contract change. A gym made here comes before a later one; pulled gyms arrive (and are
- * inserted) in updatedAt order, the closest the device has to their creation order.
+ * Candidates skip a gym whose latest outbox op has failed: an update would re-arm that
+ * failed op as pending (outbox coalescing) and silently clear the failed banner.
+ *
+ * "Earliest-created", approximately: gyms the server knows (with a documentId) first,
+ * then SQLite's rowid, the order rows were inserted on this device. The rows carry no
+ * creation time (no `createdAt` column, so none in the pull's `fields[]`); the server's
+ * createdAt would take a migration and a contract change (the PM's call). For pulled gyms
+ * the rowid is their updatedAt order, not their creation order.
  * Never overrides a default: any live default, local or pulled, means no change.
  */
 export function promoteDefaultAfterFirstPull(tx: Db): string | null {
@@ -176,15 +180,25 @@ export function promoteDefaultAfterFirstPull(tx: Db): string | null {
     .select({ clientId: gyms.clientId, isDefault: gyms.isDefault })
     .from(gyms)
     .where(isNull(gyms.deletedAt))
-    .orderBy(sql`rowid`)
+    .orderBy(sql`${gyms.documentId} IS NULL`, sql`rowid`)
     .all();
   if (live.length === 0 || live.some((g) => g.isDefault)) return null;
-  const clientId = live[0].clientId;
+  const lastStatus = new Map<string, string>();
+  for (const o of tx
+    .select({ clientId: outbox.clientId, status: outbox.status })
+    .from(outbox)
+    .where(eq(outbox.entity, 'gyms'))
+    .orderBy(outbox.id)
+    .all()) {
+    lastStatus.set(o.clientId, o.status);
+  }
+  const pick = live.find((g) => lastStatus.get(g.clientId) !== 'failed');
+  if (!pick) return null;
   const payload = { isDefault: true };
   const issues = validateInput('gyms', payload, 'update');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid gyms update', issues });
-  enqueueInTx(tx, { entity: 'gyms', clientId, op: 'update', payload });
-  return clientId;
+  enqueueInTx(tx, { entity: 'gyms', clientId: pick.clientId, op: 'update', payload });
+  return pick.clientId;
 }
 
 /**

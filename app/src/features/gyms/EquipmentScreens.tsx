@@ -6,6 +6,8 @@
  *  - AddEquipmentScreen: Add a gym's optional "Check equipment" step on the cover screen.
  *    Its Save creates the gym, with the edited equipment, in one create.
  * "I'm not sure what's here" keeps the preset as it is and closes, with equip.notSure.body.
+ * On an existing gym it is offered only while nothing has been edited (so it never
+ * silently drops an edit).
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
@@ -58,9 +60,9 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
     if (router.canGoBack()) router.back();
     else router.replace(gym ? `${GYMS_PATH}/${gym.clientId}` : GYMS_PATH);
   };
+  const changed = gym !== null && (gym.preset !== value.preset || !canonicalEqual(gym.equipment, value.equipment));
   const save = () => {
     if (!gym) return;
-    const changed = gym.preset !== value.preset || !canonicalEqual(gym.equipment, value.equipment);
     if (changed) {
       try {
         updateGym(db, gym.clientId, { preset: value.preset, equipment: value.equipment });
@@ -96,7 +98,8 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
           wide={wide}
           left={
             <>
-              <EquipmentEditor value={value} onChange={draft.set} onChoosePreset={choose} onNotSure={notSure} presets />
+              {/* "I'm not sure" keeps the gym as it is, so it's offered only before any edit. */}
+              <EquipmentEditor value={value} onChange={draft.set} onChoosePreset={choose} onNotSure={changed ? undefined : notSure} presets />
               {failed ? <SaveFailed /> : null}
               <Button title={gymsCopy['gyms.save']} onPress={save} />
             </>

@@ -188,7 +188,7 @@ describe('Equipment editor', () => {
     expect(within(screen.getByTestId('attr-leg-curl')).getByRole('radio', { name: 'Both' }).props.accessibilityState).toMatchObject({ checked: true });
     expect(within(screen.getByTestId('attr-dumbbells')).getByText('50 lb')).toBeOnTheScreen();
     expect(within(screen.getByTestId('attr-bench')).getByRole('radio', { name: 'No' }).props.accessibilityState).toMatchObject({ checked: true });
-    expect(within(screen.getByTestId('attr-treadmill')).getByText('12 %')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('attr-treadmill')).getByText('12%')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Heaviest pair' }));
     expect(within(screen.getByTestId('attr-dumbbells')).getByText('55 lb')).toBeOnTheScreen();
     await fireEvent.press(within(screen.getByTestId('attr-dumbbells')).getByRole('button', { name: 'Not sure' }));
@@ -222,11 +222,17 @@ describe('Equipment editor', () => {
     }
   });
 
-  it('"I\'m not sure what\'s here" keeps the preset and shows equip.notSure.body', async () => {
+  it('"I\'m not sure what\'s here" keeps the preset and shows equip.notSure.body; it is offered only before any edit', async () => {
     const g = addGym('Hotel', { preset: 'hotel' });
     await openEditor(g);
+    const notSure = () => screen.queryByRole('button', { name: "I'm not sure what's here" });
+    expect(notSure()).toBeOnTheScreen();
+    // An edit hides it (it would drop the edit); undoing the edit brings it back.
     await fireEvent.press(box('Elliptical'));
-    await fireEvent.press(screen.getByRole('button', { name: "I'm not sure what's here" }));
+    expect(notSure()).toBeNull();
+    await fireEvent.press(box('Elliptical'));
+    expect(notSure()).toBeOnTheScreen();
+    await fireEvent.press(notSure()!);
     expect(await screen.findByTestId(`gym-detail-${g.clientId}`)).toBeOnTheScreen();
     expect(screen.getByText('That\'s fine. Tap "Not here" in a session and Nokaru will update this.')).toBeOnTheScreen();
     expect(row(g.clientId).equipment).toEqual(PRESETS.hotel);
@@ -268,7 +274,8 @@ describe('Equipment editor', () => {
     const future = { ...PRESETS.hotel, rower: {} } as unknown as EquipmentProfileValue;
     db.update(gyms).set({ equipment: future }).where(eq(gyms.clientId, g.clientId)).run();
     await openEditor(g);
-    expect(within(screen.getByTestId('equipment-other')).getAllByText('Other equipment').length).toBeGreaterThan(0);
+    // One unknown family: the heading names it once; the card holds only the caption.
+    expect(within(screen.getByTestId('equipment-other')).getAllByText('Other equipment')).toHaveLength(1);
     expect(screen.getByText('Kept as it is when you save')).toBeOnTheScreen();
     await fireEvent.press(box('Exercise bike'));
     await fireEvent.press(saveButton());
@@ -305,13 +312,19 @@ describe('Equipment editor', () => {
     expect(within(screen.getByTestId('preview-leg-press')).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(p).queryByText(/^Leg press$/)).toBeNull();
     expect(within(screen.getByTestId('preview-warmup')).getByText('Exercise bike')).toBeOnTheScreen();
-    expect(within(screen.getByTestId('preview-incline')).getByText('Treadmill, up to 8 %')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('preview-incline')).getByText('Treadmill, up to 8%')).toBeOnTheScreen();
   });
 
   it('a bodyweight gym previews skipped slots and the finisher in place of the incline walk', async () => {
     const g = addGym('Home', { preset: 'bodyweight' });
     await openDetail(g);
     expect(within(screen.getByTestId('preview-seated-row')).getByText('Seated row · not possible here')).toBeOnTheScreen();
+    // A neutral glyph for a skipped slot, never one that reads as a warning.
+    const glyphs = within(screen.getByTestId('preview-seated-row'))
+      .getAllByText(/^[a-z_]+$/, { includeHiddenElements: true })
+      .map((n) => n.props.children);
+    expect(glyphs).toContain('remove');
+    expect(glyphs).not.toContain('block');
     expect(within(screen.getByTestId('preview-warmup')).getByText('Brisk walk, marching or seated marching')).toBeOnTheScreen();
     expect(
       within(screen.getByTestId('preview-incline')).getByText('No treadmill here. Do the finisher instead; your walk picks up next time.'),

@@ -10,7 +10,7 @@ import { GymInput, MAX_GYMS } from '@nokaru/shared';
 import { ApiError } from '@/api/client';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
-import { enqueue, ENTITY_TABLES, listOps, PUSH_ENTITIES } from '@/data/outbox';
+import { enqueue, ENTITY_TABLES, listFailedOps, listOps, PUSH_ENTITIES } from '@/data/outbox';
 import { outbox, syncState } from '@/data/schema';
 import { hasPulled } from '@/data/syncMarks';
 import {
@@ -28,6 +28,8 @@ import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/
 import { wipeLocal } from '@/features/settings/serverSwitch';
 import { useSession } from '@/state/session';
 import { createGym, deleteGym } from '../data';
+// Registers the first-pull promotion with core sync, as the root layout does.
+import '../syncHooks';
 import { gyms } from '../schema';
 
 jest.mock('expo-secure-store', () => ({
@@ -298,19 +300,73 @@ describe('the first gyms pull promotes a default (PM ruling)', () => {
     expect(server.rows('gyms').find((r) => r.clientId === g.clientId)?.isDefault).toBe(true);
   });
 
-  it('the earliest-created live gym is promoted (local creation order, not name), never a deleted one', async () => {
-    setClock(() => T0);
-    const first = createGym(db, { name: 'Zed Gym', preset: 'hotel', isDefault: false });
-    setClock(() => T0 + 1000);
-    const gone = createGym(db, { name: 'Alpha Gym', preset: 'hotel', isDefault: false });
-    const second = createGym(db, { name: 'Beta Gym', preset: 'hotel', isDefault: false });
-    deleteGym(db, first.clientId);
+  it('the earliest-created live gym is promoted (creation order, not name), never a deleted one', async () => {
+    const gone = createGym(db, { name: 'Aardvark Gym', preset: 'hotel', isDefault: false });
+    const beta = createGym(db, { name: 'Beta Gym', preset: 'hotel', isDefault: false });
+    const alpha = createGym(db, { name: 'Alpha Gym', preset: 'hotel', isDefault: false });
+    deleteGym(db, gone.clientId);
     await flush(db, server.api);
     await pull(db, server.api, 'gyms');
-    expect(live(first.clientId).isDefault).toBe(false);
-    expect(live(gone.clientId).isDefault).toBe(true);
-    expect(live(second.clientId).isDefault).toBe(false);
-    expect(gymOps().map((o) => [o.clientId, o.op])).toEqual([[gone.clientId, 'update']]);
+    expect(live(gone.clientId).isDefault).toBe(false);
+    expect(live(beta.clientId).isDefault).toBe(true);
+    expect(live(alpha.clientId).isDefault).toBe(false);
+    expect(gymOps().map((o) => [o.clientId, o.op])).toEqual([[beta.clientId, 'update']]);
+  });
+
+  it('a gym the server knows comes before one it has not taken yet', async () => {
+    const local = createGym(db, { name: 'Mine, not sent', preset: 'hotel', isDefault: false });
+    const theirs = server.seed('gyms', serverGym(7, { name: 'From another device' }));
+    await pull(db, server.api, 'gyms');
+    expect(live(local.clientId).isDefault).toBe(false);
+    expect(liveGyms().find((r) => r.documentId === theirs.documentId)?.isDefault).toBe(true);
+    // The unsent create keeps isDefault false; the update is the pulled gym's.
+    expect(gymOps().map((o) => [o.clientId, o.op, o.payload?.isDefault])).toEqual([
+      [local.clientId, 'create', false],
+      [UUID(7), 'update', true],
+    ]);
+  });
+
+  it('a gym whose create was refused (400) is never promoted and its failed op stays failed', async () => {
+    const g = createGym(db, { name: 'Northside Fitness', preset: 'big-box', isDefault: false });
+    server.failNextWrite('invalid', 400, [{ path: ['name'], message: 'Rejected' }]);
+    await flush(db, server.api);
+    const failedBefore = listFailedOps(db);
+    expect(failedBefore.map((o) => o.clientId)).toEqual([g.clientId]);
+    await pull(db, server.api, 'gyms');
+    expect(listFailedOps(db)).toEqual(failedBefore);
+    expect(live(g.clientId).isDefault).toBe(false);
+    expect(gymOps()).toEqual(failedBefore);
+  });
+
+  it('a fresh device: the server holds the only gyms, none default; the first is promoted once', async () => {
+    const a = server.seed('gyms', serverGym(1, { name: 'Zeta' }));
+    server.seed('gyms', serverGym(2, { name: 'Alpha' }));
+    await pull(db, server.api, 'gyms');
+    expect(liveGyms().filter((r) => r.isDefault).map((r) => r.documentId)).toEqual([a.documentId]);
+    expect(gymOps().map((o) => [o.clientId, o.op, o.payload])).toEqual([[UUID(1), 'update', { isDefault: true }]]);
+  });
+
+  describe('over more than one page', () => {
+    const seedMany = (defaultAt: number | null) => {
+      for (let n = 1; n <= PULL_PAGE_SIZE + 5; n++) server.seed('gyms', serverGym(n, { name: `Gym ${n}`, isDefault: n === defaultAt }));
+    };
+
+    it('a default on page 1 and none on the last page: no promotion', async () => {
+      seedMany(1);
+      await pull(db, server.api, 'gyms');
+      expect(gets('/api/gyms')).toHaveLength(2);
+      expect(hasPulled(db, 'gyms')).toBe(true);
+      expect(liveGyms().filter((r) => r.isDefault).map((r) => r.clientId)).toEqual([UUID(1)]);
+      expect(gymOps()).toEqual([]);
+    });
+
+    it('no default on any page: exactly one update op, for the first gym', async () => {
+      seedMany(null);
+      await pull(db, server.api, 'gyms');
+      expect(gets('/api/gyms')).toHaveLength(2);
+      expect(gymOps().map((o) => [o.clientId, o.op, o.payload])).toEqual([[UUID(1), 'update', { isDefault: true }]]);
+      expect(liveGyms().filter((r) => r.isDefault)).toHaveLength(1);
+    });
   });
 
   it('only deleted gyms: nothing is promoted', async () => {

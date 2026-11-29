@@ -252,7 +252,8 @@ describe('backfill once the gym create succeeds', () => {
     await pull(db, server.api, 'workout_sessions');
     expect(localSession(s.clientId).gymId).toBe(other.documentId);
     server.clearRequests();
-    retryFailedOp(db, gymOp.id);
+    // The failed create is still there to retry (nothing re-armed it on the way).
+    expect(retryFailedOp(db, gymOp.id)).toBe(true);
     await flush(db, server.api);
     expect(serverGymDoc(g.clientId)).toBeTruthy();
     expect(sessionPuts()).toEqual([]);

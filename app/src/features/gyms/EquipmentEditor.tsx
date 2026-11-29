@@ -107,7 +107,8 @@ export function EquipmentEditor({
   value: EquipmentValue;
   onChange: (v: EquipmentValue) => void;
   onChoosePreset: (id: PresetId) => void;
-  onNotSure: () => void;
+  /** "I'm not sure what's here"; omitted, the link isn't offered. */
+  onNotSure?: () => void;
   /** Show the preset cards above the checklist. */
   presets: boolean;
 }) {
@@ -138,7 +139,8 @@ export function EquipmentChecklist({
 }: {
   value: EquipmentValue;
   onChange: (v: EquipmentValue) => void;
-  onNotSure: () => void;
+  /** "I'm not sure what's here"; omitted, the link isn't offered. */
+  onNotSure?: () => void;
 }) {
   const { t } = useTheme();
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
@@ -184,17 +186,19 @@ export function EquipmentChecklist({
 
   return (
     <View style={{ gap: 20 }} testID="equipment-checklist">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gymsCopy['equip.notSure']}
-        onPress={onNotSure}
-        style={({ pressed }) => [styles.link, { opacity: pressed ? 0.85 : 1 }]}
-      >
-        <Icon name="help" size={20} color={t.accent} />
-        <Text style={[label, { color: t.accent, fontFamily: fonts.body600, flexShrink: 1, textDecorationLine: 'underline' }]}>
-          {gymsCopy['equip.notSure']}
-        </Text>
-      </Pressable>
+      {onNotSure ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gymsCopy['equip.notSure']}
+          onPress={onNotSure}
+          style={({ pressed }) => [styles.link, { opacity: pressed ? 0.85 : 1 }]}
+        >
+          <Icon name="help" size={20} color={t.accent} />
+          <Text style={[label, { color: t.accent, fontFamily: fonts.body600, flexShrink: 1, textDecorationLine: 'underline' }]}>
+            {gymsCopy['equip.notSure']}
+          </Text>
+        </Pressable>
+      ) : null}
       {group(gymsCopy['equip.group.machines'], EQUIP_GROUPS.machines)}
       {group(gymsCopy['equip.group.free'], EQUIP_GROUPS.free)}
       {group(gymsCopy['equip.group.cardio'], EQUIP_GROUPS.cardio)}
@@ -204,9 +208,6 @@ export function EquipmentChecklist({
             {gymsCopy['equip.other']}
           </Text>
           <View style={[styles.card, styles.other, { backgroundColor: t.surface }]} accessible>
-            <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>
-              {others.length === 1 ? gymsCopy['equip.other'] : `${gymsCopy['equip.other']} (${others.length})`}
-            </Text>
             <Text style={[caption, { color: t.muted }]}>{gymsCopy['equip.other.kept']}</Text>
           </View>
         </View>
@@ -284,7 +285,7 @@ function AttrRow({
       <View style={styles.chips}>
         <Stepper
           title={title}
-          text={pct === null ? '—' : `${pct} %`}
+          text={pct === null ? '—' : `${pct}%`}
           less={gymsCopy['equip.treadmill.less']}
           more={gymsCopy['equip.treadmill.more']}
           canLess={base > INCLINE_MIN_PCT}

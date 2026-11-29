@@ -53,7 +53,7 @@ export function PlanPreview({ equipment, onSlot }: { equipment: EquipmentProfile
             <Row
               key={slot}
               testID={`preview-${slot}`}
-              icon={selection.exercise === null ? 'block' : 'fitness_center'}
+              icon={selection.exercise === null ? 'remove' : 'fitness_center'}
               title={line.title}
               sub={line.sub}
               onPress={() => onSlot(slot)}

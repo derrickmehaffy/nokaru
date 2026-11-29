@@ -19,6 +19,8 @@ import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
+// Registers the gyms feature's first-pull step with core sync (side effect).
+import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';

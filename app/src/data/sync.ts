@@ -34,7 +34,6 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
-import { promoteDefaultAfterFirstPull } from '../features/gyms/data';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { hasPulled } from './syncMarks';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
@@ -938,6 +937,25 @@ function emitPulled(entity: EntityName): void {
 }
 
 /**
+ * A feature's step after the first complete pull of an entity on this device. It runs in
+ * the transaction of the page that records `pulledAt`, after that page's rows are applied,
+ * and returns true when it enqueued an op (so the flush is woken). Features register
+ * themselves (e.g. features/gyms/syncHooks.ts); core sync imports no feature code.
+ */
+export type FirstPullHook = (tx: Db) => boolean;
+const firstPullHooks = new Map<EntityName, Set<FirstPullHook>>();
+
+/** Registers a first-pull step for `entity` (once per function). Returns unregister. */
+export function onFirstPull(entity: EntityName, hook: FirstPullHook): () => void {
+  let set = firstPullHooks.get(entity);
+  if (!set) firstPullHooks.set(entity, (set = new Set()));
+  set.add(hook);
+  return () => {
+    set.delete(hook);
+  };
+}
+
+/**
  * Keyset pagination: every request is start=0 of the cursor-filtered remainder.
  * Each page's upserts and the cursor advance (to its last row) commit in one
  * transaction. Stops on a page with fewer than 200 rows, and that page also records
@@ -971,11 +989,11 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
     const rows = page.data;
     const enqueued = db.transaction((tx) => {
       let any = false;
-      // Read before this page records pulledAt: is this the first complete gyms pull?
-      const firstGymsPull = entity === 'gyms' && rows.length < PULL_PAGE_SIZE && !hasPulled(tx as unknown as Db, 'gyms');
+      // Read before this page records pulledAt: does this page complete the first pull?
+      const hooks = firstPullHooks.get(entity);
+      const firstPull = !!hooks?.size && rows.length < PULL_PAGE_SIZE && !hasPulled(tx as unknown as Db, entity);
       for (const row of rows) any = applyServerRow(tx as unknown as Db, entity, row) || any;
-      // PM ruling: with gyms but no default after the first pull, the earliest becomes it, once.
-      if (firstGymsPull && promoteDefaultAfterFirstPull(tx as unknown as Db)) any = true;
+      if (firstPull) for (const hook of hooks!) any = hook(tx as unknown as Db) || any;
       const last = rows.at(-1);
       // The short last page (an empty one too) completes the pull: mark it (syncMarks.ts).
       const marks = {
