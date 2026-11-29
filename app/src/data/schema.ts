@@ -19,7 +19,7 @@ export type EstimateStatus = 'pending' | 'done' | 'low' | 'failed';
 export type EstimateError = 'daily_limit' | 'budget' | 'model';
 export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual';
 export type WeightSource = 'manual' | 'photo' | 'health_connect';
-export type OutboxOp = 'create' | 'update' | 'delete';
+export type OutboxOpKind = 'create' | 'update' | 'delete';
 export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'recipes' | 'day_offs';
 
 export interface MealItem {
@@ -135,20 +135,28 @@ export const outbox = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     entity: text('entity').$type<EntityName>().notNull(),
     clientId: text('clientId').notNull(),
-    op: text('op').$type<OutboxOp>().notNull(),
+    op: text('op').$type<OutboxOpKind>().notNull(),
     payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
     attempts: integer('attempts').notNull().default(0),
     lastError: text('lastError'),
     /** ISO-8601; null = due now. B3 sets it for backoff. */
     nextAttemptAt: text('nextAttemptAt'),
+    /**
+     * ISO-8601; set (and committed) before a create is first put on the wire.
+     * Non-null = the server may already have the row, so a later delete must
+     * not cancel the create locally (see outbox.ts).
+     */
+    sentAt: text('sentAt'),
     createdAt: text('createdAt').notNull(),
   },
   (t) => [index('outbox_entity_clientId_idx').on(t.entity, t.clientId)],
 );
 
+/** Pull cursor per entity: the (updatedAt, documentId) of the last row received (roadmap §3.4). */
 export const syncState = sqliteTable('sync_state', {
   entity: text('entity').$type<EntityName>().primaryKey(),
-  cursor: text('cursor'),
+  cursorUpdatedAt: text('cursorUpdatedAt'),
+  cursorDocumentId: text('cursorDocumentId'),
 });
 
 export const schema = { mealEntries, weightEntries, savedMeals, recipes, dayOffs, outbox, syncState };

@@ -1,0 +1,267 @@
+/**
+ * In-memory Strapi-5-like server for sync tests. Implements just enough of the
+ * Content API for the collections in roadmap §3.4:
+ *  - POST /api/<type>            { data }      → { data: entity, meta: {} }; duplicate clientId → 409
+ *  - PUT  /api/<type>/:docId     { data }      → { data: entity, meta: {} }; clientId/owner are
+ *                                                stripped (and flagged as a violation if sent)
+ *  - GET  /api/<type>?filters…&sort…&pagination… → { data: entity[], meta: { pagination } }
+ * Entities are flat (Strapi 5): id, documentId, createdAt, updatedAt, owner, …fields.
+ *
+ * Failure injection (none of these apply the write unless stated):
+ *  - offline = true          → every request throws ApiError('offline')
+ *  - failNext(kind, status)  → the next request throws that ApiError
+ *  - crashNextWrite()        → the next POST/PUT IS applied, then throws CrashError
+ *                              (the client never sees the response: a kill after send, before ack)
+ *  - freezeTime(iso)         → every write gets exactly this updatedAt (same-millisecond ties)
+ */
+import { ApiError, type ApiErrorKind } from '../../api/client';
+import type { Api } from '../sync';
+
+export class CrashError extends Error {
+  constructor() {
+    super('simulated crash after the server applied the write');
+    this.name = 'CrashError';
+  }
+}
+
+export type ServerRow = Record<string, unknown> & {
+  id: number;
+  documentId: string;
+  updatedAt: string;
+  clientId?: string;
+  deletedAt?: string | null;
+};
+
+export interface RecordedRequest {
+  method: string;
+  /** Path without the query string, e.g. /api/meal-entries/abc. */
+  path: string;
+  /** Decoded query parameters (key → value), e.g. { 'filters[clientId][$eq]': '…' }. */
+  query: Record<string, string>;
+  body?: { data: Record<string, unknown> };
+}
+
+const READ_ONLY = new Set(['recipes']);
+const BASE_MS = Date.parse('2026-11-28T00:00:00.000Z');
+
+// --- tiny qs-style parser: a[b][0][c]=v → { a: { b: { 0: { c: v } } } } ---
+type Tree = { [k: string]: Tree | string };
+function parseNested(query: Record<string, string>): Tree {
+  const root: Tree = {};
+  for (const [key, value] of Object.entries(query)) {
+    const parts = key.replace(/\]/g, '').split('[');
+    let node = root;
+    parts.forEach((p, i) => {
+      if (i === parts.length - 1) node[p] = value;
+      else node = (node[p] ??= {}) as Tree;
+    });
+  }
+  return root;
+}
+
+function cmp(a: unknown, b: unknown): number {
+  const x = String(a ?? '');
+  const y = String(b ?? '');
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function matches(row: ServerRow, filter: Tree): boolean {
+  return Object.entries(filter).every(([key, cond]) => {
+    if (key === '$or') return Object.values(cond as Tree).some((f) => matches(row, f as Tree));
+    if (key === '$and') return Object.values(cond as Tree).every((f) => matches(row, f as Tree));
+    return Object.entries(cond as Tree).every(([op, v]) => {
+      const c = cmp(row[key], v);
+      switch (op) {
+        case '$eq':
+          return String(row[key] ?? '') === v;
+        case '$gt':
+          return c > 0;
+        case '$lt':
+          return c < 0;
+        default:
+          throw new Error(`fakeServer: unsupported operator ${op}`);
+      }
+    });
+  });
+}
+
+/** Deterministic, non-monotonic 24-char ids (so documentId order ≠ insertion order). */
+function makeDocumentId(n: number): string {
+  let h = (n * 2654435761) >>> 0;
+  let out = '';
+  for (let i = 0; i < 24; i++) {
+    h = (Math.imul(h ^ (h >>> 15), 2246822507) + i) >>> 0;
+    out += 'abcdefghijklmnopqrstuvwxyz0123456789'[h % 36];
+  }
+  return out;
+}
+
+const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+export function createFakeServer() {
+  const tables = new Map<string, ServerRow[]>();
+  const requests: RecordedRequest[] = [];
+  const violations: string[] = [];
+  let seq = 0;
+  let ms = BASE_MS;
+  let frozen: string | null = null;
+  let pendingFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
+  let crashWrite = false;
+
+  const table = (type: string) => {
+    let t = tables.get(type);
+    if (!t) tables.set(type, (t = []));
+    return t;
+  };
+  const stamp = () => frozen ?? new Date(++ms).toISOString();
+
+  function insert(type: string, data: Record<string, unknown>): ServerRow {
+    const id = ++seq;
+    const ts = stamp();
+    const row: ServerRow = {
+      ...data,
+      id,
+      documentId: makeDocumentId(id),
+      createdAt: ts,
+      updatedAt: ts,
+      owner: 'user-1',
+      deletedAt: (data.deletedAt as string | null | undefined) ?? null,
+    };
+    // Server-side meal estimate (§3.4): calories null + description → estimate inline.
+    if (type === 'meal-entries' && row.calories == null && row.description) {
+      Object.assign(row, {
+        calories: 480,
+        proteinG: 32,
+        items: [{ name: String(row.description), portion: '1 bowl', calories: 480, proteinG: 32 }],
+        estimateStatus: 'done',
+        estimateError: null,
+      });
+    }
+    table(type).push(row);
+    return row;
+  }
+
+  function handle(method: string, path: string, query: Record<string, string>, body?: { data: Record<string, unknown> }) {
+    const m = /^\/api\/([a-z-]+)(?:\/([^/]+))?$/.exec(path);
+    if (!m) throw new ApiError('server', { status: 404 });
+    const [, type, docId] = m;
+    const rows = table(type);
+
+    if (method === 'GET' && !docId) {
+      const nested = parseNested(query);
+      let result = rows.filter((r) => !nested.filters || matches(r, nested.filters as Tree));
+      const sorts = Object.values((nested.sort as Tree | undefined) ?? {}) as string[];
+      result = [...result].sort((a, b) => {
+        for (const s of sorts) {
+          const [field, dir] = s.split(':');
+          const c = cmp(a[field], b[field]) * (dir === 'desc' ? -1 : 1);
+          if (c) return c;
+        }
+        return a.id - b.id;
+      });
+      const pag = (nested.pagination as Tree | undefined) ?? {};
+      const pageSize = Number(pag.pageSize ?? 25);
+      const page = Number(pag.page ?? 1);
+      const total = result.length;
+      return {
+        data: result.slice((page - 1) * pageSize, page * pageSize),
+        meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } },
+      };
+    }
+
+    if (READ_ONLY.has(type) && method !== 'GET') throw new ApiError('forbidden', { status: 403 });
+
+    if (method === 'POST' && !docId) {
+      const data = body?.data ?? {};
+      if (typeof data.clientId !== 'string') {
+        throw new ApiError('invalid', { status: 400, issues: [{ path: ['clientId'], message: 'Required' }] });
+      }
+      if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
+      const { owner: _ignored, ...rest } = data;
+      return { data: insert(type, rest), meta: {} };
+    }
+
+    if (method === 'PUT' && docId) {
+      const row = rows.find((r) => r.documentId === docId);
+      if (!row) throw new ApiError('server', { status: 404 });
+      const data = { ...(body?.data ?? {}) };
+      for (const k of ['clientId', 'owner']) {
+        if (k in data) {
+          violations.push(`PUT ${path} sent immutable field ${k}`);
+          delete data[k];
+        }
+      }
+      Object.assign(row, data, { updatedAt: stamp() });
+      return { data: row, meta: {} };
+    }
+
+    throw new ApiError('server', { status: 405 });
+  }
+
+  const api: Api = async <T,>(rawPath: string, init: RequestInit = {}): Promise<T> => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    const [path, qs = ''] = rawPath.split('?');
+    const query: Record<string, string> = {};
+    new URLSearchParams(qs).forEach((v, k) => (query[k] = v));
+    const body = init.body ? (JSON.parse(String(init.body)) as { data: Record<string, unknown> }) : undefined;
+    requests.push({ method, path, query, body: clone(body) });
+    await Promise.resolve(); // responses are always async, like fetch
+
+    if (server.offline) throw new ApiError('offline');
+    if (pendingFailure) {
+      const f = pendingFailure;
+      pendingFailure = null;
+      throw new ApiError(f.kind, { status: f.status, issues: f.issues });
+    }
+    const result = handle(method, path, query, body);
+    if (crashWrite && method !== 'GET') {
+      crashWrite = false;
+      throw new CrashError();
+    }
+    return clone(result) as T;
+  };
+
+  const server = {
+    api,
+    requests,
+    /** PUT bodies that contained clientId/owner. Tests assert this stays empty. */
+    violations,
+    offline: false,
+    failNext(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
+      pendingFailure = { kind, status, issues };
+    },
+    crashNextWrite() {
+      crashWrite = true;
+    },
+    disarmCrash() {
+      crashWrite = false;
+    },
+    freezeTime(iso: string | null) {
+      frozen = iso;
+      if (iso) ms = Math.max(ms, Date.parse(iso));
+    },
+    /** Insert a row as if created elsewhere (another device / admin). */
+    seed(type: string, data: Record<string, unknown>): ServerRow {
+      return clone(insert(type, data));
+    },
+    /** Update a row as if edited elsewhere. */
+    edit(type: string, documentId: string, data: Record<string, unknown>): ServerRow {
+      const row = table(type).find((r) => r.documentId === documentId);
+      if (!row) throw new Error(`fakeServer: no ${type} ${documentId}`);
+      Object.assign(row, data, { updatedAt: stamp() });
+      return clone(row);
+    },
+    rows(type: string): ServerRow[] {
+      return clone(table(type));
+    },
+    liveRows(type: string): ServerRow[] {
+      return clone(table(type).filter((r) => !r.deletedAt));
+    },
+    clearRequests() {
+      requests.length = 0;
+    },
+  };
+  return server;
+}
+
+export type FakeServer = ReturnType<typeof createFakeServer>;

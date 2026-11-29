@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "415d29cb-0432-48d5-b4d4-9e989746ac7a",
+  "id": "e21cbfe9-34f1-4292-a443-d50829469770",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "day_offs": {
@@ -300,6 +300,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "sentAt": {
+          "name": "sentAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "text",
@@ -530,8 +537,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "cursor": {
-          "name": "cursor",
+        "cursorUpdatedAt": {
+          "name": "cursorUpdatedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cursorDocumentId": {
+          "name": "cursorDocumentId",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

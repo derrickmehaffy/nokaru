@@ -43,6 +43,7 @@ CREATE TABLE `outbox` (
 	`attempts` integer DEFAULT 0 NOT NULL,
 	`lastError` text,
 	`nextAttemptAt` text,
+	`sentAt` text,
 	`createdAt` text NOT NULL
 );
 --> statement-breakpoint
@@ -80,7 +81,8 @@ CREATE TABLE `saved_meals` (
 CREATE UNIQUE INDEX `saved_meals_documentId_unique` ON `saved_meals` (`documentId`);--> statement-breakpoint
 CREATE TABLE `sync_state` (
 	`entity` text PRIMARY KEY NOT NULL,
-	`cursor` text
+	`cursorUpdatedAt` text,
+	`cursorDocumentId` text
 );
 --> statement-breakpoint
 CREATE TABLE `weight_entries` (

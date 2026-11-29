@@ -1,0 +1,99 @@
+import { renderHook } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
+
+import type { Db } from '../db';
+import { syncAll } from '../sync';
+import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
+
+jest.mock('../sync', () => ({ syncAll: jest.fn(() => Promise.resolve({ sent: 0, remaining: 0 })) }));
+
+let mockEnqueued: (() => void) | null = null;
+jest.mock('../outbox', () => ({
+  onEnqueued: (l: () => void) => {
+    mockEnqueued = l;
+    return () => (mockEnqueued = null);
+  },
+}));
+
+type NetListener = (s: { isConnected?: boolean; isInternetReachable?: boolean }) => void;
+let mockNet: NetListener | null = null;
+const mockNetRemove = jest.fn();
+jest.mock('expo-network', () => ({
+  addNetworkStateListener: (l: NetListener) => {
+    mockNet = l;
+    return { remove: mockNetRemove };
+  },
+}));
+
+const mockSyncAll = syncAll as jest.Mock;
+const db = {} as Db;
+const api = jest.fn();
+
+let appListener: ((s: AppStateStatus) => void) | null = null;
+const appRemove = jest.fn();
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockSyncAll.mockClear();
+  Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, l) => {
+    appListener = l as (s: AppStateStatus) => void;
+    return { remove: appRemove } as never;
+  });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('useSyncTriggers', () => {
+  it('syncs on foreground, on reconnect, after an enqueue and every 5 min while active', async () => {
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
+    expect(mockSyncAll).not.toHaveBeenCalled(); // mounted in background
+
+    appListener?.('active');
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    expect(mockSyncAll).toHaveBeenLastCalledWith(db, api, {});
+
+    mockNet?.({ isConnected: true, isInternetReachable: true }); // first reading: not a regain
+    mockNet?.({ isConnected: false, isInternetReachable: false });
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    mockNet?.({ isConnected: true, isInternetReachable: true });
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+
+    mockEnqueued?.();
+    jest.advanceTimersByTime(ENQUEUE_DEBOUNCE_MS - 100);
+    mockEnqueued?.(); // debounced: restarts the 500 ms window
+    jest.advanceTimersByTime(ENQUEUE_DEBOUNCE_MS - 1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(3);
+
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS);
+    expect(mockSyncAll).toHaveBeenCalledTimes(4);
+
+    appListener?.('background');
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS * 3);
+    expect(mockSyncAll).toHaveBeenCalledTimes(4);
+
+    await unmount();
+    expect(appRemove).toHaveBeenCalled();
+    expect(mockNetRemove).toHaveBeenCalled();
+    expect(mockEnqueued).toBeNull();
+    // no interval or debounce survives unmount
+    appListener?.('active');
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS * 3);
+    expect(mockSyncAll).toHaveBeenCalledTimes(4);
+  });
+
+  it('syncs once on mount when already in the foreground', async () => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    mockEnqueued?.();
+    await unmount();
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS * 2);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+  });
+});
