@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { sniffType, type EncodedImage } from '../../lib/image';
 import { LabelValues, PhotoEstimate, type PhotoMode } from '../../shared/schemas';
 import { lbToKg } from '../../shared/units';
-import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, usageOf, type Effort, type EstimateResult } from './index';
+import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, unbilledUsage, usageOf, type Effort, type EstimateResult } from './index';
 import { PHOTO_SYSTEM_PROMPT, photoUserPrompt } from './photo-prompt';
 import { totalsOf } from '../../middlewares/validate-input';
 
@@ -146,8 +146,10 @@ export function createPhotoEstimator(deps: {
           output_config: { effort: deps.effort ?? 'low', format },
         });
       } catch (error) {
-        deps.onError?.(errorInfo(error));
-        return { status: 'failed', error: 'model' };
+        const info = errorInfo(error);
+        deps.onError?.(info);
+        const usage = unbilledUsage(info);
+        return { status: 'failed', error: 'model', ...(usage ? { usage } : {}) };
       }
 
       const usage = usageOf(response);
