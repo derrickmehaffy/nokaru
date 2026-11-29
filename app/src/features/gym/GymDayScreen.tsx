@@ -16,7 +16,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Db } from '@/data/db';
@@ -119,22 +119,42 @@ export interface GymDayScreenProps {
   onDone?: () => void;
   /** "Back" from the readiness check or the held screen; defaults to onDone. */
   onExit?: () => void;
+  /**
+   * Keep the screen awake while the gym day is shown (default true). The route passes
+   * its focus state, so the wake lock is released whenever the screen isn't focused
+   * (another route pushed on top, a tab switch) as well as on unmount.
+   */
+  keepAwake?: boolean;
+}
+
+/** The keep-awake tag: only the gym day holds it. */
+export const KEEP_AWAKE_TAG = 'gym-day';
+
+/** Holds the keep-awake lock while `active`; released on change and on unmount. */
+function useGymKeepAwake(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    return () => {
+      deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+    };
+  }, [active]);
 }
 
 /**
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onExit }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onExit, keepAwake = true }: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone}>
-      <GymDay db={db} onDone={onDone} />
+      <GymDay db={db} onDone={onDone} keepAwake={keepAwake} />
     </ReadinessGate>
   );
 }
 
-function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
-  useKeepAwake('gym-day');
+function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwake: boolean }) {
+  useGymKeepAwake(keepAwake);
   const { t } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= 600;

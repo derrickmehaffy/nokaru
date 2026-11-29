@@ -90,7 +90,7 @@ describe('navigation shell', () => {
       expect(screen.getByRole('tab', { name })).toBeOnTheScreen();
     }
     await fireEvent.press(screen.getByRole('tab', { name: 'Move' }));
-    expect(screen.getByText('Gym plan arrives in phase 2')).toBeOnTheScreen();
+    expect(screen.getByTestId('move-summary')).toBeOnTheScreen();
     expect(screen.getByRole('tab', { name: 'Move' })).toBeSelected();
   });
 

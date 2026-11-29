@@ -24,7 +24,7 @@ import {
   type Readiness,
   type ReadinessResult,
 } from './readiness';
-import { Card, GymButton, StopSignsPanel } from './ui';
+import { Card, GymButton, StopSignsPanel, UrgentLine } from './ui';
 
 export const LEARN_MORE_URL = 'https://eparmedx.com';
 
@@ -64,9 +64,7 @@ function ResultText({ result }: { result: ReadinessResult }) {
         {copy[text.title]}
       </Text>
       <Text style={[body, { color: t.text }]}>{copy[text.body]}</Text>
-      {result.tier === 'hold' ? (
-        <Text style={[body, { color: t.text }]}>{copy['ready.result.hold.urgent']}</Text>
-      ) : null}
+      {result.tier === 'hold' ? <UrgentLine /> : null}
       {result.notes.disease ? (
         <Text testID="ready-note-disease" style={[body, { color: t.muted }]}>
           {copy['ready.result.start.disease.note']}
@@ -275,6 +273,7 @@ export function ReadinessGate({ children, onExit }: { children: ReactNode; onExi
         <Text style={[title, { color: t.text }]}>{copy[RESULT_TEXT[held].title]}</Text>
         <Text style={[body, { color: t.text }]}>{copy[RESULT_TEXT[held].body]}</Text>
       </View>
+      {held === 'hold' ? <UrgentLine /> : null}
       {held === 'refer' ? <WalkingCard /> : null}
       <GymButton
         testID="ready-held-checked"

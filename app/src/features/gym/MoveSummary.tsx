@@ -14,7 +14,7 @@ import { loadDraft } from './draft';
 import { weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
-import { Card, GymButton, Muted, SectionLabel } from './ui';
+import { Card, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 function shortDate(localDate: string): string {
   const [y, m, d] = localDate.split('-').map(Number);
@@ -51,6 +51,7 @@ export function MoveSummary({ db, onStart }: { db: Db; onStart: () => void }) {
         <Text testID="move-held" style={[body, { color: t.text }]}>
           {copy['move.empty.held']}
         </Text>
+        {readiness.tier === 'hold' ? <UrgentLine /> : null}
         {readiness.tier === 'refer' ? <WalkingCard /> : null}
         <GymButton
           testID="move-held-cleared"
