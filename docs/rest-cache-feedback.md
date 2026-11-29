@@ -14,7 +14,7 @@
 | RC-001 | The fixes on `main` (#248, #251, #258, up to `fdfb747`) aren't on npm, and a git dependency isn't possible | missing release | P1 | no (on 5.1.0) | open |
 | RC-002 | The peer `@strapi/strapi ^5.0.0` rejects experimental core builds | DX | P2 | yes | open |
 | RC-003 | The memory provider's dynamic `import('quick-lru')` breaks Jest | DX | P3 | yes | open |
-| RC-004 | A test run doesn't exit after `strapi.destroy()` once the plugin is loaded | DX | P3 | yes | open |
+| RC-004 | A test run doesn't exit after `strapi.destroy()` once the plugin is loaded | DX | P3 | no | not reproducible |
 | RC-005 | `@strapi/sdk-plugin` is a peer dependency, so npm installs a build tool into every app | DX | P3 | no | open |
 
 ---
@@ -54,31 +54,32 @@
 ## RC-003: The memory provider's dynamic `import('quick-lru')` breaks Jest
 
 - **Upstream location:** `provider-rest-cache-memory/dist/MemoryCacheProvider.js:31` →
-  `await import('quick-lru')` (`quick-lru` v7 is ESM only).
+  `await import('quick-lru')`. quick-lru has been ESM only since **v6**; only v5 and earlier are
+  CommonJS. (Corrected by the maintainer.)
 - **Observed:** booting Strapi inside Jest (the documented Strapi test setup) fails on every
   request with "A dynamic import callback was invoked without --experimental-vm-modules".
 - **Expected:** the provider loads under Jest without extra configuration.
 - **Nokaru workaround:** `server/jest.config.ts` compiles `@strapi-community`, `quick-lru`,
   `keyv`, `@keyv` and `cache-manager` with `@swc/jest` (`transformIgnorePatterns`).
   **Delete once fixed:** those five names in the pattern.
-- **Suggested fix:** pin `quick-lru@6` (CommonJS), or use `lru-cache` (dual CJS/ESM), so the
-  provider can `require()` it.
+- **Suggested fix:** use `lru-cache` (dual CJS/ESM), or `quick-lru@5` (the last CommonJS
+  release), so the provider can `require()` it. Or document the Jest transform.
 - **Acceptance test:** a Jest test that boots Strapi with the memory provider and sends one GET to
   a cached route passes with Jest's defaults.
 
 ## RC-004: A test run doesn't exit after `strapi.destroy()` once the plugin is loaded
 
-- **Upstream location:** the memory provider, or the plugin's `destroy()`. Not yet narrowed down.
-- **Observed:** after the last test file calls `strapi.destroy()`, the Jest process stays alive
-  (more than 10 minutes). It did not do this before the plugin was added. The cause is likely a
-  timer or open handle in the memory store.
-- **Expected:** `destroy()` releases every timer and handle.
-- **Nokaru workaround:** `forceExit: true` in `server/jest.config.ts`.
-  **Delete once fixed:** that line.
-- **Suggested fix:** in the plugin's `destroy`, call the provider's shutdown. In the memory
-  provider, clear intervals (or `unref()` them) and disconnect the `keyv`/`cache-manager` store.
-- **Acceptance test:** boot and destroy Strapi with the memory provider in a Node script. The
-  process exits by itself (`--detect-open-handles` reports nothing).
+**Status: not reproducible.** The maintainer couldn't reproduce it on `main`, and Nokaru can't
+reproduce it on 5.1.0 either.
+
+- **Re-check (2026-11-29):** `forceExit` removed from `server/jest.config.ts`. `jest
+  tests/api/rest-cache.test.ts --detectOpenHandles` passed 14/14, exited 0, and reported no open
+  handle. The full suite without `forceExit` (21 files, 341 tests) also exited by itself.
+- **Likely cause of the original hang:** it was seen while every Strapi boot was failing on the
+  dynamic `import('quick-lru')` (RC-003, before the Jest transform), so each test file left a
+  half-started Strapi behind. That came from our harness, not from the plugin's `destroy()`.
+- **Nokaru workaround:** none. `forceExit` is removed again.
+- **Acceptance test:** nothing for upstream.
 
 ## RC-005: `@strapi/sdk-plugin` is a peer dependency, so npm installs a build tool into every app
 

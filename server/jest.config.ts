@@ -16,9 +16,6 @@ const config: Config = {
   moduleFileExtensions: ['ts', 'tsx', 'js', 'mjs', 'cjs', 'json'],
   globalSetup: '<rootDir>/tests/helpers/global-setup.ts',
   testTimeout: 60_000,
-  // The rest-cache memory store keeps a timer that outlives strapi.destroy() (RC-001); without
-  // this the run never exits after the last test
-  forceExit: true,
   // Strapi boots are heavy; keep parallelism modest so SQLite files and CPU are not contended.
   maxWorkers: '50%',
 };

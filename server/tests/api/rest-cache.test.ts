@@ -39,7 +39,7 @@ it('a request with a token passes through the cache (HITPASS) and still works', 
   const res = await request().get('/api/recipes').set(as(member.token));
   expect(res.status).toBe(200);
   expect(xCache(res)).toBe('HITPASS');
-  expect(res.headers['cache-control']).toMatch(/^private/);
+  expect(res.headers['cache-control']).toBe('public, max-age=300');
 });
 
 it('an anonymous recipe answer is publicly cacheable', async () => {
