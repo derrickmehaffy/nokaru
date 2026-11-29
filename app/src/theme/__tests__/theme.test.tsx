@@ -1,9 +1,18 @@
-import { Appearance, Text } from 'react-native';
+import { Text } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+
+// The provider reads the scheme through RN's useColorScheme hook; drive that.
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+const mockScheme: jest.Mock = jest.requireMock(
+  'react-native/Libraries/Utilities/useColorScheme',
+).default;
 
 function Probe() {
   const { t, scheme } = useTheme();
@@ -21,7 +30,7 @@ async function renderProbe() {
 
 describe('theme', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    mockScheme.mockReset();
     useSettings.setState({ themePreference: 'dark' });
   });
 
@@ -30,9 +39,15 @@ describe('theme', () => {
     expect(tokens.light.accent).toBe('#0A7563');
   });
 
-  it('system preference follows Appearance colour scheme', async () => {
-    jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('light');
+  it('system preference follows Appearance colour scheme (dark)', async () => {
     useSettings.setState({ themePreference: 'system' });
+    mockScheme.mockReturnValue('dark');
+    expect((await renderProbe()).props.children).toBe('dark:#4CE0BE');
+  });
+
+  it('system preference follows Appearance colour scheme (light)', async () => {
+    useSettings.setState({ themePreference: 'system' });
+    mockScheme.mockReturnValue('light');
     expect((await renderProbe()).props.children).toBe('light:#0A7563');
   });
 

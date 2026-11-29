@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -14,6 +14,7 @@ import {
   MaterialSymbolsRounded_400Regular_Filled,
 } from '@expo-google-fonts/material-symbols-rounded';
 
+import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
 void SplashScreen.preventAutoHideAsync();
@@ -39,7 +40,16 @@ export default function RootLayout() {
     MaterialSymbolsRounded_400Regular,
     MaterialSymbolsRounded_400Regular_Filled,
   });
-  const ready = loaded || error != null;
+  const hydrated = useSyncExternalStore(
+    useSettings.persist.onFinishHydration,
+    () => useSettings.persist.hasHydrated(),
+  );
+  const fontsDone = loaded || error != null;
+  const ready = fontsDone && hydrated;
+
+  useEffect(() => {
+    if (error) console.warn('Font load failed; falling back to system fonts', error);
+  }, [error]);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
