@@ -16,20 +16,32 @@ export const RECIPE_FIELDS = [
 
 type Ctx = { query: Record<string, unknown>; set(field: string, value: string): void };
 
-const withDefaults = (ctx: Ctx) => {
+const withDefaultFields = (ctx: Ctx) => {
   if (ctx.query.fields === undefined) ctx.query = { ...ctx.query, fields: RECIPE_FIELDS };
-  // The same for every caller, and edited rarely in the admin
-  ctx.set('Cache-Control', 'public, max-age=300');
+};
+
+/**
+ * Recipes need a Member token here, so a successful answer may be kept by the app but never by a
+ * shared cache: `private`. Set only when the core action returned data: a refusal throws first, and a missing
+ * recipe returns none, so errors never carry it.
+ */
+const cacheable = (ctx: Ctx, result: unknown) => {
+  const data = (result as { data?: unknown } | null | undefined)?.data;
+  if (data !== null && data !== undefined) ctx.set('Cache-Control', 'private, max-age=300');
 };
 
 /** The shared recipe library: core find/findOne, selecting only the fields the app uses. */
 export default factories.createCoreController('api::recipe.recipe', () => ({
   async find(ctx: Ctx) {
-    withDefaults(ctx);
-    return super.find(ctx);
+    withDefaultFields(ctx);
+    const result = await super.find(ctx);
+    cacheable(ctx, result);
+    return result;
   },
   async findOne(ctx: Ctx) {
-    withDefaults(ctx);
-    return super.findOne(ctx);
+    withDefaultFields(ctx);
+    const result = await super.findOne(ctx);
+    cacheable(ctx, result);
+    return result;
   },
 }));

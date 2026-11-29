@@ -90,7 +90,7 @@ GET /api/<type>
   profile's own fields). Recipes default to the fields the app shows, and a request's own
   `fields` narrows them further.
 - **Responses** over 1 KB are compressed (`strapi::compression`, gzip/br, when the client sends
-  `Accept-Encoding`). Recipes send `Cache-Control: public, max-age=300`.
+  `Accept-Encoding`). Recipes send `Cache-Control: private, max-age=300` on success (they need a token).
 - **Auth first:** authentication, the route permission and ownership are checked before any write,
   validation or model work.
 ## Errors at a glance
