@@ -62,10 +62,6 @@ or replace them.
 | `AI_MONTHLY_BUDGET_USD` | optional, default `20` (the server's own cap over all users; an estimate costs about $0.004) |
 
 Leave `TRUSTED_ORIGINS` unset or empty: the app uses Bearer tokens, not cookies.
-| `ANTHROPIC_API_KEY` | a key from the Anthropic console. Give it a monthly spend limit there too |
-| `AI_MONTHLY_BUDGET_USD` | `20` (the server's own cap over all users; an estimate costs about $0.004) |
-| `ANDROID_APP_ID` | `app.nokaru` |
-| `ANDROID_CERT_SHA256` | the signing certificate's SHA-256 fingerprint. For the prototype, it's the debug keystore's; the App session provides it (`AA:BB:…`, comma-separated if there are several) |
 
 **Don't add:**
 - **any variable starting with `DATABASE_`.** Cloud then assumes an external database and stops
@@ -135,8 +131,10 @@ If it shows "estimate failed" instead, check the deploy logs for `[estimator] mo
 - `AuthenticationError (HTTP 401)`: `ANTHROPIC_API_KEY` is wrong;
 - `HTTP 429` or `529`: Anthropic is busy, so try again.
 
-Fix the key promptly. Each failed attempt keeps its reserved cost (about $0.31) in the monthly
-ledger, so many failures would use up `AI_MONTHLY_BUDGET_USD`.
+Fix the key promptly. Since server PR #18 (merged), a call Anthropic refuses outright (400, 401,
+403, 404, so a wrong key included) costs $0 in the monthly ledger. Before #18, each failed attempt
+kept its reserved cost (about $0.31). A 429, a 5xx or a timeout may have been billed, so it still
+keeps that reservation. Many of those would use up `AI_MONTHLY_BUDGET_USD`.
 
 ## Later
 
