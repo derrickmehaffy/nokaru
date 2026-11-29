@@ -37,7 +37,7 @@ import { MembershipEditor } from './editors/MembershipEditor';
 import { NameEditor } from './editors/NameEditor';
 import { NotesEditor } from './editors/NotesEditor';
 import { GymsToastView } from './GymsList';
-import { HoursChipLine } from './HoursChip';
+import { HoursChipLine, HolidayNotesSheet } from './HoursChip';
 import { weekSummary } from './HoursEditor';
 import { firstWeekday, uses24hClock } from './locale';
 import { noticeDefaultSet } from './notice';
@@ -93,6 +93,8 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
   const [editing, setEditing] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [slot, setSlot] = useState<SlotId | null>(null);
+  // ⓘ on the hours chip: the holiday notes, read-only (the Holiday hours row edits them).
+  const [notesOpen, setNotesOpen] = useState(false);
   // The stored flag is read on render; a dismiss here hides the tip at once.
   const [tipDismissed, setTipDismissed] = useState<Record<string, boolean>>({});
 
@@ -126,6 +128,7 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
         {editing === 'holiday' ? <HolidayEditor gym={gym} onDone={close} /> : null}
       </AdaptiveSheet>
       <SlotOptionsSheet slot={slot} equipment={gym.equipment} onClose={() => setSlot(null)} />
+      <HolidayNotesSheet gym={notesOpen ? gym : null} onClose={() => setNotesOpen(false)} />
       <DeleteGymSheet gym={deleting ? gym : null} inner="side" onClose={() => setDeleting(false)} onDeleted={afterDelete} />
       {/* On the inner screen the layout's list shows the toast over both panes. */}
       {embedded ? null : <GymsToastView />}
@@ -181,7 +184,7 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
           </Section>
           {showTip ? <BandsTip onDismiss={() => dismissTip(gym)} /> : null}
           <PlanPreview equipment={gym.equipment} onSlot={setSlot} />
-          <HoursSection gym={gym} onHours={() => router.push(`${GYMS_PATH}/${gym.clientId}/hours`)} onHoliday={() => setEditing('holiday')} />
+          <HoursSection gym={gym} onHours={() => router.push(`${GYMS_PATH}/${gym.clientId}/hours`)} onHoliday={() => setNotesOpen(true)} />
           <DetailSection
             title={gymsCopy['hours.holiday.label']}
             icon="event_busy"

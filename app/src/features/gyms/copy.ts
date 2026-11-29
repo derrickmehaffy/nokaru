@@ -117,6 +117,8 @@ export const gymsCopy = {
   'hours.remove': 'Remove these hours',
   'hours.holiday.add': 'Add holiday hours',
   'hours.holiday.for': 'Holiday hours, {gym}',
+  // added (F2 review): a 24:00 close in interval labels and the week summary.
+  'hours.midnight.short': 'Midnight',
 
   // §4.3 Equipment
   'equip.title': 'Equipment',

@@ -13,7 +13,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { now } from '@/data/clock';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { fonts, label } from '@/theme/type';
+import { body, fonts, label } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { gymsCopy } from './copy';
 import { chipText, hoursChip } from './hours';
@@ -73,6 +74,25 @@ export function HolidayInfoButton({ label: spoken, onPress }: { label: string; o
     >
       <Icon name="info" size={20} color={t.muted} />
     </Pressable>
+  );
+}
+
+/**
+ * The holiday notes, read-only, as ⓘ opens them on the list and the detail: a bottom sheet
+ * on the cover screen, a side sheet at 600 dp and up. Editing is the Holiday hours row.
+ * Place it last in the screen's overlay; a null gym is closed.
+ */
+export function HolidayNotesSheet({ gym, onClose }: { gym: Pick<GymRow, 'name' | 'holidayNotes'> | null; onClose: () => void }) {
+  const { t } = useTheme();
+  return (
+    <AdaptiveSheet open={gym !== null} onClose={onClose} cover="bottom" inner="side" title={gymsCopy['hours.holiday.label']} testID="gym-holiday">
+      {gym ? (
+        <>
+          <Text style={[label, { color: t.muted }]}>{gym.name}</Text>
+          <Text style={[body, { color: t.text }]}>{gym.holidayNotes}</Text>
+        </>
+      ) : null}
+    </AdaptiveSheet>
   );
 }
 

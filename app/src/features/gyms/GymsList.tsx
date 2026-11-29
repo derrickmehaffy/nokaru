@@ -27,7 +27,7 @@ import { useIsWide } from '@/ui/layout';
 import { gfmt, gymsCopy } from './copy';
 import { effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
 import { DeleteGymSheet } from './DeleteGymSheet';
-import { HolidayInfoButton, useHoursChipText } from './HoursChip';
+import { HolidayInfoButton, HolidayNotesSheet, useHoursChipText } from './HoursChip';
 import { noticeDefaultSet, useGymsNotice, type GymsToast as ToastState } from './notice';
 import type { GymRow } from './schema';
 import { presetSummary } from './summary';
@@ -194,21 +194,7 @@ export function GymsList({
           ))}
         </View>
       </AdaptiveSheet>
-      <AdaptiveSheet
-        open={holiday !== null}
-        onClose={() => setHoliday(null)}
-        cover="bottom"
-        inner="side"
-        title={gymsCopy['hours.holiday.label']}
-        testID="gym-holiday"
-      >
-        {holiday ? (
-          <>
-            <Text style={[label, { color: t.muted }]}>{holiday.name}</Text>
-            <Text style={[body, { color: t.text }]}>{holiday.holidayNotes}</Text>
-          </>
-        ) : null}
-      </AdaptiveSheet>
+      <HolidayNotesSheet gym={holiday} onClose={() => setHoliday(null)} />
       <GymsToastView onChange={() => setPicking(true)} aboveFab={fab !== null} />
     </>
   );

@@ -204,7 +204,7 @@ describe('Hours editor', () => {
   it('the opening stepper stops at 11:45 pm and the closing one at 12:15 am', async () => {
     const g = addGym('Downtown', { hours: { mon: [iv('23:30', '24:00')], tue: [iv('00:00', '00:30')] } });
     await openHours(g);
-    await fireEvent.press(within(day('mon')).getByRole('button', { name: '11:30 pm – 12:00 am' }));
+    await fireEvent.press(within(day('mon')).getByRole('button', { name: '11:30 pm – Midnight' }));
     const open = screen.getByTestId('time-open');
     await fireEvent.press(within(open).getByRole('button', { name: 'Later opening' }));
     expect(within(open).getByLabelText('Opens, 11:45 pm')).toBeOnTheScreen();
@@ -269,6 +269,42 @@ describe('Hours editor', () => {
     expect(within(day('sun')).getAllByRole('button', { name: /am|pm/ })).toHaveLength(3);
   });
 
+  it('open past midnight on an ordinary interval adds 12:00 am – 2:00 am tomorrow, or says why not by the toggle', async () => {
+    const g = synced(addGym('Downtown', { hours: { mon: [iv('18:00', '23:00')], wed: [iv('18:00', '23:00')], thu: [iv('01:00', '05:00')] } }));
+    await openHours(g);
+    await fireEvent.press(within(day('mon')).getByRole('button', { name: '6:00 pm – 11:00 pm' }));
+    await fireEvent.press(within(day('mon')).getByRole('switch', { name: 'Open past midnight' }));
+    expect(within(day('mon')).getByRole('button', { name: '6:00 pm – Midnight' })).toBeOnTheScreen();
+    expect(within(day('tue')).getByRole('button', { name: '12:00 am – 2:00 am' })).toBeOnTheScreen();
+    expect(within(day('tue')).queryByRole('button', { name: '12:00 am – 11:00 pm' })).toBeNull();
+    // Wednesday into a Thursday that opens at 1 am: refused, with the error by Wednesday's toggle.
+    await fireEvent.press(within(day('wed')).getByRole('button', { name: '6:00 pm – 11:00 pm' }));
+    await fireEvent.press(within(day('wed')).getByRole('switch', { name: 'Open past midnight' }));
+    expect(within(day('wed')).getByText('These hours overlap. Adjust one of them.')).toBeOnTheScreen();
+    expect(within(day('thu')).queryByText('These hours overlap. Adjust one of them.')).toBeNull();
+    expect(within(day('wed')).getByRole('switch', { name: 'Open past midnight' }).props.accessibilityState.checked).toBe(false);
+    expect(within(day('thu')).getAllByRole('button', { name: /am|pm/ })).toHaveLength(1);
+    await fireEvent.press(saveButton());
+    expect(row(g.clientId).hours).toEqual({
+      mon: [iv('18:00', '24:00')],
+      tue: [iv('00:00', '02:00')],
+      wed: [iv('18:00', '23:00')],
+      thu: [iv('01:00', '05:00')],
+    });
+  });
+
+  it('moving a past-midnight close off midnight takes tomorrow\'s early part back', async () => {
+    const g = synced(addGym('Downtown', { hours: { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] } }));
+    await openHours(g);
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – Midnight' }));
+    await fireEvent.press(within(screen.getByTestId('time-close')).getByRole('button', { name: 'Earlier closing' }));
+    expect(within(day('fri')).getByRole('button', { name: '6:00 pm – 11:45 pm' })).toBeOnTheScreen();
+    expect(within(day('sat')).queryByRole('button', { name: '12:00 am – 2:00 am' })).toBeNull();
+    expect(within(day('sat')).getAllByRole('button', { name: /am|pm/ })).toHaveLength(1);
+    await fireEvent.press(saveButton());
+    expect(row(g.clientId).hours).toEqual({ fri: [iv('18:00', '23:45')], sat: [iv('08:00', '20:00')] });
+  });
+
   it('24 hours stores 00:00–24:00 for the day', async () => {
     const g = synced(addGym('Downtown', { hours: { mon: [iv('06:00', '22:00')] } }));
     await openHours(g);
@@ -300,10 +336,10 @@ describe('Hours editor', () => {
     await fireEvent.press(within(day('fri')).getByRole('button', { name: 'Add hours' }));
     // The new one, open for editing, ends where the evening hours start.
     expect(within(day('fri')).getByRole('button', { name: '2:00 pm – 6:00 pm' })).toBeOnTheScreen();
-    expect(within(day('fri')).queryByRole('button', { name: '11:45 pm – 12:00 am' })).toBeNull();
+    expect(within(day('fri')).queryByRole('button', { name: '11:45 pm – Midnight' })).toBeNull();
     expect(within(day('fri')).queryByRole('switch', { name: 'Open past midnight' })).toBeNull();
     // The evening interval keeps its toggle, still on.
-    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – 12:00 am' }));
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – Midnight' }));
     expect(within(day('fri')).getByRole('switch', { name: 'Open past midnight' }).props.accessibilityState.checked).toBe(true);
     expect(within(day('fri')).queryByText('These hours overlap. Adjust one of them.')).toBeNull();
     await fireEvent.press(saveButton());
@@ -327,7 +363,7 @@ describe('Hours editor', () => {
     await fireEvent.press(within(day('mon')).getByRole('button', { name: 'Copy to every day' }));
     for (const d of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
       expect(within(day(d)).getByRole('button', { name: '12:00 am – 2:00 am' })).toBeOnTheScreen();
-      expect(within(day(d)).getByRole('button', { name: '6:00 pm – 12:00 am' })).toBeOnTheScreen();
+      expect(within(day(d)).getByRole('button', { name: '6:00 pm – Midnight' })).toBeOnTheScreen();
     }
     await fireEvent.press(saveButton());
     const saved = row(g.clientId).hours!;
@@ -462,9 +498,15 @@ describe('The hours chip', () => {
     const style = StyleSheet.flatten(info.props.style);
     expect(style.minWidth).toBeGreaterThanOrEqual(48);
     expect(style.minHeight).toBeGreaterThanOrEqual(48);
+    // ⓘ opens the notes read-only, the same sheet as the list's; the Holiday hours row edits them.
     await fireEvent.press(info);
-    const panel = screen.getByTestId('gym-editor-panel');
-    expect(within(panel).getByLabelText('Holiday hours').props.value).toBe('Closed Dec 25');
+    expect(within(screen.getByTestId('gym-holiday-panel')).getByText('Closed Dec 25')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gym-editor-panel')).toBeNull();
+    expect(screen.queryAllByLabelText('Holiday hours').filter((n) => n.props.onChangeText)).toHaveLength(0);
+    // The Holiday hours row still opens the editor.
+    await renderRouter(routes, { initialUrl: `/settings/gyms/${g.clientId}` });
+    await fireEvent.press(await screen.findByRole('button', { name: /^Holiday hours, Closed Dec 25/ }));
+    expect(within(screen.getByTestId('gym-editor-panel')).getByLabelText('Holiday hours').props.value).toBe('Closed Dec 25');
     await renderRouter(routes, { initialUrl: `/settings/gyms/${plain.clientId}` });
     expect(await screen.findByTestId('hours-chip')).toBeOnTheScreen();
     expect(within(screen.getByTestId('hours-chip')).queryByRole('button', { name: 'Holiday hours' })).toBeNull();
@@ -523,7 +565,7 @@ describe('Layouts', () => {
     const g = addGym('Downtown', { hours: { mon: [iv('06:00', '10:00'), iv('12:00', '14:00'), iv('17:00', '24:00')] } });
     await openHours(g);
     expect(within(day('mon')).getAllByRole('button', { name: /am|pm/ })).toHaveLength(3);
-    await fireEvent.press(within(day('mon')).getByRole('button', { name: '5:00 pm – 12:00 am' }));
+    await fireEvent.press(within(day('mon')).getByRole('button', { name: '5:00 pm – Midnight' }));
     expect(screen.queryAllByText(/./).filter((t) => t.props.numberOfLines)).toHaveLength(0);
     const editor = screen.getByTestId(`gym-hours-${g.clientId}`);
     const flat = (el: { props: { style?: unknown } }) =>

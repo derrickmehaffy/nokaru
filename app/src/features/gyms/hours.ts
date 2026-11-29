@@ -65,17 +65,18 @@ const NEW_MIN = 240;
 
 /**
  * Where one more interval goes, or null when there's no room (3 already, or no free time):
- *  - after the last one: its close + 1 h, lasting 4 h, clamped to 24:00;
- *  - when the last one runs (nearly) to midnight, in the first free time before an
+ *  - after the one that closes latest (whatever the list order): its close + 1 h,
+ *    lasting 4 h, clamped to 24:00;
+ *  - when that one runs (nearly) to midnight, in the first free time before an
  *    interval instead, ending where that one opens and lasting up to 4 h. It goes in the
  *    list before that interval, so a past-midnight interval stays the day's last and keeps
  *    its toggle. Never 23:45–24:00 after a day that already runs to midnight.
  */
 export function nextInterval(day: Interval[]): { index: number; interval: Interval } | null {
   if (day.length >= MAX_INTERVALS) return null;
-  const last = day[day.length - 1];
-  if (!last) return { index: 0, interval: { ...FIRST_INTERVAL } };
-  const after = toMinutes(last.close) + 60;
+  if (day.length === 0) return { index: 0, interval: { ...FIRST_INTERVAL } };
+  // After the interval that closes latest, whatever the list order.
+  const after = Math.max(...day.map((iv) => toMinutes(iv.close))) + 60;
   if (after <= LAST_OPEN) {
     return { index: day.length, interval: { open: fromMinutes(after), close: fromMinutes(Math.min(after + NEW_MIN, DAY_MIN)) } };
   }
@@ -113,23 +114,36 @@ export function isPastMidnight(h: WeeklyHours | null, d: DayKey, i: number): boo
   return !!iv && i === day!.length - 1 && iv.close === '24:00' && iv.open !== '00:00' && first?.open === '00:00' && first.close !== '24:00';
 }
 
+/** A new early part, when the toggle is turned on for an interval that doesn't wrap yet. */
+const DEFAULT_EARLY_CLOSE = '02:00';
+
 /**
- * "Open past midnight": interval `i` becomes today's open–24:00 and tomorrow gets
- * 00:00–close, before its own intervals. Refused when tomorrow would have a 4th.
+ * "Open past midnight": interval `i` becomes today's open–24:00 and tomorrow gets an early
+ * part, 00:00–close, before its own intervals:
+ *  - when the close is already past midnight by the wall (at or before the open, e.g.
+ *    22:00–02:00), the early part runs to that close;
+ *  - when it isn't (e.g. 18:00–23:00), a short 00:00–02:00, never 00:00–23:00.
+ * Refused, changing nothing, when the early part would overlap tomorrow's hours or make a
+ * 4th set of hours there.
  */
 export function openPastMidnight(
   h: WeeklyHours,
   d: DayKey,
   i: number,
-): { ok: true; hours: WeeklyHours } | { ok: false; error: 'tooMany' } {
+): { ok: true; hours: WeeklyHours } | { ok: false; error: 'tooMany' | 'overlap' } {
   const day = h[d] ?? [];
   const iv = day[i];
   if (!iv || iv.close === '24:00') return { ok: true, hours: h };
+  const today = day.map((x, n) => (n === i ? { open: x.open, close: '24:00' } : x));
+  const wraps = toMinutes(iv.close) <= toMinutes(iv.open);
+  const earlyClose = wraps ? iv.close : DEFAULT_EARLY_CLOSE;
+  // A close of 00:00 leaves nothing for tomorrow.
+  if (earlyClose === '00:00') return { ok: true, hours: { ...h, [d]: today } };
   const t = nextDay(d);
   const tomorrow = h[t] ?? [];
   if (tomorrow.length >= MAX_INTERVALS) return { ok: false, error: 'tooMany' };
-  const today = day.map((x, n) => (n === i ? { open: x.open, close: '24:00' } : x));
-  return { ok: true, hours: { ...h, [d]: today, [t]: [{ open: '00:00', close: iv.close }, ...tomorrow] } };
+  if (tomorrow.some((x) => toMinutes(x.open) < toMinutes(earlyClose))) return { ok: false, error: 'overlap' };
+  return { ok: true, hours: { ...h, [d]: today, [t]: [{ open: '00:00', close: earlyClose }, ...tomorrow] } };
 }
 
 /** The toggle turned off: today's last interval closes where tomorrow's early part did. */
@@ -142,6 +156,26 @@ export function mergePastMidnight(h: WeeklyHours, d: DayKey): WeeklyHours {
   if (rest.length > 0) next[t] = rest;
   else delete next[t];
   return next;
+}
+
+/**
+ * A new close for interval `i`. Moving a past-midnight interval's close off 24:00 first
+ * takes tomorrow's early part back (as turning the toggle off does), so it's never left
+ * behind on its own.
+ */
+export function setIntervalClose(h: WeeklyHours, d: DayKey, i: number, close: string): WeeklyHours {
+  const base = close !== '24:00' && isPastMidnight(h, d, i) ? mergePastMidnight(h, d) : h;
+  return { ...base, [d]: (base[d] ?? []).map((x, n) => (n === i ? { open: x.open, close } : x)) };
+}
+
+/**
+ * Interval `i` removed. A past-midnight interval takes tomorrow's early part with it.
+ * Removing a day's only interval leaves the day unsure, rather than claiming it's closed.
+ */
+export function removeInterval(h: WeeklyHours, d: DayKey, i: number): WeeklyHours | null {
+  const base = isPastMidnight(h, d, i) ? mergePastMidnight(h, d) : h;
+  const list = (base[d] ?? []).filter((_, n) => n !== i);
+  return list.length === 0 ? setDayState(base, d, 'unknown') : { ...base, [d]: list };
 }
 
 export const prevDay = (d: DayKey): DayKey => DAYS[(DAYS.indexOf(d) + 6) % 7];
@@ -279,22 +313,42 @@ export function hoursChip(h: WeeklyHours | null, now: Date): HoursChip {
   const sorted = [...today].sort((a, b) => toMinutes(a.open) - toMinutes(b.open));
   const current = sorted.find((iv) => toMinutes(iv.open) <= nowMin && nowMin < toMinutes(iv.close));
   if (current) {
-    if (current.open === '00:00' && current.close === '24:00') return { key: 'hours.chip.24h' };
+    const firstOf = (d: DayKey) => [...(h[d] ?? [])].sort((a, b) => toMinutes(a.open) - toMinutes(b.open))[0];
+    // Open 24 hours: all of today, and tomorrow carries on from 00:00 (so no close comes
+    // into view at midnight). All of today with tomorrow closed counts down like any day.
+    if (current.open === '00:00' && current.close === '24:00' && firstOf(nextDay(key))?.open === '00:00') {
+      return { key: 'hours.chip.24h' };
+    }
+    // Follow hours past midnight from day to day: a 24:00 close followed by the next day's
+    // 00:00 carries on to that interval's close, across as many days as it goes (Mon
+    // 22:00–24:00, Tue 00:00–24:00, Wed 00:00–02:00 reads "Open until 2 am" on Monday). A
+    // chain round the whole week is open around the clock.
     let close = current.close;
     let offset = 0;
     let day = key;
-    while (close === '24:00' && offset < 7) {
+    while (close === '24:00') {
+      if (offset >= 7) return { key: 'hours.chip.24h' };
       day = nextDay(day);
-      const first = [...(h[day] ?? [])].sort((a, b) => toMinutes(a.open) - toMinutes(b.open))[0];
+      const first = firstOf(day);
       if (!first || first.open !== '00:00') break;
       close = first.close;
       offset += 1;
     }
     const m = toMinutes(close);
-    // Built from local fields, so a DST change between now and then is counted in real minutes.
+    // Built from local fields, so a DST change between now and then is counted in real
+    // minutes. A close inside the hour skipped when clocks spring forward (02:30 that night)
+    // doesn't exist: Date moves it on by an hour (03:30), so the count can read up to an
+    // hour long. The wall clock never shows that time, so a gym can't really close then;
+    // it only happens if one is typed, and the chip still says the gym is open.
     const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, Math.floor(m / 60), m % 60);
-    const left = Math.ceil((at.getTime() - now.getTime()) / 60_000);
-    return left <= SOON_MIN ? { key: 'hours.chip.closingSoon', n: Math.max(left, 1) } : { key: 'hours.chip.openUntil', time: close };
+    let left = Math.ceil((at.getTime() - now.getTime()) / 60_000);
+    if (left <= 0) {
+      // The night clocks fall back: a close in the repeated hour resolves to its first
+      // occurrence, which can be behind us while the wall clock says we're still inside the
+      // interval (now is the second 01:15, the close 01:30). Use the wall-clock difference.
+      left = Math.max(1, Math.ceil(offset * DAY_MIN + m - nowMin));
+    }
+    return left <= SOON_MIN ? { key: 'hours.chip.closingSoon', n: left } : { key: 'hours.chip.openUntil', time: close };
   }
   const later = sorted.find((iv) => toMinutes(iv.open) > nowMin);
   return later ? { key: 'hours.chip.opensAt', time: later.open } : { key: 'hours.chip.closedToday' };

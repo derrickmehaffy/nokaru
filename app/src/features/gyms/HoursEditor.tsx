@@ -39,6 +39,8 @@ import {
   isPastMidnight,
   mergePastMidnight,
   nextInterval,
+  removeInterval,
+  setIntervalClose,
   openPastMidnight,
   orderedDays,
   set24h,
@@ -62,10 +64,11 @@ function dayName(d: DayKey, weekday: 'long' | 'short'): string {
   return new Date(2026, 10, 30 + DAYS.indexOf(d)).toLocaleDateString(undefined, { weekday });
 }
 
-/** "6:00 am – 10:00 pm", or "Open 24 hours" for 00:00–24:00. */
+/** "6:00 am – 10:00 pm", "6:00 pm – Midnight" for a 24:00 close, or "Open 24 hours" for 00:00–24:00. */
 export function intervalText(iv: Interval, uses24h: boolean): string {
   if (iv.open === '00:00' && iv.close === '24:00') return gymsCopy['hours.24h'];
-  return `${formatTime(iv.open, uses24h, true)} – ${formatTime(iv.close, uses24h, true)}`;
+  const close = iv.close === '24:00' ? gymsCopy['hours.midnight.short'] : formatTime(iv.close, uses24h, true);
+  return `${formatTime(iv.open, uses24h, true)} – ${close}`;
 }
 
 /**
@@ -171,8 +174,9 @@ export function HoursEditor({
 }) {
   const { t } = useTheme();
   const [open, setOpen] = useState<Open>(null);
-  // "Open past midnight" refused (tomorrow is full): shown under that interval until the next edit.
-  const [refused, setRefused] = useState<Open>(null);
+  // "Open past midnight" refused (tomorrow is full, or its hours start too early): shown
+  // under that interval until the next edit.
+  const [refused, setRefused] = useState<{ day: DayKey; index: number; error: 'overlap' | 'tooMany' } | null>(null);
   // A copy refused (it would overlap, or make 4 on a day): shown under the Copy buttons until the next edit.
   const [copyRefused, setCopyRefused] = useState<{ day: DayKey; error: 'overlap' | 'tooMany' } | null>(null);
   const days = orderedDays(first);
@@ -212,19 +216,19 @@ export function HoursEditor({
     },
     toggle: (d, i) => setOpen(open?.day === d && open.index === i ? null : { day: d, index: i }),
     setOpenTime: (d, i, v) => setInterval(d, i, { ...intervalsOf(d)[i], open: v }),
-    setCloseTime: (d, i, v) => setInterval(d, i, { ...intervalsOf(d)[i], close: v }),
+    // Moving a past-midnight close off 24:00 takes tomorrow's early part back first.
+    setCloseTime: (d, i, v) => edit(setIntervalClose(value ?? {}, d, i, v)),
     pastMidnight: (d, i, on) => {
       if (!value) return;
       if (!on) return edit(mergePastMidnight(value, d));
       const r = openPastMidnight(value, d, i);
       if (r.ok) edit(r.hours);
-      else setRefused({ day: d, index: i });
+      // Shown by the toggle that was pressed, not on tomorrow's row.
+      else setRefused({ day: d, index: i, error: r.error });
     },
     remove: (d, i) => {
       setOpen(null);
-      const list = intervalsOf(d).filter((_, n) => n !== i);
-      // Removing the only interval leaves the day unsure, rather than claiming it's closed.
-      edit(list.length === 0 ? setDayState(value, d, 'unknown') : { ...(value ?? {}), [d]: list });
+      edit(removeInterval(value ?? {}, d, i));
     },
   };
 
@@ -240,7 +244,7 @@ export function HoursEditor({
           uses24h={uses24h}
           copyHere={firstFilled === d}
           open={open?.day === d ? open.index : null}
-          refused={refused?.day === d ? refused.index : null}
+          refused={refused?.day === d ? refused : null}
           copyError={copyRefused?.day === d ? copyRefused.error : null}
           actions={actions}
         />
@@ -286,7 +290,7 @@ function DayRow({
   uses24h: boolean;
   copyHere: boolean;
   open: number | null;
-  refused: number | null;
+  refused: { index: number; error: 'overlap' | 'tooMany' } | null;
   copyError: 'overlap' | 'tooMany' | null;
   actions: DayActions;
 }) {
@@ -318,7 +322,7 @@ function DayRow({
             uses24h={uses24h}
             open={open === i}
             lastOfDay={i === list.length - 1}
-            error={errors.find((e) => e.index === i)?.error ?? (refused === i ? 'tooMany' : null)}
+            error={(refused?.index === i ? refused.error : null) ?? errors.find((e) => e.index === i)?.error ?? null}
             actions={actions}
           />
         ))}

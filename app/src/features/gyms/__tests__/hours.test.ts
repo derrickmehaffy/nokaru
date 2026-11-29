@@ -1,8 +1,8 @@
 /**
  * The weekly hours model and the "Open until" chip (task F1; phase 2 brief §1.6).
  * Hours are the gym's local wall-clock times; the chip reads the device's clock and zone.
- * Every "now" here is built from local fields, so the suite holds in any zone, and the
- * DST cases pin a zone of their own.
+ * Every "now" here is built from local fields, so the suite holds in any zone. The DST
+ * cases need a real zone change and live in hours.dst.test.ts (`npm run test:tz`).
  */
 import * as fc from 'fast-check';
 import { WeeklyHours } from '@nokaru/shared';
@@ -16,6 +16,8 @@ import {
   hoursForSave,
   isPastMidnight,
   nextInterval,
+  removeInterval,
+  setIntervalClose,
   mergePastMidnight,
   openPastMidnight,
   orderedDays,
@@ -85,6 +87,11 @@ describe('editing a day', () => {
     }
   });
 
+  it('a new interval goes after the one that closes latest, not the last one listed', () => {
+    expect(addInterval([iv('18:00', '20:00'), iv('06:00', '10:00')])).toEqual([iv('18:00', '20:00'), iv('06:00', '10:00'), iv('21:00', '24:00')]);
+    expect(nextInterval([iv('12:00', '14:00'), iv('06:00', '08:00')])).toEqual({ index: 2, interval: iv('15:00', '19:00') });
+  });
+
   it('a full day has no room: nextInterval is null and addInterval changes nothing', () => {
     for (const day of [[iv('00:00', '24:00')], [iv('00:00', '05:00'), iv('05:00', '24:00')], [iv('00:00', '05:00'), iv('05:10', '24:00')]]) {
       expect(nextInterval(day)).toBeNull();
@@ -118,6 +125,42 @@ describe('editing a day', () => {
       ok: true,
       hours: { fri: [iv('22:00', '24:00')], sat: [iv('00:00', '02:00')] },
     });
+  });
+
+  it('open past midnight on an ordinary interval adds a short 00:00–02:00 tomorrow, never 00:00–23:00', () => {
+    const r = openPastMidnight({ mon: [iv('18:00', '23:00')], tue: [iv('06:00', '22:00')] }, 'mon', 0);
+    expect(r).toEqual({ ok: true, hours: { mon: [iv('18:00', '24:00')], tue: [iv('00:00', '02:00'), iv('06:00', '22:00')] } });
+    expect(r.ok && r.hours.tue).not.toContainEqual(iv('00:00', '23:00'));
+    // Tomorrow unknown: just the early part.
+    expect(openPastMidnight({ mon: [iv('06:00', '22:00')] }, 'mon', 0)).toEqual({
+      ok: true,
+      hours: { mon: [iv('06:00', '24:00')], tue: [iv('00:00', '02:00')] },
+    });
+  });
+
+  it('open past midnight is refused, changing nothing, when tomorrow\'s hours start too early', () => {
+    // Tomorrow opens at 01:00: a 00:00–02:00 early part would overlap.
+    const h: Hours = { mon: [iv('18:00', '23:00')], tue: [iv('01:00', '05:00')] };
+    expect(openPastMidnight(h, 'mon', 0)).toEqual({ ok: false, error: 'overlap' });
+    // The wrapped case too: 22:00–03:00 against a 02:00 opening.
+    expect(openPastMidnight({ mon: [iv('22:00', '03:00')], tue: [iv('02:00', '05:00')] }, 'mon', 0)).toEqual({ ok: false, error: 'overlap' });
+    // Touching is fine.
+    expect(openPastMidnight({ mon: [iv('18:00', '23:00')], tue: [iv('02:00', '05:00')] }, 'mon', 0).ok).toBe(true);
+    expect(h).toEqual({ mon: [iv('18:00', '23:00')], tue: [iv('01:00', '05:00')] });
+  });
+
+  it('moving a past-midnight close off 24:00 takes tomorrow\'s early part back', () => {
+    const h: Hours = { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] };
+    expect(setIntervalClose(h, 'fri', 0, '23:45')).toEqual({ fri: [iv('18:00', '23:45')], sat: [iv('08:00', '20:00')] });
+    // Only the early part: tomorrow goes back to unknown.
+    expect(setIntervalClose({ fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00')] }, 'fri', 0, '23:00')).toEqual({ fri: [iv('18:00', '23:00')] });
+    // An ordinary close change leaves tomorrow alone.
+    expect(setIntervalClose({ fri: [iv('06:00', '22:00')], sat: [iv('00:00', '02:00')] }, 'fri', 0, '21:00')).toEqual({
+      fri: [iv('06:00', '21:00')],
+      sat: [iv('00:00', '02:00')],
+    });
+    // Removing it takes the early part too.
+    expect(removeInterval(h, 'fri', 0)).toEqual({ sat: [iv('08:00', '20:00')] });
   });
 
   it('open past midnight on Sunday prepends to Monday', () => {
@@ -286,9 +329,33 @@ describe('the chip', () => {
     expect(hoursChip(weekday, at('wed', '10:00'))).toBeNull();
   });
 
-  it('00:00–24:00 is Open 24 hours', () => {
-    expect(hoursChip({ mon: [iv('00:00', '24:00')] }, at('mon', '23:30'))).toEqual({ key: 'hours.chip.24h' });
+  it('00:00–24:00 is Open 24 hours when tomorrow also opens at 00:00', () => {
     expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '24:00')] }, at('mon', '03:00'))).toEqual({ key: 'hours.chip.24h' });
+    expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '02:00')] }, at('mon', '23:30'))).toEqual({ key: 'hours.chip.24h' });
+    // Every day round the clock.
+    const always = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [iv('00:00', '24:00')]]));
+    expect(hoursChip(always, at('sun', '23:59'))).toEqual({ key: 'hours.chip.24h' });
+  });
+
+  it('00:00–24:00 with tomorrow closed or unknown counts down to midnight like any day', () => {
+    for (const tue of [[], undefined]) {
+      const h: Hours = tue ? { mon: [iv('00:00', '24:00')], tue } : { mon: [iv('00:00', '24:00')] };
+      expect(hoursChip(h, at('mon', '10:00'))).toEqual({ key: 'hours.chip.openUntil', time: '24:00' });
+      expect(hoursChip(h, at('mon', '23:30'))).toEqual({ key: 'hours.chip.closingSoon', n: 30 });
+    }
+    // Tomorrow opening later isn't a carry-on either.
+    expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('06:00', '22:00')] }, at('mon', '23:30'))).toEqual({
+      key: 'hours.chip.closingSoon',
+      n: 30,
+    });
+  });
+
+  it('hours past midnight chain across several days: Mon 22:00 to Wed 02:00 reads Open until 2 am', () => {
+    const h: Hours = { mon: [iv('22:00', '24:00')], tue: [iv('00:00', '24:00')], wed: [iv('00:00', '02:00')] };
+    expect(hoursChip(h, at('mon', '23:00'))).toEqual({ key: 'hours.chip.openUntil', time: '02:00' });
+    expect(formatTime('02:00', false)).toBe('2 am');
+    // Wednesday itself counts down.
+    expect(hoursChip(h, at('wed', '01:30'))).toEqual({ key: 'hours.chip.closingSoon', n: 30 });
   });
 
   it('61 min before close is Open until {time}', () => {
@@ -351,34 +418,5 @@ describe('the chip', () => {
     expect(formatTime('06:00', false, true)).toBe('6:00 am');
     expect(formatTime('22:00', true, true)).toBe('22:00');
   });
-
-  describe('across a DST change (America/New_York)', () => {
-    const saved = process.env.TZ;
-    beforeAll(() => {
-      process.env.TZ = 'America/New_York';
-    });
-    afterAll(() => {
-      process.env.TZ = saved;
-    });
-
-    it('spring forward counts real minutes: 01:30 to a 03:00 close is 30 min', () => {
-      // 2026-03-08 is a Sunday; 02:00 jumps to 03:00.
-      const now = new Date(2026, 2, 8, 1, 30);
-      expect(hoursChip({ sun: [iv('00:00', '03:00')] }, now)).toEqual({ key: 'hours.chip.closingSoon', n: 30 });
-    });
-
-    it('fall back counts real minutes: the first 01:15 to a 02:00 close is 105 min', () => {
-      // 2026-11-01 is a Sunday; 02:00 falls back to 01:00. new Date picks the first 01:15.
-      const now = new Date(2026, 10, 1, 1, 15);
-      expect(hoursChip({ sun: [iv('00:00', '02:00')] }, now)).toEqual({ key: 'hours.chip.openUntil', time: '02:00' });
-    });
-
-    it('a past-midnight close on the night the clocks change still reads the next day', () => {
-      // Saturday 2026-03-07 23:30, open until Sunday 03:00: 3 h 30 by the wall, 2 h 30 for real.
-      const h: Hours = { sat: [iv('20:00', '24:00')], sun: [iv('00:00', '03:00')] };
-      expect(hoursChip(h, new Date(2026, 2, 7, 23, 30))).toEqual({ key: 'hours.chip.openUntil', time: '03:00' });
-      // 01:15 is 105 min before 03:00 by the wall, but only 45 for real.
-      expect(hoursChip(h, new Date(2026, 2, 8, 1, 15))).toEqual({ key: 'hours.chip.closingSoon', n: 45 });
-    });
-  });
+  // The DST cases need the device zone to be New York: hours.dst.test.ts, run by `npm run test:tz`.
 });

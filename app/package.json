@@ -59,6 +59,7 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "test": "jest",
+    "test:tz": "TZ=America/New_York jest src/features/gyms/__tests__/hours.dst.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "db:generate": "drizzle-kit generate"
