@@ -129,3 +129,9 @@ dist
 build
 .strapi-updater.json
 .strapi-cloud.json
+############################
+# Golden photo set
+############################
+
+# The owner's own label and scale photos and their truth.json: never committed
+tests/golden/private/
