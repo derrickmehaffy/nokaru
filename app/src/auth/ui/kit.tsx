@@ -28,6 +28,9 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 // The real app icon (the mockups draw a placeholder gauge).
 const ICON = require('../../../assets/nokaru-icon-1024.png');
 
+/** Space under the scroll content when a footer is pinned below it. */
+export const FOOTER_CLEARANCE = 32;
+
 export function useWide(): boolean {
   return useWindowDimensions().width >= WIDE_BREAKPOINT;
 }
@@ -61,13 +64,15 @@ export function AuthScreen({
   const column = (
     <View style={{ flex: 1 }}>
       <ScrollView
+        testID="auth-scroll"
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scroll,
           {
             paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
-            paddingBottom: footer ? 16 : (twoPane ? 0 : insets.bottom) + 24,
+            // With a footer, the last control (e.g. Check email's Resend) keeps clear of it.
+            paddingBottom: footer ? FOOTER_CLEARANCE : (twoPane ? 0 : insets.bottom) + 24,
             paddingHorizontal: twoPane ? 48 : 28,
           },
           wide && { justifyContent: 'center' },
