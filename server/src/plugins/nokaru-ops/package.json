@@ -1,0 +1,12 @@
+{
+  "name": "nokaru-ops",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Temporary admin-only diagnostics (the proxy hop count on Strapi Cloud). Remove once PROXY_MAX_IPS is set.",
+  "main": "strapi-server.js",
+  "strapi": {
+    "kind": "plugin",
+    "name": "nokaru-ops",
+    "displayName": "Nokaru ops"
+  }
+}

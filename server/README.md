@@ -130,6 +130,27 @@ code instead.
   either way it's harmless, because a response that already carries `Content-Encoding` isn't
   encoded twice by standard proxies.
 
+## Client IPs behind Strapi Cloud's proxies
+
+The auth rate limits are per client IP (`ctx.request.ip`). Koa reads it from `X-Forwarded-For`,
+trusting only the last **`PROXY_MAX_IPS`** entries, the ones Cloud's proxies append. Any entry the
+client wrote itself is never read (SEC-001: a spoofed header used to bypass the limits).
+
+- **Default: 1.** Strapi Cloud's edge (Koyeb) appends the connecting address, so the last entry
+  can't be spoofed. If another proxy sits in front (Cloudflare on a custom domain), 1 reads that
+  proxy's address: buckets get coarser, but never spoofable.
+- **Set it to N** in Cloud's Variables if you measure more proxies; that needs a restart, not a
+  code change. Set it to `off` for a server reached directly, with no proxy in front.
+
+**To measure:** send one request with **one** fake entry and an admin token:
+
+```bash
+curl -H "Authorization: Bearer <admin token>" -H "X-Forwarded-For: 203.0.113.7" <PUBLIC_URL>/admin-debug/xff
+```
+
+The hop count is `xffEntries - 1`. The route answers counts only, never addresses. It's temporary
+(`src/plugins/nokaru-ops`).
+
 ## Layout
 
 | Path | What |

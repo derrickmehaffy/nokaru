@@ -1,4 +1,4 @@
-import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
 beforeAll(async () => {
   await setupStrapi();
@@ -30,5 +30,15 @@ describe('CORS allows only known origins', () => {
   it('a request without Origin (the app) is unaffected', async () => {
     const res = await request().get('/api/health');
     expect(res.status).toBe(200);
+  });
+});
+
+describe('proxy trust defaults to 1 hop (SEC-001)', () => {
+  it('Koa trusts only the last X-Forwarded-For entry when PROXY_MAX_IPS is unset', () => {
+    expect(process.env.PROXY_MAX_IPS).toBeUndefined();
+    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number; proxyIpHeader: string };
+    expect(app.proxy).toBe(true);
+    expect(app.maxIpsCount).toBe(1);
+    expect(app.proxyIpHeader).toBe('X-Forwarded-For');
   });
 });
