@@ -27,6 +27,7 @@ import {
 import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/fakeServer';
 import { wipeLocal } from '@/features/settings/serverSwitch';
 import { useSession } from '@/state/session';
+import { createGym, deleteGym } from '../data';
 import { gyms } from '../schema';
 
 jest.mock('expo-secure-store', () => ({
@@ -120,7 +121,8 @@ describe('gyms pull', () => {
   it('pull stores hours and equipment JSON as sent, including an unknown equipment family', async () => {
     const hours = { mon: [{ open: '06:00', close: '12:00' }, { open: '14:00', close: '22:00' }], sun: [] };
     const equipment = { 'leg-curl': { variants: ['seated'] }, treadmill: { maxInclinePct: 15 }, 'rowing-machine': { damper: 5 } };
-    const seeded = server.seed('gyms', serverGym(1, { hours, equipment, monthlyCost: 24.99, currency: 'USD', checkIn: 'key-fob' }));
+    // The default, so the first-pull promotion (PM ruling) has nothing to do here.
+    const seeded = server.seed('gyms', serverGym(1, { hours, equipment, monthlyCost: 24.99, currency: 'USD', checkIn: 'key-fob', isDefault: true }));
     await pull(db, server.api, 'gyms');
     const [row] = localGyms();
     expect(row).toMatchObject({
@@ -132,7 +134,7 @@ describe('gyms pull', () => {
       currency: 'USD',
       checkIn: 'key-fob',
       preset: 'big-box',
-      isDefault: false,
+      isDefault: true,
     });
   });
 
@@ -278,5 +280,85 @@ describe('gyms push', () => {
     expect(db.select().from(outbox).where(and(eq(outbox.entity, 'gyms'))).all()).toEqual([]);
     expect(db.select().from(syncState).all()).toEqual([]);
     expect(hasPulled(db, 'gyms')).toBe(false);
+  });
+});
+
+describe('the first gyms pull promotes a default (PM ruling)', () => {
+  const live = (clientId: string) => db.select().from(gyms).where(eq(gyms.clientId, clientId)).get()!;
+  const gymOps = () => listOps(db).filter((o) => o.entity === 'gyms');
+
+  it('an offline first gym with the switch off, then the first pull: it becomes the default, with one update op', async () => {
+    const g = createGym(db, { name: 'Northside Fitness', preset: 'big-box', isDefault: false });
+    expect(hasPulled(db, 'gyms')).toBe(false);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    await pull(db, server.api, 'gyms');
+    expect(live(g.clientId).isDefault).toBe(true);
+    expect(gymOps().map((o) => [o.clientId, o.op, o.payload])).toEqual([[g.clientId, 'update', { isDefault: true }]]);
+    await flush(db, server.api);
+    expect(server.rows('gyms').find((r) => r.clientId === g.clientId)?.isDefault).toBe(true);
+  });
+
+  it('the earliest-created live gym is promoted (local creation order, not name), never a deleted one', async () => {
+    setClock(() => T0);
+    const first = createGym(db, { name: 'Zed Gym', preset: 'hotel', isDefault: false });
+    setClock(() => T0 + 1000);
+    const gone = createGym(db, { name: 'Alpha Gym', preset: 'hotel', isDefault: false });
+    const second = createGym(db, { name: 'Beta Gym', preset: 'hotel', isDefault: false });
+    deleteGym(db, first.clientId);
+    await flush(db, server.api);
+    await pull(db, server.api, 'gyms');
+    expect(live(first.clientId).isDefault).toBe(false);
+    expect(live(gone.clientId).isDefault).toBe(true);
+    expect(live(second.clientId).isDefault).toBe(false);
+    expect(gymOps().map((o) => [o.clientId, o.op])).toEqual([[gone.clientId, 'update']]);
+  });
+
+  it('only deleted gyms: nothing is promoted', async () => {
+    const g = createGym(db, { name: 'Northside Fitness', preset: 'big-box', isDefault: false });
+    await flush(db, server.api);
+    deleteGym(db, g.clientId);
+    await flush(db, server.api);
+    await pull(db, server.api, 'gyms');
+    expect(live(g.clientId).isDefault).toBe(false);
+    expect(gymOps()).toEqual([]);
+  });
+
+  it('a pull that brings a default: no change', async () => {
+    const mine = createGym(db, { name: 'Northside Fitness', preset: 'big-box', isDefault: false });
+    await flush(db, server.api);
+    const theirs = server.seed('gyms', serverGym(7, { name: 'Office', isDefault: true }));
+    await pull(db, server.api, 'gyms');
+    expect(live(mine.clientId).isDefault).toBe(false);
+    expect(liveGyms().find((r) => r.documentId === theirs.documentId)?.isDefault).toBe(true);
+    expect(gymOps()).toEqual([]);
+  });
+
+  it('a local default already set: no change', async () => {
+    const def = createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
+    createGym(db, { name: 'Away', preset: 'hotel', isDefault: false });
+    await flush(db, server.api);
+    await pull(db, server.api, 'gyms');
+    expect(live(def.clientId).isDefault).toBe(true);
+    expect(gymOps()).toEqual([]);
+  });
+
+  it('a second pull: no second promotion', async () => {
+    const g = createGym(db, { name: 'Northside Fitness', preset: 'big-box', isDefault: false });
+    await flush(db, server.api);
+    await pull(db, server.api, 'gyms');
+    await flush(db, server.api);
+    expect(gymOps()).toEqual([]);
+    // Elsewhere the default is turned off; the next pull leaves it off.
+    const doc = live(g.clientId).documentId!;
+    server.edit('gyms', doc, { isDefault: false });
+    await pull(db, server.api, 'gyms');
+    expect(live(g.clientId).isDefault).toBe(false);
+    expect(gymOps()).toEqual([]);
+  });
+
+  it('zero gyms: the first pull promotes nothing', async () => {
+    await pull(db, server.api, 'gyms');
+    expect(hasPulled(db, 'gyms')).toBe(true);
+    expect(gymOps()).toEqual([]);
   });
 });

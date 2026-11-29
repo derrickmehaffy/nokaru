@@ -34,7 +34,9 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
+import { promoteDefaultAfterFirstPull } from '../features/gyms/data';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
+import { hasPulled } from './syncMarks';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
@@ -969,7 +971,11 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
     const rows = page.data;
     const enqueued = db.transaction((tx) => {
       let any = false;
+      // Read before this page records pulledAt: is this the first complete gyms pull?
+      const firstGymsPull = entity === 'gyms' && rows.length < PULL_PAGE_SIZE && !hasPulled(tx as unknown as Db, 'gyms');
       for (const row of rows) any = applyServerRow(tx as unknown as Db, entity, row) || any;
+      // PM ruling: with gyms but no default after the first pull, the earliest becomes it, once.
+      if (firstGymsPull && promoteDefaultAfterFirstPull(tx as unknown as Db)) any = true;
       const last = rows.at(-1);
       // The short last page (an empty one too) completes the pull: mark it (syncMarks.ts).
       const marks = {

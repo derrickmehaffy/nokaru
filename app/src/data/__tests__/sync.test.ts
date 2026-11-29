@@ -1135,11 +1135,12 @@ describe('settling a create the server already has (review fixes)', () => {
   });
 
   it('reordered equipment keys from the server are not a change: no {equipment} PUT after a pull settle', async () => {
+    // The default, so the first-pull promotion (PM ruling) adds no PUT of its own.
     await enqueue(db, {
       entity: 'gyms',
       clientId: cid(1),
       op: 'create',
-      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: false },
+      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: true },
     });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);

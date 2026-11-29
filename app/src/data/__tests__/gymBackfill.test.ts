@@ -63,7 +63,8 @@ afterEach(() => {
 });
 
 const advance = (ms: number) => (clockMs += ms);
-const newGym = (name = 'Northside Fitness') => createGym(db, { name, preset: 'big-box' });
+/** The default, so the first-pull promotion (PM ruling) never adds an op of its own here. */
+const newGym = (name = 'Northside Fitness') => createGym(db, { name, preset: 'big-box', isDefault: true });
 function session(gymId: string | null): SessionDraftInput & { clientId: string } {
   const n = ++sessions;
   return {

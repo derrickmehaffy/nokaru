@@ -159,6 +159,35 @@ export function setDefaultGym(db: Db, clientId: string): void {
 }
 
 /**
+ * After the first complete gyms pull (PM ruling): when live gyms exist and none is the
+ * default, locally or from the pull, the earliest-created one becomes the default, once.
+ * Runs inside the pull's transaction (the page that sets `pulledAt`), as a normal local
+ * update plus one outbox op, like setDefaultGym. Returns the promoted gym's clientId.
+ *
+ * "Earliest-created" is the local creation order: SQLite's rowid, the order rows were
+ * inserted on this device. The rows carry no creation time: the gym columns (and so the
+ * pull's `fields[]`) have no `createdAt`, and adding one would take a migration and a
+ * contract change. A gym made here comes before a later one; pulled gyms arrive (and are
+ * inserted) in updatedAt order, the closest the device has to their creation order.
+ * Never overrides a default: any live default, local or pulled, means no change.
+ */
+export function promoteDefaultAfterFirstPull(tx: Db): string | null {
+  const live = tx
+    .select({ clientId: gyms.clientId, isDefault: gyms.isDefault })
+    .from(gyms)
+    .where(isNull(gyms.deletedAt))
+    .orderBy(sql`rowid`)
+    .all();
+  if (live.length === 0 || live.some((g) => g.isDefault)) return null;
+  const clientId = live[0].clientId;
+  const payload = { isDefault: true };
+  const issues = validateInput('gyms', payload, 'update');
+  if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid gyms update', issues });
+  enqueueInTx(tx, { entity: 'gyms', clientId, op: 'update', payload });
+  return clientId;
+}
+
+/**
  * Tombstones a gym and enqueues its delete (a never-synced gym's create and delete
  * cancel out, so nothing is sent). A tombstone is never the default. If it was the
  * default, the most recently used remaining gym is promoted, else the first by name,
