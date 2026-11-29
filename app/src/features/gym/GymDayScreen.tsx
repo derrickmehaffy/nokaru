@@ -24,6 +24,7 @@ import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
+import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight } from './data';
@@ -670,9 +671,20 @@ function MachineCard({
 
   return (
     <Card testID={`machine-${e.id}`}>
-      <Text testID={`name-${e.id}`} accessibilityRole="header" style={[headline, { color: t.text }]}>
-        {swap ? swap.name : e.name}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <ExerciseImage
+          testID={`image-${e.id}`}
+          imageId={swap ? swap.imageId : e.imageId}
+          name={swap ? swap.name : e.name}
+        />
+        <Text
+          testID={`name-${e.id}`}
+          accessibilityRole="header"
+          style={[headline, { color: t.text, flex: 1 }]}
+        >
+          {swap ? swap.name : e.name}
+        </Text>
+      </View>
       {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
       <Muted>{target}</Muted>
       <Pressable
