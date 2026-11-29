@@ -19,14 +19,29 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body } from '@/theme/type';
 import { copy, fmt } from './copy';
-import type { RestState } from './draft';
+import { loadDraft, type RestState } from './draft';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
-import { installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import { ensurePermission, installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
 import { clearRestCountdown, showRestCountdown } from './restCountdown';
 import { GymButton } from './ui';
 
 const doneTitle = () => copy['rest.notif.title'];
 const nextLine = (r: RestState) => fmt('rest.notif.next', { exercise: r.nextLabel });
+
+/**
+ * Clear a countdown left behind (the app was swiped away mid-rest, so nothing cleared it),
+ * unless a rest is running and the app is in the background, where it belongs. Called on
+ * app launch (rest read from the persisted draft) and on gym-day mount. Returns whether it cleared.
+ */
+export function clearStaleRestCountdown(
+  state: string | null | undefined = AppState.currentState,
+  rest: RestState | null = loadDraft()?.rest ?? null,
+  now = Date.now(),
+): boolean {
+  if (state === 'background' && rest && rest.endAt > now) return false;
+  clearRestCountdown();
+  return true;
+}
 
 export interface RestAlerts {
   /** A new rest began: schedule "Rest done"; the first time, maybe ask for on-time alerts. */
@@ -51,6 +66,7 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
 
   useEffect(() => {
     installForegroundHandler();
+    clearStaleRestCountdown(AppState.currentState, getRestRef.current());
     const sub = AppState.addEventListener('change', (state) => {
       const r = getRestRef.current();
       if (state === 'active') {
@@ -76,9 +92,13 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
     void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
     if (askedRef.current) return;
     askedRef.current = true;
-    void shouldAskExactAlarm().then((ask) => {
-      if (ask) setAskOpen(true);
-    });
+    // One prompt at a time: the notification permission first (the same in-flight request
+    // the scheduler awaits), and only after a yes the Alarms & reminders sheet. With
+    // notifications denied there is nothing to deliver on time: skip it, kv left unset.
+    void (async () => {
+      if (!(await ensurePermission())) return;
+      if (await shouldAskExactAlarm()) setAskOpen(true);
+    })();
   }, []);
 
   const changed = useCallback((rest: RestState) => {

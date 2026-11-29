@@ -51,8 +51,23 @@ export function foregroundBehavior(n: { request?: { content?: { data?: unknown }
   };
 }
 
-/** Ask once, at first use. Returns whether we may post notifications. */
-export async function ensurePermission(): Promise<boolean> {
+let pendingPermission: Promise<boolean> | null = null;
+
+/**
+ * Ask once, at first use. Returns whether we may post notifications. Concurrent callers
+ * share one in-flight request, so the system dialog never shows twice and every caller
+ * resolves only after the user has answered.
+ */
+export function ensurePermission(): Promise<boolean> {
+  if (!pendingPermission) {
+    pendingPermission = askPermission().finally(() => {
+      pendingPermission = null;
+    });
+  }
+  return pendingPermission;
+}
+
+async function askPermission(): Promise<boolean> {
   try {
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return true;
