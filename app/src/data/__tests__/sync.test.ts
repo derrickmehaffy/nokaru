@@ -1258,3 +1258,73 @@ describe('natural-key clash: the lower documentId wins on every device', () => {
     expect(live(db.select().from(dayOffs).all()).map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Server #84: a create for a taken natural key is 409 already_exists → adopt the server row
+
+describe('409 already_exists: the server row is adopted, never a failed op', () => {
+  const dayOff = (localDate: string, note: string | null = null) => ({ localDate, note });
+  const live = <T extends { deletedAt: string | null }>(rows: T[]) => rows.filter((r) => !r.deletedAt);
+  beforeEach(() => {
+    server.enforceNaturalKeys = true;
+  });
+
+  it('day-offs: our create is refused; the server row is kept locally with our note merged, nothing failed', async () => {
+    const srv = server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Mine') });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(live(db.select().from(dayOffs).all()).map((d) => [d.clientId, d.documentId, d.note])).toEqual([[cid(9), srv.documentId, 'Mine']]);
+    // The note went up as one update on the server's row; our row never reached the server.
+    expect(ops()).toHaveLength(0);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Mine']]);
+    expect(server.rows('day-offs').some((d) => d.clientId === cid(1))).toBe(false);
+  });
+
+  it('weight entries (same externalId): the server reading is kept; one live row, nothing failed', async () => {
+    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: { ...weight(81), externalId: 'hc-1' } });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(live(db.select().from(weightEntries).all()).map((w) => [w.clientId, w.documentId, w.weightKg])).toEqual([[cid(9), srv.documentId, 80]]);
+    expect(ops()).toHaveLength(0);
+    expect(server.liveRows('weight-entries')).toHaveLength(1);
+  });
+
+  it('a later edit queued on our row before the 409 is merged too (fill-only note)', async () => {
+    server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'update', payload: { note: 'Added later' } });
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(server.liveRows('day-offs').map((d) => [d.clientId, d.note])).toEqual([[cid(9), 'Added later']]);
+  });
+
+  it('if the taken row is gone by the time we look, the op backs off (not failed) and the next POST lands', async () => {
+    const srv = server.seed('day-offs', { clientId: cid(9), ...dayOff('2026-11-28') });
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28', 'Mine') });
+    const api: Api = async <T,>(path: string, init?: RequestInit) => {
+      if (path.includes('filters[documentId]') || path.includes('filters%5BdocumentId%5D')) server.edit('day-offs', srv.documentId, { deletedAt: '2026-11-28T10:00:00.000Z' });
+      return server.api<T>(path, init);
+    };
+    await flush(db, api);
+    expect(failedCount(db)).toBe(0);
+    expect(ops()).toHaveLength(1);
+    advance(10 * 60_000);
+    await flush(db, server.api);
+    expect(server.liveRows('day-offs').map((d) => d.clientId)).toEqual([cid(1)]);
+  });
+
+  it('any other 409 code keeps the clientId path (GET by clientId, then re-key)', async () => {
+    server.enforceNaturalKeys = false;
+    server.failNextWriteWith(
+      new ApiError('conflict', { status: 409, body: { error: { status: 409, details: { code: 'something_else', documentId: 'x' } } } }),
+    );
+    await enqueue(db, { entity: 'day_offs', clientId: cid(1), op: 'create', payload: dayOff('2026-11-28') });
+    await flush(db, server.api);
+    // Nothing on the server under that clientId → re-keyed once and sent again.
+    expect(failedCount(db)).toBe(0);
+    expect(server.liveRows('day-offs')).toHaveLength(1);
+    expect(server.liveRows('day-offs')[0].clientId).not.toBe(cid(1));
+  });
+});
