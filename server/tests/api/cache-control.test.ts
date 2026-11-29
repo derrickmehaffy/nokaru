@@ -1,5 +1,5 @@
 import { TYPES } from '../helpers/fixtures';
-import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 
 let token: string;
@@ -51,6 +51,35 @@ describe('Cache-Control', () => {
 
   it('/api/me is private, no-store', async () => {
     expect((await request().get('/api/me').set(as(token))).headers['cache-control']).toBe('private, no-store');
+  });
+
+  describe('SEC-037: error answers are private too', () => {
+    it('an anonymous recipe read with a bad query (400)', async () => {
+      const res = await request().get('/api/recipes').query({ bogus: 1 });
+      expect(res.status).toBe(400);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('a signed-in meal entry with a bad body (400)', async () => {
+      const res = await request().post('/api/meal-entries').set(as(token)).send({ data: { calories: 'lots' } });
+      expect(res.status).toBe(400);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('a thrown 500', async () => {
+      const service = getStrapi().service('api::recipe.recipe') as { find: (...a: unknown[]) => unknown };
+      const original = service.find;
+      service.find = async () => {
+        throw new Error('forced failure');
+      };
+      try {
+        const res = await request().get('/api/recipes');
+        expect(res.status).toBe(500);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+      } finally {
+        service.find = original;
+      }
+    });
   });
 
   it('outside /api is left alone (assetlinks keeps its own public policy)', async () => {

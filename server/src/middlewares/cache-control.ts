@@ -20,17 +20,30 @@ type Ctx = {
  * - **everything else under /api** (a signed-in request, an error, a write, every per-user route)
  *   is `private, no-store`, unless the controller already chose a private policy of its own (the
  *   photo thumbnail's `private, max-age=86400`). Nothing per-user is ever publicly cacheable.
+ * It sits outside strapi::errors, so an error answer (400, 500) gets `private, no-store` too.
  */
 export default (_config: unknown, _ctx: { strapi: Core.Strapi }) => async (ctx: Ctx, next: () => Promise<void>) => {
-  await next();
-  if (!ctx.path.toLowerCase().startsWith('/api/')) return;
+  let threw = false;
+  try {
+    await next();
+  } catch (error) {
+    threw = true;
+    throw error;
+  } finally {
+    // SEC-037: every answer, an error's included, gets its policy here. strapi::errors (inside this
+    // middleware) turns a thrown error into a response first; anything that still escapes is marked too
+    if (ctx.path.toLowerCase().startsWith('/api/')) apply(ctx, threw);
+  }
+};
+
+function apply(ctx: Ctx, threw: boolean) {
   const anonymous = ctx.request.headers.authorization === undefined && ctx.request.headers.cookie === undefined;
-  if (ctx.method === 'GET' && ctx.status === 200 && anonymous && RECIPE_READ.test(ctx.path)) {
+  if (!threw && ctx.method === 'GET' && ctx.status === 200 && anonymous && RECIPE_READ.test(ctx.path)) {
     ctx.set('Cache-Control', 'public, max-age=300');
     ctx.vary('Authorization');
     return;
   }
   const chosen = ctx.response.get('Cache-Control');
-  if (!chosen || /\bpublic\b/i.test(chosen)) ctx.set('Cache-Control', 'private, no-store');
+  if (threw || ctx.status >= 400 || !chosen || /\bpublic\b/i.test(chosen)) ctx.set('Cache-Control', 'private, no-store');
   if (RECIPE_READ.test(ctx.path)) ctx.vary('Authorization');
-};
+}

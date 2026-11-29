@@ -4,12 +4,13 @@ import { corsOrigins } from '../src/lib/cors-origins';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewares => [
   'strapi::logger',
+  // Cache-Control for /api: public only for an anonymous 200 recipe read, private, no-store otherwise.
+  // Outside strapi::errors, so it sees the final answer, a thrown error's included (SEC-037).
+  'global::cache-control',
   'strapi::errors',
   // gzip/br for JSON over 1 KB (harmless if Strapi Cloud's proxy also compresses)
   { name: 'strapi::compression', config: { threshold: 1024 } },
   'strapi::security',
-  // Cache-Control for /api: public only for an anonymous 200 recipe read, private, no-store otherwise
-  'global::cache-control',
   // Only PUBLIC_URL (and localhost outside production): not every Origin, as the default reflects
   { name: 'strapi::cors', config: { origin: corsOrigins({ PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) } },
   'strapi::poweredBy',
