@@ -2,58 +2,53 @@ import { emaTrend, milestones } from '../../src/shared/trend';
 import { kgToLb, lbToKg } from '../../src/shared/units';
 
 describe('emaTrend', () => {
-  it('a single weigh-in seeds the trend', () => {
-    expect(emaTrend([{ localDate: '2026-11-02', weightKg: 100 }])).toEqual([
-      { localDate: '2026-11-02', trendKg: 100 },
-    ]);
+  const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
+  const series = (...ws: number[]) => ws.map((weightKg, i) => ({ localDate: day(i + 2), weightKg }));
+  const trends = (pts: Array<{ trendKg: number }>) => pts.map((p) => Math.round(p.trendKg * 1e6) / 1e6);
+
+  it('[100] → [100]', () => {
+    expect(emaTrend(series(100))).toEqual([{ localDate: day(2), trendKg: 100 }]);
   });
 
-  it('100 then 101 on consecutive days → 100.1', () => {
+  it('[100, 101] → [100, 100.5] (running mean while seeding)', () => {
+    expect(trends(emaTrend(series(100, 101)))).toEqual([100, 100.5]);
+  });
+
+  it('[100, 101, 102, 110] → [100, 100.5, 101, 101.9]: seeded with the mean of 3, then one α step', () => {
+    expect(trends(emaTrend(series(100, 101, 102, 110)))).toEqual([100, 100.5, 101, 101.9]);
+  });
+
+  it('a 5-day gap between points 4 and 5 is still one α step', () => {
+    const pts = [
+      ...series(100, 101, 102, 110),
+      { localDate: day(11), weightKg: 100 }, // points 4 and 5 are 6 days apart
+    ];
+    const t = trends(emaTrend(pts));
+    expect(t).toHaveLength(5);
+    expect(t[4]).toBeCloseTo(101.9 + 0.1 * (100 - 101.9), 6);
+  });
+
+  it('a duplicate date before seeding uses the later entry', () => {
     const t = emaTrend([
-      { localDate: '2026-11-02', weightKg: 100 },
-      { localDate: '2026-11-03', weightKg: 101 },
+      { localDate: day(2), weightKg: 120 },
+      { localDate: day(2), weightKg: 100 },
+      { localDate: day(3), weightKg: 101 },
+      { localDate: day(4), weightKg: 102 },
     ]);
-    expect(t).toHaveLength(2);
-    expect(t[1].trendKg).toBeCloseTo(100.1, 10);
+    expect(trends(t)).toEqual([100, 100.5, 101]);
   });
 
   it('sorts unsorted input by localDate', () => {
     const t = emaTrend([
-      { localDate: '2026-11-03', weightKg: 101 },
-      { localDate: '2026-11-02', weightKg: 100 },
+      { localDate: day(3), weightKg: 101 },
+      { localDate: day(2), weightKg: 100 },
     ]);
-    expect(t.map((p) => p.localDate)).toEqual(['2026-11-02', '2026-11-03']);
-    expect(t[1].trendKg).toBeCloseTo(100.1, 10);
+    expect(t.map((p) => p.localDate)).toEqual([day(2), day(3)]);
+    expect(trends(t)).toEqual([100, 100.5]);
   });
 
-  it('two weigh-ins on the same localDate use the later one', () => {
-    const t = emaTrend([
-      { localDate: '2026-11-02', weightKg: 100 },
-      { localDate: '2026-11-03', weightKg: 105 },
-      { localDate: '2026-11-03', weightKg: 101 },
-    ]);
-    expect(t).toHaveLength(2);
-    expect(t[1].trendKg).toBeCloseTo(100.1, 10);
-  });
-
-  it('skips missing days rather than interpolating', () => {
-    const t = emaTrend([
-      { localDate: '2026-11-02', weightKg: 100 },
-      { localDate: '2026-11-09', weightKg: 101 },
-    ]);
-    expect(t.map((p) => p.localDate)).toEqual(['2026-11-02', '2026-11-09']);
-    expect(t[1].trendKg).toBeCloseTo(100.1, 10);
-  });
-
-  it('takes a custom alpha', () => {
-    const t = emaTrend(
-      [
-        { localDate: '2026-11-02', weightKg: 100 },
-        { localDate: '2026-11-03', weightKg: 102 },
-      ],
-      0.5
-    );
-    expect(t[1].trendKg).toBeCloseTo(101, 10);
+  it('takes a custom alpha after seeding', () => {
+    expect(trends(emaTrend(series(100, 100, 100, 104), 0.5))).toEqual([100, 100, 100, 102]);
   });
 
   it('empty in, empty out', () => {
@@ -62,8 +57,8 @@ describe('emaTrend', () => {
 
   it('does not mutate its input', () => {
     const input = [
-      { localDate: '2026-11-03', weightKg: 101 },
-      { localDate: '2026-11-02', weightKg: 100 },
+      { localDate: day(3), weightKg: 101 },
+      { localDate: day(2), weightKg: 100 },
     ];
     const copy = JSON.parse(JSON.stringify(input));
     emaTrend(input);

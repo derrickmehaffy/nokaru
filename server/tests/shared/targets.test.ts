@@ -1,4 +1,4 @@
-import { computeTargets, type TargetInput } from '../../src/shared/targets';
+import { computeTargets, proteinDayFor, type TargetInput } from '../../src/shared/targets';
 
 /** The fictional sample user. Never real people's data. */
 const sample: TargetInput = {
@@ -10,6 +10,18 @@ const sample: TargetInput = {
   goalWeightKg: 82,
 };
 
+describe('proteinDayFor: 85% of the protein target, rounded down to 5 g', () => {
+  it.each([
+    [145, 120],
+    [150, 125],
+    [100, 85],
+    [112, 95],
+    [200, 170],
+  ])('%d g → %d g', (protein, day) => {
+    expect(proteinDayFor(protein)).toBe(day);
+  });
+});
+
 describe('computeTargets', () => {
   it('sample user at 2026-11-28', () => {
     const t = computeTargets(sample, '2026-11-28');
@@ -17,7 +29,7 @@ describe('computeTargets', () => {
     expect(Math.round(t.tdee)).toBe(2325);
     expect(t.calories).toBe(1830); // 1,825 rounds half-up
     expect(t.proteinG).toBe(145); // 0.8 × 180.8 lb = 144.6 → 145
-    expect(t.proteinDayG).toBe(120); // 0.83 × 145 = 120.35 → 120
+    expect(t.proteinDayG).toBe(120); // 0.85 × 145 = 123.25, rounded down to 120
   });
 
   it('female floor of 1,200', () => {

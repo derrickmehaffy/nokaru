@@ -53,6 +53,27 @@ describe('calorieTarget is never below the floor for the sex', () => {
   });
 });
 
+describe('numeric profile bounds', () => {
+  it.each([
+    ['heightCm', 99, false],
+    ['heightCm', 100, true],
+    ['heightCm', 250, true],
+    ['heightCm', 251, false],
+    ['proteinTargetG', 19, false],
+    ['proteinTargetG', 20, true],
+    ['proteinTargetG', 400, true],
+    ['proteinTargetG', 401, false],
+    ['stepsTarget', -1, false],
+    ['stepsTarget', 0, true],
+    ['stepsTarget', 100000, true],
+    ['stepsTarget', 100001, false],
+  ] as const)('%s %d → %s', (field, value, ok) => {
+    const r = ProfileInput.safeParse({ ...profile, [field]: value });
+    expect(r.success).toBe(ok);
+    if (!ok) expect(issuePaths(r)).toContain(field);
+  });
+});
+
 describe('birthDate gives an age of 18–120 and is never in the future', () => {
   it.each([
     ['exactly 18 today', shift(-18), true],

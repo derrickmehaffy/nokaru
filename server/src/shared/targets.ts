@@ -22,7 +22,7 @@ export type Targets = {
   calories: number;
   /** 0.8 g per lb of goal weight, rounded to the nearest 5 */
   proteinG: number;
-  /** The "protein day" threshold (a day that reaches it counts): 0.83 × proteinG, rounded to 5 */
+  /** The "protein day" threshold (a day that reaches it counts): 85% of proteinG, rounded down to 5 */
   proteinDayG: number;
 };
 
@@ -37,10 +37,16 @@ const DEFICIT_KCAL = 500;
 /** The lowest daily calorie target ever set or accepted, by sex. */
 export const CALORIE_FLOOR: Record<Sex, number> = { male: 1500, female: 1200 };
 const PROTEIN_G_PER_LB_GOAL = 0.8;
-const PROTEIN_DAY_FACTOR = 0.83;
+const PROTEIN_DAY_SHARE = 0.85;
 
 /** Round half up to a multiple of `step`, tolerant of float noise (1824.9999… is 1825). */
 const roundTo = (value: number, step: number): number => Math.round(value / step + 1e-9) * step;
+
+/** Round down to a multiple of `step`, tolerant of float noise (124.99999… is 125). */
+const floorTo = (value: number, step: number): number => Math.floor(value / step + 1e-9) * step;
+
+/** The "protein day" threshold for a protein target: 85% of it, rounded down to the nearest 5 g. */
+export const proteinDayFor = (proteinG: number): number => floorTo(PROTEIN_DAY_SHARE * proteinG, 5);
 
 /** Whole years between `birthDate` and `asOf`, both YYYY-MM-DD. */
 const ageOn = (birthDate: string, asOf: string): number => {
@@ -62,6 +68,6 @@ export function computeTargets(p: TargetInput, asOf?: string): Targets {
   const tdee = bmr * ACTIVITY_FACTOR[p.activityLevel];
   const calories = roundTo(Math.max(tdee - DEFICIT_KCAL, CALORIE_FLOOR[p.sex]), 10);
   const proteinG = roundTo(PROTEIN_G_PER_LB_GOAL * kgToLb(p.goalWeightKg), 5);
-  const proteinDayG = roundTo(PROTEIN_DAY_FACTOR * proteinG, 5);
+  const proteinDayG = proteinDayFor(proteinG);
   return { bmr, tdee, calories, proteinG, proteinDayG };
 }
