@@ -34,6 +34,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+      # The hours chip across DST changes needs a real zone (the suite skips itself otherwise).
+      - run: npm run test:tz -- --ci
 
   # Non-blocking: unit tests on Node 26.
   app-tests-node26:

@@ -242,6 +242,8 @@ describe('Gym detail', () => {
   });
 
   it('renewal date saves as YYYY-MM-DD and shows "Renews {date}"', async () => {
+    // "Today" is the device's local date: local noon, so it's 2026-11-29 in any zone.
+    clockMs = new Date(2026, 10, 29, 12).getTime();
     const g = addGym('Downtown');
     await openDetail(g);
     await fireEvent.press(screen.getByRole('button', { name: 'Add membership' }));

@@ -46,6 +46,7 @@ export function GymFrame({
   children,
   testID,
   twoColumn = false,
+  wide = false,
 }: {
   title: string;
   embedded: boolean;
@@ -56,6 +57,8 @@ export function GymFrame({
    * preview on the right stays in view while the left is scrolled.
    */
   twoColumn?: boolean;
+  /** Content as wide as the screen allows (no 640 dp cap) but scrolling as one: the hours table. */
+  wide?: boolean;
   overlay?: ReactNode;
   children: ReactNode;
   testID?: string;
@@ -70,7 +73,7 @@ export function GymFrame({
         twoColumn={twoColumn}
         contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : insets.bottom + 32 }]}
       >
-        <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : null]}>
+        <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : wide ? styles.columnFull : null]}>
           {/* An empty title (the inner screen's empty detail pane) shows no pane heading: the layout's header already names the screen. */}
           {embedded && (back || title) ? (
             <View style={styles.paneHeader}>
@@ -228,6 +231,7 @@ const styles = StyleSheet.create({
   cover: { paddingHorizontal: 16, paddingTop: 4, alignItems: 'center' },
   column: { width: '100%', maxWidth: 640, gap: 20 },
   columnWide: { maxWidth: 1040, flex: 1 },
+  columnFull: { maxWidth: 1040 },
   fixed: { flex: 1 },
   columnsWide: { flex: 1, flexDirection: 'row', gap: 24 },
   columnsNarrow: { gap: 20 },

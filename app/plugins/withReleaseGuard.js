@@ -7,6 +7,7 @@
 //   - an app/.env file exists that Expo's bundler would read: .env, .env.local, .env.*.local,
 //     .env.production*, .env.development*. The repo tracks no app/.env, so any of them is
 //     local config; the environment check alone would miss a dev URL or flag kept there;
+//   - the Gradle configuration cache is requested (see below);
 //   - prebuild itself ran with a dev flag or another server URL. NOKARU_DEV_CLIENT and
 //     NOKARU_ALLOW_DEV_HTTP take effect at prebuild (the dev-client scheme, the cleartext
 //     network config), so this plugin records them as they were at prebuild into the
@@ -14,9 +15,12 @@
 // Each case has its own message. Debug builds are unchanged (the check only runs when a
 // release task is in the task graph). See docs/release-checklist.md §2.
 //
-// `gradle.taskGraph.whenReady` does not run on a configuration-cache hit. The cache is off
-// in this project today (org.gradle.configuration-cache is not set); turning it on would
-// silently skip this guard.
+// `gradle.taskGraph.whenReady` does not run on a configuration-cache hit, so the cache must
+// stay off for release builds, and the guard enforces it: with the cache requested
+// (--configuration-cache, or org.gradle.configuration-cache=true), a release graph is
+// refused. That check throws while the task graph is built, during configuration, so no
+// cache entry is ever stored for a release graph and a later hit can't skip the guard.
+// Debug builds may still use the cache.
 const { withAppBuildGradle } = require('expo/config-plugins');
 
 const MARKER = '// nokaru: release guard';
@@ -51,7 +55,31 @@ const guard = (recorded) => `
 ${MARKER}: a release build refuses dev config (app/plugins/withReleaseGuard.js).
 // Recorded when this file was generated (prebuild); a release build refuses these too.
 def nokaruPrebuildProblems = [${recorded.map(groovyString).join(', ')}]
-// Note: whenReady does not run on a configuration-cache hit (the cache is off today).
+// Note: whenReady does not run on a configuration-cache hit. So a release build refuses the
+// cache (below): the check throws while the task graph is built, during configuration, so
+// no cache entry is ever stored for a release graph and a later hit can't skip this guard.
+// Whether the configuration cache is on: the start parameter (Gradle 8 and 9), else its
+// Option value, else the Gradle property.
+def nokaruConfigCacheOn = { ->
+    def sp = gradle.startParameter
+    def requested = null
+    try {
+        requested = sp.configurationCacheRequested
+    } catch (Throwable ignored) {
+    }
+    if (!(requested instanceof Boolean)) {
+        try {
+            def v = sp.configurationCache
+            requested = (v instanceof Boolean) ? v : v?.get()
+        } catch (Throwable ignored) {
+        }
+    }
+    if (requested instanceof Boolean) return requested
+    def prop = providers.gradleProperty('org.gradle.configuration-cache')
+        .orElse(providers.gradleProperty('org.gradle.unsafe.configuration-cache'))
+        .getOrElse('false')
+    return prop.toString().trim().equalsIgnoreCase('true')
+}
 gradle.taskGraph.whenReady { graph ->
     def releaseTask = graph.allTasks.find { t ->
         def n = t.name
@@ -60,6 +88,9 @@ gradle.taskGraph.whenReady { graph ->
     if (releaseTask != null) {
         def problems = []
         problems.addAll(nokaruPrebuildProblems)
+        if (nokaruConfigCacheOn()) {
+            problems << "The configuration cache must stay off for release builds: the guard only runs when the task graph is built."
+        }
         def url = System.getenv('EXPO_PUBLIC_SERVER_URL')
         if (url != '${RELEASE_SERVER_URL}') {
             problems << ("EXPO_PUBLIC_SERVER_URL is " + (url == null ? "not set" : "'" + url + "'") +

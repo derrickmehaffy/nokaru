@@ -1,7 +1,8 @@
 /**
  * The five preset cards (brief §2.1): a label, what's there, and what it means for the
- * plan (computed from the shared rules, so it can't drift). One is always chosen; the
- * choice shows by a radio glyph, a bold label and an outline, never by colour alone.
+ * plan (computed from the shared rules, so it can't drift). The choice shows by a radio
+ * glyph, a bold label and an outline, never by colour alone. `null` checks none (the
+ * equipment editor, while the profile is custom).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { PRESET_IDS, PRESETS, type PresetId } from '@nokaru/shared';

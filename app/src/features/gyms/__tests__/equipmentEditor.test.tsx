@@ -261,6 +261,28 @@ describe('Equipment editor', () => {
     expect(updates[0].payload?.equipment).not.toHaveProperty('elliptical');
   });
 
+  it('while the summary reads "Custom (from …)", no preset card is checked', async () => {
+    const g = synced(addGym('Downtown'));
+    await openEditor(g);
+    const checkedCards = () => screen.getAllByRole('radio').filter((r) => r.props.testID?.startsWith('preset-') && r.props.accessibilityState?.checked);
+    expect(checkedCards().map((r) => r.props.testID)).toEqual(['preset-big-box']);
+    await fireEvent.press(box('Elliptical'));
+    expect(screen.getByTestId('equipment-summary')).toHaveTextContent('Custom (from Big-box gym)');
+    expect(checkedCards()).toHaveLength(0);
+    // Not shown by colour or glyph either: every card has the unchecked radio.
+    for (const id of ['big-box', 'hotel', 'home-dumbbells', 'bodyweight', 'bodyweight-bands']) {
+      expect(within(screen.getByTestId(`preset-${id}`)).queryByText('radio_button_checked')).toBeNull();
+    }
+    // Back to the preset's profile: its card is checked again.
+    await fireEvent.press(box('Elliptical'));
+    expect(checkedCards().map((r) => r.props.testID)).toEqual(['preset-big-box']);
+    // A custom gym saved that way opens with no card checked.
+    await fireEvent.press(box('Elliptical'));
+    await fireEvent.press(saveButton());
+    await openEditor(g);
+    expect(checkedCards()).toHaveLength(0);
+  });
+
   it('ticking exactly a preset\'s profile sets that preset', async () => {
     const g = addGym('Home', { preset: 'bodyweight', equipment: {} });
     await openEditor(g);

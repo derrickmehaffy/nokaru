@@ -6,7 +6,8 @@
  * Sections here: name and default, equipment (its summary and "{n} of 6 lifts on their
  * usual machine"; the row opens the equipment editor, with the bands tip under it for a
  * bodyweight-only gym), "What you'll do here" (a slot opens its options), membership
- * (§1.7), check-in (§1.8), location, notes, and Delete (§6.1). Hours come with group F.
+ * hours (today's chip and the week, §1.6; the editor is its own screen), holiday hours,
+ * membership (§1.7), check-in (§1.8), location, notes, and Delete (§6.1).
  *
  * On the cover screen it is its own screen with Back; on the inner screen it fills the
  * right pane of My gyms (`embedded`).
@@ -30,11 +31,15 @@ import { effectiveDefault, findGym, listGyms, setDefaultGym } from './data';
 import { DeleteGymSheet } from './DeleteGymSheet';
 import { checkInLabel, CheckInEditor } from './editors/CheckInEditor';
 import { formatLocalDate } from './editors/DateField';
+import { HolidayEditor } from './editors/HolidayEditor';
 import { LocationEditor } from './editors/LocationEditor';
 import { MembershipEditor } from './editors/MembershipEditor';
 import { NameEditor } from './editors/NameEditor';
 import { NotesEditor } from './editors/NotesEditor';
 import { GymsToastView } from './GymsList';
+import { HoursChipLine, HolidayNotesSheet } from './HoursChip';
+import { weekSummary } from './HoursEditor';
+import { firstWeekday, uses24hClock } from './locale';
 import { noticeDefaultSet } from './notice';
 import { PlanPreview, SlotOptionsSheet } from './PlanPreview';
 import { previewFor } from './preview';
@@ -44,7 +49,7 @@ import { GymFrame } from './ui';
 
 const GYMS_PATH = '/settings/gyms';
 
-type Editor = 'name' | 'membership' | 'checkIn' | 'location' | 'notes';
+type Editor = 'name' | 'membership' | 'checkIn' | 'location' | 'notes' | 'holiday';
 
 const EDITOR_TITLES: Record<Editor, string> = {
   name: gymsCopy['gyms.name.label'],
@@ -52,6 +57,7 @@ const EDITOR_TITLES: Record<Editor, string> = {
   checkIn: gymsCopy['gyms.checkIn.label'],
   location: gymsCopy['gyms.location.label'],
   notes: gymsCopy['gyms.notes.label'],
+  holiday: gymsCopy['hours.holiday.label'],
 };
 
 /** "€29.50" in the device's language; the bare number and code if the platform can't format it. */
@@ -87,6 +93,8 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
   const [editing, setEditing] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [slot, setSlot] = useState<SlotId | null>(null);
+  // ⓘ on the hours chip: the holiday notes, read-only (the Holiday hours row edits them).
+  const [notesOpen, setNotesOpen] = useState(false);
   // The stored flag is read on render; a dismiss here hides the tip at once.
   const [tipDismissed, setTipDismissed] = useState<Record<string, boolean>>({});
 
@@ -117,8 +125,10 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
         {editing === 'checkIn' ? <CheckInEditor gym={gym} onDone={close} /> : null}
         {editing === 'location' ? <LocationEditor gym={gym} onDone={close} /> : null}
         {editing === 'notes' ? <NotesEditor gym={gym} onDone={close} /> : null}
+        {editing === 'holiday' ? <HolidayEditor gym={gym} onDone={close} /> : null}
       </AdaptiveSheet>
       <SlotOptionsSheet slot={slot} equipment={gym.equipment} onClose={() => setSlot(null)} />
+      <HolidayNotesSheet gym={notesOpen ? gym : null} onClose={() => setNotesOpen(false)} />
       <DeleteGymSheet gym={deleting ? gym : null} inner="side" onClose={() => setDeleting(false)} onDeleted={afterDelete} />
       {/* On the inner screen the layout's list shows the toast over both panes. */}
       {embedded ? null : <GymsToastView />}
@@ -174,6 +184,14 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
           </Section>
           {showTip ? <BandsTip onDismiss={() => dismissTip(gym)} /> : null}
           <PlanPreview equipment={gym.equipment} onSlot={setSlot} />
+          <HoursSection gym={gym} onHours={() => router.push(`${GYMS_PATH}/${gym.clientId}/hours`)} onHoliday={() => setNotesOpen(true)} />
+          <DetailSection
+            title={gymsCopy['hours.holiday.label']}
+            icon="event_busy"
+            add={gymsCopy['hours.holiday.add']}
+            value={gym.holidayNotes}
+            onPress={() => setEditing('holiday')}
+          />
           <DetailSection
             title={gymsCopy['gyms.membership.title']}
             icon="card_membership"
@@ -209,6 +227,32 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
         </>
       ) : null}
     </GymFrame>
+  );
+}
+
+/**
+ * Hours (brief §1.4): today's chip (with ⓘ for holiday notes) over the week's summary,
+ * which opens the editor; with no hours, hours.empty as the "Add …" prompt.
+ */
+function HoursSection({ gym, onHours, onHoliday }: { gym: GymRow; onHours: () => void; onHoliday: () => void }) {
+  const lines = weekSummary(gym.hours, firstWeekday(), uses24hClock());
+  const title = gymsCopy['hours.title'];
+  return (
+    <Section title={title}>
+      <HoursChipLine gym={gym} onInfo={onHoliday} />
+      {lines.length > 0 ? (
+        <Row
+          testID="hours-row"
+          icon="date_range"
+          title={lines.join('\n')}
+          accessibilityLabel={[title, ...lines].join(', ')}
+          onPress={onHours}
+          last
+        />
+      ) : (
+        <Row testID="hours-row" icon="add" title={gymsCopy['hours.empty']} onPress={onHours} last />
+      )}
+    </Section>
   );
 }
 
