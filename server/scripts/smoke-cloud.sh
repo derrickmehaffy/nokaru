@@ -77,10 +77,18 @@ esac
 s="$(req GET /api/health)"
 if [ "$s" = 200 ]; then
   keys="$(jq -r 'keys | join(",")' "$TMP/body" 2>/dev/null || echo invalid)"
-  if [ "$keys" = "ok,serverTime,strapiVersion" ] && [ "$(jq -r .ok "$TMP/body")" = true ]; then
-    pass "GET /api/health → 200 {ok, strapiVersion, serverTime} only"
+  if [ "$keys" = "commit,ok,serverTime,strapiVersion" ] && [ "$(jq -r .ok "$TMP/body")" = true ]; then
+    commit="$(jq -r .commit "$TMP/body")"
+    if [[ "$commit" =~ ^([0-9a-f]{7}|unknown)$ ]]; then
+      pass "GET /api/health → 200 {ok, strapiVersion, serverTime, commit} only (commit $commit)"
+      [ "$commit" = unknown ] && warn "the build couldn't tell its commit (no git and no commit variable at build time)"
+    else
+      fail "GET /api/health commit is '$commit', expected a 7-character SHA or unknown"
+    fi
+  elif [ "$keys" = "ok,serverTime,strapiVersion" ] && [ "$(jq -r .ok "$TMP/body")" = true ]; then
+    pass "GET /api/health → 200 {ok, strapiVersion, serverTime} (a build from before the commit field)"
   else
-    fail "GET /api/health body keys are [$keys], expected exactly ok,serverTime,strapiVersion"
+    fail "GET /api/health body keys are [$keys], expected commit,ok,serverTime,strapiVersion"
   fi
   if grep -qiE '^(server|x-powered-by):.*[0-9]+\.[0-9]+' "$TMP/headers"; then
     fail "GET /api/health sends a version in Server/X-Powered-By: $(grep -iE '^(server|x-powered-by):' "$TMP/headers" | tr -d '\r' | tr '\n' ' ')"

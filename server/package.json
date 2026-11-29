@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tests/tsconfig.json",
     "lint": "eslint .",
     "build:plugins": "node scripts/build-end-users.mjs",
-    "prebuild": "npm run build:plugins",
+    "prebuild": "npm run build:plugins && node scripts/write-build-info.mjs",
     "predevelop": "npm run build:plugins",
     "predev": "npm run build:plugins",
     "prestart": "npm run build:plugins",

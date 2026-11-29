@@ -385,5 +385,10 @@ export const HealthResponse = z.object({
   ok: z.literal(true),
   strapiVersion: z.string().min(1),
   serverTime: IsoDateTime,
+  /**
+   * The short commit SHA of the running build, or "unknown". Always sent; optional here so the
+   * app's "Test connection" still accepts a server deployed before the field existed.
+   */
+  commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;

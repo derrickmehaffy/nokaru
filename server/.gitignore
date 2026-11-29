@@ -129,3 +129,5 @@ dist
 build
 .strapi-updater.json
 .strapi-cloud.json
+# Written by scripts/write-build-info.mjs before each build
+build-info.json
