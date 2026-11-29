@@ -5,7 +5,7 @@
  * as "Finish or discard" and is never resumed silently. The Today card mirrors the line,
  * read-only. A strength draft and a walk can both be open: each keeps its own card.
  */
-import { Alert, StyleSheet, Vibration } from 'react-native';
+import { Alert, AppState, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,7 +14,7 @@ import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { useGymChoice } from '@/state/gymChoice';
-import { copy } from '../copy';
+import { copy, fmt } from '../copy';
 import { listSessions, saveSession } from '../data';
 import { createDraft, DRAFT_KEY, saveDraft } from '../draft';
 import type { SlotId } from '../library';
@@ -25,6 +25,8 @@ import {
   loadWalk,
   pauseWalk,
   planWalk,
+  resumeWalk,
+  skipBlock,
   saveWalkDraft,
   WALK_KEY,
   WALK_STALE_GRACE_MS,
@@ -166,15 +168,24 @@ describe('walkResumeState (pure)', () => {
     expect(walkResumeState(d, T0 + 30 * MIN)).toEqual({ kind: 'rate', min: 25 });
   });
 
-  it('stale once past its planned end plus the grace, ended or not; a pause doesn\'t extend it', () => {
+  it('stale once past its end plus the grace: endedAt, else the pause, else the planned end (pauses and skips counted)', () => {
     strength(12);
     const d = walkAt(T0);
     const end = T0 + 25 * MIN;
     expect(WALK_STALE_GRACE_MS).toBe(90 * MIN);
     expect(walkResumeState(d, end + WALK_STALE_GRACE_MS)?.kind).toBe('rate');
     expect(walkResumeState(d, end + WALK_STALE_GRACE_MS + 1)).toEqual({ kind: 'stale', localDate: d.localDate });
+    // A pause in progress: the grace runs from the pause.
     const paused = pauseWalk(d, T0 + 3 * MIN);
-    expect(walkResumeState(paused, end + WALK_STALE_GRACE_MS + 1)?.kind).toBe('stale');
+    expect(walkResumeState(paused, T0 + 3 * MIN + WALK_STALE_GRACE_MS)?.kind).toBe('running');
+    expect(walkResumeState(paused, T0 + 3 * MIN + WALK_STALE_GRACE_MS + 1)?.kind).toBe('stale');
+    // Finished pauses move the planned end later; skipped time moves it earlier.
+    const pausedThenOn = resumeWalk(paused, T0 + 13 * MIN); // 10 min paused
+    expect(walkResumeState(pausedThenOn, end + 10 * MIN + WALK_STALE_GRACE_MS)?.kind).toBe('rate');
+    expect(walkResumeState(pausedThenOn, end + 10 * MIN + WALK_STALE_GRACE_MS + 1)?.kind).toBe('stale');
+    const skipped = skipBlock(d, T0 + MIN); // the 5-min warm-up: 4 min skipped
+    expect(walkResumeState(skipped, end - 4 * MIN + WALK_STALE_GRACE_MS)?.kind).toBe('rate');
+    expect(walkResumeState(skipped, end - 4 * MIN + WALK_STALE_GRACE_MS + 1)?.kind).toBe('stale');
     // Ended early: the grace runs from the end.
     const ended = endWalk(d, T0 + 13 * MIN);
     expect(walkResumeState(ended, T0 + 13 * MIN + WALK_STALE_GRACE_MS)?.kind).toBe('rate');
@@ -258,9 +269,13 @@ describe('Move: the walk in progress', () => {
     await advance(5 * MIN);
     expect(loadWalk()?.endedAt).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent(fmt('cardio.stale', { date: 'Dec 14' }));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
     await fireEvent.press(screen.getByTestId('walk-stale-discard'));
-    expect(alert).toHaveBeenCalledWith(copy['cardio.stale.discard.confirm'], undefined, expect.any(Array));
+    expect(alert).toHaveBeenCalledWith(copy['cardio.stale.discard.confirm'], undefined, [
+      expect.objectContaining({ text: 'Keep it', style: 'cancel' }),
+      expect.objectContaining({ text: copy['lift.discard.yes'], style: 'destructive' }),
+    ]);
     expect(loadWalk()).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
     expect(screen.getByTestId('walk-start')).toBeTruthy();
@@ -279,7 +294,69 @@ describe('Move: the walk in progress', () => {
     const [s] = listSessions(db, 1);
     expect(s.cardio).toEqual([expect.objectContaining({ kind: 'incline_walk', minutes: 15 })]);
     expect(s.localDate).toBe(localToday(yesterday));
+    // The walk's real end (the pause), not the next day's save time.
+    expect(s.endedAt).toBe(new Date(yesterday + 15 * MIN).toISOString());
     expect(db.select().from(inclineFeedback).all()).toHaveLength(1);
+  });
+
+  it('a stale walk under 5 minutes says it won\'t be saved; Discard leads and Clear clears it, saving nothing', async () => {
+    strength(12);
+    const yesterday = T0 - 20 * 3_600_000;
+    saveWalkDraft(pauseWalk(walkAt(yesterday), yesterday + 3 * MIN));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openWalk();
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent("This walk from Dec 14 was under 5 minutes, so it won't be saved.");
+    const actions = screen.getByTestId('walk-stale-actions').props.children as React.ReactElement<{ testID: string }>[];
+    expect(actions.map((a) => a.props.testID)).toEqual(['walk-stale-discard', 'walk-stale-finish']);
+    expect(screen.getByTestId('walk-stale-finish')).toHaveTextContent('Clear');
+    await fireEvent.press(screen.getByTestId('walk-stale-finish'));
+    expect(alert).toHaveBeenCalledWith(copy['cardio.tooShort']);
+    expect(loadWalk()).toBeNull();
+    expect(listSessions(db, 5).filter((x) => x.sets.length === 0)).toEqual([]);
+    expect(db.select().from(inclineFeedback).all()).toEqual([]);
+  });
+
+  it('a stale walk of about 8 minutes (under half) saves unrated, with no rating screen', async () => {
+    strength(12);
+    const yesterday = T0 - 20 * 3_600_000;
+    saveWalkDraft(pauseWalk(walkAt(yesterday), yesterday + 8 * MIN));
+    await openWalk();
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent(fmt('cardio.stale', { date: 'Dec 14' }));
+    const actions = screen.getByTestId('walk-stale-actions').props.children as React.ReactElement<{ testID: string }>[];
+    expect(actions.map((a) => a.props.testID)).toEqual(['walk-stale-finish', 'walk-stale-discard']);
+    await fireEvent.press(screen.getByTestId('walk-stale-finish'));
+    expect(screen.queryByTestId('walk-rate')).toBeNull();
+    expect(screen.getByTestId('walk-saved')).toBeTruthy();
+    const [s] = listSessions(db, 1);
+    expect(s.cardio).toEqual([expect.objectContaining({ kind: 'incline_walk', minutes: 8 })]);
+    expect(db.select().from(inclineFeedback).all()).toEqual([expect.objectContaining({ rating: null })]);
+  });
+
+  it('a running finisher left past its end plus the grace asks Finish or discard on return, and saves nothing', async () => {
+    strength(12);
+    const handlers: ((st: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, handler) => {
+      if (type === 'change') handlers.push(handler as (st: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    const fin = createWalkDraft({
+      clientId: 'a0000000-0000-4000-8000-000000000002',
+      sequenceNo: 13,
+      gymClientId: null,
+      plan: planWalk(db, { sequenceNo: 13, equipment: { dumbbells: { maxLb: 50 } } }),
+      now: T0,
+    });
+    expect(fin.kind).toBe('finisher');
+    saveWalkDraft(fin);
+    await openWalk();
+    expect(screen.getByTestId('walk-now')).toBeTruthy();
+    // Backgrounded: no ticks, only the wall clock moves past the end (10 min) plus the grace.
+    jest.setSystemTime(T0 + 10 * MIN + WALK_STALE_GRACE_MS + 1000);
+    await act(async () => handlers.forEach((h) => h('active')));
+    await advance(1000);
+    expect(screen.getByTestId('walk-stale')).toBeTruthy();
+    expect(listSessions(db, 5).filter((x) => x.sets.length === 0)).toEqual([]);
+    expect(loadWalk()).not.toBeNull();
   });
 
   it('Finish on a stale, ended walk goes straight to its rating', async () => {
@@ -288,8 +365,11 @@ describe('Move: the walk in progress', () => {
     saveWalkDraft(endWalk(walkAt(yesterday), yesterday + 20 * MIN));
     await openWalk();
     expect(screen.getByTestId('walk-stale')).toBeTruthy();
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent("This walk from Dec 14 wasn't rated. Rate it, or discard it.");
     await fireEvent.press(screen.getByTestId('walk-stale-finish'));
     expect(screen.getByTestId('walk-rate')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('walk-rate-easy'));
+    expect(listSessions(db, 1)[0].endedAt).toBe(new Date(yesterday + 20 * MIN).toISOString());
   });
 
   it('the stale controls are gym-sized (56 dp)', async () => {

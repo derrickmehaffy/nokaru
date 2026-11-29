@@ -228,6 +228,11 @@ export const copy = {
   'cardio.stale.finish': 'Finish',
   'cardio.stale.discard': 'Discard',
   'cardio.stale.discard.confirm': 'Discard this walk? Nothing is saved.',
+  // added (WR review): the stale line by walked time, and neutral buttons.
+  'cardio.stale.short': "This walk from {date} was under 5 minutes, so it won't be saved.",
+  'cardio.stale.unrated': "This walk from {date} wasn't rated. Rate it, or discard it.",
+  'cardio.stale.clear': 'Clear',
+  'cardio.stale.discard.no': 'Keep it',
 
   // Stop signs
   'stop.title': 'Stop signs',

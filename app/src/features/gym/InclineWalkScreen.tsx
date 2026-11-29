@@ -10,9 +10,11 @@
  *    End early saves. At ≥600 dp the numbers sit on the top half and the controls on the bottom
  *    (the inner screen, and its tabletop posture).
  *  - After: the rating chips save the session and the device-only feedback row.
- *  - A stale walk (incline.ts walkIsStale: past its planned end plus the grace, ended or not)
- *    is never resumed silently: "Finish or discard" first. Finish ends it where the clock
- *    stopped (End early's rules) or opens its rating; Discard, after a confirm, saves nothing.
+ *  - A stale walk (incline.ts walkIsStale: past its end plus the grace, ended or not) is never
+ *    resumed silently: "Finish or discard" first, checked at open, on return to the foreground,
+ *    whenever the clock isn't ticking and before any auto-end. The line follows the time walked
+ *    (under 5 min: Discard leads, Finish reads Clear; ended: unrated). Finish ends it where the
+ *    clock stopped (End early's rules) or opens its rating; Discard, after a confirm, saves nothing.
  *
  * The timer is wall-clock (incline.ts walkPosition) and persisted in kv on every change, so a
  * background, a kill, a remount or an unfold resumes it exactly. It schedules no notification
@@ -45,6 +47,7 @@ import {
   pendingPainAsk,
   walkedUnderHalf,
   walkIsStale,
+  MIN_WALK_SAVE_MIN,
   planWalk,
   resumeWalk,
   saveWalk,
@@ -147,6 +150,25 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   }, [ticking]);
   const bump = () => setNow(clockNow());
 
+  // Re-check staleness: on return to the foreground, and once whenever the clock isn't ticking
+  // (paused, ended, or a draft waiting). A walk left past its end plus the grace then asks
+  // Finish or discard instead of auto-ending (a finisher would otherwise auto-save).
+  // The walk the user already chose Finish for: never asked about again.
+  const staleChosen = useRef<string | null>(null);
+  const checkStale = useCallback(() => {
+    const d = draftRef.current;
+    if (d && d.clientId !== staleChosen.current && walkIsStale(d, clockNow())) setStaleAsk(true);
+  }, []);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') checkStale();
+    });
+    return () => sub.remove();
+  }, [checkStale]);
+  useEffect(() => {
+    if (!ticking) checkStale();
+  }, [ticking, draft, checkStale]);
+
   const pos = draft ? walkPosition(draft, running ? now : clockNow()) : null;
 
   const save = useCallback(
@@ -180,6 +202,11 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   useEffect(() => {
     const d = draftRef.current;
     if (!d || d.endedAt !== null || !done || staleAsk) return;
+    // Past the grace (e.g. a tick on return beat the foreground event): ask, don't auto-end.
+    if (d.clientId !== staleChosen.current && walkIsStale(d, clockNow())) {
+      setStaleAsk(true);
+      return;
+    }
     Vibration.vibrate(CHANGE_VIBRATION);
     const ended = endWalk(d, clockNow());
     if (ended.kind === 'finisher') save(ended, null);
@@ -232,13 +259,14 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     else update(ended);
   };
   const finishStale = () => {
+    staleChosen.current = draftRef.current?.clientId ?? null;
     setStaleAsk(false);
     // Not ended yet: end it where the clock stopped (the planned end, or the pause).
     if (draftRef.current && draftRef.current.endedAt === null) endEarly();
   };
   const discardStale = () => {
     Alert.alert(copy['cardio.stale.discard.confirm'], undefined, [
-      { text: copy['lift.finish.no'], style: 'cancel' },
+      { text: copy['cardio.stale.discard.no'], style: 'cancel' },
       {
         text: copy['lift.discard.yes'],
         style: 'destructive',
@@ -289,28 +317,41 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
 
   // --- a stale walk: Finish or discard ------------------------------------------------------
   if (draft && staleAsk) {
+    // The line follows the time walked: too short to save (Discard leads, Finish reads Clear),
+    // ended but unrated, or never finished.
+    const walkedMin = Math.round(walkPosition(draft, clockNow()).walkedMs / 60_000);
+    const short = walkedMin < MIN_WALK_SAVE_MIN;
+    const key = short ? 'cardio.stale.short' : draft.endedAt !== null ? 'cardio.stale.unrated' : 'cardio.stale';
+    const finishBtn = (
+      <GymButton
+        key="finish"
+        testID="walk-stale-finish"
+        primary={!short}
+        label={copy[short ? 'cardio.stale.clear' : 'cardio.stale.finish']}
+        onPress={finishStale}
+        style={{ flexGrow: 1, flexBasis: half }}
+      />
+    );
+    const discardBtn = (
+      <GymButton
+        key="discard"
+        testID="walk-stale-discard"
+        primary={short}
+        label={copy['cardio.stale.discard']}
+        onPress={discardStale}
+        style={{ flexGrow: 1, flexBasis: half }}
+      />
+    );
     return (
       <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
         {header}
         <ScrollView contentContainerStyle={[{ padding: 16, gap: 16 }, column]}>
           <Card active>
             <Text testID="walk-stale" style={[title, { color: t.text }]}>
-              {fmt('cardio.stale', { date: shortDate(draft.localDate) })}
+              {fmt(key, { date: shortDate(draft.localDate) })}
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <GymButton
-                testID="walk-stale-finish"
-                primary
-                label={copy['cardio.stale.finish']}
-                onPress={finishStale}
-                style={{ flexGrow: 1, flexBasis: half }}
-              />
-              <GymButton
-                testID="walk-stale-discard"
-                label={copy['cardio.stale.discard']}
-                onPress={discardStale}
-                style={{ flexGrow: 1, flexBasis: half }}
-              />
+            <View testID="walk-stale-actions" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {short ? [discardBtn, finishBtn] : [finishBtn, discardBtn]}
             </View>
           </Card>
         </ScrollView>
