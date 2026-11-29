@@ -9,7 +9,7 @@ import type { Core } from '@strapi/strapi';
  * The owner is set on create by document/owner.ts and the end-users "is the owner" condition
  * (EU-013 in docs/end-users-feedback.md).
  */
-const SERVER_OWNED = ['owner', 'estimateStatus', 'estimateError', 'notes'] as const;
+const SERVER_OWNED = ['owner', 'estimateStatus', 'estimateError', 'notes', 'hasPhoto', 'estimateExact'] as const;
 const FIXED_AFTER_CREATE = ['clientId'] as const;
 
 export default (_config: unknown, _ctx: { strapi: Core.Strapi }) => {

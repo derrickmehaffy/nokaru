@@ -5,6 +5,7 @@ import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
+import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
 import { DEFAULT_TEXT_EFFORT, DEFAULT_TEXT_MODEL, createAnthropicEstimator } from './services/estimator/anthropic';
@@ -14,6 +15,7 @@ export default {
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
+    strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {

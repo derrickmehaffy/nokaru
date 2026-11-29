@@ -31,7 +31,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 - **`items` holds at most 50** entries (`MAX_ITEMS`) on meal entries and saved meals.
 - **Ignored, never refused:**
   - `owner` is always ignored; the server sets the caller as owner;
-  - the server-owned fields `estimateStatus`, `estimateError` and `notes` are ignored;
+  - the server-owned fields `estimateStatus`, `estimateError`, `notes`, `hasPhoto` and
+    `estimateExact` are ignored;
   - on update, `clientId` is ignored as well. It's fixed at create, and changing it answers no
     differently whether or not the value exists.
 - **Idempotent create.** `clientId` (uuid v4) is globally unique. A duplicate gets **409**
@@ -45,7 +46,24 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
   `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
   "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
-  `restaurantPortion: true` re-estimates (server group D).
+  `restaurantPortion: true` re-estimates (server group D). A hand edit of the totals sets
+  `estimateExact: false`.
+- **Label entries** (phase 1b, [`photo.md`](photo.md#label-entries)). A meal entry with a `label`
+  is exact: the server sets its one item and its totals from the label, `source: "label"` and
+  `estimateExact: true`, and never estimates it. A `PUT` with a new `label` (a change of
+  `servingsEaten`) rescales it. `source: "label"` without a `label` is 400.
+- **Meal estimate fields** (roadmap §3.4). `estimateStatus` is `pending`, `done`, `low` or `failed`.
+  When it's `failed`, `estimateError` says why:
+
+  | `estimateError` | Meaning |
+  |---|---|
+  | `daily_limit` | 60 estimates today (UTC) for this user |
+  | `budget` | the month's AI budget is spent |
+  | `model` | the model call failed or was refused |
+  | `model_output_invalid` | the model's answer broke a cap |
+  | `not_food` | **phase 1b:** the photo shows no food (or a scale, on a meal create) |
+
+  The meal is saved in every case; the app offers manual entry.
 - **No uniqueness on `day-offs.localDate` or `weight-entries.externalId`** in phase 1. Duplicates
   are accepted, and the app merges clashes on its side and keeps the server's row.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
