@@ -10,6 +10,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { BANDS_TIP_KEY } from '@/features/gyms/bandsTip';
 import { useGymChoice } from '@/state/gymChoice';
+import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { notifySessionsChanged } from './data';
 import { clearDraft } from './draft';
 import { TRIP_KEY } from './gymToday';
@@ -26,6 +27,7 @@ export function clearGymAccountState(): void {
     }
   }
   useGymChoice.getState().clear();
+  useGymPickerReturn.getState().clear();
   // The tables were just wiped: the Move summary re-reads (it isn't a live query).
   notifySessionsChanged();
 }

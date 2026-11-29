@@ -93,6 +93,33 @@ export function preselectGym(a: {
   return recent;
 }
 
+/** A choice made in the gym picker: a gym (null: "No gym set"), and with `until` a trip to it. */
+export interface GymPick {
+  gymClientId: string | null;
+  until?: string;
+}
+
+/**
+ * The picker's choice for the next session (the Move card). "Until {date}" stores the
+ * trip and drops any "This session" pick, so the trip is what applies; anything else is
+ * a "This session" pick for today.
+ */
+export function pickForNextSession(p: GymPick, today: string): void {
+  if (p.gymClientId && p.until) {
+    saveTrip({ gymClientId: p.gymClientId, until: p.until });
+    useGymChoice.getState().clear();
+  } else {
+    useGymChoice.getState().set(p.gymClientId, today);
+  }
+}
+
+/** The active trip and its live gym, for the Move card's trip line; null without one. */
+export function tripToday(gyms: GymRow[], today: string): { trip: Trip; gym: GymRow } | null {
+  const trip = activeTrip(loadTrip(), today);
+  const gym = trip ? gyms.find((g) => g.clientId === trip.gymClientId && !g.deletedAt) : undefined;
+  return trip && gym ? { trip, gym } : null;
+}
+
 /**
  * A foreign 409 re-keyed gym `from` to `to` (registered with sync's onRekey by
  * features/gyms/syncHooks): the device-only state that names it follows, in the same

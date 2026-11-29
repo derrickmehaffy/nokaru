@@ -1,50 +1,131 @@
 /**
  * Move tab card: the next (or in-progress) gym session plus the last 3 sessions.
- * Route-agnostic: the host decides what "Start" opens (the GymDayScreen).
+ * Route-agnostic: the host decides what "Start" opens (the GymDayScreen) and where
+ * "+ Add a gym" goes.
+ *
+ * Before a session the card shows the gym chip (brief §3.1): "At {gym} · Open until 10 pm"
+ * for the gym the next session would be at, "Add your gym" with no gyms, and with a trip
+ * "Using {gym} until {date} · End trip". The chip opens the gym picker. While a session is
+ * open (Resume), the chip shows that session's gym as plain text: it is changed in the
+ * logger, before the first set.
  */
-import { useMemo } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useMemo, useReducer, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
+import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { gymsCopy } from '@/features/gyms/copy';
+import { findGym, gymRefLabel, listGyms, type GymRefLabel } from '@/features/gyms/data';
+import { useHoursChipText } from '@/features/gyms/HoursChip';
+import type { GymRow } from '@/features/gyms/schema';
+import { useGymChoice } from '@/state/gymChoice';
+import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
-import { body, title } from '@/theme/type';
+import { body, label, title } from '@/theme/type';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
-import { weekLabel } from './plan';
+import { GymChip, type Anchor } from './GymChip';
+import { GymPicker } from './GymPicker';
+import { gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
+import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
-import { Card, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
+import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
 
-function shortDate(localDate: string): string {
-  const [y, m, d] = localDate.split('-').map(Number);
-  if (!y || !m || !d) return localDate;
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${months[m - 1]} ${d}`;
+/** A session's gym in words (brief §6.2): its name, "No gym set", or "A gym you removed". */
+export function gymLabelText(l: GymRefLabel): string {
+  if (l.kind === 'live') return l.name;
+  return l.kind === 'removed' ? gymsCopy['gyms.deleted.label'] : gymsCopy['gyms.none.label'];
+}
+
+/** The chip's words for a gym: "At {gym}", plus today's hours when known. */
+export function chipWords(gym: Pick<GymRow, 'name'> | null, hours: string | null, fallback: string): string {
+  if (!gym) return fallback;
+  const at = fmt('session.gym.chip', { gym: gym.name });
+  return hours ? `${at} · ${hours}` : at;
 }
 
 export function MoveSummary({
   db,
   onStart,
+  onAddGym,
   refreshKey,
+  focused = true,
 }: {
   db: Db;
   onStart: () => void;
+  /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
+  onAddGym?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
   refreshKey?: unknown;
+  /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
+  focused?: boolean;
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
   const version = useSessionsVersion();
+  // A picker choice: bumps the reads below (the trip is in device storage, not a store).
+  const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
+  const choiceId = useGymChoice((s) => s.gymClientId);
+  const choiceDate = useGymChoice((s) => s.forDate);
+  const today = localToday(clockNow());
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
-  const { next, recent, draft } = useMemo(
-    () => ({ next: nextSequenceNo(db), recent: listSessions(db, 3), draft: loadDraft() }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
-    [db, version, refreshKey],
-  );
+  const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
+    const d = loadDraft();
+    const n = nextSequenceNo(db);
+    const all = listGyms(db);
+    const open = d !== null && d.sequenceNo >= n;
+    return {
+      next: n,
+      recent: listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
+      draft: d,
+      gyms: all,
+      gym: open ? findGym(db, d.gymClientId) : gymForSession(db, today),
+      sessionGymLabel: open && d.gymClientId ? gymLabelText(gymRefLabel(db, d.gymClientId)) : null,
+      trip: tripToday(all, today),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gymTick/choice are refresh keys
+  }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
   const resuming = draft !== null && draft.sequenceNo >= next;
+  const hours = useHoursChipText(gym);
+
+  const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
+  const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
+  // Back from + Add a gym: the picker is open on the gym just added, until it closes.
+  const ret = useGymPickerReturn();
+  const returned = focused && ret.host === 'move' ? ret.added : null;
+  // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
+  useEffect(() => {
+    if (!focused) return;
+    const r = useGymPickerReturn.getState();
+    if (r.host === 'move' && r.added === null) r.clear();
+  }, [focused]);
+  const closePicker = () => {
+    setPicker({ open: false, ask: null });
+    if (useGymPickerReturn.getState().host === 'move') useGymPickerReturn.getState().clear();
+  };
+
+  const pick = (p: GymPick) => {
+    pickForNextSession(p, today);
+    closePicker();
+    bumpGym();
+  };
+  const addGym = () => {
+    closePicker();
+    useGymPickerReturn.getState().start('move');
+    onAddGym?.();
+  };
+  const endTrip = () => {
+    saveTrip(null);
+    bumpGym();
+  };
+
+  let chipText: string;
+  if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
+  else chipText = chipWords(gym, hours, gyms.length === 0 ? copy['session.gym.none'] : gymsCopy['gyms.none.label']);
 
   let main;
   if (!readiness) {
@@ -76,6 +157,12 @@ export function MoveSummary({
         <Text testID="move-next" style={[title, { color: t.text }]}>
           {fmt('move.next.card', { n: next, w: weekLabel(next) })}
         </Text>
+        <GymChip
+          text={chipText}
+          onPress={resuming ? undefined : () => setPicker({ open: true, ask: null })}
+          onAnchor={setAnchor}
+        />
+        {trip && !resuming ? <TripLine name={trip.gym.name} until={trip.trip.until} onEnd={endTrip} /> : null}
         <GymButton
           testID="move-start"
           primary
@@ -93,17 +180,51 @@ export function MoveSummary({
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
       ) : (
-        recent.map((s) => (
-          <Text key={s.clientId} style={[body, { color: t.text }]} testID="move-recent-row">
-            {fmt('move.recent.row', {
-              n: s.sequenceNo,
-              date: shortDate(s.localDate),
-              sets: done(s),
-              setsWord: plural(done(s), 'set', 'sets'),
-            })}
-          </Text>
+        recent.map(({ s, gym: gymText }) => (
+          <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
+            <Text style={[body, { color: t.text }]}>
+              {fmt('move.recent.row', {
+                n: s.sequenceNo,
+                date: shortDate(s.localDate),
+                sets: done(s),
+                setsWord: plural(done(s), 'set', 'sets'),
+              })}
+            </Text>
+            <Muted testID="move-recent-gym">{gymText}</Muted>
+          </View>
         ))
       )}
+      <GymPicker
+        open={picker.open || returned !== null}
+        ask={returned ?? picker.ask}
+        onClose={closePicker}
+        gyms={gyms}
+        selected={gym?.clientId ?? null}
+        today={today}
+        anchor={anchor}
+        onPick={pick}
+        onAdd={addGym}
+      />
+    </View>
+  );
+}
+
+/** "Using {gym} until {date}" with its End trip button (session.gym.trip, split at " · "). */
+function TripLine({ name, until, onEnd }: { name: string; until: string; onEnd: () => void }) {
+  const { t } = useTheme();
+  const [template, action] = copy['session.gym.trip'].split(' · ');
+  const line = template.replace('{gym}', () => name).replace('{date}', shortDate(until));
+  return (
+    <View testID="gym-trip" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }}>
+      <Text style={[label, { color: t.text, flexShrink: 1 }]}>{line}</Text>
+      <Pressable
+        testID="gym-trip-end"
+        accessibilityRole="button"
+        onPress={onEnd}
+        style={{ minHeight: GYM_TARGET, justifyContent: 'center', paddingHorizontal: 4 }}
+      >
+        <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{action}</Text>
+      </Pressable>
     </View>
   );
 }

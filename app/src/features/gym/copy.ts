@@ -43,7 +43,8 @@ export const copy = {
 
   // Gym day header
   'gym.header': 'Session {n} · Week {w}',
-  'gym.header.sub': 'Full body · ~{min} min · 6 machines',
+  // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
+  'gym.header.sub': 'Full body · ~{min} min · {n} {liftWord}',
   'gym.header.week1': 'Session {n} · Week 1 · Easy start',
 
   // Warm-up

@@ -40,6 +40,14 @@ export function formatClock(ms: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+/** "Nov 29" for a YYYY-MM-DD date (the Move card's rows, the trip's until date). */
+export function shortDate(localDate: string): string {
+  const [y, m, d] = localDate.split('-').map(Number);
+  if (!y || !m || !d) return localDate;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[m - 1]} ${d}`;
+}
+
 /** A weight as entered: no trailing zeros, never converted. */
 export function formatWeight(weight: number): string {
   return Number.isInteger(weight) ? String(weight) : String(Number(weight.toFixed(2)));

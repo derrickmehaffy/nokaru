@@ -171,6 +171,36 @@ export function reselect(d: GymDraft, opts: { onlyUnlogged?: boolean; last?: Rec
   return changed ? { ...d, exercises: ex } : d;
 }
 
+/** Whether a set (a warm-up set included) has been ticked done: the session's gym is then fixed (brief §3.1). */
+export function hasLoggedSet(d: GymDraft): boolean {
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done));
+}
+
+/**
+ * The session moves to another gym before its first set (brief §3.1): that gym's
+ * equipment is frozen in instead (big-box for no gym), the busy list starts again, and
+ * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick is
+ * unchanged keeps what was typed; one whose pick changes starts fresh (weight from `last`).
+ * The clientId, sequence, start time and cardio timers are kept.
+ */
+export function changeGym(
+  d: GymDraft,
+  a: { gym: GymRow | null; lastUsed: Record<SlotId, string | null>; last: Record<string, LastWeight> },
+): GymDraft {
+  const { planWeek } = weekOf(d.sequenceNo);
+  const equipment = clone(a.gym ? a.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
+  const ex = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
+    const cur = d.exercises[slot];
+    ex[slot] =
+      sel.exercise !== null && sel.exercise === cur.exercise
+        ? { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets }
+        : slotFor(slot, sel, planWeek, a.last);
+  }
+  return { ...d, gymClientId: a.gym?.clientId ?? null, equipment, busy: [], exercises: ex };
+}
+
 /** Slots with something to do this session, in program order. */
 export function possibleSlots(d: GymDraft): SlotId[] {
   return (SLOTS as readonly SlotId[]).filter((s) => {
