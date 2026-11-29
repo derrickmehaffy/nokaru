@@ -22,7 +22,7 @@ export interface ParseParams {
   max_tokens: number;
   system: string;
   messages: Array<{ role: 'user'; content: string }>;
-  output_config: { effort: 'low'; format: unknown };
+  output_config: { effort: Effort; format: unknown };
 }
 
 /** The part of the Anthropic client the estimator uses: `messages.parse`. Tests pass a fake. */
@@ -51,10 +51,18 @@ export interface EstimateResult {
 }
 
 export interface Estimator {
+  /** The model it calls (what the ledger records and prices) */
+  readonly model?: string;
   estimate(input: EstimateInput): Promise<EstimateResult>;
 }
 
 export const MAX_TOKENS = 8_000;
+
+export type Effort = 'low' | 'medium' | 'high';
+
+/** AI_EFFORT_TEXT, or `low`. */
+export const effortFrom = (value: string | undefined): Effort =>
+  value === 'medium' || value === 'high' ? value : 'low';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -99,6 +107,7 @@ const toItem = (item: ModelEstimate['items'][number], servings: number): MealIte
 export function createEstimator(deps: {
   client: AnthropicLike;
   model: string;
+  effort?: Effort;
   formatFor?: (schema: typeof ModelEstimate) => unknown;
   /** Told the class and HTTP status of a failed call, never the request or the key. */
   onError?: (info: { name: string; status?: number }) => void;
@@ -106,6 +115,7 @@ export function createEstimator(deps: {
   const format = deps.formatFor ? deps.formatFor(ModelEstimate) : { type: 'json_schema', schema: z.toJSONSchema(ModelEstimate) };
 
   return {
+    model: deps.model,
     async estimate(input) {
       let response: Awaited<ReturnType<AnthropicLike['messages']['parse']>>;
       try {
@@ -114,7 +124,7 @@ export function createEstimator(deps: {
           max_tokens: MAX_TOKENS,
           system: SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userPrompt(input) }],
-          output_config: { effort: 'low', format },
+          output_config: { effort: deps.effort ?? 'low', format },
         });
       } catch (error) {
         const e = error as { name?: string; constructor?: { name?: string }; status?: number };

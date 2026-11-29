@@ -1,0 +1,7 @@
+[
+  { "description": "Bowl of beef pho", "servings": 1, "restaurantPortion": false, "kcal": { "min": 450, "max": 750 }, "proteinG": { "min": 25, "max": 50 } },
+  { "description": "Two tacos al pastor from a taco truck", "servings": 1, "restaurantPortion": false, "kcal": { "min": 350, "max": 600 }, "proteinG": { "min": 18, "max": 35 } },
+  { "description": "Pad thai with shrimp, takeout", "servings": 1, "restaurantPortion": false, "kcal": { "min": 800, "max": 1300 }, "proteinG": { "min": 25, "max": 50 } },
+  { "description": "A blueberry muffin from a coffee shop", "servings": 1, "restaurantPortion": false, "kcal": { "min": 380, "max": 520 }, "proteinG": { "min": 5, "max": 9 } },
+  { "description": "Chicken caesar wrap", "servings": 1, "restaurantPortion": false, "kcal": { "min": 550, "max": 850 }, "proteinG": { "min": 30, "max": 50 } }
+]

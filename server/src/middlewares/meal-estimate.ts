@@ -4,6 +4,7 @@ import type { EstimateResult, Estimator } from '../services/estimator';
 import { MAX_TOKENS } from '../services/estimator';
 import createError from 'http-errors';
 
+import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { costUsd } from '../services/estimator/prices';
 import { totalsOf } from './validate-input';
 
@@ -30,7 +31,7 @@ const budgetUsd = () => {
   const n = Number(process.env.AI_MONTHLY_BUDGET_USD ?? 20);
   return Number.isFinite(n) && n >= 0 ? n : 20;
 };
-const modelName = () => process.env.AI_MODEL_TEXT || 'claude-haiku-5-5';
+const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
 
 /** A description the meal-entry schema accepts (1–500 characters), or null. */
 const description = (v: unknown): string | null =>
@@ -142,7 +143,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     if (!owner) return next();
 
     const usage = strapi.db.query(USAGE);
-    const model = modelName();
+    const estimator = (strapi.service('api::estimator.estimator') as unknown as { get(): Estimator }).get();
+    const model = estimator.model ?? modelName();
     const clientId = isCreate && typeof data.clientId === 'string' ? data.clientId : null;
 
     // Deduplication, the limits and the reservation run under one per-owner lock, so a retry storm
@@ -190,7 +192,6 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       return next();
     }
 
-    const estimator = (strapi.service('api::estimator.estimator') as unknown as { get(): Estimator }).get();
     const result = await estimator.estimate(estimateInput);
 
     // With no usage the call never reached the model (or threw): keep the reserved cost

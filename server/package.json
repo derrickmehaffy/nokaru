@@ -23,7 +23,8 @@
     "prestart": "npm run build:plugins",
     "pretest": "npm run build:plugins",
     "pretypecheck": "npm run build:plugins",
-    "golden": "ts-node --transpile-only scripts/golden/run.ts"
+    "golden": "ts-node --transpile-only scripts/golden/run.ts",
+    "golden:tune": "ts-node --transpile-only scripts/golden/tune.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

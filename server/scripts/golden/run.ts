@@ -13,7 +13,7 @@ import path from 'node:path';
 import 'dotenv/config';
 
 import { MAX_TOKENS } from '../../src/services/estimator';
-import { createAnthropicEstimator } from '../../src/services/estimator/anthropic';
+import { DEFAULT_TEXT_EFFORT, DEFAULT_TEXT_MODEL, createAnthropicEstimator } from '../../src/services/estimator/anthropic';
 import { costUsd } from '../../src/services/estimator/prices';
 
 type Range = { min: number; max: number };
@@ -35,9 +35,9 @@ async function main(): Promise<void> {
     console.error('Refusing to run: ANTHROPIC_API_KEY is not set. The golden set calls the real Claude API.');
     process.exit(2);
   }
-  const model = process.env.AI_MODEL_TEXT || 'claude-haiku-5-5';
+  const model = process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
   const meals = JSON.parse(fs.readFileSync(path.join(__dirname, 'meals.json'), 'utf8')) as GoldenMeal[];
-  const estimator = createAnthropicEstimator({ apiKey, model });
+  const estimator = createAnthropicEstimator({ apiKey, model, effort: DEFAULT_TEXT_EFFORT });
 
   // Worst case per call (a long prompt and a full answer): refuse a run that could overspend
   const worstCase = meals.length * costUsd(model, 4_000, MAX_TOKENS);
