@@ -1,5 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
+import cronTasks from './cron-tasks';
+
 import { proxyConfig } from '../src/lib/proxy';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Server => ({
@@ -13,6 +15,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Server =>
   app: {
     keys: env.array('APP_KEYS')!,
   },
+  // Daily jobs (config/cron-tasks.ts): the 90-day tombstone purge
+  cron: { enabled: env.bool('CRON_ENABLED', true), tasks: cronTasks },
   webhooks: {
     populateRelations: env.bool('WEBHOOKS_POPULATE_RELATIONS', false),
   },

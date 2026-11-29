@@ -31,6 +31,7 @@
 | EU-014 | A profile extension must repeat the plugin's `user` attribute | DX | P3 | yes | open |
 | EU-015 | A custom route needs its action granted even with `is-authenticated` | docs | P3 | yes | open |
 | EU-016 | No token gives 403 from the route permission before `is-authenticated` runs | docs | P3 | no (documented to clients) | open |
+| EU-017 | No supported hook for "an end user was deleted": the app's data cleanup relies on every delete going through the Document Service | DX | P2 | yes | open |
 
 Entries EU-013 to EU-016 come from Nokaru's server group C (PR #4). Their workaround files land with
 that PR.
@@ -366,6 +367,31 @@ that PR.
   "signed out" (PR #4 notes).
 - **Suggested fix:** a README note in "Route policies".
 - **Acceptance test:** docs only.
+
+---
+
+## EU-017: No supported hook for "an end user was deleted"
+
+- **Upstream location:** `server/src/engine/better-auth/adapter/adapter.ts` (user writes go through
+  the Document Service), `services/user.ts` and `controllers/user.ts` (the core user service).
+- **Observed:** an app that keeps per-user data in its own types (meals, weights, photos) must
+  delete or anonymise it when an end user is deleted (the privacy promise; SEC-016). The plugin
+  deletes the profile and its own sign-in rows, but offers no event or hook for apps. Today every
+  user delete happens to go through the Document Service (the adapter's header comment says so), so a
+  Document Service middleware on `plugin::end-users.user` `delete` catches them all. That's an
+  implementation detail, not a documented contract: a future direct `strapi.db.query` delete, or a
+  compat path, would skip app cleanup silently.
+- **Expected:** a documented hook, for example an `end-users.user.deleted` event emitted inside the
+  delete's transaction with the user's id, or a guarantee in the README that every user delete
+  goes through the Document Service.
+- **Nokaru workaround:** `server/src/middlewares/document/account-delete.ts`, a Document Service
+  middleware that deletes the user's rows in the same transaction. It's tested through the
+  Document Service and through the plugin's user service. **Delete once fixed:** switch to the
+  hook.
+- **Suggested fix:** emit an event, or document the write-path guarantee.
+- **Acceptance test:** a plugin test that deletes a user by each supported path (admin, service,
+  Better Auth `deleteUser` when enabled) and asserts that the hook fired once, inside the
+  transaction.
 
 ---
 
