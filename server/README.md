@@ -3,7 +3,7 @@
 Strapi 5 on the experimental core build
 (`0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`), with the end-users plugin
 (Better Auth) vendored at `src/plugins/end-users/` (see its `VENDORED.md`). It serves the app's
-auth, its synced data (meals, weights, saved meals, days off), the recipe library, and the
+auth, its synced data (meals, weights, saved meals, days off, workout sessions), the recipe library, and the
 Claude meal estimates. `src/shared/` is pure TypeScript that the app imports as `@nokaru/shared`.
 
 Contracts: [`docs/contracts/auth-endpoints.md`](../docs/contracts/auth-endpoints.md) and the

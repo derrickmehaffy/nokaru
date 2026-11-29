@@ -4,6 +4,7 @@ export const PER_USER_UIDS = [
   'api::weight-entry.weight-entry',
   'api::saved-meal.saved-meal',
   'api::day-off.day-off',
+  'api::workout-session.workout-session',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
@@ -18,7 +19,7 @@ export const isPerUser = (uid: string): uid is PerUserUid => (PER_USER_UIDS as r
  */
 export const perUserRouteConfig = (uid: PerUserUid) => {
   const middlewares: Array<string | { name: string; config: object }> = [
-    'global::strip-owner',
+    { name: 'global::strip-owner', config: { uid } },
     { name: 'global::validate-input', config: { uid } },
   ];
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');

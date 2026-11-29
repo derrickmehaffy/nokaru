@@ -54,4 +54,20 @@ export const TYPES: TypeCase[] = [
     input: () => ({ clientId: uuid(), localDate: '2026-11-28', note: 'Travel day' }),
     update: { note: 'Travel day, airport food' },
   },
+  {
+    name: 'workout-session',
+    path: '/api/workout-sessions',
+    input: () => ({
+      clientId: uuid(),
+      localDate: '2026-11-29',
+      startedAt: '2026-11-29T17:00:00.000Z',
+      endedAt: null,
+      sequenceNo: 1,
+      planWeek: 1,
+      sets: [{ exerciseId: 'goblet-squat', setIndex: 0, warmup: false, weight: 35, unit: 'lb', reps: 10, done: true }],
+      cardio: [{ kind: 'incline_walk', minutes: 15, inclinePct: 6, speed: 3 }],
+      notes: 'First session',
+    }),
+    update: { endedAt: '2026-11-29T18:05:00.000Z' },
+  },
 ];

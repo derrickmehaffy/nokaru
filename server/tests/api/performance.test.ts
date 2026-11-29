@@ -36,6 +36,7 @@ describe('schema', () => {
     ['weight_entries', true],
     ['saved_meals', false],
     ['day_offs', true],
+    ['workout_sessions', true],
   ])('%s has the sync-cursor index, the clientId unique index and (by day) the localDate index', async (table, byDay) => {
     const names = await indexesOf(table);
     expect(names).toContain(`${table}_sync_cursor_idx`);
@@ -43,7 +44,7 @@ describe('schema', () => {
     if (byDay) expect(names).toContain(`${table}_local_date_idx`);
   });
 
-  it.each(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs'])('%s owner link table is indexed by user', async (table) => {
+  it.each(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'workout_sessions'])('%s owner link table is indexed by user', async (table) => {
     expect(await indexesOf(`${table}_owner_lnk`)).toContain(`${table}_owner_lnk_ifk`);
   });
 

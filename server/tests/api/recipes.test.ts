@@ -62,7 +62,7 @@ describe('recipes are public read', () => {
   });
 
   it('per-user types stay 403 without a token', async () => {
-    for (const path of ['/api/meal-entries', '/api/weight-entries', '/api/saved-meals', '/api/day-offs', '/api/me']) {
+    for (const path of ['/api/meal-entries', '/api/weight-entries', '/api/saved-meals', '/api/day-offs', '/api/workout-sessions', '/api/me']) {
       expect((await request().get(path)).status).toBe(403);
     }
   });

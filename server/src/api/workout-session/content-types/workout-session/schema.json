@@ -1,0 +1,86 @@
+{
+  "kind": "collectionType",
+  "collectionName": "workout_sessions",
+  "info": {
+    "singularName": "workout-session",
+    "pluralName": "workout-sessions",
+    "displayName": "Workout session",
+    "description": "A gym session the user logged: sets and cardio. The exercise library is bundled in the app."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "startedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "endedAt": {
+      "type": "datetime"
+    },
+    "sequenceNo": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "planWeek": {
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 12
+    },
+    "sets": {
+      "type": "json"
+    },
+    "cardio": {
+      "type": "json"
+    },
+    "notes": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "workout_sessions_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "workout_sessions_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

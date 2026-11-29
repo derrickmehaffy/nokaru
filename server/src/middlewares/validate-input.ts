@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
-import { DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput } from '../shared/schemas';
+import { DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -10,6 +10,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::weight-entry.weight-entry': WeightEntryInput,
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
+  'api::workout-session.workout-session': WorkoutSessionInput,
 };
 
 const MEAL = 'api::meal-entry.meal-entry';

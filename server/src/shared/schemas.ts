@@ -203,6 +203,56 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+/** At most this many sets, and cardio blocks, in one workout session. */
+export const MAX_SETS = 60;
+export const MAX_CARDIO = 4;
+
+/** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
+const ExerciseId = z.string().trim().min(1).max(64);
+
+/** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
+export const WorkoutSet = z.object({
+  exerciseId: ExerciseId,
+  swapId: Nullable(ExerciseId),
+  setIndex: z.int().min(0).max(MAX_SETS - 1),
+  warmup: z.boolean(),
+  weight: z.number().min(0).max(2000),
+  unit: z.enum(['lb', 'kg']),
+  reps: z.int().min(0).max(50).nullable(),
+  done: z.boolean(),
+});
+export type WorkoutSet = z.infer<typeof WorkoutSet>;
+
+/** A cardio block. `inclinePct` and `speed` as the treadmill shows them. */
+export const CardioBlock = z.object({
+  kind: z.enum(['warmup', 'finisher', 'incline_walk']),
+  minutes: z.number().min(0).max(90),
+  inclinePct: Nullable(z.number().min(0).max(8)),
+  speed: Nullable(z.number().min(0).max(25)),
+});
+export type CardioBlock = z.infer<typeof CardioBlock>;
+
+/**
+ * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
+ * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
+ * as a whole.
+ */
+export const WorkoutSessionInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  startedAt: IsoDateTime,
+  endedAt: Nullable(IsoDateTime),
+  sequenceNo: z.int().min(1).max(100_000),
+  planWeek: z.int().min(1).max(12),
+  sets: z.array(WorkoutSet).max(MAX_SETS).default([]),
+  cardio: z.array(CardioBlock).max(MAX_CARDIO).default([]),
+  notes: Nullable(z.string().trim().max(500)),
+});
+export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
+
+export const WorkoutSession = WorkoutSessionInput.extend(Synced);
+export type WorkoutSession = z.infer<typeof WorkoutSession>;
+
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
 
 export const Recipe = z.object({
