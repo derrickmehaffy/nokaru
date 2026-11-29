@@ -1,0 +1,164 @@
+/**
+ * I1: the warm-up and finisher follow the session's cardio machines (brief §3.5), through the
+ * shared selectCardio on the draft's frozen snapshot. A gym with no cardio machine gets the
+ * brisk-walk label and no machine wording at all (QA nit from #70).
+ */
+import { EQUIPMENT_LABELS, PRESETS, SLOTS } from '@nokaru/shared';
+
+import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
+import { cardioFor, cardioLine, warmupSetsLine } from '../cardio';
+import { copy } from '../copy';
+import { createDraft, type GymDraft } from '../draft';
+
+const NO_HISTORY = Object.fromEntries((SLOTS as readonly string[]).map((s) => [s, null])) as never;
+
+function gymRow(equipment: EquipmentProfileValue): GymRow {
+  return { clientId: 'g1000000-0000-4000-8000-000000000001', name: 'Test gym', equipment } as unknown as GymRow;
+}
+
+function draftAt(equipment: EquipmentProfileValue | null): GymDraft {
+  return createDraft({
+    clientId: 'd1000000-0000-4000-8000-000000000001',
+    sequenceNo: 3,
+    localDate: '2026-11-29',
+    now: Date.parse('2026-11-29T18:00:00.000Z'),
+    gym: equipment ? gymRow(equipment) : null,
+    lastUsed: NO_HISTORY,
+    last: {},
+  });
+}
+
+/** A hotel gym whose only cardio machine is a treadmill. */
+const TREADMILL_ONLY: EquipmentProfileValue = { dumbbells: { maxLb: 50 }, bench: { adjustable: false }, treadmill: { maxInclinePct: 12 } };
+const ELLIPTICAL_ONLY: EquipmentProfileValue = { dumbbells: { maxLb: 50 }, elliptical: {} };
+
+const MACHINE_WORDS = /bike|elliptical|treadmill|machine/i;
+
+describe('cardioFor', () => {
+  it('big-box warm-up and finisher are the bike', () => {
+    const c = cardioFor(draftAt(PRESETS['big-box']));
+    expect(c.warmup).toEqual({ equipment: 'bike' });
+    expect(c.finisher).toEqual({ equipment: 'bike' });
+    expect(cardioLine('warmup', c.warmup)).toBe(
+      '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
+    );
+    expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy bike · 10:00');
+  });
+
+  it('a gym with only a treadmill uses the treadmill', () => {
+    const c = cardioFor(draftAt(TREADMILL_ONLY));
+    expect(c.warmup).toEqual({ equipment: 'treadmill' });
+    expect(c.finisher).toEqual({ equipment: 'treadmill' });
+    expect(cardioLine('warmup', c.warmup)).toMatch(/^5 min easy treadmill\. /);
+    expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy treadmill · 10:00');
+  });
+
+  it('a gym with only an elliptical uses the elliptical', () => {
+    const c = cardioFor(draftAt(ELLIPTICAL_ONLY));
+    expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy elliptical · 10:00');
+  });
+
+  it('no gym set reads as big-box: the bike', () => {
+    expect(cardioFor(draftAt(null)).warmup).toEqual({ equipment: 'bike' });
+  });
+
+  it.each(['bodyweight', 'bodyweight-bands', 'home-dumbbells'] as const)(
+    '%s uses "Brisk walk, marching or seated marching", with no machine wording',
+    (preset) => {
+      const c = cardioFor(draftAt(PRESETS[preset]));
+      expect(c.warmup).toEqual({ equipment: 'brisk-walk-or-march' });
+      expect(c.finisher).toEqual({ equipment: 'brisk-walk-or-march' });
+      const warm = cardioLine('warmup', c.warmup);
+      const fin = cardioLine('finisher', c.finisher);
+      expect(warm).toBe(
+        '5 min brisk walk, marching or seated marching. Easy means you could chat in full sentences, or breathe comfortably.',
+      );
+      expect(fin).toBe('Finisher · brisk walk, marching or seated marching · 10:00');
+      expect(warm).not.toMatch(MACHINE_WORDS);
+      expect(fin).not.toMatch(MACHINE_WORDS);
+    },
+  );
+
+  it('the fallback words are the shared label (gym-equipment.json labels)', () => {
+    const label = EQUIPMENT_LABELS['brisk-walk-or-march'];
+    expect(label.copyKey).toBe('cardio.fallback');
+    expect(copy['cardio.fallback']).toBe(label.text);
+  });
+
+  it('the copy fills {machine} into the existing lines', () => {
+    expect(copy['warmup.body']).toBe('5 min easy {machine}. Easy means you could chat in full sentences, or breathe comfortably.');
+    expect(copy['cardio.finisher']).toBe('Finisher · easy {machine} · 10:00');
+    expect([copy['cardio.machine.bike'], copy['cardio.machine.elliptical'], copy['cardio.machine.treadmill']]).toEqual([
+      'bike',
+      'elliptical',
+      'treadmill',
+    ]);
+    for (const kind of ['warmup', 'finisher'] as const) {
+      for (const equipment of ['bike', 'elliptical', 'treadmill', 'brisk-walk-or-march']) {
+        expect(cardioLine(kind, { equipment })).not.toMatch(/[{}]/);
+      }
+    }
+  });
+
+  it('an unexpected selection still reads as the brisk walk, never a blank or a raw id', () => {
+    expect(cardioLine('finisher', { equipment: null, status: 'unavailable' })).toBe(
+      'Finisher · brisk walk, marching or seated marching · 10:00',
+    );
+    expect(cardioLine('finisher', { equipment: 'rower' })).toBe(
+      'Finisher · brisk walk, marching or seated marching · 10:00',
+    );
+  });
+
+  it('the snapshot decides, not the live gym', () => {
+    const row = gymRow(JSON.parse(JSON.stringify(PRESETS['big-box'])) as EquipmentProfileValue);
+    const d = createDraft({
+      clientId: 'd1000000-0000-4000-8000-000000000002',
+      sequenceNo: 3,
+      localDate: '2026-11-29',
+      now: 0,
+      gym: row,
+      lastUsed: NO_HISTORY,
+      last: {},
+    });
+    // The gym loses its bike and elliptical after the session started.
+    const live = row.equipment as Record<string, unknown>;
+    delete live.bike;
+    delete live.elliptical;
+    expect(cardioFor(d).warmup).toEqual({ equipment: 'bike' });
+    // A draft whose own snapshot changes (Not here) follows it.
+    const edited = { ...d, equipment: { treadmill: { maxInclinePct: 10 } } as EquipmentProfileValue };
+    expect(cardioFor(edited).finisher).toEqual({ equipment: 'treadmill' });
+  });
+});
+
+describe('warmupSetsLine: the warm-up names the lifts that have a warm-up set here', () => {
+  it('big-box: leg press and seated row', () => {
+    expect(warmupSetsLine(draftAt(PRESETS['big-box']))).toBe(
+      'Then one light set (about half weight) before leg press and seated row.',
+    );
+  });
+
+  it('hotel: the dumbbell versions', () => {
+    expect(warmupSetsLine(draftAt(PRESETS.hotel))).toBe(
+      'Then one light set (about half weight) before goblet squat to a bench and one-arm dumbbell row.',
+    );
+  });
+
+  it('bodyweight: the seated row is skipped, so only the box squat, and no machine named', () => {
+    const line = warmupSetsLine(draftAt(PRESETS.bodyweight));
+    expect(line).toBe('Then one light set (about half weight) before bodyweight box squat.');
+    expect(line).not.toMatch(/leg press|seated row/i);
+  });
+
+  it('no line when neither lift is done this session', () => {
+    const d = draftAt(PRESETS.bodyweight);
+    const skipped = {
+      ...d,
+      exercises: {
+        ...d.exercises,
+        'leg-press': { ...d.exercises['leg-press'], exercise: null, status: 'allBusy' as const, sets: [], skippedForSession: true },
+      },
+    };
+    expect(warmupSetsLine(skipped)).toBeNull();
+  });
+});

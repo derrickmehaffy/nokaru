@@ -40,6 +40,7 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { cardioFor, cardioLine, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -336,6 +337,10 @@ function GymDay({
       ? gymLabelText(gymRefLabel(db, draft.gymClientId))
       : gymsCopy['gyms.none.label'];
   const lifts = possibleSlots(draft).length;
+  // The warm-up and finisher follow this session's snapshot (brief §3.5).
+  const cardio = cardioFor(draft);
+  const warmupSets = warmupSetsLine(draft);
+  const warmupLines = [cardioLine('warmup', cardio.warmup), ...(warmupSets ? [warmupSets] : [])];
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
@@ -638,7 +643,7 @@ function GymDay({
         <CardioCard
           testID="warmup-card"
           title={copy['warmup.title']}
-          lines={[copy['warmup.body'], copy['warmup.sets']]}
+          lines={warmupLines}
           timer={draft.warmup}
           planned={PLANNED_MINUTES.warmup}
           now={now}
@@ -710,7 +715,7 @@ function GymDay({
 
         <CardioCard
           testID="finisher-card"
-          title={copy['cardio.finisher']}
+          title={cardioLine('finisher', cardio.finisher)}
           lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
           timer={draft.finisher}
           planned={PLANNED_MINUTES.finisher}
