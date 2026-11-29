@@ -1,7 +1,7 @@
 # Sync contract: per-user collections (phase 1)
 
 Status: **confirmed** by `server/tests/api/ownership.test.ts`, `sync.test.ts` and
-`validation.test.ts`. Roadmap §3.4 is the source; this file records the exact server behaviour.
+`validation.test.ts` and `performance.test.ts`. Roadmap §3.4 is the source; this file records the exact server behaviour.
 Owner: Server session. Changes go through the PM.
 
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/api`, Bearer, role
@@ -32,31 +32,67 @@ Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/
 - **Idempotent create.** `clientId` (uuid v4) is globally unique. A duplicate gets **409**
   `ConflictError` with no detail, including when the existing row is someone else's. The client
   treats 409 as success and fetches the row with `filters[clientId][$eq]=<clientId>`.
+- **The clientId lookup includes tombstones.** `filters[clientId][$eq]=<id>` returns the caller's
+  row even when `deletedAt` is set, so a 409 can always be resolved.
+- **Meal entries edited by hand.** A `PUT` may send `calories`, `proteinG` and `items` (same caps as
+  create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
+  `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
+  "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
+  `restaurantPortion: true` re-estimates (server group D).
+- **No uniqueness on `day-offs.localDate` or `weight-entries.externalId`** in phase 1. Duplicates
+  are accepted, and the app merges clashes on its side and keeps the server's row.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
 
-## Pull (compound cursor)
+## Pull (keyset, compound cursor)
 
-The cursor is the last row's `(updatedAt, documentId)`. Sort on both, so rows that share an
+Keyset paging: the offset is always 0, the page size is 200, and no total count is requested. The
+cursor is the last row's `(updatedAt, documentId)`. Sorting on both means rows that share an
 `updatedAt` millisecond are never skipped at a page boundary:
 
 ```
 GET /api/<type>
   ?sort[0]=updatedAt:asc&sort[1]=documentId:asc
-  &pagination[pageSize]=200
+  &pagination[start]=0&pagination[limit]=200&pagination[withCount]=false
   &filters[$or][0][updatedAt][$gt]=<t>
   &filters[$or][1][$and][0][updatedAt][$eq]=<t>
   &filters[$or][1][$and][1][documentId][$gt]=<id>
 ```
 
 - The first pull omits the three `filters` parameters.
-- After each page, set `(t, id)` to the last row's `updatedAt` and `documentId`. Stop on an empty
-  page.
+- After each page, set `(t, id)` to the last row's `updatedAt` and `documentId`. A page shorter than
+  200 is the last one: 250 rows come back as 200 + 50.
 - Tombstoned rows (`deletedAt` set) are included.
-- The response is Strapi's `{ data: Entity[], meta: { pagination } }`. `pageSize` is at most 200.
+- The response is Strapi's `{ data: Entity[], meta: { pagination: { start, limit } } }`. With
+  `withCount=false` there is no `total`. A `limit` above 200 is capped at 200.
 - The caller's own rows only. Filters on `owner` are refused (400), and the `$or` above can't reach
   other users' rows.
 
+## Performance
+
+- **Indexes** (declared in each content type's `schema.json`, so Strapi creates them on SQLite and
+  Postgres alike):
+
+  | Table | Index | Serves |
+  |---|---|---|
+  | `meal_entries`, `weight_entries`, `saved_meals`, `day_offs` | `(updated_at, document_id)`: `<table>_sync_cursor_idx` | the keyset pull |
+  | same | `client_id` unique: `<table>_client_id_uq` | idempotent create, the clientId lookup |
+  | `meal_entries`, `weight_entries`, `day_offs` | `local_date`: `<table>_local_date_idx` | day views |
+  | `<table>_owner_lnk` | `user_id` (Strapi's own `…_owner_lnk_ifk`) | the "is the owner" filter |
+
+  Strapi 5 stores a relation in a link table (`<table>_owner_lnk`), not a column, so no single index
+  can combine `owner` with `updated_at` or `client_id`. The owner filter uses the link table's
+  `user_id` index, and the cursor uses the main table's index. `clientId` is unique globally, which
+  is stronger than unique per owner.
+- **Limits:** `rest.defaultLimit` 25, `rest.maxLimit` 200; `items` ≤ 50 per entry.
+- **Draft & Publish** is off on every per-user type, so each document has one row.
+- **Field selection:** custom code reads with `fields`/`select` (`/api/me` reads only the
+  profile's own fields). Recipes default to the fields the app shows, and a request's own
+  `fields` narrows them further.
+- **Responses** over 1 KB are compressed (`strapi::compression`, gzip/br, when the client sends
+  `Accept-Encoding`). Recipes send `Cache-Control: public, max-age=300`.
+- **Auth first:** authentication, the route permission and ownership are checked before any write,
+  validation or model work.
 ## Errors at a glance
 
 | Status | When |

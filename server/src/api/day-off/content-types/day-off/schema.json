@@ -43,5 +43,20 @@
     "deletedAt": {
       "type": "datetime"
     }
-  }
+  },
+  "indexes": [
+    {
+      "name": "day_offs_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "day_offs_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
 }

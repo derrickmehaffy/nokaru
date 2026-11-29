@@ -64,14 +64,25 @@
     },
     "externalId": {
       "type": "string",
-      "unique": true,
-      "column": {
-        "unique": true
-      },
       "maxLength": 200
     },
     "deletedAt": {
       "type": "datetime"
     }
-  }
+  },
+  "indexes": [
+    {
+      "name": "weight_entries_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "weight_entries_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
 }

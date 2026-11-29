@@ -18,6 +18,9 @@ export const PROFILE_FIELDS = [
   'favoriteRecipes',
 ] as const;
 
+/** What /api/me reads of a profile: its fields plus documentId and updatedAt, nothing else. */
+export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', ...PROFILE_FIELDS];
+
 /** Fields that must be set before a profile counts as set up (setup steps 1–2). */
 const REQUIRED = ['heightCm', 'birthDate', 'sex', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
 

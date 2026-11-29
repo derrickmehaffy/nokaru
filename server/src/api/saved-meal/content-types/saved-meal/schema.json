@@ -62,5 +62,14 @@
     "deletedAt": {
       "type": "datetime"
     }
-  }
+  },
+  "indexes": [
+    {
+      "name": "saved_meals_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
 }

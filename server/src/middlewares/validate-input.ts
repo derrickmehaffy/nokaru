@@ -12,6 +12,14 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::day-off.day-off': DayOffInput,
 };
 
+const MEAL = 'api::meal-entry.meal-entry';
+
+/** Sums of a meal's items: calories are whole numbers, protein to 0.1 g. */
+export const totalsOf = (items: Array<{ calories: number; proteinG: number }>) => ({
+  calories: items.reduce((sum, i) => sum + i.calories, 0),
+  proteinG: Math.round(items.reduce((sum, i) => sum + i.proteinG, 0) * 10) / 10,
+});
+
 type Ctx = { request: { method: string; body?: { data?: unknown } } };
 
 const fail = (error: z.ZodError): never => {
@@ -47,7 +55,15 @@ export default (config: { uid: string }, _ctx: { strapi: Core.Strapi }) => {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const sent = new Set(Object.keys(data));
-      body.data = Object.fromEntries(Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key)));
+      const kept: Record<string, unknown> = Object.fromEntries(
+        Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
+      );
+      // A meal edited by hand: items sent without totals → the totals are the items' sums.
+      // Totals the user sends are kept as their edit.
+      if (config.uid === MEAL && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
+        Object.assign(kept, totalsOf(kept.items as Array<{ calories: number; proteinG: number }>));
+      }
+      body.data = kept;
     }
     await next();
   };

@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { PROFILE_FIELDS, toProfile } from '../../../lib/profile';
+import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
 import { ProfileInput, type MeResponse } from '../../../shared/schemas';
 
 type Ctx = {
@@ -27,7 +27,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async find(ctx: Ctx) {
       const user = signedIn(ctx);
       const roles = await strapi.plugin('end-users').service('role').getForUser(user.documentId);
-      const row = await profiles().findForUser(user.documentId);
+      const row = await profiles().findForUser(user.documentId, { fields: PROFILE_READ_FIELDS });
       const body: MeResponse = {
         user: { documentId: user.documentId, name: user.name ?? '', email: user.email },
         role: roleOf(roles),
@@ -52,7 +52,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const data = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, parsed.data[f] ?? null]));
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
 
-      const row = await profiles().updateForUser(user.documentId, { data });
+      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });
     },
   };
