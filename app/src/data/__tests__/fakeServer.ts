@@ -30,7 +30,8 @@
  * Workout sessions (server #65): a POST/PUT whose non-null `gymId` names no gym the caller
  * owns (a tombstone still counts as owned) is 400 `gym_not_found`.
  * Check-ins (`check-ins`, S-CI2) are a plain collection, like the server's: no uniqueness on
- * `weekOf` (two rows for one week can coexist; the app merges them on pull).
+ * `weekOf` (two rows for one week can coexist; the app merges them on pull). Daily steps
+ * (`daily-steps`) are the same: no uniqueness on `localDate`.
  *
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
@@ -121,7 +122,13 @@ function makeDocumentId(n: number): string {
 }
 
 /** Server #84's per-owner natural keys (live rows only; a null key never clashes). */
-const NATURAL_KEYS: Record<string, string> = { 'day-offs': 'localDate', 'weight-entries': 'externalId', 'check-ins': 'weekOf' };
+const NATURAL_KEYS: Record<string, string> = {
+  'day-offs': 'localDate',
+  'weight-entries': 'externalId',
+  'check-ins': 'weekOf',
+  // The server has no unique index for daily steps today; enforced only when a test asks.
+  'daily-steps': 'localDate',
+};
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 

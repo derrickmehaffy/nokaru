@@ -15,6 +15,7 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
+import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { RestAlertsRow } from './RestAlertsRow';
 import { outboxCounts, unsyncedPhrase } from './serverSwitch';
@@ -177,7 +178,7 @@ export function SettingsHome() {
       </Section>
 
       <Section title="Connections">
-        <ComingSoonRow icon="hub" title="Connections" last />
+        <HealthConnectRow last />
       </Section>
 
       <Section>

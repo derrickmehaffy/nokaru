@@ -39,6 +39,7 @@ import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { hasPulled } from './syncMarks';
 import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
+import { dailyStepsCarryOver } from '../features/health/merge';
 
 /** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
 export { onRekey, type RekeyHook } from './rekeyMap';
@@ -57,10 +58,11 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   gyms: 'gyms',
   workout_sessions: 'workout-sessions',
   check_ins: 'check-ins',
+  daily_steps: 'daily-steps',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
- * Check-ins last: a check-in reviews the week the other entities hold.
+ * Check-ins last: a check-in reviews the week the other entities hold (daily steps included).
  */
 export const PULL_ENTITIES: readonly EntityName[] = [
   'meal_entries',
@@ -69,6 +71,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'day_offs',
   'gyms',
   'workout_sessions',
+  'daily_steps',
   'check_ins',
 ];
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
@@ -308,6 +311,7 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
+  daily_steps: 'localDate',
 };
 
 type Row = Record<string, unknown>;
@@ -317,7 +321,8 @@ type Row = Record<string, unknown>;
  * losing to a lower-documentId rival (#83).
  *  - day-offs: the lost note fills the kept row's empty note;
  *  - check-ins: the lost row's answers the kept row lacks and its if-then events not on the
- *    kept row (features/checkin/merge.ts).
+ *    kept row (features/checkin/merge.ts);
+ *  - daily steps: the lost row's total when it is higher (features/health/merge.ts).
  */
 const CLASH_CARRY: Partial<Record<EntityName, (lost: Row, kept: Row) => Row | null>> = {
   // The losing note fills the kept row's empty note (fill-only, #83): the same rule whichever
@@ -325,6 +330,7 @@ const CLASH_CARRY: Partial<Record<EntityName, (lost: Row, kept: Row) => Row | nu
   day_offs: (lost, kept) =>
     typeof lost.note === 'string' && lost.note !== '' && (kept.note == null || kept.note === '') ? { note: lost.note } : null,
   check_ins: checkInCarryOver,
+  daily_steps: dailyStepsCarryOver,
 };
 
 type Clash =
@@ -343,7 +349,7 @@ type Clash =
 
 /**
  * Natural-key clash: the server has no uniqueness on day-offs.localDate,
- * weight-entries.externalId or check-ins.weekOf (until server #84), and the app merges
+ * weight-entries.externalId, check-ins.weekOf (until server #84) or daily-steps.localDate, and the app merges
  * clashes on its side (docs/contracts/sync.md, Writes). For a live local rival with the
  * same key and a different clientId:
  *  - when both rows are on the server, the one with the lower documentId is kept, the same
