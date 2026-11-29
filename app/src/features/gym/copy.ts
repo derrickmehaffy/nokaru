@@ -169,7 +169,7 @@ export function fmt(key: CopyKey, vars: Record<string, string | number> = {}): s
   );
 }
 
-/** Library stopSigns ids → copy deck keys, in display order. */
+/** The library's stop-sign ids (STOP_SIGN_IDS in library.ts) → copy deck keys, in display order. */
 export const stopSignKeys: Record<string, CopyKey[]> = {
   'stop.cardiac': ['stop.cardiac', 'stop.emergency'],
   'care.rhabdo': ['stop.rhabdo'],

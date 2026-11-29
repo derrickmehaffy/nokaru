@@ -4,7 +4,8 @@
  */
 import vectors from './fixtures/gym-logic-vectors.json';
 import { copy } from '../copy';
-import { exercises, sequencePosition, setPrescription } from '../plan';
+import { SLOT_EXERCISES } from '../library';
+import { sequencePosition, setPrescription } from '../plan';
 import { progressionHint, type HintInput } from '../progression';
 
 describe('vectors: sequence → week/slot', () => {
@@ -22,7 +23,7 @@ describe('vectors: sets prescription', () => {
   it.each(vectors.sets.map((c) => [`week ${c.input.planWeek} ${c.input.exercise} lighter=${c.input.lighterWeek}`, c] as const))(
     '%s',
     (_name, c) => {
-      const ex = exercises.find((e) => e.id === c.input.exercise)!;
+      const ex = SLOT_EXERCISES.find((e) => e.id === c.input.exercise)!;
       expect(setPrescription(c.input.planWeek, ex, c.input.lighterWeek)).toEqual(c.expected);
     },
   );

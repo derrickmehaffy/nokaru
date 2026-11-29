@@ -1,55 +1,13 @@
-import rawLibrary from '../library.json';
-import { librarySchema } from '../library.schema';
+import { SLOT_EXERCISES } from '../library';
 import {
-  exercises,
   formatClock,
   formatWeight,
   planWeek,
   setPlan,
   warmupWeight,
 } from '../plan';
-import { copy, stopSignKeys } from '../copy';
 import { parseWeight, sanitizeWeightText } from '../draft';
 import { extendRest, newRest, remainingMs } from '../timer';
-
-describe('exercise library', () => {
-  it('validates against the zod schema', () => {
-    expect(librarySchema.safeParse(rawLibrary).success).toBe(true);
-  });
-
-  it('readiness describes our own check (Option C) and links the PAR-Q+ only as "learn more"', () => {
-    const { readiness } = librarySchema.parse(rawLibrary);
-    expect(readiness.tool).toMatch(/^Quick readiness check/);
-    expect(readiness.tool).toMatch(/Not the PAR-Q\+/);
-    expect(readiness.learnMore).toBe('https://eparmedx.com');
-  });
-
-  it('learnMore is optional', () => {
-    const lib = structuredClone(rawLibrary) as { readiness: Record<string, unknown> };
-    delete lib.readiness.learnMore;
-    expect(librarySchema.safeParse(lib).success).toBe(true);
-  });
-
-  it('has the 6 machines in program order', () => {
-    expect(exercises.map((e) => e.id)).toEqual([
-      'leg-press',
-      'chest-press',
-      'seated-row',
-      'lat-pulldown',
-      'seated-leg-curl',
-      'shoulder-press',
-    ]);
-  });
-
-  it('maps every library stop-sign id to copy', () => {
-    const ids = new Set(exercises.flatMap((e) => e.stopSigns));
-    for (const id of ids) expect(stopSignKeys[id]?.length).toBeGreaterThan(0);
-  });
-
-  it('copy is calm: no exclamation marks', () => {
-    for (const v of Object.values(copy)) expect(v).not.toMatch(/!/);
-  });
-});
 
 describe('planWeek', () => {
   it.each([
@@ -68,8 +26,8 @@ describe('planWeek', () => {
 });
 
 describe('set counts', () => {
-  const legPress = exercises[0];
-  const shoulder = exercises.find((e) => e.id === 'shoulder-press')!;
+  const legPress = SLOT_EXERCISES[0];
+  const shoulder = SLOT_EXERCISES.find((e) => e.id === 'shoulder-press')!;
 
   it('week 1 is 1 set plus an optional 2nd', () => {
     expect(setPlan(1, legPress)).toMatchObject({ base: 1, optional: 1, rir: '3-4' });

@@ -6,17 +6,8 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { LastWeight, SessionDraftInput } from './data';
-import {
-  defaultReps,
-  exercises,
-  FINISHER_MINUTES,
-  formatWeight,
-  setPlan,
-  planWeek,
-  WARMUP_MINUTES,
-  warmupWeight,
-  type WeightUnit,
-} from './plan';
+import { FINISHER_MINUTES, SLOT_EXERCISES, WARMUP_MINUTES } from './library';
+import { defaultReps, formatWeight, setPlan, planWeek, warmupWeight, type WeightUnit } from './plan';
 import type { WorkoutCardio, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
@@ -76,7 +67,7 @@ export function createDraft(args: {
 }): GymDraft {
   const week = planWeek(args.sequenceNo);
   const ex: Record<string, DraftExercise> = {};
-  for (const e of exercises) {
+  for (const e of SLOT_EXERCISES) {
     const plan = setPlan(week, e);
     const prev = args.last[e.id];
     const sets: DraftSet[] = [];
@@ -151,7 +142,7 @@ export function doneSetCount(draft: GymDraft): number {
 
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  for (const e of exercises) {
+  for (const e of SLOT_EXERCISES) {
     const d = draft.exercises[e.id];
     if (!d) continue;
     const weight = parseWeight(d.weightText);

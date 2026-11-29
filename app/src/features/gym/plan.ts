@@ -1,18 +1,15 @@
 /**
- * The starter program as pure functions (spec §9.1, library.json).
+ * The starter program as pure functions (spec §9.1; the library is @nokaru/shared's, see library.ts).
  * The plan follows the sequence of sessions, never the calendar.
  */
-import rawLibrary from './library.json';
-import { librarySchema, type Library, type StrengthExercise } from './library.schema';
+import { EXERCISE_LIBRARY } from '@nokaru/shared';
 
-export const library: Library = librarySchema.parse(rawLibrary);
+import { rirFor, type ExerciseInfo } from './library';
 
-/** The 6 machines in library order. */
-export const exercises: StrengthExercise[] = library.exercises;
+/** The library's `sets` pin ("always 2") for a main exercise id. */
+const setsPin = (id: string): string | undefined =>
+  (EXERCISE_LIBRARY.exercises as readonly { id: string; sets?: string }[]).find((e) => e.id === id)?.sets;
 
-export const WARMUP_MINUTES = library.cardio.find((c) => c.id === 'warmup-bike')?.durationMinutes ?? 5;
-export const FINISHER_MINUTES =
-  library.cardio.find((c) => c.id === 'finisher-easy')?.durationMinutes ?? 10;
 export const REST_SECONDS = 90;
 export const MAX_WEEK = 12;
 /** Honest session length shown in headers (spec §9.1: about 50 minutes). */
@@ -66,7 +63,7 @@ export interface SetPrescription {
  */
 export function setPrescription(
   week: number,
-  exercise: Pick<StrengthExercise, 'sets'>,
+  exercise: Pick<ExerciseInfo, 'id'>,
   lighterWeek = false,
 ): SetPrescription {
   const p = setPlan(week, exercise);
@@ -93,15 +90,15 @@ export interface SetPlan {
  * [0] for week 1 (1-2 sets), [1] for every later week (2 + optional 3rd).
  * An exercise pinned to "always 2" gets no optional 3rd.
  */
-export function setPlan(week: number, exercise: Pick<StrengthExercise, 'sets'>): SetPlan {
-  const ramp = library.program.volumeRamp[week <= 1 ? 0 : 1];
-  if (week <= 1) return { base: 1, optional: 1, rir: ramp.rir };
-  const pinned = exercise.sets?.startsWith('always 2') ?? false;
-  return { base: 2, optional: pinned ? 0 : 1, rir: ramp.rir };
+export function setPlan(week: number, exercise: Pick<ExerciseInfo, 'id'>): SetPlan {
+  const rir = rirFor(week);
+  if (week <= 1) return { base: 1, optional: 1, rir };
+  const pinned = setsPin(exercise.id)?.startsWith('always 2') ?? false;
+  return { base: 2, optional: pinned ? 0 : 1, rir };
 }
 
 /** Default reps for a new set: the bottom of the rep range (10). */
-export function defaultReps(exercise: Pick<StrengthExercise, 'repRange'>): number {
+export function defaultReps(exercise: Pick<ExerciseInfo, 'repRange'>): number {
   return exercise.repRange[0];
 }
 

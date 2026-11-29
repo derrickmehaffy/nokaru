@@ -44,8 +44,8 @@ import {
 } from './draft';
 import { newId } from './ids';
 import { installForegroundHandler, setRestNotification } from './notify';
+import { candidatesFor, SLOT_EXERCISES } from './library';
 import {
-  exercises,
   formatClock,
   formatWeight,
   planWeek,
@@ -258,7 +258,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
 
   const toggleSet = (exIdx: number, setIdx: number) => {
-    const e = exercises[exIdx];
+    const e = SLOT_EXERCISES[exIdx];
     const cur = draftRef.current.exercises[e.id].sets[setIdx];
     const nowDone = !cur.done;
     patchExercise(e.id, (x) => ({
@@ -267,7 +267,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     }));
     if (nowDone) {
       const remainingHere = draftRef.current.exercises[e.id].sets.some((s) => !s.done);
-      const nextName = remainingHere ? e.name : (exercises[exIdx + 1]?.name ?? copy['finisher.short']);
+      const nextName = remainingHere ? e.name : (SLOT_EXERCISES[exIdx + 1]?.name ?? copy['finisher.short']);
       startRest(nextName);
     }
   };
@@ -402,7 +402,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
             wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
           }
         >
-          {exercises.map((e, exIdx) => (
+          {SLOT_EXERCISES.map((e, exIdx) => (
             <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
               <MachineCard
                 index={exIdx}
@@ -642,7 +642,8 @@ function MachineCard({
   onAddSet: () => void;
 }) {
   const { t } = useTheme();
-  const e = exercises[index];
+  const e = SLOT_EXERCISES[index];
+  const swaps = candidatesFor(e.slot).filter((x) => !x.isMain);
   const plan = setPlan(week, e);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.base + plan.optional;
@@ -656,7 +657,7 @@ function MachineCard({
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir, setsWord: plural(plan.base, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
-  const swap = draft.swapId ? e.swaps.find((x) => x.id === draft.swapId) : undefined;
+  const swap = draft.swapId ? swaps.find((x) => x.id === draft.swapId) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [swapOpen, setSwapOpen] = useState(false);
   const [capNote, setCapNote] = useState(false);
@@ -680,7 +681,7 @@ function MachineCard({
         open={swapOpen}
         exerciseId={e.id}
         machineName={e.name}
-        swaps={e.swaps}
+        swaps={swaps}
         selected={draft.swapId ?? null}
         onClose={() => setSwapOpen(false)}
         onPick={(id) => {
