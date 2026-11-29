@@ -53,13 +53,13 @@ export const copy = {
   'warmup.sets': 'Then one light set (about half weight) before leg press and seated row.',
 
   // Strength logger
-  'lift.target': '{sets} sets · 10–12 reps · stop with {rir} left',
+  'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
-  'lift.finish.confirm': '{n} sets left. Finish anyway?',
+  'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
   'lift.set': 'Set {n}',
@@ -131,7 +131,7 @@ export const copy = {
 
   // Summary
   'summary.title': 'Session saved',
-  'summary.stats': '{min} min · {sets} sets',
+  'summary.stats': '{min} min · {sets} {setsWord}',
   'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
   // added
   'summary.done': 'Done',
@@ -149,13 +149,18 @@ export const copy = {
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume session {n}',
   'move.recent': 'Recent sessions',
-  'move.recent.row': 'Session {n} · {date} · {sets} sets',
+  'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
 } as const;
 
 export type CopyKey = keyof typeof copy;
+
+/** "1 set" / "2 sets". */
+export function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
 
 /** Fill `{name}` placeholders. */
 export function fmt(key: CopyKey, vars: Record<string, string | number> = {}): string {

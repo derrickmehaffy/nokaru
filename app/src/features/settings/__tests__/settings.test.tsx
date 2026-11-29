@@ -12,7 +12,7 @@ import Developer from '@/app/settings/developer';
 import SettingsIndex from '@/app/settings/index';
 import Licences from '@/app/settings/licences';
 import { AUTH_TOKEN_KEY } from '@/api/client';
-import { USER_ID_KEY } from '@/auth/accountGuard';
+import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
 import { redirectFor } from '@/auth/gate';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
@@ -327,6 +327,7 @@ describe('server switch', () => {
     Storage.setItemSync(ME_CACHE_KEY, JSON.stringify({ role: 'Member', hasProfile: true }));
     Storage.setItemSync(PROFILE_CACHE_KEY, '{}');
     Storage.setItemSync(USER_ID_KEY, 'sam1');
+    Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
     expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
@@ -356,7 +357,7 @@ describe('server switch', () => {
     expect(useAuth.getState().status).toBe('signedOut');
     expect(useSession.getState().role).toBeNull();
     for (const t of tables) expect({ t, n: rowCount(mockDb, t) }).toEqual({ t, n: 0 });
-    for (const k of [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY]) expect(Storage.getItemSync(k)).toBeNull();
+    for (const k of [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, START_SEEDED_KEY]) expect(Storage.getItemSync(k)).toBeNull();
     expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
 
     await waitFor(() => expect(screen.getByTestId('dev-pill')).toBeOnTheScreen());

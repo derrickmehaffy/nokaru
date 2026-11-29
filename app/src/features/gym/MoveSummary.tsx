@@ -8,13 +8,15 @@ import { Text, View } from 'react-native';
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, title } from '@/theme/type';
-import { copy, fmt } from './copy';
+import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
 import { weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
 import { Card, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
+
+const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
 
 function shortDate(localDate: string): string {
   const [y, m, d] = localDate.split('-').map(Number);
@@ -96,7 +98,8 @@ export function MoveSummary({
             {fmt('move.recent.row', {
               n: s.sequenceNo,
               date: shortDate(s.localDate),
-              sets: s.sets.filter((x) => x.done).length,
+              sets: done(s),
+              setsWord: plural(done(s), 'set', 'sets'),
             })}
           </Text>
         ))

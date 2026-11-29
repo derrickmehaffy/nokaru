@@ -6,7 +6,7 @@
 import { eq, getTableColumns } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
-import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
+import { createAccountGuard, START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { hasLocalData, userTables } from '@/data/localTables';
@@ -183,7 +183,7 @@ describe('sequence across devices', () => {
 
 describe('cross-account safety', () => {
   beforeEach(() => {
-    for (const k of [USER_ID_KEY, READINESS_KEY, DRAFT_KEY, STOP_SIGNS_SEEN_KEY]) Storage.removeItemSync(k);
+    for (const k of [USER_ID_KEY, READINESS_KEY, DRAFT_KEY, STOP_SIGNS_SEEN_KEY, START_SEEDED_KEY]) Storage.removeItemSync(k);
     resetReadinessCache();
   });
 
@@ -193,6 +193,7 @@ describe('cross-account safety', () => {
     setReadiness({ tier: 'hold', date: '2026-11-28', cleared: false, notes: { disease: true, joint: false } });
     Storage.setItemSync(DRAFT_KEY, JSON.stringify({ v: 1, clientId: UUID(9) }));
     Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+    Storage.setItemSync(START_SEEDED_KEY, 'user-a');
     const guard = createAccountGuard(db);
 
     expect(await guard.check('user-b')).toEqual({ ok: false, reason: 'otherAccount', pending: 1 });
@@ -205,6 +206,7 @@ describe('cross-account safety', () => {
     expect(Storage.getItemSync(READINESS_KEY)).toBeNull();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(Storage.getItemSync(STOP_SIGNS_SEEN_KEY)).toBeNull();
+    expect(Storage.getItemSync(START_SEEDED_KEY)).toBeNull();
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('user-b');
   });
 

@@ -17,6 +17,8 @@ import { clearGymAccountState } from '../features/gym/accountState';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
+/** kv key of the account the start-weight seed was written for (features/progress/logic.ts). Account data: wiped with it. */
+export const START_SEEDED_KEY = 'weight.startSeededFor';
 
 export type AccountCheck =
   | { ok: true }
@@ -59,6 +61,7 @@ async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Prom
   await withSyncStopped(() => {
     wipeTables(db, { includeOutbox });
     clearGymAccountState();
+    Storage.removeItemSync(START_SEEDED_KEY);
     resetSyncRuntime();
   });
 }

@@ -19,7 +19,7 @@ import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import { isAllowedServerUrl } from '../../api/guardUrl';
-import { USER_ID_KEY } from '../../auth/accountGuard';
+import { START_SEEDED_KEY, USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
 import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
@@ -32,7 +32,7 @@ import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../.
 /** kv key of the cached profile (written by Today/setup when present). Cleared on a switch. */
 export const PROFILE_CACHE_KEY = 'auth.profile';
 /** Every kv key that belongs to the signed-in account on the current server. */
-export const ACCOUNT_KV_KEYS = [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY] as const;
+export const ACCOUNT_KV_KEYS = [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, START_SEEDED_KEY] as const;
 
 export interface ServerPreset {
   id: 'cloud' | 'emulator' | 'adb';
