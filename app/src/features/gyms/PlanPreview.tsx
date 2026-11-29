@@ -20,7 +20,9 @@ import { cardioName, equipmentName } from './equipmentNames';
 import { previewFor } from './preview';
 import type { EquipmentProfileValue } from './schema';
 
-const machineName = (slot: SlotId) => exerciseInfo(slot)?.name ?? slot;
+/** Names never fall back to a raw id: an unknown slot or exercise reads as a generic word. */
+const machineName = (slot: SlotId) => exerciseInfo(slot)?.name ?? gymsCopy['equip.other'];
+const exerciseName = (id: string) => exerciseInfo(id)?.name ?? gymsCopy['gyms.preview.otherExercise'];
 
 /** A cardio pick's words, as the gym day names it (equipmentNames: never a raw id). */
 const cardioText = (c: CardioSelection): string => cardioName(c);
@@ -29,7 +31,7 @@ const cardioText = (c: CardioSelection): string => cardioName(c);
 export function slotLine(slot: SlotId, exercise: string | null, status: string): { title: string; sub?: string } {
   const machine = machineName(slot);
   if (exercise === null) return { title: fmt('lift.skip.row', { machine }) };
-  const name = exerciseInfo(exercise)?.name ?? exercise;
+  const name = exerciseName(exercise);
   if (status === 'main') return { title: name };
   return { title: name, sub: fmt('lift.swap.instead', { machine }) };
 }

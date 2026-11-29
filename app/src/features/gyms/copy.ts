@@ -177,6 +177,8 @@ export const gymsCopy = {
   // added (J2): the Settings › Gym switch for gyms.checkIn.reminder (brief §1.8, D12)
   'gyms.checkIn.reminder.setting': 'Check-in reminder',
   'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
+  // added (J review): the plan preview's name for an exercise this app doesn't know (never its id)
+  'gyms.preview.otherExercise': 'Another exercise',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;

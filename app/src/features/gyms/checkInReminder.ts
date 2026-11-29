@@ -49,9 +49,12 @@ export function useCheckInReminder(): boolean {
   return useStore((s) => s.on);
 }
 
-/** "Check in: key fob" for a gym with a method; null with none (or no gym). */
+/**
+ * "Check in: key fob" for a gym with a method; null with none, no gym, or "Other" (which says
+ * nothing useful: never "Check in: other").
+ */
 export function checkInReminderLine(gym: Pick<GymRow, 'checkIn'> | null): string | null {
-  if (!gym?.checkIn) return null;
+  if (!gym?.checkIn || gym.checkIn === 'other') return null;
   const method = checkInLabel(gym.checkIn);
   return gfmt('gyms.checkIn.reminder', { method: method.charAt(0).toLowerCase() + method.slice(1) });
 }

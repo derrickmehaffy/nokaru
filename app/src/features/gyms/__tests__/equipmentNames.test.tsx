@@ -11,7 +11,8 @@ import { copy } from '@/features/gym/copy';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { FAMILY_LABELS } from '../equipment';
 import { cardioName, equipmentName } from '../equipmentNames';
-import { PlanPreview } from '../PlanPreview';
+import { PlanPreview, slotLine } from '../PlanPreview';
+import type { SlotId } from '@/features/gym/library';
 
 describe('equipmentName', () => {
   it('names every known family in words, never its id', () => {
@@ -75,3 +76,15 @@ describe('the plan preview and the gym day agree', () => {
     expect(cardioLine('warmup', selectCardio({ equipment: PRESETS.hotel, kind: 'warmup' }))).toContain('easy bike');
   });
 });
+
+describe('the plan preview never shows a raw id (review L4)', () => {
+  it('an unknown exercise or slot reads as a generic word', () => {
+    expect(slotLine('leg-press', 'mystery-move', 'swap')).toEqual({ title: 'Another exercise', sub: 'Instead of Leg press' });
+    const skipped = slotLine('mystery-slot' as SlotId, null, 'skip');
+    expect(skipped.title).not.toContain('mystery-slot');
+    expect(skipped.title).toContain('Other equipment');
+    const swapped = slotLine('mystery-slot' as SlotId, 'mystery-move', 'swap');
+    expect(JSON.stringify(swapped)).not.toMatch(/mystery/);
+  });
+});
+

@@ -10,8 +10,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { listOps } from '@/data/outbox';
+import { syncState } from '@/data/schema';
 import { ReadinessFlow, ReadinessGate } from '@/features/gym/ReadinessGate';
-import { READINESS_KEY, resetReadinessCache, STOP_SIGNS_SEEN_KEY } from '@/features/gym/readiness';
+import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '@/features/gym/readiness';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { createGym, listGyms } from '../data';
 import { FIRST_GYM_ASKED_KEY } from '../firstRun';
@@ -42,11 +43,22 @@ beforeEach(() => {
   mockDims.value = { width: 360, height: 840, scale: 2, fontScale: 1 };
   setClock(() => Date.parse('2026-11-29T18:00:00.000Z'));
   db = createDb('memory');
+  pulled();
   for (const k of [READINESS_KEY, STOP_SIGNS_SEEN_KEY, FIRST_GYM_ASKED_KEY]) Storage.removeItemSync(k);
   resetReadinessCache();
 });
 
 afterEach(() => setClock(null));
+
+/** The device has completed a gyms pull (sync_state.pulledAt). */
+function pulled() {
+  db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T17:00:00.000Z' }).onConflictDoNothing().run();
+}
+
+/** A gym another device made, as a pull lands it (it has a documentId). */
+function serverGym() {
+  createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+}
 
 /** All "no", then the result's Continue and the stop signs' Continue. */
 async function passReadiness(map: Record<string, 'yes' | 'no'> = {}) {
@@ -121,22 +133,78 @@ describe('first-run "Where do you train?"', () => {
     await fireEvent.press(screen.getByTestId('first-gym-skip'));
     await view.unmount();
 
-    // The 12-month re-check (the logger's "Redo the check" runs the same flow).
+    // The 12-month re-check runs the same flow through the gate.
+    setReadiness(null);
+    resetReadinessCache();
+    await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    await passReadiness();
+    expect(screen.queryByTestId('first-gym')).toBeNull();
+    expect(screen.getByTestId('gym-content')).toBeOnTheScreen();
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
+    // And the bare flow (the logger's re-check) never re-arms an answered ask.
     let done = false;
     await render(wrap(<ReadinessFlow db={db} onDone={() => (done = true)} />));
     await passReadiness();
-    expect(screen.queryByTestId('first-gym')).toBeNull();
     expect(done).toBe(true);
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
     expect(listGyms(db)).toHaveLength(0);
   });
 
   it('is not shown when the account already has a gym', async () => {
-    createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+    serverGym();
     await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
     await passReadiness();
     expect(screen.queryByTestId('first-gym')).toBeNull();
     expect(screen.getByTestId('gym-content')).toBeOnTheScreen();
     expect(listGyms(db)).toHaveLength(1);
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
+  });
+
+  it('waits for the first gyms pull: before it, no step and nothing created', async () => {
+    db = createDb('memory'); // a new device or an offline sign-in: gyms never pulled
+    const view = await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    await passReadiness();
+    expect(screen.queryByTestId('first-gym')).toBeNull();
+    expect(screen.getByTestId('gym-content')).toBeOnTheScreen();
+    expect(listGyms(db)).toHaveLength(0);
+    expect(listOps(db)).toHaveLength(0);
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('pending');
+    await view.unmount();
+
+    // The pull lands with zero gyms: the next time the gate opens, the step shows.
+    pulled();
+    await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('first-gym')).toBeOnTheScreen();
+  });
+
+  it('a pull that brings the account\'s gym answers it: the step never shows', async () => {
+    db = createDb('memory');
+    const view = await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    await passReadiness();
+    await view.unmount();
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('pending');
+
+    serverGym();
+    pulled();
+    await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    expect(screen.queryByTestId('first-gym')).toBeNull();
+    expect(screen.getByTestId('gym-content')).toBeOnTheScreen();
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
+    expect(listGyms(db)).toHaveLength(1);
+  });
+
+  it('a restart mid-step shows it again', async () => {
+    const view = await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    await passReadiness();
+    expect(screen.getByTestId('first-gym')).toBeOnTheScreen();
+    await view.unmount(); // killed without Skip or Continue
+
+    resetReadinessCache();
+    await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('first-gym')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('first-gym-skip'));
+    expect(screen.getByTestId('gym-content')).toBeOnTheScreen();
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
   });
 
   it('a doctor-first result held by the user never shows it', async () => {

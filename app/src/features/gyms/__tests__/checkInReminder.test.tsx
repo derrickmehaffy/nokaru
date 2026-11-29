@@ -84,6 +84,15 @@ describe('check-in reminder', () => {
     expect(checkInReminderLine(null)).toBeNull();
   });
 
+  it('"Other" gives no line (never "Check in: other")', async () => {
+    setCheckInReminder(true);
+    const g = createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+    updateGym(db, g.clientId, { checkIn: 'other' });
+    await render(move());
+    expect(screen.queryByTestId('checkin-reminder')).toBeNull();
+    expect(checkInReminderLine({ checkIn: 'other' })).toBeNull();
+  });
+
   it('the setting writes no outbox op, and an account clear keeps it', async () => {
     const g = createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     updateGym(db, g.clientId, { checkIn: 'card' });

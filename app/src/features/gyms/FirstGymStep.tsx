@@ -1,10 +1,12 @@
 /**
- * First-run "Where do you train?" (brief §1.1, plan J1): the five preset cards after the
- * readiness check's result, on the Setup4 layout (title, one line, the cards, then the
+ * First-run "Where do you train?" (brief §1.1, plan J1): the five preset cards after a
+ * readiness check that opens the plan, once the gyms are pulled and the account has none
+ * (firstRun.ts; shown by ReadinessGate), on the Setup4 layout (title, one line, the cards, then the
  * actions). Optional: **Skip for now** is the same size and weight as Continue and creates
  * nothing. Continue creates one gym, named after the preset (open question 17) and made the
  * default, as a local row plus one create op; it can be renamed later in My gyms. Either
- * way the step is never offered again on this account (firstRun.ts).
+ * answer marks it asked, so it is never offered again on this account; leaving it any other
+ * way (a restart) keeps it pending, and it shows again (firstRun.ts).
  *
  * No mockup: built to brief §1.1 and §2.1 with the Setup4 layout. It scrolls at large font
  * sizes, and the two buttons wrap onto their own rows rather than squeeze their words.
