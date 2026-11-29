@@ -1,7 +1,7 @@
 /**
  * Migrations are append-only: an APK is installed, so a new build must open the
  * database an older build left behind. 0000 and 0001 are pinned to their phase 1
- * bytes; every later migration only creates and adds.
+ * bytes, 0002 to its merged bytes (#64); every later migration only creates and adds.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -19,10 +19,14 @@ const PINNED = {
   '0001_workout_sessions.sql': 'a8dd243d51cd656d2fc39010ce8dbe11656b3f829f4fc44f6cde9cf57287dee9',
   'meta/0000_snapshot.json': '3bd484fdac2c106b064974d60493474de0f7594cb2274d8aa3c9a0e40712a1eb',
   'meta/0001_snapshot.json': '2a38a5484d90ffd64cad6e44e1f98e2c03821998c0e9a0ee9a22386048c7335a',
+  // origin/main at #64 (b6bc690): merged, so pinned too.
+  '0002_gyms.sql': 'ec32f55de4d5b685bdcdde04828cf5d8856d0b201afed16f92a4a5abd69d721d',
+  'meta/0002_snapshot.json': '2bcfae4be8cb8a4fbb7f9bae91bd18c9948c92223e130116e5751c700cc73f5c',
 };
 const PINNED_JOURNAL = [
   { idx: 0, version: '6', when: 1795923282279, tag: '0000_sour_terrax', breakpoints: true },
   { idx: 1, version: '6', when: 1795934237652, tag: '0001_workout_sessions', breakpoints: true },
+  { idx: 2, version: '6', when: 1795951472918, tag: '0002_gyms', breakpoints: true },
 ];
 
 const statements = (file: string) =>
@@ -49,15 +53,15 @@ function phase1Db() {
 }
 
 describe('migrations (append-only)', () => {
-  it('0000 and 0001 are unchanged since the phase 1 APK (sha256 pinned)', () => {
+  it('0000, 0001 and 0002 are unchanged since they merged (sha256 pinned)', () => {
     for (const [file, digest] of Object.entries(PINNED)) expect([file, sha256(file)]).toEqual([file, digest]);
-    expect(readJournal().entries.slice(0, 2)).toEqual(PINNED_JOURNAL);
+    expect(readJournal().entries.slice(0, 3)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000_sour_terrax, 0001_workout_sessions, 0002_gyms in order and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0003 in order and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
-    expect(tags).toEqual(['0000_sour_terrax', '0001_workout_sessions', '0002_gyms']);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2]);
+    expect(tags).toEqual(['0000_sour_terrax', '0001_workout_sessions', '0002_gyms', '0003_session_gym_client_id']);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -66,13 +70,34 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it('0002 only creates and adds: no table rebuild, no DROP', () => {
-    const stmts = statements('0002_gyms.sql');
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+    const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
       expect(s).toMatch(/^(CREATE TABLE `\w+`|CREATE (UNIQUE )?INDEX `\w+` ON `\w+`|ALTER TABLE `\w+` ADD `\w+`)/);
-      expect(s).not.toMatch(/__new_|\bDROP\b|\bRENAME\b|INSERT INTO|PRAGMA/i);
+      expect(s).not.toMatch(/__new_|\bDROP\b|\bRENAME\b|INSERT INTO|\bUPDATE\b|PRAGMA/i);
     }
+  });
+
+  it('0003 is exactly the gymClientId column and its index', () => {
+    expect(statements('0003_session_gym_client_id.sql')).toEqual([
+      'ALTER TABLE `workout_sessions` ADD `gymClientId` text;',
+      'CREATE INDEX `workout_sessions_gymClientId_idx` ON `workout_sessions` (`gymClientId`);',
+    ]);
+  });
+
+  it('upgrading a 0002 database keeps sessions and gyms, with gymClientId null', () => {
+    const h = memoryDbUpTo('0002_gyms');
+    h.db.run(sql`insert into gyms (clientId, documentId, updatedAt, name, equipment, isDefault)
+      values ('a1000000-0000-4000-8000-000000000001', 'gdoc', ${T}, 'Northside Fitness', '{}', 1)`);
+    h.db.run(sql`insert into workout_sessions
+      (clientId, documentId, updatedAt, deletedAt, localDate, startedAt, endedAt, sequenceNo, planWeek, sets, cardio, notes, gymId)
+      values (${SESSION_ID}, 'doc1', ${T}, null, '2026-11-28', ${T}, ${T}, 1, 1, '[]', '[]', null, 'gdoc')`);
+    const sessions = h.db.all(sql`select * from workout_sessions`);
+    const gymRows = h.db.all(sql`select * from gyms`);
+    h.upgrade();
+    expect(h.db.all(sql`select * from workout_sessions`)).toEqual([{ ...(sessions[0] as object), gymClientId: null }]);
+    expect(h.db.all(sql`select * from gyms`)).toEqual(gymRows);
   });
 
   it('upgrading a 0001 database keeps workout_sessions rows, with gymId null', () => {
@@ -80,7 +105,7 @@ describe('migrations (append-only)', () => {
     const before = db.all(sql`select * from workout_sessions`);
     upgrade();
     const after = db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
-    expect(after).toEqual([{ ...(before[0] as object), gymId: null }]);
+    expect(after).toEqual([{ ...(before[0] as object), gymId: null, gymClientId: null }]);
   });
 
   it('upgrading a 0001 database keeps sync_state cursors, with pulledAt null', () => {

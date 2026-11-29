@@ -163,10 +163,10 @@ describe('resolveRefs', () => {
     expect(sessionPosts().map((r) => r.body!.data.gymId)).toEqual([null]);
   });
 
-  it('a dangling documentId is sent as is', async () => {
+  it('a dangling documentId is sent as is (then server #65 refuses it and the session is resent with null)', async () => {
     train(DANGLING);
     await flush(db, server.api);
-    expect(sessionPosts().map((r) => r.body!.data.gymId)).toEqual([DANGLING]);
+    expect(sessionPosts().map((r) => r.body!.data.gymId)).toEqual([DANGLING, null]);
   });
 
   it('after the ack the local session row holds the documentId', async () => {
@@ -296,6 +296,8 @@ describe('gymId property', () => {
       fc.asyncProperty(fc.array(actionArb, { maxLength: 25 }), async (actions) => {
         reset();
         const everGymClientIds = new Set<string>();
+        /** session clientId → the name of the gym it was saved at (names survive re-keys). */
+        const intended = new Map<string, string>();
         const tryFlush = async () => {
           try {
             await flush(db, server.api);
@@ -327,7 +329,8 @@ describe('gymId property', () => {
               let ref: string | null = null;
               if (a.kind === 'dangling') ref = DANGLING;
               else if (a.kind === 'gym' && all.length > 0) ref = all[a.pick % all.length].clientId;
-              train(ref);
+              const saved = train(ref);
+              if (ref && ref !== DANGLING) intended.set(saved.clientId, all.find((g) => g.clientId === ref)!.name);
               break;
             }
             case 'deleteGym': {
@@ -394,6 +397,32 @@ describe('gymId property', () => {
         // Nothing waits forever: every op left is failed, or sits behind a failed op on its row.
         const failedKeys = new Set(listFailedOps(db).map((o) => `${o.entity}:${o.clientId}`));
         for (const o of db.select().from(outbox).all()) expect(failedKeys.has(`${o.entity}:${o.clientId}`)).toBe(true);
+
+        // Backfill (PM ruling): with the server healthy, retry every failed op and drain
+        // the queue completely (iteration guard: ≤ 20 passes).
+        for (let i = 0; ; i++) {
+          if (i >= 20) throw new Error('heal did not empty the outbox');
+          for (const o of listFailedOps(db)) retryFailedOp(db, o.id);
+          advance(3_600_000);
+          await flush(db, server.api);
+          if (db.select().from(outbox).all().length === 0) break;
+        }
+        for (const g of db.select({ c: gyms.clientId }).from(gyms).all()) everGymClientIds.add(g.c);
+        checkWire();
+        // Every session saved at a gym that is live and on the server names that gym's documentId,
+        // on the server and locally: a gym create that failed first is never lost.
+        for (const [sessionId, gymName] of intended) {
+          const g = db.select().from(gyms).where(eq(gyms.name, gymName)).get()!;
+          if (g.deletedAt || !g.documentId) continue;
+          const srv = server.rows('workout-sessions').find((r) => r.clientId === sessionId);
+          expect([sessionId, srv?.gymId]).toEqual([sessionId, g.documentId]);
+          expect(localSession(sessionId).gymId).toBe(g.documentId);
+        }
+        // The local-only column never reached the server.
+        for (const r of server.requests) {
+          expect(JSON.stringify(r.body ?? {})).not.toContain('gymClientId');
+          expect(Object.values(r.query)).not.toContain('gymClientId');
+        }
         expect(server.violations).toEqual([]);
       }),
       {
@@ -412,6 +441,9 @@ describe('gymId property', () => {
             ],
           ],
           [[{ t: 'gym', foreign: false }, { t: 'session', pick: 0, kind: 'gym' }, { t: 'deleteGym', pick: 0 }, { t: 'flush' }]],
+          // Backfill: the gym is refused, the session goes with null, the heal retries the gym.
+          [[{ t: 'gym', foreign: false }, { t: 'session', pick: 0, kind: 'gym' }, { t: 'reject' }]],
+          [[{ t: 'gym', foreign: false }, { t: 'reject' }, { t: 'session', pick: 0, kind: 'gym' }, { t: 'flush' }, { t: 'retry' }, { t: 'crash' }]],
         ],
       },
     );
