@@ -30,6 +30,7 @@ import { ApiError } from '../api/client';
 import { nowIso } from './clock';
 import type { Db } from './db';
 import { workoutSessions } from '../features/gym/schema';
+import { gyms } from '../features/gyms/schema';
 import { validateInput } from './inputValidators';
 import {
   dayOffs,
@@ -49,6 +50,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'weight_entries',
   'saved_meals',
   'day_offs',
+  'gyms',
   'workout_sessions',
 ];
 
@@ -57,6 +59,7 @@ export const ENTITY_TABLES = {
   weight_entries: weightEntries,
   saved_meals: savedMeals,
   day_offs: dayOffs,
+  gyms,
   workout_sessions: workoutSessions,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];

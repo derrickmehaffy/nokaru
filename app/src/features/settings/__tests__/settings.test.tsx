@@ -148,6 +148,7 @@ function seedEverything(db: Db) {
   db.run(
     sql`insert into workout_sessions (clientId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio) values ('g1', ${NOW}, '2026-11-28', ${NOW}, 1, 1, '[]', '[]')`,
   );
+  db.run(sql`insert into gyms (clientId, updatedAt, name, equipment) values ('gym1', ${NOW}, 'Northside', '{}')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {

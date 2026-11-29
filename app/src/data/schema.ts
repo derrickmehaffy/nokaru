@@ -43,11 +43,17 @@ export type OutboxOpKind = 'create' | 'update' | 'delete';
  */
 export type OutboxStatus = 'pending' | 'failed';
 /**
- * Synced per-user entities. `workout_sessions` is defined in features/gym/schema.ts
- * (contract: docs/contracts/gym.md). Recipes are NOT here: read-only shared data is
+ * Synced per-user entities. `workout_sessions` is defined in features/gym/schema.ts and
+ * `gyms` in features/gyms/schema.ts (contract: docs/contracts/gym.md). Recipes are NOT here: read-only shared data is
  * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
  */
-export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'day_offs' | 'workout_sessions';
+export type EntityName =
+  | 'meal_entries'
+  | 'weight_entries'
+  | 'saved_meals'
+  | 'day_offs'
+  | 'gyms'
+  | 'workout_sessions';
 
 export interface MealItem {
   name: string;
@@ -178,6 +184,12 @@ export const syncState = sqliteTable('sync_state', {
   entity: text('entity').$type<EntityName>().primaryKey(),
   cursorUpdatedAt: text('cursorUpdatedAt'),
   cursorDocumentId: text('cursorDocumentId'),
+  /**
+   * ISO-8601; when a pull of this entity last reached its short last page (an empty one
+   * too). Null until the first complete pull: before it, a missing row may just not be
+   * here yet (syncMarks.ts).
+   */
+  pulledAt: text('pulledAt'),
 });
 
 export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState };

@@ -34,6 +34,7 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
+import { rekeyRefs, resolveRefs } from './refs';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
@@ -47,13 +48,16 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   weight_entries: 'weight-entries',
   saved_meals: 'saved-meals',
   day_offs: 'day-offs',
+  gyms: 'gyms',
   workout_sessions: 'workout-sessions',
 };
+/** Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands. */
 export const PULL_ENTITIES: readonly EntityName[] = [
   'meal_entries',
   'weight_entries',
   'saved_meals',
   'day_offs',
+  'gyms',
   'workout_sessions',
 ];
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
@@ -423,6 +427,8 @@ export function resetSyncRuntime(): void {
  *    not allowed): stop; op kept as is (not the op's fault)
  *  - POST 409 whose clientId belongs to another account: re-key once, then 'failed'
  * Later ops for a clientId whose earlier op was skipped or failed wait too (order per row).
+ * An op whose ref (refs.ts: a session's gymId) names a row whose create is still queued
+ * waits too: skipped for this pass with no attempt counted, keeping its place.
  * Non-ApiErrors (bugs, a simulated crash) propagate; the op stays in place.
  */
 export function flush(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushResult> {
@@ -504,9 +510,19 @@ function localDocumentId(db: Db, entity: PushEntity, clientId: string): string |
   return db.select({ d: table.documentId }).from(table).where(eq(table.clientId, clientId)).get()?.d ?? null;
 }
 
-async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions, run: Run): Promise<Outcome> {
-  const entity = o.entity as PushEntity;
+async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: Run): Promise<Outcome> {
+  const entity = queued.entity as PushEntity;
   const base = `/api/${ENTITY_PATHS[entity]}`;
+  // Refs to other rows (refs.ts): a ref whose target's create is still queued waits
+  // (no attempt counted, the op keeps its place); a resolved ref is stored on the op
+  // before anything is sent, so a re-send, a 409 diff and the in-flight check all see it.
+  const resolved = resolveRefs(db, entity, queued.payload);
+  if (resolved.kind === 'wait') return 'wait';
+  let o = queued;
+  if (resolved.payload !== queued.payload) {
+    db.update(outbox).set({ payload: resolved.payload }).where(eq(outbox.id, queued.id)).run();
+    o = { ...queued, payload: resolved.payload };
+  }
   const sentSnapshot = { op: o.op, payload: json(o.payload) };
 
   try {
@@ -614,6 +630,8 @@ function rekey(db: Db, entity: PushEntity, from: string, to: string): void {
         .where(eq(outbox.id, op.id))
         .run();
     }
+    // Sessions that name this row by its clientId follow it to the new one.
+    rekeyRefs(tx as unknown as Db, entity, from, to);
   });
 }
 
@@ -792,7 +810,8 @@ function emitPulled(entity: EntityName): void {
 /**
  * Keyset pagination: every request is start=0 of the cursor-filtered remainder.
  * Each page's upserts and the cursor advance (to its last row) commit in one
- * transaction. Stops on a page with fewer than 200 rows.
+ * transaction. Stops on a page with fewer than 200 rows, and that page also records
+ * `pulledAt` (hasPulled, syncMarks.ts).
  * Throws on failure (after setting session.expired on 401 / calling onForbidden on 403).
  */
 export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {}): Promise<void> {
@@ -821,11 +840,15 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
       let any = false;
       for (const row of rows) any = applyServerRow(tx as unknown as Db, entity, row) || any;
       const last = rows.at(-1);
-      if (last) {
-        const cursor = { cursorUpdatedAt: last.updatedAt, cursorDocumentId: last.documentId };
+      // The short last page (an empty one too) completes the pull: mark it (syncMarks.ts).
+      const marks = {
+        ...(last ? { cursorUpdatedAt: last.updatedAt, cursorDocumentId: last.documentId } : {}),
+        ...(rows.length < PULL_PAGE_SIZE ? { pulledAt: nowIso() } : {}),
+      };
+      if (Object.keys(marks).length > 0) {
         tx.insert(syncState)
-          .values({ entity, ...cursor })
-          .onConflictDoUpdate({ target: syncState.entity, set: cursor })
+          .values({ entity, ...marks })
+          .onConflictDoUpdate({ target: syncState.entity, set: marks })
           .run();
       }
       return any;

@@ -14,8 +14,20 @@
  *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
  *  - updates: the create schema without clientId, `.partial()` (the contract's update
  *    schema). clientId and owner are immutable and stripped before validation.
+ *  - gyms: `equipment` also accepts a family this app doesn't know (a newer server's,
+ *    kept as pulled so an edit never drops it); a known family is still checked. A
+ *    `monthlyCost` needs a `currency` in the same write (the server's 400
+ *    `currency_required`; the shared schema leaves it to the route, docs/contracts/gym.md).
  */
-import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput } from '@nokaru/shared';
+import {
+  DayOffInput,
+  EquipmentProfile,
+  GymInput,
+  MealEntryInput,
+  SavedMealInput,
+  WeightEntryInput,
+  WorkoutSessionInput,
+} from '@nokaru/shared';
 import { z } from 'zod';
 
 import type { OutboxValidator, PushEntity } from './outbox';
@@ -45,11 +57,27 @@ const WorkoutSessionCreate = WorkoutSessionInput.strict();
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
+/** The known families, checked as the server checks them, plus any other family as an object. */
+const KnownOrFutureEquipment = z.object(EquipmentProfile.shape).catchall(z.looseObject({}));
+
+/** A cost without a currency is the server's 400 `currency_required`. */
+const costNeedsCurrency = (v: { monthlyCost?: number | null; currency?: string | null }, ctx: z.RefinementCtx) => {
+  if (v.monthlyCost != null && !v.currency) {
+    ctx.addIssue({ code: 'custom', path: ['currency'], message: 'A monthly cost needs a currency' });
+  }
+};
+const GymFields = GymInput.extend({ equipment: KnownOrFutureEquipment.default({}) }).strict();
+/** Refined last: zod refuses `.omit()` on a refined object, so the update is built from the fields. */
+const GymCreate = GymFields.superRefine(costNeedsCurrency);
+/** An update carrying a cost carries its currency too (it can't see the row's current one). */
+const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
+
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate) },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
   saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
   day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },
+  gyms: { create: GymCreate, update: GymUpdate },
   workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
 };
 

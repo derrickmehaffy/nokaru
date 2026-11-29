@@ -21,11 +21,19 @@
  *                              (the client never sees the response: a kill after send, before ack)
  *  - freezeTime(iso)         → every write gets exactly this updatedAt (same-millisecond ties)
  *
+ * Gyms (docs/contracts/gym.md) follow the server's rules:
+ *  - one default per owner: a write (POST, PUT, seed, edit) with `isDefault: true` clears
+ *    it on the owner's other live gyms and moves their updatedAt; a tombstone clears its own;
+ *  - a POST past MAX_GYMS live gyms is 400 `too_many_gyms` (seed() is not capped);
+ *  - a `monthlyCost` without a `currency` (on the row as written) is 400 `currency_required`.
+ *
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
  * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
  * plants such rows; rows()/liveRows() show only the caller's rows (allRows() shows all).
  */
+import { MAX_GYMS } from '@nokaru/shared';
+
 import { ApiError, type ApiErrorKind } from '../../api/client';
 import type { Api } from '../sync';
 
@@ -109,6 +117,17 @@ function makeDocumentId(n: number): string {
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
+/** The server's ValidationError, as the client sees it (a 400 with zod-style issues). */
+function validationError(message: string, code: string, path: string): ApiError {
+  const issues = [{ path: [path], message, code: 'custom' }];
+  return new ApiError('invalid', {
+    status: 400,
+    message,
+    issues,
+    body: { error: { status: 400, name: 'ValidationError', message, details: { code, issues } } },
+  });
+}
+
 export function createFakeServer() {
   const tables = new Map<string, ServerRow[]>();
   const requests: RecordedRequest[] = [];
@@ -150,7 +169,30 @@ export function createFakeServer() {
       });
     }
     table(type).push(row);
+    applyGymDefault(type, row);
     return row;
+  }
+
+  /** Gyms: a tombstone is never default; a default clears the owner's other live defaults. */
+  function applyGymDefault(type: string, row: ServerRow): void {
+    if (type !== 'gyms') return;
+    if (row.deletedAt) row.isDefault = false;
+    if (row.isDefault !== true) return;
+    for (const other of table(type)) {
+      if (other !== row && other.owner === row.owner && !other.deletedAt && other.isDefault === true) {
+        Object.assign(other, { isDefault: false, updatedAt: stamp() });
+      }
+    }
+  }
+
+  function checkGymWrite(type: string, row: Record<string, unknown>, isCreate: boolean): void {
+    if (type !== 'gyms') return;
+    if (row.monthlyCost != null && !row.currency) {
+      throw validationError('A monthly cost needs a currency', 'currency_required', 'currency');
+    }
+    if (isCreate && table(type).filter((r) => r.owner === server.user && !r.deletedAt).length >= MAX_GYMS) {
+      throw validationError(`At most ${MAX_GYMS} gyms`, 'too_many_gyms', 'clientId');
+    }
   }
 
   function violate(msg: string): never {
@@ -205,6 +247,7 @@ export function createFakeServer() {
       }
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
       const { owner: _ignored, ...rest } = data;
+      checkGymWrite(type, rest, true);
       return respond(insert(type, rest));
     }
 
@@ -218,7 +261,9 @@ export function createFakeServer() {
           delete data[k];
         }
       }
+      checkGymWrite(type, { ...row, ...data }, false);
       Object.assign(row, data, { updatedAt: stamp() });
+      applyGymDefault(type, row);
       return respond(row);
     }
 
@@ -292,6 +337,7 @@ export function createFakeServer() {
       const row = table(type).find((r) => r.documentId === documentId);
       if (!row) throw new Error(`fakeServer: no ${type} ${documentId}`);
       Object.assign(row, data, { updatedAt: stamp() });
+      applyGymDefault(type, row);
       return clone(row);
     },
     /** The caller's rows (server.user). */
