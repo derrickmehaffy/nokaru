@@ -59,6 +59,23 @@ const intentFilters = appLinkFilters(process.env.EXPO_PUBLIC_SERVER_URL);
 export const allowDevHttp =
   process.env.NOKARU_ALLOW_DEV_HTTP === '1' || process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP === '1';
 
+/**
+ * SEC-019: the dev client's generated `exp+nokaru://` scheme (expo-dev-client adds it to the
+ * manifest by default) is registered only in dev-client prebuilds: NOKARU_DEV_CLIENT=1, or the
+ * dev-http opt-in, which only dev-client builds set. A release-style prebuild sets neither.
+ */
+export const addDevClientScheme = process.env.NOKARU_DEV_CLIENT === '1' || allowDevHttp;
+
+/**
+ * SEC-018: permissions Expo's defaults and libraries merge in that the app never uses. Prebuild
+ * writes each as `tools:node="remove"`, so the merged manifest has none of them.
+ */
+export const BLOCKED_PERMISSIONS = [
+  'android.permission.SYSTEM_ALERT_WINDOW',
+  'android.permission.READ_EXTERNAL_STORAGE',
+  'android.permission.WRITE_EXTERNAL_STORAGE',
+] as const;
+
 const config: ExpoConfig = {
   name: 'Nokaru',
   slug: 'nokaru',
@@ -77,10 +94,12 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     // Never back up the token, outbox or caches (also forced in the manifest by withNetworkSecurity).
     allowBackup: false,
+    blockedPermissions: [...BLOCKED_PERMISSIONS],
     ...(intentFilters.length ? { intentFilters } : {}),
   },
   plugins: [
     'expo-router',
+    ['expo-dev-client', { addGeneratedScheme: addDevClientScheme }],
     './plugins/withReleaseSigning',
     './plugins/withNetworkSecurity',
     [
