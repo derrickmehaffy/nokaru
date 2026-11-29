@@ -8,7 +8,7 @@
     "icon": "./assets/nokaru-icon-1024.png",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "dev.rioku.nokaru",
+      "package": "app.nokaru",
       "adaptiveIcon": {
         "foregroundImage": "./assets/nokaru-icon-foreground-1024.png",
         "monochromeImage": "./assets/nokaru-icon-monochrome-1024.png",
