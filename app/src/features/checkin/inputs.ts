@@ -176,20 +176,29 @@ function toEvent(r: IfThenEventRecord): IfThenEvent | null {
 
 /** The plan list rebuilt by replaying every stored event through `ifThenReduce`, with each plan's words. */
 export function replayPlans(past: readonly PastCheckIn[]): PlanWithWords[] {
-  let plans: IfThenPlan[] = [];
+  return applyIfThenEvents(
+    [],
+    past.flatMap((c) => c.ifThenEvents),
+  );
+}
+
+/**
+ * `records` applied in order to `start` through `ifThenReduce` (records it can't read are
+ * skipped); a plan created on the way gets its record's words. Pure.
+ */
+export function applyIfThenEvents(start: readonly PlanWithWords[], records: readonly IfThenEventRecord[]): PlanWithWords[] {
+  let plans: IfThenPlan[] = [...start];
   const words = new Map<number, { cue?: string; action?: string }>();
-  for (const c of past) {
-    for (const record of c.ifThenEvents) {
-      const event = toEvent(record);
-      if (!event) continue;
-      const out = ifThenReduce(plans, event);
-      plans = out.plans;
-      if ('created' in out.result) {
-        const w: { cue?: string; action?: string } = {};
-        if (record.cue) w.cue = record.cue;
-        if (record.action) w.action = record.action;
-        words.set(out.result.created, w);
-      }
+  for (const record of records) {
+    const event = toEvent(record);
+    if (!event) continue;
+    const out = ifThenReduce(plans, event);
+    plans = out.plans;
+    if ('created' in out.result) {
+      const w: { cue?: string; action?: string } = {};
+      if (record.cue) w.cue = record.cue;
+      if (record.action) w.action = record.action;
+      words.set(out.result.created, w);
     }
   }
   return plans.map((p) => ({ ...p, ...words.get(p.id) }));

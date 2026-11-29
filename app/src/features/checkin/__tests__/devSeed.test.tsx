@@ -13,7 +13,7 @@ import { createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { listOps } from '@/data/outbox';
 import { mealEntries, weightEntries } from '@/data/schema';
-import { finishCheckIn, recordOffer } from '@/features/checkin/complete';
+import { finishCheckIn, recordIfThen, recordOffer, recordRemove } from '@/features/checkin/complete';
 import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
 import { buildCheckInWeek } from '@/features/checkin/model';
@@ -160,6 +160,23 @@ describe('check-in answers while the sample is here (review fix)', () => {
     recordOffer(db, week, { key: 'offer.slow', option: week.decision.offer!.options[0], options: week.decision.offer!.options }, 'declined');
     finishCheckIn(db, buildCheckInWeek(db, { today: '2026-11-30', profile: useProfile.getState().profile }) ?? week);
     expect(db.select().from(checkIns).all()).toHaveLength(1);
+    expect(listOps(db)).toEqual([]);
+    removeSampleWeeks(db);
+    expect(db.select().from(checkIns).all()).toEqual([]);
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('Remove plan while seeded is local only too, and Remove sample weeks takes its row', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    const profile = useProfile.getState().profile;
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile })!;
+    recordIfThen(db, week, [{ week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' }]);
+    recordRemove(db, buildCheckInWeek(db, { today: '2026-11-30', profile })!, 1);
+    expect(db.select().from(checkIns).all()[0].ifThenEvents).toEqual([
+      { week: 4, type: 'checkIn' },
+      { week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' },
+      { week: 4, type: 'remove', id: 1 },
+    ]);
     expect(listOps(db)).toEqual([]);
     removeSampleWeeks(db);
     expect(db.select().from(checkIns).all()).toEqual([]);

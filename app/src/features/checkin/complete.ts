@@ -76,6 +76,15 @@ export function recordIfThen(
   return save(db, write);
 }
 
+/**
+ * Remove plan (the plan menu, after the confirm): a `remove` event for the plan's id, which
+ * `ifThenReduce` replays as removed on every device (merge key `remove:week:id`). Not a
+ * completion: the week stays due.
+ */
+export function recordRemove(db: Db, week: CheckInWeekModel, id: number): CheckInRow {
+  return recordIfThen(db, week, [{ week: week.weekNo, type: 'remove', id }]);
+}
+
 /** Skip: the suggestion and its answer, no event. */
 export function recordSkip(db: Db, week: CheckInWeekModel, suggestion: Record<string, unknown>): CheckInRow {
   return save(db, { ...base(week), suggestion, suggestionResponse: 'skipped' });

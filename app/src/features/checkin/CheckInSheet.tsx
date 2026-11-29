@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CHECKIN_CONSTANTS, stepRamp, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
+import { CHECKIN_CONSTANTS, isCounted, stepRamp, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -29,8 +29,9 @@ import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
 import { Buttons, CardButton } from './cards/ui';
-import { finishCheckIn, recordIfThen, recordOffer, recordSkip, recordUndo, weekAnswers, type OfferedAdjustment } from './complete';
+import { finishCheckIn, recordIfThen, recordOffer, recordRemove, recordSkip, recordUndo, weekAnswers, type OfferedAdjustment } from './complete';
 import { cfmt, checkinCopy } from './copy';
+import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { writeProfileChange } from './profileChange';
 
@@ -137,20 +138,34 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   };
 
   const answers = weekAnswers(week);
+  const safetyWeek = decision.messages.length > 0;
+  // Plans removed this week (the plan menu): gone at once, their slot and area free (A29, A31).
+  // The other answers keep their own flow (a Not really offers the barrier first, not a slot).
+  const removedNow = new Set(answers.flatMap((e) => (e.type === 'remove' && e.id !== undefined ? [e.id] : [])));
+  const plans = week.ifThen.plans.map((p) => (removedNow.has(p.id) ? { ...p, status: 'removed' as const } : p));
+  const counted = plans.filter(isCounted);
+  // The plans as they stand now, this week's answers applied (a plan added this week included)
+  const current = applyIfThenEvents(week.ifThen.plans, answers);
+  const askDidItStick = week.ifThen.askDidItStick.filter((id) => !removedNow.has(id));
   const ifThenView = {
-    plans: week.ifThen.plans,
-    askDidItStick: week.ifThen.askDidItStick,
+    plans,
+    askDidItStick,
     graduated: week.ifThen.graduated,
-    safetyWeek: decision.messages.length > 0,
-    counted: week.ifThen.plans.filter((p) => p.status === 'pending' || p.status === 'active').length,
-    area: week.ifThen.area,
+    safetyWeek,
+    counted: counted.length,
+    area: week.ifThen.gaps.find((g) => !counted.some((p) => p.area === g)) ?? null,
     gaps: week.ifThen.gaps,
-    canSuggest: week.ifThen.canSuggest,
+    canSuggest: !safetyWeek && counted.length < CHECKIN_CONSTANTS.maxActivePlans,
     hasSteps: week.hasSteps,
     planActive: week.inputs.ifThen.area.planActive,
     answers,
     skipped: row?.suggestionResponse === 'skipped',
+    removable: current.filter(isCounted),
+    listed: current.filter((p) => isCounted(p) && !askDidItStick.includes(p.id)),
+    removedNow: removedNow.size > 0,
+    addedThenRemoved: current.some((p) => p.createdWeek === week.weekNo && p.kind === 'plan' && p.status === 'removed'),
   };
+  const onRemove = (id: number) => recordRemove(db, week, id);
   const onTry = (record: IfThenEventRecord, s: Suggestion | null) =>
     recordIfThen(db, week, [{ ...record, week: week.weekNo }], s ? { suggestion: { ...s }, response: 'tried' } : undefined);
   const onSkip = (s: Suggestion) => recordSkip(db, week, { ...s });
@@ -185,7 +200,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     />
   );
   const stats = <StatsCard key="stats" stats={week.inputs.stats} showSteps={week.hasSteps} targets={week.targets} />;
-  const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} />;
+  const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)
   const shownOffer = slowAnswered && offered?.key === 'offer.slow' ? { key: 'offer.slow' as const, options: offered.options } : decision.offer;

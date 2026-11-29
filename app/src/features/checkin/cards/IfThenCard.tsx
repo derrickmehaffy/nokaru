@@ -10,12 +10,13 @@
  * The card only says what happened; the answers are written by the sheet (complete.ts).
  */
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { IfThenEventRecord, PlanArea } from '@nokaru/shared';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
 import { cfmt, checkinCopy } from '../copy';
 import type { PlanWithWords } from '../inputs';
 import { Buttons, Card, CardButton, CardLabel, Note, Para } from './ui';
@@ -62,6 +63,14 @@ export interface IfThenView {
   /** This week's answers so far (the row's events after `checkIn`). */
   answers: IfThenEventRecord[];
   skipped: boolean;
+  /** The counted plans as they stand now (this week's answers applied): each has the plan menu. */
+  removable: PlanWithWords[];
+  /** Counted plans not shown by a stick question: listed under `ifthen.plans`. */
+  listed: PlanWithWords[];
+  /** A plan was removed this week (`ifthen.removed`). */
+  removedNow: boolean;
+  /** This week's Try it plan was then removed: "Added." no longer applies. */
+  addedThenRemoved: boolean;
 }
 
 export interface Suggestion {
@@ -100,16 +109,61 @@ function EditableWord({ word, onChange, testID }: { word: string; onChange: (w: 
   );
 }
 
+/**
+ * A counted plan's line with its menu (copy deck `ifthen.remove`, "plan menu"): a 48 dp button
+ * opens Remove plan; Remove asks first, calmly, and only the confirm writes.
+ */
+function PlanWithMenu({ plan, onRemove, children }: { plan: string; onRemove: (() => void) | null; children: ReactNode }) {
+  const { t } = useTheme();
+  const [open, setOpen] = useState<'closed' | 'menu' | 'confirm'>('closed');
+  if (!onRemove) return <>{children}</>;
+  return (
+    <View style={styles.block}>
+      <View style={styles.planRow}>
+        <View style={styles.flex}>{children}</View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={cfmt('ifthen.menu', { plan })}
+          accessibilityState={{ expanded: open !== 'closed' }}
+          onPress={() => setOpen((o) => (o === 'closed' ? 'menu' : 'closed'))}
+          style={({ pressed }) => [styles.menuButton, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Icon name="more_vert" color={t.muted} />
+        </Pressable>
+      </View>
+      {open === 'menu' ? (
+        <Buttons>
+          <CardButton title={checkinCopy['ifthen.remove']} onPress={() => setOpen('confirm')} />
+        </Buttons>
+      ) : null}
+      {open === 'confirm' ? (
+        <View style={styles.block}>
+          <Para>{cfmt('ifthen.remove.confirm', { plan })}</Para>
+          <Buttons>
+            <CardButton title={checkinCopy['ifthen.remove.yes']} variant="primary" onPress={() => {
+                setOpen('closed');
+                onRemove();
+              }} />
+            <CardButton title={checkinCopy['ifthen.remove.keep']} onPress={() => setOpen('closed')} />
+          </Buttons>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function IfThenCard({
   view,
   onTry,
   onSkip,
   onStick,
+  onRemove,
 }: {
   view: IfThenView;
   onTry: (record: IfThenEventRecord, suggestion: Suggestion | null) => void;
   onSkip: (suggestion: Suggestion) => void;
   onStick: (id: number, yes: boolean) => void;
+  onRemove: (id: number) => void;
 }) {
   const { t } = useTheme();
   const options = candidates(view);
@@ -123,6 +177,9 @@ export function IfThenCard({
   const stuck = (id: number) => view.answers.find((e) => (e.type === 'stuckYes' || e.type === 'stuckNo') && e.id === id)?.type;
   const byId = new Map(view.plans.map((p) => [p.id, p]));
   const saidNo = view.askDidItStick.some((id) => stuck(id) === 'stuckNo');
+  const removable = new Set(view.removable.map((p) => p.id));
+  /** The plan menu for a plan that is still counted, else none. */
+  const menuFor = (id: number) => (removable.has(id) ? () => onRemove(id) : null);
 
   const full = view.counted >= 3;
   const area = options[index % Math.max(1, options.length)] ?? null;
@@ -144,7 +201,9 @@ export function IfThenCard({
     if (answer === 'stuckYes') {
       blocks.push(
         <View key={`stick-${id}`} style={styles.block}>
-          <Para muted>{cfmt('ifthen.stick.q', { plan: planWords(p) })}</Para>
+          <PlanWithMenu plan={planWords(p)} onRemove={menuFor(id)}>
+            <Para muted>{cfmt('ifthen.stick.q', { plan: planWords(p) })}</Para>
+          </PlanWithMenu>
           <Note>{checkinCopy['ifthen.stick.yes.done']}</Note>
         </View>,
       );
@@ -180,7 +239,9 @@ export function IfThenCard({
     } else {
       blocks.push(
         <View key={`stick-${id}`} style={styles.block}>
-          <Para>{cfmt('ifthen.stick.q', { plan: planWords(p) })}</Para>
+          <PlanWithMenu plan={planWords(p)} onRemove={menuFor(id)}>
+            <Para>{cfmt('ifthen.stick.q', { plan: planWords(p) })}</Para>
+          </PlanWithMenu>
           <Buttons>
             <CardButton title={checkinCopy['ifthen.stick.yes']} variant="primary" onPress={() => onStick(id, true)} />
             <CardButton title={checkinCopy['ifthen.stick.no']} onPress={() => onStick(id, false)} />
@@ -190,8 +251,22 @@ export function IfThenCard({
     }
   }
 
+  if (view.listed.length > 0) {
+    blocks.push(
+      <View key="plans" style={styles.block}>
+        <CardLabel icon="checklist">{checkinCopy['ifthen.plans']}</CardLabel>
+        {view.listed.map((p) => (
+          <PlanWithMenu key={`plan-${p.id}`} plan={planWords(p)} onRemove={menuFor(p.id)}>
+            <Para>{planWords(p)}</Para>
+          </PlanWithMenu>
+        ))}
+      </View>,
+    );
+  }
+  if (view.removedNow) blocks.push(<Note key="removed">{checkinCopy['ifthen.removed']}</Note>);
+
   if (triedPlan) {
-    blocks.push(<Note key="added">{checkinCopy['ifthen.added']}</Note>);
+    if (!view.addedThenRemoved) blocks.push(<Note key="added">{checkinCopy['ifthen.added']}</Note>);
   } else if (showSuggestion && suggestion) {
     blocks.push(
       <View key="suggestion" style={styles.block}>
@@ -234,6 +309,9 @@ export function IfThenCard({
 
 const styles = StyleSheet.create({
   block: { gap: 10 },
+  planRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  flex: { flex: 1, flexShrink: 1 },
+  menuButton: { minWidth: 48, minHeight: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
   plan: { fontFamily: fonts.numeral600, fontSize: 18, lineHeight: 24 },
   input: { minHeight: 48, borderRadius: radii.md, borderWidth: 1, paddingHorizontal: 12 },
 });
