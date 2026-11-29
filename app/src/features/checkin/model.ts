@@ -1,0 +1,212 @@
+/**
+ * The week's check-in, computed once per data change and shared by the Monday banner and the
+ * sheet (K4 concern 1): local reads only, never the network.
+ *
+ * `buildCheckInWeek` is the pure computation: `assembleInputs`, the shared decision on the
+ * **exact** rate (`decisionInput`), and this week's `checkIn` if-then event applied through
+ * `ifThenReduce` (K12 concern: the "Did it stick?" questions, graduations, and whether a
+ * suggestion can show). `useCheckInWeek` memoises it on (db, today, profile, data version): the
+ * version moves once per coalesced change to the tables the check-in reads, so the banner and the
+ * sheet mounted together still compute it once.
+ */
+import { useSyncExternalStore } from 'react';
+import {
+  checkInDecision,
+  computeTargets,
+  ifThenReduce,
+  lossRate,
+  proteinDayFor,
+  suggestionArea,
+  type CheckInDecision,
+  type IfThenEventRecord,
+  type LossRateResult,
+  type PlanArea,
+  type Profile,
+} from '@nokaru/shared';
+
+import type { Db } from '@/data/db';
+import { subscribeTableChanges, type TableName } from '@/data/live';
+import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { dailyTargets } from '@/features/today/logic';
+import { useProfile } from '@/state/profile';
+import { checkInHistory, findCheckIn, type CheckInRow } from './data';
+import { CHECKIN_UI_ENABLED, MEDICATION_MODE_ENABLED } from './flags';
+import * as inputsModule from './inputs';
+import type { CheckInInputs, PlanWithWords, StepsSource } from './inputs';
+import { isCheckInDue } from './week';
+
+export interface CheckInWeekModel {
+  weekOf: string;
+  weekNo: number;
+  profile: Profile;
+  medicationMode: boolean;
+  /** Whether a steps source exists (Health Connect, PR 13): no steps lines without one. */
+  hasSteps: boolean;
+  targets: { calories: number; proteinG: number; tdee: number; proteinDayG: number };
+  inputs: CheckInInputs;
+  /** The exact rate the decision used. */
+  rate: LossRateResult;
+  /** The same rate rounded for display (`lossRate`). */
+  rateShown: LossRateResult;
+  decision: CheckInDecision;
+  ifThen: {
+    /** The plans after this week's `checkIn` event (before this week's answers). */
+    plans: PlanWithWords[];
+    askDidItStick: number[];
+    canSuggest: boolean;
+    graduated: number[];
+    /** The suggestion's area (the first gap without a counted plan), or null. */
+    area: PlanArea | null;
+    gaps: PlanArea[];
+    /** This week's `checkIn` record: always the first of the week's `ifThenEvents`. */
+    checkInEvent: IfThenEventRecord;
+  };
+  /** This week's row (opened or answered, not completed), if any. */
+  row: CheckInRow | undefined;
+}
+
+export interface CheckInWeekArgs {
+  today: string;
+  profile: Profile | null;
+  timeZone?: string;
+  /** Medication mode (S-CI3). Off in the app until phase 3 (flags.ts). */
+  medicationMode?: boolean;
+  /** Null until daily_steps exists (PR 13). */
+  steps?: StepsSource | null;
+}
+
+/** Medication mode as the app reads it: off until its Settings toggle ships (flags.ts). */
+export const medicationModeOf = (p: Profile | null): boolean => MEDICATION_MODE_ENABLED && p?.medicationMode === true;
+
+/**
+ * The due week's check-in, or null: no profile, not due (before the first complete week, or
+ * this week's check-in is completed), or the inputs can't be put together (logged).
+ */
+export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel | null {
+  const profile = a.profile;
+  if (!profile?.startDate) return null;
+  const history = checkInHistory(db, a.timeZone ? { timeZone: a.timeZone } : {});
+  const week = isCheckInDue({ today: a.today, startDate: profile.startDate, lastCompletedWeekOf: history.lastCompletedWeekOf() });
+  if (!week.due) return null;
+  const basis = profile.formulaBasis ?? profile.sex;
+  const daily = dailyTargets(profile, a.today);
+  if (!basis || !daily) return null;
+  try {
+    const { tdee } = computeTargets(
+      {
+        formulaBasis: basis,
+        birthDate: profile.birthDate,
+        heightCm: profile.heightCm,
+        weightKg: profile.startWeightKg,
+        activityLevel: profile.activityLevel,
+        goalWeightKg: profile.goalWeightKg,
+      },
+      a.today,
+    );
+    const medicationMode = a.medicationMode ?? false;
+    const steps = a.steps ?? null;
+    const inputs = inputsModule.assembleInputs(db, {
+      today: a.today,
+      profile: { ...profile, formulaBasis: basis },
+      targets: { calories: daily.calories, proteinG: daily.proteinG, tdee },
+      medicationMode,
+      // No workout-plan state exists yet (K2 decision 7): no workouts gap
+      planActive: false,
+      history,
+      steps,
+    });
+    const input = inputsModule.decisionInput(inputs);
+    const decision = checkInDecision(input);
+    const n = inputs.week.weekNo;
+    const safetyMessage = decision.messages.length > 0;
+    const checkInEvent: IfThenEventRecord = safetyMessage ? { week: n, type: 'checkIn', safetyMessage: true } : { week: n, type: 'checkIn' };
+    const reduced = ifThenReduce(
+      inputs.ifThen.plans,
+      safetyMessage ? { week: n, type: 'checkIn', safetyMessage: true } : { week: n, type: 'checkIn' },
+    );
+    const words = new Map(inputs.ifThen.plans.map((p) => [p.id, { cue: p.cue, action: p.action }]));
+    const plans: PlanWithWords[] = reduced.plans.map((p) => ({ ...p, ...words.get(p.id) }));
+    const result = reduced.result as { askDidItStick: number[]; canSuggest: boolean; graduated: number[] };
+    const counted = plans.filter((p) => p.status === 'pending' || p.status === 'active');
+    const { area, gaps } = suggestionArea({ ...inputs.ifThen.area, activeAreas: counted.map((p) => p.area) });
+    return {
+      weekOf: week.weekOf,
+      weekNo: n,
+      profile,
+      medicationMode,
+      hasSteps: steps !== null,
+      targets: { calories: daily.calories, proteinG: daily.proteinG, tdee, proteinDayG: proteinDayFor(daily.proteinG) },
+      inputs,
+      rate: input.rate as LossRateResult,
+      rateShown: lossRate(inputs.lossRate),
+      decision,
+      ifThen: {
+        plans,
+        askDidItStick: result.askDidItStick,
+        canSuggest: result.canSuggest,
+        graduated: result.graduated,
+        area,
+        gaps,
+        checkInEvent,
+      },
+      row: findCheckIn(db, week.weekOf),
+    };
+  } catch (e) {
+    console.warn('checkin: could not assemble the week', e);
+    return null;
+  }
+}
+
+/** The tables the check-in reads: a change to any of them is a new data version. */
+export const CHECKIN_TABLES: readonly TableName[] = ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions'];
+
+let version = 0;
+const versionListeners = new Set<() => void>();
+let detach: (() => void) | null = null;
+let scheduled = false;
+
+function subscribeVersion(listener: () => void): () => void {
+  versionListeners.add(listener);
+  detach ??= subscribeTableChanges((table) => {
+    if (scheduled || !CHECKIN_TABLES.includes(table as TableName)) return;
+    scheduled = true;
+    // Coalesced: the writes of one synchronous run (a transaction, a sync page of many rows) are
+    // one new version, announced once they are done
+    void Promise.resolve().then(() => {
+      scheduled = false;
+      version += 1;
+      for (const l of [...versionListeners]) l();
+    });
+  });
+  return () => {
+    versionListeners.delete(listener);
+    if (versionListeners.size === 0 && detach) {
+      detach();
+      detach = null;
+    }
+  };
+}
+const getVersion = () => version;
+
+let cache: { db: Db; today: string; profile: Profile | null; version: number; value: CheckInWeekModel | null } | null = null;
+
+/** Tests: forget the memoised week. */
+export function resetCheckInWeekCache(): void {
+  cache = null;
+}
+
+/** The memoised week: one computation per (db, today, profile, data version). */
+export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null, v: number = version): CheckInWeekModel | null {
+  if (cache && cache.db === db && cache.today === today && cache.profile === profile && cache.version === v) return cache.value;
+  const value = CHECKIN_UI_ENABLED ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: null }) : null;
+  cache = { db, today, profile, version: v, value };
+  return value;
+}
+
+/** The due week's check-in for device-local today, live and shared (banner and sheet). */
+export function useCheckInWeek(db: Db): CheckInWeekModel | null {
+  const today = useDeviceToday();
+  const profile = useProfile((s) => s.profile);
+  const v = useSyncExternalStore(subscribeVersion, getVersion);
+  return cachedCheckInWeek(db, today, profile, v);
+}

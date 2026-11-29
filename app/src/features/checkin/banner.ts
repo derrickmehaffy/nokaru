@@ -4,18 +4,15 @@
  * - due from the check-in's Monday through Sunday, until that week's check-in is completed
  *   (`isCheckInDue` over the `check_ins` table); Later records nothing, so it stays;
  * - nothing before the first complete tracking week;
- * - the safety variant when the shared decision (on the same inputs the sheet uses) has a safety
- *   message for the week in review.
+ * - the safety variant when the shared decision (the same week model the sheet reads, model.ts)
+ *   has a safety message for the week in review.
  * Dates are device-local, like the rest of the check-in (week.ts, data.ts).
  */
-import { checkInDecision, computeTargets, type Profile } from '@nokaru/shared';
+import type { Profile } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import { dailyTargets } from '@/features/today/logic';
-import { checkInHistory } from './data';
 import { CHECKIN_UI_ENABLED } from './flags';
-import { assembleInputs, decisionInput } from './inputs';
-import { isCheckInDue } from './week';
+import { buildCheckInWeek, medicationModeOf, type CheckInWeekModel } from './model';
 
 export interface CheckInBannerState {
   /** `safety`: the sheet opens on a safety card ("one thing to look at first"). */
@@ -24,39 +21,10 @@ export interface CheckInBannerState {
   weekNo: number;
 }
 
-/** Whether the week has a safety message; false when the inputs can't be put together. */
-function hasSafetyMessage(db: Db, today: string, profile: Profile, timeZone: string | undefined): boolean {
-  const basis = profile.formulaBasis ?? profile.sex;
-  const daily = dailyTargets(profile, today);
-  if (!basis || !daily) return false;
-  try {
-    const { tdee } = computeTargets(
-      {
-        formulaBasis: basis,
-        birthDate: profile.birthDate,
-        heightCm: profile.heightCm,
-        weightKg: profile.startWeightKg,
-        activityLevel: profile.activityLevel,
-        goalWeightKg: profile.goalWeightKg,
-      },
-      today,
-    );
-    const inputs = assembleInputs(db, {
-      today,
-      profile: { ...profile, formulaBasis: basis },
-      targets: { calories: daily.calories, proteinG: daily.proteinG, tdee },
-      // Medication mode is phase 3; the workouts gap doesn't touch safety
-      medicationMode: false,
-      planActive: false,
-      history: checkInHistory(db, timeZone ? { timeZone } : {}),
-      // No Health Connect yet: nothing steps-related
-      steps: null,
-    });
-    return checkInDecision(decisionInput(inputs)).messages.length > 0;
-  } catch (e) {
-    console.warn('checkin: could not assemble the week for the banner', e);
-    return false;
-  }
+/** The banner for a computed week (null: nothing due). */
+export function bannerOf(week: CheckInWeekModel | null): CheckInBannerState | null {
+  if (!week) return null;
+  return { kind: week.decision.messages.length > 0 ? 'safety' : 'ready', weekOf: week.weekOf, weekNo: week.weekNo };
 }
 
 /** The banner for device-local `today`, or null when there's none (or the check-in UI is off). */
@@ -64,10 +32,6 @@ export function checkInBannerState(
   db: Db,
   a: { today: string; profile: Profile | null; timeZone?: string },
 ): CheckInBannerState | null {
-  if (!CHECKIN_UI_ENABLED || !a.profile?.startDate) return null;
-  const history = checkInHistory(db, a.timeZone ? { timeZone: a.timeZone } : {});
-  const week = isCheckInDue({ today: a.today, startDate: a.profile.startDate, lastCompletedWeekOf: history.lastCompletedWeekOf() });
-  if (!week.due) return null;
-  const kind = hasSafetyMessage(db, a.today, a.profile, a.timeZone) ? 'safety' : 'ready';
-  return { kind, weekOf: week.weekOf, weekNo: week.weekNo };
+  if (!CHECKIN_UI_ENABLED) return null;
+  return bannerOf(buildCheckInWeek(db, { ...a, medicationMode: medicationModeOf(a.profile), steps: null }));
 }

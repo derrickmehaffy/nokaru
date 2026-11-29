@@ -5,7 +5,8 @@
  * zone runs even if an earlier one fails; the exit status is the worst one.
  *  - America/New_York: the hours DST cases (the file skips itself in other zones).
  *  - Pacific/Auckland (UTC+13): setup's weigh-in date, a day ahead of UTC at the pinned noon;
- *    the Monday check-in banner's device-local Monday boundary.
+ *    the Monday check-in banner's device-local Monday boundary, and the check-in sheet's
+ *    completion time and device-local week.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -13,6 +14,7 @@ const RUNS = [
   ['America/New_York', 'src/features/gyms/__tests__/hours.dst.test.ts'],
   ['Pacific/Auckland', 'src/__tests__/setup.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/banner.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/sheet.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);

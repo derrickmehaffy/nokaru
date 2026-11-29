@@ -1,0 +1,160 @@
+/**
+ * Developer options › "Seed sample weeks" (__DEV__ builds only; K5 device step). Writes four
+ * tracking weeks of the check-in vectors' fictional sample user (checkin-vectors.json
+ * `sampleUser`: male basis, born 1990-03-10, 178 cm, start 100 kg, goal 82 kg) so this Monday is
+ * a week-4 check-in, on THIS DEVICE ONLY:
+ * - the rows are inserted locally with no outbox op, so sync never sends them;
+ * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
+ *   here the check-in's profile write refuses (profileChange.ts), so Accept shows the
+ *   "Couldn't save" state instead of sending the sample profile;
+ * - "Remove sample weeks" deletes exactly the rows it wrote and restores the cached profile.
+ * The week is slow (about 0.15 % a week), with 3 of 5 protein days, a day off, one strength and
+ * one bonus session: the offer, the if-then suggestion and every stat line show.
+ *
+ * Guarded twice: the Developer options row only exists under __DEV__ (and is required lazily, so a
+ * release bundle drops it), and these functions throw outside __DEV__.
+ */
+import { inArray } from 'drizzle-orm';
+import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
+
+import { nowIso } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { newClientId } from '@/data/ids';
+import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { workoutSessions } from '@/features/gym/schema';
+import { setProfile, useProfile } from '@/state/profile';
+import { DEV_SAMPLE_KEY } from './flags';
+import { addDays, mondayOf } from './week';
+
+export { DEV_SAMPLE_KEY };
+
+
+interface SeedRecord {
+  rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[] };
+  profile: Profile | null;
+}
+
+function guard(): void {
+  if (!__DEV__) throw new Error('Sample weeks are a development tool only');
+}
+
+function readRecord(): SeedRecord | null {
+  try {
+    const raw = Storage.getItemSync(DEV_SAMPLE_KEY);
+    return raw ? (JSON.parse(raw) as SeedRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether sample weeks are on this device (the profile write refuses while they are). */
+export function hasSampleWeeks(): boolean {
+  return readRecord() !== null;
+}
+
+/** The vectors' sample user, starting 4 weeks before this week's Monday. */
+export function sampleProfile(current: Profile, today: string): Profile {
+  return {
+    ...current,
+    formulaBasis: 'male',
+    sex: 'male',
+    birthDate: '1990-03-10',
+    heightCm: 178,
+    startWeightKg: 100,
+    goalWeightKg: 82,
+    activityLevel: 'sedentary',
+    startDate: addDays(mondayOf(today), -28),
+    calorieTarget: null,
+    proteinTargetG: null,
+    stepsTarget: null,
+  };
+}
+
+/** Seeds the sample weeks (replacing an earlier seed). Local rows only, no ops. */
+export function seedSampleWeeks(db: Db, today: string): void {
+  guard();
+  removeSampleWeeks(db);
+  const current = useProfile.getState().profile;
+  if (!current) throw new Error('Sign in first: the sample keeps your units, zone and theme');
+  const profile = sampleProfile(current, today);
+  const day = (n: number) => dateOfTrackingDay(profile.startDate, n);
+  const at = nowIso();
+  const rec: SeedRecord = { rows: { weights: [], meals: [], dayOffs: [], sessions: [] }, profile: current };
+
+  db.transaction((tx) => {
+    for (let n = 1; n <= 28; n++) {
+      const date = day(n);
+      // About 0.15 kg a week down, with a little day-to-day noise
+      const kg = Math.round((100 - (0.15 * (n - 1)) / 7 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0)) * 1000) / 1000;
+      const w = newClientId();
+      tx.insert(weightEntries).values({ clientId: w, updatedAt: at, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: kg, source: 'manual' }).run();
+      rec.rows.weights.push(w);
+      const dow = (n - 1) % 7;
+      if (dow === 6) continue; // Sundays unlogged
+      if (n >= 22 && dow === 5) {
+        const d = newClientId();
+        tx.insert(dayOffs).values({ clientId: d, updatedAt: at, localDate: date }).run();
+        rec.rows.dayOffs.push(d);
+        continue;
+      }
+      const protein = [130, 125, 104, 121, 112, 110][dow];
+      const kcal = [1910, 1720, 2070, 1880, 1630, 1800][dow];
+      for (const [slot, share] of [['lunch', 0.45], ['dinner', 0.55]] as const) {
+        const m = newClientId();
+        tx.insert(mealEntries)
+          .values({
+            clientId: m,
+            updatedAt: at,
+            eatenAt: `${date}T${slot === 'lunch' ? '12' : '18'}:30:00.000Z`,
+            localDate: date,
+            slot,
+            description: slot === 'lunch' ? 'Sample lunch' : 'Sample dinner',
+            calories: Math.round(kcal * share),
+            proteinG: Math.round(protein * share),
+            source: 'manual',
+          })
+          .run();
+        rec.rows.meals.push(m);
+      }
+    }
+    for (const [n, strength, minutes] of [
+      [23, true, 10],
+      [26, false, 30],
+    ] as const) {
+      const s = newClientId();
+      const date = day(n);
+      tx.insert(workoutSessions)
+        .values({
+          clientId: s,
+          updatedAt: at,
+          localDate: date,
+          startedAt: `${date}T17:00:00.000Z`,
+          endedAt: `${date}T18:00:00.000Z`,
+          sequenceNo: 9000 + n,
+          planWeek: 1,
+          sets: strength ? [{ exerciseId: 'goblet-squat', swapId: null, setIndex: 0, warmup: false, weight: 40, unit: 'lb', reps: 10, done: true }] : [],
+          cardio: [{ kind: 'incline_walk', minutes, inclinePct: null, speed: null }],
+        })
+        .run();
+      rec.rows.sessions.push(s);
+    }
+  });
+  Storage.setItemSync(DEV_SAMPLE_KEY, JSON.stringify(rec));
+  setProfile(profile);
+}
+
+/** Deletes exactly the seeded rows and restores the profile cached before the seed. */
+export function removeSampleWeeks(db: Db): void {
+  guard();
+  const rec = readRecord();
+  if (!rec) return;
+  db.transaction((tx) => {
+    if (rec.rows.weights.length) tx.delete(weightEntries).where(inArray(weightEntries.clientId, rec.rows.weights)).run();
+    if (rec.rows.meals.length) tx.delete(mealEntries).where(inArray(mealEntries.clientId, rec.rows.meals)).run();
+    if (rec.rows.dayOffs.length) tx.delete(dayOffs).where(inArray(dayOffs.clientId, rec.rows.dayOffs)).run();
+    if (rec.rows.sessions.length) tx.delete(workoutSessions).where(inArray(workoutSessions.clientId, rec.rows.sessions)).run();
+  });
+  Storage.removeItemSync(DEV_SAMPLE_KEY);
+  if (rec.profile) setProfile(rec.profile);
+}

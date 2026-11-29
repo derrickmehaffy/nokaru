@@ -196,7 +196,7 @@ export function TodayScreen() {
   );
 
   // The Monday check-in, under the sync slot (both can show); local reads only.
-  const checkIn = useCheckInBanner(db, focused);
+  const checkIn = useCheckInBanner(db);
   const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
 
   const heroEl = (

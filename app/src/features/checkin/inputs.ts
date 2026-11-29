@@ -117,6 +117,11 @@ export interface CheckInStats {
   trendChangeKg: number | null;
   /** The trend at the week's end minus the profile start weight; null without weigh-ins. */
   sinceStartKg: number | null;
+  /**
+   * The week in review day by day (Monday first), for the sheet's sparklines: null on a day with
+   * no meal, a day off, or a meal still estimating.
+   */
+  daily: { kcal: (number | null)[]; proteinG: (number | null)[] };
 }
 
 export interface CheckInInputs {
@@ -412,6 +417,16 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       loggedDays,
       trendChangeKg: current !== null && previous !== null ? r3(current - previous) : null,
       sinceStartKg: current !== null ? r3(current - profile.startWeightKg) : null,
+      daily: {
+        kcal: weekDates(n).map((d) => {
+          const f = days.get(d);
+          return f && f.meals > 0 && !f.dayOff && f.kcalKnown ? Math.round(f.kcal) : null;
+        }),
+        proteinG: weekDates(n).map((d) => {
+          const f = days.get(d);
+          return f && f.meals > 0 && !f.dayOff && f.kcalKnown ? Math.round(f.proteinG) : null;
+        }),
+      },
     },
     ifThen: {
       plans,

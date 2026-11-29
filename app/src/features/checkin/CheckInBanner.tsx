@@ -1,28 +1,21 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Db } from '@/data/db';
-import { useLive } from '@/data/live';
-import { useDeviceToday } from '@/features/gym/MoveSummary';
-import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { checkInBannerState, type CheckInBannerState } from './banner';
+import { bannerOf, type CheckInBannerState } from './banner';
 import { checkinCopy } from './copy';
+import { useCheckInWeek } from './model';
 
 /**
- * The Monday banner's state for today, live: re-read when a check-in is saved or synced, and when
- * the week in review's rows change (a late pull can bring a low-intake week). Local reads only.
+ * The Monday banner's state for today, live: the shared week model (model.ts), recomputed once
+ * per change to the tables it reads (a saved or synced check-in, a late pull of the week's rows)
+ * and shared with the sheet. Local reads only.
  */
-export function useCheckInBanner(db: Db, refreshKey?: unknown): CheckInBannerState | null {
-  const today = useDeviceToday();
-  const profile = useProfile((s) => s.profile);
-  return useLive(
-    () => checkInBannerState(db, { today, profile }),
-    [db, today, profile, refreshKey],
-    ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions'],
-  );
+export function useCheckInBanner(db: Db): CheckInBannerState | null {
+  return bannerOf(useCheckInWeek(db));
 }
 
 /**
