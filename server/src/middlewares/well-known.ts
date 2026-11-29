@@ -6,7 +6,7 @@ export const assetLinks = () => [
     relation: ['delegate_permission/common.handle_all_urls'],
     target: {
       namespace: 'android_app',
-      package_name: process.env.ANDROID_APP_ID || 'dev.rioku.nokaru',
+      package_name: process.env.ANDROID_APP_ID || 'app.nokaru',
       sha256_cert_fingerprints: (process.env.ANDROID_CERT_SHA256 ?? '')
         .split(',')
         .map((f) => f.trim())

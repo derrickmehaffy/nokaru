@@ -27,7 +27,7 @@ const deniedTypes = [
   'application/x-mach-binary',
 ];
 
-const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => ({
+const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => ({
   'end-users': {
     enabled: true,
     resolve: './src/plugins/end-users',
@@ -46,8 +46,6 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
       }),
     },
   },
-  // EMAIL_PROVIDER: file (dev/test), nodemailer or resend. See src/lib/email-config.ts.
-  email: { config: emailConfig(env) },
   upload: {
     config: {
       security: {
@@ -57,5 +55,16 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
     },
   },
 });
+
+/**
+ * EMAIL_PROVIDER: file (dev/test), strapi-cloud (production: Cloud's built-in sender, so there is
+ * no email config at all), nodemailer or resend. See src/lib/email-config.ts.
+ */
+const config = (params: Core.Config.Shared.ConfigParams): Core.Config.Plugin => {
+  const plugins = base(params);
+  const email = emailConfig(params.env);
+  if (email) plugins.email = { config: email };
+  return plugins;
+};
 
 export default config;

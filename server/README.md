@@ -39,6 +39,13 @@ npm run lint
 npm run golden       # the estimation golden set; calls the real Claude API and costs money
 ```
 
+Tests run on SQLite. To run them on Postgres (the Cloud database), point them at a database
+they may write to; each Jest worker gets a fresh schema of its own:
+
+```bash
+DATABASE_CLIENT=postgres DATABASE_URL=postgres://user:pass@localhost:5432/nokaru_test npm test
+```
+
 Tests never call Claude: they swap in a fake estimator. They need no `.env`, because the harness
 generates its own secrets.
 
@@ -52,6 +59,17 @@ approval" screen (`GET /api/me`), so they can't spend the AI budget. To approve 
 3. In **Roles**, remove **Pending** and add **Member**. Save.
 
 They're a Member the next time the app asks (`GET /api/me` → `role: "Member"`).
+
+**From the command line**, for local end-to-end runs or for test users you created:
+
+```bash
+npm run user:approve -- sam.sample@example.test            # Pending → Member
+npm run user:approve -- sam.sample@example.test --role Pending
+```
+
+It boots Strapi without its HTTP server (as `strapi console` does), against the database in your
+`.env`. It sets the user's role through the end-users services and prints the change. It refuses
+`NODE_ENV=production` unless you add `--force`.
 
 Roles and their permissions are set by code on every start (`src/bootstrap/roles.ts`), and so are
 the sign-in settings that matter (`src/bootstrap/auth-settings.ts`: open sign-up, email
@@ -69,12 +87,20 @@ code instead.
     `JWT_SECRET`, `ENCRYPTION_KEY`;
   - `END_USERS_SECRET` (long and random; the server refuses to start without it);
   - `PUBLIC_URL` (the project's https URL);
-  - email: `EMAIL_PROVIDER=resend` with `RESEND_API_KEY`, or `EMAIL_PROVIDER=nodemailer` with
+  - email: **`EMAIL_PROVIDER=strapi-cloud`** (the production setting for now). Nokaru then
+    configures no email provider at all, so Strapi Cloud's built-in sender is used; Cloud's docs
+    describe "a basic email provider out of the box" and say a configured provider replaces it. The
+    sender address and domain are Cloud's, and Cloud's docs give no daily limit. **Later**, to send
+    from `nokaru.app`: `EMAIL_PROVIDER=resend` with `RESEND_API_KEY`, or `EMAIL_PROVIDER=nodemailer` with
     `EMAIL_SMTP_*`, plus `EMAIL_FROM` (production refuses to start without a real provider);
   - estimation: `ANTHROPIC_API_KEY`, optionally `AI_MODEL_TEXT` (default `claude-sonnet-5-5`),
     `AI_EFFORT_TEXT` (default `low`) and `AI_MONTHLY_BUDGET_USD` (default 20; at the default model
     an estimate costs about $0.004);
-  - App Links: `ANDROID_APP_ID` and `ANDROID_CERT_SHA256` (release and debug fingerprints).
+  - App Links: `ANDROID_APP_ID` (default `app.nokaru`) and `ANDROID_CERT_SHA256` (release and
+    debug fingerprints).
+- **Domain:** the API runs on the Cloud project URL for now, and may move to a custom domain
+  (`api.nokaru.app`). Nothing in the code names a host: emailed links and App Links come from
+  `PUBLIC_URL` (`server.url`), so a move only changes that variable and the app's server URL.
 - **One instance** on the first deploy, so the plugin's migrations run once.
 - After the deploy, check `GET <PUBLIC_URL>/api/health` and
   `GET <PUBLIC_URL>/.well-known/assetlinks.json`.

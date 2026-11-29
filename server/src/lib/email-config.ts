@@ -12,17 +12,25 @@ const FILE_PROVIDER = '@nokaru/provider-email-file';
  * The email plugin's config, by EMAIL_PROVIDER:
  * - `file` (default outside production): every email is a JSON file in .tmp/emails (dev and tests);
  * - `nodemailer`: any SMTP server (EMAIL_SMTP_HOST, _PORT, _USER, _PASS, _SECURE);
- * - `resend`: Resend over its SMTP relay (RESEND_API_KEY), through the same nodemailer provider.
+ * - `resend`: Resend over its SMTP relay (RESEND_API_KEY), through the same nodemailer provider;
+ * - `strapi-cloud`: no provider is configured here, so Strapi Cloud's built-in sender is used (the
+ *   documented production setting for now; Cloud-only, and the sender domain is Cloud's).
  * Production refuses to start without a real provider: the file provider would write sign-in links
  * to disk and never deliver them.
  */
-export function emailConfig(env: Env) {
+export function emailConfig(env: Env): ReturnType<typeof configured> | null {
+  return configured(env);
+}
+
+function configured(env: Env) {
   const production = env('NODE_ENV') === 'production';
   const provider = (env('EMAIL_PROVIDER') ?? (production ? '' : 'file')).toLowerCase();
   const settings = {
     defaultFrom: env('EMAIL_FROM', 'Nokaru <no-reply@example.test>'),
     defaultReplyTo: env('EMAIL_REPLY_TO', env('EMAIL_FROM', 'no-reply@example.test')),
   };
+
+  if (provider === 'strapi-cloud') return null;
 
   if (provider === 'nodemailer') {
     const host = env('EMAIL_SMTP_HOST');
@@ -66,6 +74,6 @@ export function emailConfig(env: Env) {
   }
 
   throw new Error(
-    `EMAIL_PROVIDER must be "nodemailer" or "resend" in production (got "${provider || 'unset'}")`
+    `EMAIL_PROVIDER must be "strapi-cloud", "nodemailer" or "resend" in production (got "${provider || 'unset'}")`
   );
 }

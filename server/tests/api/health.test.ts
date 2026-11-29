@@ -8,7 +8,7 @@ const FINGERPRINTS = [
 ];
 
 beforeAll(async () => {
-  process.env.ANDROID_APP_ID = 'dev.rioku.nokaru';
+  process.env.ANDROID_APP_ID = 'app.nokaru';
   process.env.ANDROID_CERT_SHA256 = FINGERPRINTS.join(', ');
   await setupStrapi();
 });
@@ -30,14 +30,14 @@ it('GET /api/health needs no token and ignores a bad one', async () => {
   expect((await request().get('/api/health').set('Authorization', 'Bearer nope.nope')).status).toBe(200);
 });
 
-it('GET /.well-known/assetlinks.json → 200 with package_name dev.rioku.nokaru and the fingerprints from env', async () => {
+it('GET /.well-known/assetlinks.json → 200 with package_name app.nokaru and the fingerprints from env', async () => {
   const res = await request().get('/.well-known/assetlinks.json');
   expect(res.status).toBe(200);
   expect(res.headers['content-type']).toMatch(/application\/json/);
   expect(res.body).toEqual([
     {
       relation: ['delegate_permission/common.handle_all_urls'],
-      target: { namespace: 'android_app', package_name: 'dev.rioku.nokaru', sha256_cert_fingerprints: FINGERPRINTS },
+      target: { namespace: 'android_app', package_name: 'app.nokaru', sha256_cert_fingerprints: FINGERPRINTS },
     },
   ]);
 });
@@ -72,7 +72,11 @@ describe('email provider by env', () => {
   };
 
   it('defaults to the file provider outside production', () => {
-    expect(emailConfig(env({ NODE_ENV: 'development' })).provider).toBe('@nokaru/provider-email-file');
+    expect(emailConfig(env({ NODE_ENV: 'development' }))?.provider).toBe('@nokaru/provider-email-file');
+  });
+
+  it('strapi-cloud configures no provider, so Cloud\'s built-in sender applies (allowed in production)', () => {
+    expect(emailConfig(env({ NODE_ENV: 'production', EMAIL_PROVIDER: 'strapi-cloud' }))).toBeNull();
   });
 
   it('refuses to start in production without a real provider', () => {
