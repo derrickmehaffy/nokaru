@@ -10,23 +10,23 @@
  * Gym mode: every row and button is at least 56 dp. The chosen gym is said in words
  * (selected), with a filled check, never by colour alone.
  */
-import { useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { useState } from 'react';
+import { Modal, Pressable, Text, View } from 'react-native';
 
-import { effectiveDefault } from "@/features/gyms/data";
-import { gymsCopy } from "@/features/gyms/copy";
-import { useHoursChipText } from "@/features/gyms/HoursChip";
-import type { GymRow } from "@/features/gyms/schema";
-import { useTheme } from "@/theme/ThemeProvider";
-import { radii } from "@/theme/tokens";
-import { body, label } from "@/theme/type";
-import { AdaptiveSheet } from "@/ui/AdaptiveSheet";
-import { Icon } from "@/ui/Icon";
-import { copy, fmt } from "./copy";
-import type { Anchor } from "./GymChip";
-import { defaultTripUntil, type GymPick } from "./gymToday";
-import { shortDate } from "./plan";
-import { GYM_TARGET, GymButton } from "./ui";
+import { effectiveDefault } from '@/features/gyms/data';
+import { gymsCopy } from '@/features/gyms/copy';
+import { useHoursChipText } from '@/features/gyms/HoursChip';
+import type { GymRow } from '@/features/gyms/schema';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, label } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { Icon } from '@/ui/Icon';
+import { copy, fmt } from './copy';
+import type { Anchor } from './GymChip';
+import { defaultTripUntil, type GymPick } from './gymToday';
+import { shortDate } from './plan';
+import { GYM_TARGET, GymButton } from './ui';
 
 export interface GymPickerProps {
   open: boolean;
@@ -43,17 +43,7 @@ export interface GymPickerProps {
   onAdd: () => void;
 }
 
-export function GymPicker({
-  open,
-  onClose,
-  gyms,
-  selected,
-  today,
-  anchor,
-  ask = null,
-  onPick,
-  onAdd,
-}: GymPickerProps) {
+export function GymPicker({ open, onClose, gyms, selected, today, anchor, ask = null, onPick, onAdd }: GymPickerProps) {
   const { t } = useTheme();
   const [asking, setAsking] = useState<string | null>(ask);
   // Each opening starts from the caller's `ask` (usually none): adjusted while rendering.
@@ -64,7 +54,9 @@ export function GymPicker({
   }
   const def = effectiveDefault(gyms);
   const until = defaultTripUntil(today);
-  const shown = asking ?? selected;
+  // The check mark and `selected` stay on the actual choice; the gym whose question is
+  // open is only `expanded` until This session or Until is chosen.
+  const shown = selected;
 
   const choose = (g: GymRow) => {
     if (def && g.clientId === def.clientId) onPick({ gymClientId: g.clientId });
@@ -89,7 +81,7 @@ export function GymPicker({
         cover="bottom"
         inner="anchored"
         anchor={anchor}
-        title={copy["session.gym.pick"]}
+        title={copy['session.gym.pick']}
         testID="gym-picker"
       >
         {gyms.map((g) => (
@@ -97,39 +89,33 @@ export function GymPicker({
             <GymRowButton
               gym={g}
               selected={shown === g.clientId}
+              expanded={asking === g.clientId && !(def && def.clientId === g.clientId)}
               onPress={() => choose(g)}
             />
             {asking === g.clientId && !(def && def.clientId === g.clientId) ? (
               <View testID="gym-usefor" style={{ gap: 8, paddingLeft: 8 }}>
-                <Text style={[body, { color: t.text }]}>
-                  {fmt("session.gym.useFor", { gym: g.name })}
-                </Text>
+                <Text style={[body, { color: t.text }]}>{fmt('session.gym.useFor', { gym: g.name })}</Text>
                 <GymButton
                   testID="gym-usefor-session"
                   primary
-                  label={copy["session.gym.thisSession"]}
+                  label={copy['session.gym.thisSession']}
                   onPress={() => onPick({ gymClientId: g.clientId })}
                 />
                 <GymButton
                   testID="gym-usefor-until"
-                  label={fmt("session.gym.until", { date: shortDate(until) })}
+                  label={fmt('session.gym.until', { date: shortDate(until) })}
                   onPress={() => onPick({ gymClientId: g.clientId, until })}
                 />
               </View>
             ) : null}
           </View>
         ))}
-        <PickerRow
-          testID="gym-pick-add"
-          icon="add"
-          text={gymsCopy["gyms.add.title"]}
-          onPress={onAdd}
-        />
+        <PickerRow testID="gym-pick-add" icon="add" text={gymsCopy['gyms.add.title']} onPress={onAdd} />
         <PickerRow
           testID="gym-pick-none"
-          icon={shown === null ? "check_circle" : "radio_button_unchecked"}
+          icon={shown === null ? 'check_circle' : 'radio_button_unchecked'}
           filled={shown === null}
-          text={gymsCopy["gyms.none.label"]}
+          text={gymsCopy['gyms.none.label']}
           selected={shown === null}
           onPress={() => onPick({ gymClientId: null })}
         />
@@ -141,21 +127,24 @@ export function GymPicker({
 function GymRowButton({
   gym,
   selected,
+  expanded,
   onPress,
 }: {
   gym: GymRow;
   selected: boolean;
+  expanded: boolean;
   onPress: () => void;
 }) {
   const hours = useHoursChipText(gym);
   return (
     <PickerRow
       testID={`gym-pick-${gym.clientId}`}
-      icon={selected ? "check_circle" : "radio_button_unchecked"}
+      icon={selected ? 'check_circle' : 'radio_button_unchecked'}
       filled={selected}
       text={gym.name}
       detail={hours}
       selected={selected}
+      expanded={expanded}
       onPress={onPress}
     />
   );
@@ -168,6 +157,7 @@ function PickerRow({
   text,
   detail,
   selected,
+  expanded,
   onPress,
 }: {
   testID: string;
@@ -176,6 +166,8 @@ function PickerRow({
   text: string;
   detail?: string | null;
   selected?: boolean;
+  /** Its "Use {gym} for:" question is open under it (not a choice yet). */
+  expanded?: boolean;
   onPress: () => void;
 }) {
   const { t } = useTheme();
@@ -183,26 +175,26 @@ function PickerRow({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={selected === undefined ? undefined : { selected }}
+      accessibilityState={
+        selected === undefined ? undefined : expanded === undefined ? { selected } : { selected, expanded }
+      }
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
-        flexDirection: "row",
-        alignItems: "center",
+        flexDirection: 'row',
+        alignItems: 'center',
         gap: 12,
         paddingVertical: 8,
         paddingHorizontal: 12,
         borderRadius: radii.md,
-        backgroundColor: selected ? t.surfaceHi : t.surface2,
+        backgroundColor: selected || expanded ? t.surfaceHi : t.surface2,
         opacity: pressed ? 0.8 : 1,
       })}
     >
       <Icon name={icon} filled={filled} color={selected ? t.accent : t.text} />
       <View style={{ flex: 1 }}>
         <Text style={[body, { color: t.text }]}>{text}</Text>
-        {detail ? (
-          <Text style={[label, { color: t.muted }]}>{detail}</Text>
-        ) : null}
+        {detail ? <Text style={[label, { color: t.muted }]}>{detail}</Text> : null}
       </View>
     </Pressable>
   );

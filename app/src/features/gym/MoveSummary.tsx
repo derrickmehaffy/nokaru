@@ -10,7 +10,7 @@
  * logger, before the first set.
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -34,6 +34,39 @@ import { WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
+
+/** How often the card re-checks the date while it is open (a midnight rollover). */
+export const MOVE_DATE_CHECK_MS = 60_000;
+
+/**
+ * The device-local date (what Start's session uses), re-checked when the app comes to the
+ * foreground and every minute, like Today's date. After midnight the chip then reads the
+ * new day's pick and trip, matching what Start will use.
+ */
+function useDeviceToday(): string {
+  const [today, setToday] = useState(() => localToday(clockNow()));
+  useEffect(() => {
+    const check = () => setToday(localToday(clockNow()));
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') check();
+    });
+    const timer = setInterval(check, MOVE_DATE_CHECK_MS);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, []);
+  return today;
+}
+
+/**
+ * session.gym.trip, split once at " · " into the line and its action ("End trip"), before
+ * {gym} and {date} are filled (a name with " · " in it stays whole).
+ */
+export const TRIP_COPY = (() => {
+  const [line, action] = copy['session.gym.trip'].split(' · ');
+  return { line, action };
+})();
 
 /** A session's gym in words (brief §6.2): its name, "No gym set", or "A gym you removed". */
 export function gymLabelText(l: GymRefLabel): string {
@@ -71,7 +104,7 @@ export function MoveSummary({
   const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
   const choiceId = useGymChoice((s) => s.gymClientId);
   const choiceDate = useGymChoice((s) => s.forDate);
-  const today = localToday(clockNow());
+  const today = useDeviceToday();
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
   const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
     const d = loadDraft();
@@ -212,8 +245,8 @@ export function MoveSummary({
 /** "Using {gym} until {date}" with its End trip button (session.gym.trip, split at " · "). */
 function TripLine({ name, until, onEnd }: { name: string; until: string; onEnd: () => void }) {
   const { t } = useTheme();
-  const [template, action] = copy['session.gym.trip'].split(' · ');
-  const line = template.replace('{gym}', () => name).replace('{date}', shortDate(until));
+  const { line: template, action } = TRIP_COPY;
+  const line = template.replace('{gym}', () => name).replace('{date}', () => shortDate(until));
   return (
     <View testID="gym-trip" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }}>
       <Text style={[label, { color: t.text, flexShrink: 1 }]}>{line}</Text>

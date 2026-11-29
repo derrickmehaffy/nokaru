@@ -21,7 +21,7 @@ import { useGymChoice } from '@/state/gymChoice';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { lastWeights, saveSession } from '../data';
-import { createDraft, DRAFT_KEY, loadDraft, saveDraft, toSessionInput } from '../draft';
+import { createDraft, DRAFT_KEY, loadDraft, rekeyDraftGym, saveDraft, toSessionInput } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { lastUsedBySlot } from '../lastUsed';
@@ -168,5 +168,61 @@ describe('a foreign 409 re-key of the session gym', () => {
     });
     await fireEvent.press(screen.getByTestId('warmup-card-done'));
     expect(loadDraft()).toMatchObject({ gymClientId: mine.clientId, warmup: { doneMinutes: 5 } });
+  });
+  it('a re-key between the screen reading the draft and subscribing is adopted, not written back over (review L2)', async () => {
+    const { g } = await gymWithFailedCreate();
+    openAt(g);
+    Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+    resetReadinessCache();
+    setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    const NEW = 'a1000000-0000-4000-8000-000000000099';
+    let fired = false;
+    // Rendered after the gym day: it re-keys during render, after initDraft read the draft
+    // and before the gym day's effects subscribe (no listener hears it).
+    function RekeyMidMount() {
+      if (!fired) {
+        fired = true;
+        rekeyDraftGym(g.clientId, NEW);
+      }
+      return null;
+    }
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <GymDayScreen db={db} />
+          <RekeyMidMount />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    expect(fired).toBe(true);
+    await fireEvent.press(screen.getByTestId('warmup-card-done'));
+    expect(loadDraft()).toMatchObject({ gymClientId: NEW, warmup: { doneMinutes: 5 } });
+  });
+
+  it('a stored draft of another session is never adopted', async () => {
+    const { g } = await gymWithFailedCreate();
+    openAt(g);
+    Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+    resetReadinessCache();
+    setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    let fired = false;
+    function ReplaceMidMount() {
+      if (!fired) {
+        fired = true;
+        const other = createDraft({ clientId: 'c0000000-0000-4000-8000-000000000002', sequenceNo: 1, localDate: '2026-11-29', now: T0, gym: null, lastUsed: lastUsedBySlot(db, null), last: {} });
+        saveDraft({ ...other, gymClientId: 'a1000000-0000-4000-8000-000000000098' });
+      }
+      return null;
+    }
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <GymDayScreen db={db} />
+          <ReplaceMidMount />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('warmup-card-done'));
+    expect(loadDraft()).toMatchObject({ clientId: 'c0000000-0000-4000-8000-000000000001', gymClientId: g.clientId });
   });
 });

@@ -234,13 +234,20 @@ function GymDay({
   }, []);
 
   // A foreign 409 re-keyed the session's gym: follow it, so the next edit keeps the new clientId.
-  useEffect(
-    () =>
-      onDraftGymRekeyed((from, to) => {
-        if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
-      }),
-    [update],
-  );
+  useEffect(() => {
+    const off = onDraftGymRekeyed((from, to) => {
+      if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
+    });
+    // A re-key between initDraft's read and this subscription moved only the stored draft:
+    // adopt its gym (same session only), so it isn't written back over.
+    const stored = loadDraft();
+    const cur = draftRef.current;
+    if (stored && stored.clientId === cur.clientId && stored.gymClientId !== cur.gymClientId) {
+      const gymClientId = stored.gymClientId;
+      update((d) => ({ ...d, gymClientId }));
+    }
+    return off;
+  }, [update]);
 
   // The gym chip and picker (brief §3.1): changeable until the first set is logged.
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });

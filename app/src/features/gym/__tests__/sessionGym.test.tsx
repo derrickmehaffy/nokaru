@@ -2,7 +2,7 @@
  * G3: the gym chip, the picker and the trip on Move and in the logger; skipped slots
  * (brief §3.1, §3.4, §5, §6.1–§6.2). End to end through the real routes.
  */
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -31,7 +31,8 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
-import { loadTrip, TRIP_KEY } from '../gymToday';
+import { TRIP_COPY } from '../MoveSummary';
+import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
 
@@ -237,7 +238,7 @@ describe('the Move card', () => {
     expect(screen).toHavePathname('/move');
     const hotel = db.select().from(gyms).where(eq(gyms.name, 'Hotel')).get()!;
     // Back in the picker, on the new gym: its trip question is open.
-    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: true });
+    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: false, expanded: true });
     await fireEvent.press(within(picker()).getByRole('button', { name: 'Until Dec 6' }));
     expect(loadTrip()).toEqual({ gymClientId: hotel.clientId, until: '2026-12-06' });
     expect(chipText()).toHaveTextContent('At Hotel');
@@ -252,6 +253,66 @@ describe('the Move card', () => {
     expect(screen).toHavePathname('/move');
     expect(useGymPickerReturn.getState().host).toBeNull();
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+  });
+
+  it('the asked-about gym is only expanded: the check and selected stay on the actual choice (review L4)', async () => {
+    const d = addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    const hotelRow = within(picker()).getByTestId(`gym-pick-${h.clientId}`);
+    const downtownRow = within(picker()).getByTestId(`gym-pick-${d.clientId}`);
+    expect(hotelRow.props.accessibilityState).toEqual({ selected: false, expanded: true });
+    expect(downtownRow.props.accessibilityState).toEqual({ selected: true, expanded: false });
+    const hidden = { includeHiddenElements: true };
+    expect(within(hotelRow).queryByText('check_circle', hidden)).toBeNull();
+    expect(within(hotelRow).getByText('radio_button_unchecked', hidden)).toBeTruthy();
+    expect(within(downtownRow).getByText('check_circle', hidden)).toBeTruthy();
+    // Tapping it again folds the question away.
+    await fireEvent.press(hotelRow);
+    expect(within(picker()).getByTestId(`gym-pick-${h.clientId}`).props.accessibilityState).toEqual({ selected: false, expanded: false });
+    expect(within(picker()).queryByTestId('gym-usefor')).toBeNull();
+  });
+
+  it('session.gym.trip is split once into a line and End trip; the visible text is unchanged (review L5)', async () => {
+    expect(TRIP_COPY).toEqual({ line: 'Using {gym} until {date}', action: 'End trip' });
+    expect(TRIP_COPY.line).toContain('{gym}');
+    expect(TRIP_COPY.line).toContain('{date}');
+    expect(TRIP_COPY.action.length).toBeGreaterThan(0);
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel · North', { preset: 'hotel' });
+    saveTrip({ gymClientId: h.clientId, until: '2026-12-06' });
+    await openMove();
+    const trip = screen.getByTestId('gym-trip');
+    expect(within(trip).getByText('Using Hotel · North until Dec 6')).toBeOnTheScreen();
+    expect(within(trip).getByRole('button', { name: 'End trip' })).toBeOnTheScreen();
+  });
+
+  it('across midnight the chip re-reads the new day on return to the app (review L3)', async () => {
+    const handlers: ((s: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, handler) => {
+      if (type === 'change') handlers.push(handler as (s: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    const o = addGym('Office', { preset: 'bodyweight' });
+    // Late on the 29th: a "This session" pick of the Office, and a trip to Hotel that ends today.
+    clockMs = new Date(2026, 10, 29, 23, 50).getTime();
+    useGymChoice.getState().set(o.clientId, '2026-11-29');
+    saveTrip({ gymClientId: h.clientId, until: '2026-11-29' });
+    await openMove();
+    expect(chipText()).toHaveTextContent('At Office');
+    expect(screen.getByTestId('gym-trip')).toBeOnTheScreen();
+    // The phone is put away and picked up after midnight: the pick and the trip were for yesterday.
+    clockMs = new Date(2026, 10, 30, 7, 0).getTime();
+    await act(async () => handlers.forEach((fn) => fn('active')));
+    expect(chipText()).toHaveTextContent('At Downtown');
+    expect(screen.queryByTestId('gym-trip')).toBeNull();
+    // And Start uses the same gym the chip shows.
+    await startSession();
+    expect(loadDraft()?.gymClientId).toBe(db.select().from(gyms).where(eq(gyms.name, 'Downtown')).get()!.clientId);
   });
 
   it('recent sessions show the gym name, "No gym set", or "A gym you removed" after the first gyms pull', async () => {
@@ -384,7 +445,7 @@ describe('the logger', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(screen).toHavePathname('/gym/day');
     const hotel = db.select().from(gyms).where(eq(gyms.name, 'Hotel')).get()!;
-    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: true });
+    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: false, expanded: true });
     await fireEvent.press(within(picker()).getByRole('button', { name: 'Until Dec 6' }));
     expect(loadTrip()).toEqual({ gymClientId: hotel.clientId, until: '2026-12-06' });
     expect(loadDraft()).toMatchObject({ gymClientId: hotel.clientId, equipment: PRESETS.hotel });
