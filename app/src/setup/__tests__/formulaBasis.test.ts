@@ -1,11 +1,13 @@
 import { computeTargets } from '@nokaru/shared';
 
 import { targetSummary } from '@/features/settings/appInfo';
+import { dailyTargets } from '@/features/today/logic';
 import {
   basisOfProfile,
   BMR_CONSTANT,
   CALORIE_FLOOR,
   FORMULA_BASIS_COPY,
+  parseProfile,
   previewTargets,
   toWireProfile,
   validationSex,
@@ -77,5 +79,43 @@ describe('Settings › Targets', () => {
 
   it('still reads an older server’s sex', () => {
     expect(targetSummary({ ...profile, sex: 'male', activityLevel: 'sedentary' }, at)?.calories).toBe('1,830');
+  });
+});
+
+describe('cached profile and Today targets', () => {
+  const server = {
+    documentId: 'prof1',
+    birthDate: '1990-03-10',
+    heightCm: 178,
+    startWeightKg: 100,
+    goalWeightKg: 82,
+    activityLevel: 'sedentary',
+    startDate: '2026-11-28',
+    units: 'metric',
+    timezone: 'UTC',
+    theme: 'dark',
+    favoriteRecipes: [],
+    updatedAt: '2026-11-28T12:00:00.000Z',
+  };
+
+  it('parses a PR #35 answer for In between (formulaBasis plus the "average" sex mirror)', () => {
+    const p = parseProfile({ ...server, formulaBasis: 'average', sex: 'average' });
+    expect(p?.formulaBasis).toBe('average');
+    expect(dailyTargets(p!, '2026-11-28')).toEqual({ calories: 1730, proteinG: 145 });
+  });
+
+  it('still parses an older server’s sex, and male Today targets are unchanged', () => {
+    const p = parseProfile({ ...server, sex: 'male' });
+    expect(p?.formulaBasis).toBe('male');
+    expect(dailyTargets(p!, '2026-11-28')).toEqual({ calories: 1830, proteinG: 145 });
+  });
+
+  it('the usual day never changes Today’s target', () => {
+    const p = parseProfile({ ...server, formulaBasis: 'male', activityLevel: 'active' });
+    expect(dailyTargets(p!, '2026-11-28').calories).toBe(1830);
+  });
+
+  it('no basis: null', () => {
+    expect(parseProfile(server)).toBeNull();
   });
 });

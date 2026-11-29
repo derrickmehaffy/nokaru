@@ -17,7 +17,7 @@
  *  - the targets preview mirrors PR #35's constants (midpoint −78, floor 1,350) and
  *    its ×1.2-always rule. The server computes the real targets anyway.
  */
-import { computeTargets, type Targets } from '@nokaru/shared';
+import { computeTargets, Profile, type Targets } from '@nokaru/shared';
 
 export type FormulaBasis = 'male' | 'female' | 'average';
 export const FORMULA_BASES: readonly FormulaBasis[] = ['male', 'female', 'average'];
@@ -108,4 +108,24 @@ export function basisOfProfile(profile: Record<string, unknown>): FormulaBasis |
   if (isFormulaBasis(profile.formulaBasis)) return profile.formulaBasis;
   if (isFormulaBasis(profile.sex)) return profile.sex;
   return null;
+}
+
+/**
+ * The cached profile: main's shared Profile plus the basis. Read the basis with
+ * basisOfProfile(), never from `sex` (for 'average' it holds the validation stand-in).
+ * TODO(#35): drop this once the shared Profile has formulaBasis.
+ */
+export type AppProfile = Profile & { formulaBasis?: FormulaBasis };
+
+/**
+ * Parses a server profile (PR #35's `formulaBasis` with its `sex` mirror, or an older
+ * server's `sex`) with main's shared Profile schema, through the stand-in `sex`.
+ * Null when it has no basis or fails the schema.
+ */
+export function parseProfile(raw: unknown): AppProfile | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const basis = basisOfProfile(raw as Record<string, unknown>);
+  if (!basis) return null;
+  const parsed = Profile.safeParse({ ...(raw as Record<string, unknown>), sex: validationSex(basis) });
+  return parsed.success ? { ...parsed.data, formulaBasis: basis } : null;
 }
