@@ -104,7 +104,8 @@ function extractIssues(body: unknown): unknown[] | undefined {
 /**
  * JSON fetch against the configured server. Throws ApiError:
  * a base URL failing isAllowedServerUrl (or missing) → kind 'invalid' without any network call.
- * Never clears the token; sign-out is owned by the caller reacting to onUnauthorized.
+ * A 401 deletes the stored token (SecureStore `auth.token`) before onUnauthorized fires;
+ * the listener routes to sign-in. Outbox ops are never touched here.
  */
 export async function apiFetch<T = unknown>(
   path: string,
@@ -184,6 +185,12 @@ export async function apiFetch<T = unknown>(
 
   const status = res.status;
   if (status === 401) {
+    // The token is invalid or expired: forget it here, so no later request re-sends it.
+    try {
+      await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+    } catch (e) {
+      console.warn('apiFetch: could not delete auth token after 401', e);
+    }
     if (!unauthorizedFired) {
       unauthorizedFired = true;
       emit(unauthorizedListeners);

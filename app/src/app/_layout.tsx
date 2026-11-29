@@ -14,6 +14,8 @@ import {
   MaterialSymbolsRounded_400Regular_Filled,
 } from '@expo-google-fonts/material-symbols-rounded';
 
+import { AuthGate } from '@/auth/gate';
+import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, useDbMigrations } from '@/data/DbProvider';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -74,8 +76,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <DbProvider>
-        {/* Slot: the auth gate (group C) wraps here. */}
-        <ThemedStack />
+        <AuthGate>
+          <ThemedStack />
+        </AuthGate>
+        <MemberSync />
       </DbProvider>
     </ThemeProvider>
   );

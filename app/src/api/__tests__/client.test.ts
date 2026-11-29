@@ -4,9 +4,10 @@ import { apiFetch, ApiError, onUnauthorized, onForbidden, resetUnauthorized } fr
 import { isAllowedServerUrl } from '../guardUrl';
 import { setServerUrl } from '../../state/serverUrl';
 
-jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn() }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
 
 const getToken = SecureStore.getItemAsync as jest.Mock;
+const deleteToken = SecureStore.deleteItemAsync as jest.Mock;
 const fetchMock = jest.fn();
 
 function res(status: number, body?: unknown): Response {
@@ -20,6 +21,7 @@ function res(status: number, body?: unknown): Response {
 beforeEach(() => {
   fetchMock.mockReset();
   getToken.mockReset().mockResolvedValue(null);
+  deleteToken.mockReset().mockResolvedValue(undefined);
   (globalThis as { fetch: unknown }).fetch = fetchMock;
   setServerUrl('http://localhost:1337/');
   resetUnauthorized();
@@ -62,6 +64,35 @@ describe('apiFetch', () => {
     await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
     expect(l).toHaveBeenCalledTimes(2);
     off();
+  });
+
+  it('401 deletes auth.token before onUnauthorized fires', async () => {
+    getToken.mockResolvedValue('tok123');
+    let deletedBeforeEmit = false;
+    const off = onUnauthorized(() => {
+      deletedBeforeEmit = deleteToken.mock.calls.length > 0;
+    });
+    fetchMock.mockResolvedValue(res(401, {}));
+    await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(deleteToken).toHaveBeenCalledWith('auth.token');
+    expect(deletedBeforeEmit).toBe(true);
+    off();
+  });
+
+  it('401 still throws unauthorized when deleting the token fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    deleteToken.mockRejectedValue(new Error('keystore'));
+    fetchMock.mockResolvedValue(res(401, {}));
+    await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('403 does not delete the token', async () => {
+    getToken.mockResolvedValue('tok123');
+    fetchMock.mockResolvedValue(res(403, {}));
+    await expect(apiFetch('/api/x')).rejects.toMatchObject({ kind: 'forbidden' });
+    expect(deleteToken).not.toHaveBeenCalled();
   });
 
   it('403 → forbidden and onForbidden fires each time', async () => {
