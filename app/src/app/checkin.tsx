@@ -34,7 +34,7 @@ function CheckInModal() {
     router.replace('/');
     router.push('/checkin' as Href);
   }, [first, member, router]);
-  if (first || !member) return null;
+  if (first) return null;
   return <CheckInOverToday />;
 }
 
