@@ -27,8 +27,13 @@ export const workoutSessions = sqliteTable(
     sets: text('sets', { mode: 'json' }).$type<WorkoutSet[]>().notNull(),
     cardio: text('cardio', { mode: 'json' }).$type<WorkoutCardio[]>().notNull(),
     notes: text('notes'),
+    /**
+     * The gym it was at: the gym's documentId once synced (a plain id, like a meal's
+     * `recipe`; a dangling one is kept). Null for sessions from before My gyms.
+     */
+    gymId: text('gymId'),
   },
-  (t) => [index('workout_sessions_sequenceNo_idx').on(t.sequenceNo)],
+  (t) => [index('workout_sessions_sequenceNo_idx').on(t.sequenceNo), index('workout_sessions_gymId_idx').on(t.gymId)],
 );
 
 export type WorkoutSessionRow = typeof workoutSessions.$inferSelect;

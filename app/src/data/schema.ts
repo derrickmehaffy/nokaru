@@ -178,6 +178,12 @@ export const syncState = sqliteTable('sync_state', {
   entity: text('entity').$type<EntityName>().primaryKey(),
   cursorUpdatedAt: text('cursorUpdatedAt'),
   cursorDocumentId: text('cursorDocumentId'),
+  /**
+   * ISO-8601; when a pull of this entity last reached its short last page (an empty one
+   * too). Null until the first complete pull: before it, a missing row may just not be
+   * here yet (syncMarks.ts).
+   */
+  pulledAt: text('pulledAt'),
 });
 
 export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState };

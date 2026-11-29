@@ -15,6 +15,13 @@
       "when": 1795934237652,
       "tag": "0001_workout_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795951472918,
+      "tag": "0002_gyms",
+      "breakpoints": true
     }
   ]
 }
