@@ -106,3 +106,46 @@ it("B's list never shows A's sessions", async () => {
   expect(list.status).toBe(200);
   expect(list.body.data.map((s: { documentId: string }) => s.documentId)).not.toContain(mine.body.data.documentId);
 });
+
+describe('gymId (phase 2 G4, additive)', () => {
+  it('a session can name the gym it was at; the answer carries it', async () => {
+    const g = await request()
+      .post('/api/gyms')
+      .set(as(A.token))
+      .send({ data: { clientId: uuid(), name: 'Downtown Gym' } });
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: g.body.data.documentId } });
+    expect(res.status).toBe(201);
+    expect(res.body.data.gymId).toBe(g.body.data.documentId);
+  });
+
+  it('is optional: a payload without it (an older app) is unchanged, and null is fine', async () => {
+    const without = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    expect(without.status).toBe(201);
+    expect(without.body.data.gymId ?? null).toBeNull();
+    const nulled = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: null } });
+    expect(nulled.status).toBe(201);
+  });
+
+  it('a dangling id (a deleted gym, or one never synced) is stored as sent, never an error', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: 'not-synced-yet-123' } });
+    expect(res.status).toBe(201);
+    expect(res.body.data.gymId).toBe('not-synced-yet-123');
+  });
+
+  it('a PUT can set or clear it', async () => {
+    const created = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    const id = created.body.data.documentId as string;
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: 'abc' } })).body.data.gymId).toBe('abc');
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: null } })).body.data.gymId).toBeNull();
+  });
+
+  it('over 64 characters is 400', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: 'x'.repeat(65) } });
+    expect(res.status).toBe(400);
+  });
+
+  it('planWeek is range-checked only, never against sequenceNo (two offline devices can disagree)', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), sequenceNo: 30, planWeek: 2 } });
+    expect(res.status).toBe(201);
+  });
+});

@@ -40,6 +40,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `endedAt` | ISO datetime, or null | null while the session is in progress. Not checked against `startedAt` |
 | `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar |
 | `planWeek` | integer 1–12 | the week of the 12-week plan. The app derives it from `sequenceNo` (3 sessions = 1 week); the server only checks the range |
+| `gymId` | documentId string ≤ 64, or null/absent | **phase 2:** the gym the session was at. It's a plain id, like a meal's `recipe`, so a dangling one (a deleted gym, or one not synced yet) is stored as sent and never errors. Optional, so older apps are unaffected |
 | `sets` | array of `WorkoutSet`, **at most 60** | defaults to `[]` |
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |

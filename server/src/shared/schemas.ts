@@ -248,6 +248,8 @@ export const WorkoutSessionInput = z.object({
   endedAt: Nullable(IsoDateTime),
   sequenceNo: z.int().min(1).max(100_000),
   planWeek: z.int().min(1).max(12),
+  /** The gym it was at (a `gym` documentId). A plain id, like a meal's `recipe`: a dangling one is kept. */
+  gymId: Nullable(DocumentId),
   sets: z.array(WorkoutSet).max(MAX_SETS).default([]),
   cardio: z.array(CardioBlock).max(MAX_CARDIO).default([]),
   notes: Nullable(z.string().trim().max(500)),
