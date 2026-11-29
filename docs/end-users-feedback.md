@@ -211,7 +211,10 @@ that PR.
 - **Nokaru workaround:**
   - `server/src/bootstrap/auth-settings.ts` calls `service('settings').set(...)` on every start.
   - `server/src/bootstrap/roles.ts` creates the Pending and Member roles, syncs their permissions,
-    and sets `signUp.defaultRoles` to Pending.
+    and sets `signUp.defaultRoles` to Pending. It also adds `find`/`findOne` on `api::recipe.recipe`
+    to the built-in **Public** role, add-only, and to Pending, so recipes are public read with or
+    without a token. (A signed-in user holds only their own roles' permissions, never Public's, so
+    a public read must be granted to every role that may call it with a token.)
 
   **Delete once fixed:** `auth-settings.ts`, and the default-roles part of `roles.ts`. Move both to
   config.
