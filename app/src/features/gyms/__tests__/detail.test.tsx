@@ -3,7 +3,7 @@
  * name and default, membership, check-in, location, notes, delete.
  */
 import { Stack } from 'expo-router';
-import { StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
@@ -23,6 +23,7 @@ import { createGym, listGyms, updateGym } from '@/features/gyms/data';
 import { deviceCurrency, firstWeekday, uses24hClock } from '@/features/gyms/locale';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { tokens } from '@/theme/tokens';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -273,8 +274,11 @@ describe('Gym detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
     const confirm = screen.getByTestId('gym-delete-panel');
     expect(within(confirm).getByText('Delete Hotel? Past sessions stay in your history.')).toBeOnTheScreen();
-    // The confirm is a clear primary button, not a red or warning one.
-    expect(within(confirm).getByRole('button', { name: 'Delete' })).toBeOnTheScreen();
+    // The confirm is a clear primary button (the accent token), not a red or warning one.
+    const del = within(confirm).getByRole('button', { name: 'Delete' });
+    expect(StyleSheet.flatten(del.props.style).backgroundColor).toBe(tokens.dark.accent);
+    expect(within(del).queryByText('warning')).toBeNull();
+    expect(within(del).queryByText('error')).toBeNull();
     await fireEvent.press(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(row(b.clientId).deletedAt).not.toBeNull();
     expect(opsFor(b.clientId).at(-1)).toMatchObject({ op: 'delete' });
@@ -321,6 +325,50 @@ describe('Gym detail', () => {
     expect(screen.getByTestId('gym-pick-default-panel')).toBeOnTheScreen();
   });
 
+  it('a promoted gym whose name has " · " in it keeps its whole name in the toast', async () => {
+    const a = addGym('Downtown');
+    addGym('Gym · North');
+    await openDetail(a);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
+    await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Gym · North is now your default')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
+  });
+
+  it('with no screen reader, the toast with Change goes after 6 s', async () => {
+    const a = addGym('Downtown');
+    addGym('Hotel', { preset: 'hotel' });
+    await openDetail(a);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
+    await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(6300);
+    });
+    expect(screen.queryByText('Hotel is now your default')).toBeNull();
+  });
+
+  it('with a screen reader on, the toast with Change does not dismiss itself', async () => {
+    const original = AccessibilityInfo.isScreenReaderEnabled;
+    AccessibilityInfo.isScreenReaderEnabled = jest.fn(async () => true);
+    try {
+      const a = addGym('Downtown');
+      addGym('Hotel', { preset: 'hotel' });
+      await openDetail(a);
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
+      await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
+      // Past the 6 s a toast with an action normally stays for (renderRouter's fake timers).
+      await act(async () => {
+        jest.advanceTimersByTime(6300);
+      });
+      expect(screen.getByText('Hotel is now your default')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
+    } finally {
+      AccessibilityInfo.isScreenReaderEnabled = original;
+    }
+  });
+
   it('on the cover editors open as bottom sheets; at 752 they open in the right pane with Back', async () => {
     const g = addGym('Downtown');
     await openDetail(g);
@@ -364,7 +412,9 @@ describe('Gym detail', () => {
     for (const b of within(detail).getAllByRole('button')) {
       const s = StyleSheet.flatten(b.props.style);
       expect(s.height).toBeUndefined();
-      expect(s.minHeight ?? 48).toBeGreaterThanOrEqual(48);
+      // A real touch target: a min height of at least 48 dp, never assumed.
+      expect(typeof s.minHeight).toBe('number');
+      expect(s.minHeight as number).toBeGreaterThanOrEqual(48);
     }
     expect(screen.getByText(/Renews Mar 10, 2027/)).toBeOnTheScreen();
   });

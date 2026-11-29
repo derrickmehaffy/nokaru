@@ -5,7 +5,7 @@
  */
 import { create } from 'zustand';
 
-import { gfmt } from './copy';
+import { gfmt, gymsCopy } from './copy';
 
 export interface GymsToast {
   message: string;
@@ -39,7 +39,9 @@ export function noticeDefaultMoved(promoted: { name: string } | null): void {
     useGymsNotice.getState().hide();
     return;
   }
-  // gyms.default.moved is split at " · " into the message and its action.
-  const [message, label] = gfmt('gyms.default.moved', { gym: promoted.name }).split(' · ');
+  // gyms.default.moved is split at " · " into the message and its action, before {gym}
+  // is filled, so a name with " · " in it stays whole.
+  const [template, label] = gymsCopy['gyms.default.moved'].split(' · ');
+  const message = template.replace('{gym}', () => promoted.name);
   useGymsNotice.getState().show({ message, change: { label } });
 }

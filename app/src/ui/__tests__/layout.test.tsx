@@ -3,7 +3,7 @@
  * sheet (spec §15; phase 2 brief §5).
  */
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -111,6 +111,44 @@ describe('AdaptiveSheet', () => {
     </View>
   );
   const panel = () => StyleSheet.flatten(screen.getByTestId('s-panel').props.style);
+
+  it('Android Back closes an open sheet (and only while it is open), and unregisters on close and unmount', async () => {
+    type BackHandlerFn = Parameters<typeof BackHandler.addEventListener>[1];
+    const handlers = new Set<BackHandlerFn>();
+    const add = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.add(h);
+      return { remove: () => handlers.delete(h) };
+    });
+    const pressBack = () => [...handlers].reverse().some((h) => h({} as never) === true);
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return (
+        <View style={{ flex: 1 }}>
+          <Text>{open ? 'open' : 'closed'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Reopen" onPress={() => setOpen(true)} />
+          <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="pane" title="Edit" testID="s">
+            <Counter />
+          </AdaptiveSheet>
+        </View>
+      );
+    }
+    await wrap(<Host />);
+    expect(handlers.size).toBe(1);
+    let handled = false;
+    await act(async () => {
+      handled = pressBack();
+    });
+    expect(handled).toBe(true);
+    expect(screen.getByText('closed')).toBeOnTheScreen();
+    expect(screen.queryByTestId('s-panel')).toBeNull();
+    // Closed: Back is no longer taken (the screen handles it as usual).
+    expect(handlers.size).toBe(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Reopen' }));
+    expect(handlers.size).toBe(1);
+    await act(async () => screen.unmount());
+    expect(handlers.size).toBe(0);
+    add.mockRestore();
+  });
 
   it('AdaptiveSheet is a bottom sheet at 360 and a side sheet at 752', async () => {
     await wrap(sheet());

@@ -130,7 +130,7 @@ export const gymsCopy = {
   'equip.plan.allMain': 'All 6 lifts on their usual machines',
   'equip.plan.dumbbells': 'All 6 lifts, using dumbbell versions',
   'equip.plan.bodyweightBands': 'All 6 lifts, using bodyweight and bands',
-  'equip.plan.mixed': 'All 6 lifts; some use other equipment',
+  'equip.plan.mixed': 'All 6 lifts, some using other equipment',
   'equip.plan.some': '{n} of 6 lifts; the rest are skipped',
 } as const;
 

@@ -268,12 +268,15 @@ export type GymRefLabel = { kind: 'none' } | { kind: 'live'; name: string } | { 
  *
  * `gymClientId` is the session's local-only fallback: with gymId null while the
  * backfill is pending (the gym's create failed, then succeeds later), a live local gym
- * it names is shown, so the session never reads "No gym set" for a gym that exists.
+ * it names is shown, so the session never reads "No gym set" for a gym that exists; a
+ * local tombstone it names reads "removed" (gyms.deleted.label).
  */
 export function gymRefLabel(db: Db, ref: string | null, gymClientId?: string | null): GymRefLabel {
   if (!ref) {
-    const pending = gymClientId ? liveRow(db, gymClientId) : undefined;
-    return pending ? { kind: 'live', name: pending.name } : { kind: 'none' };
+    if (!gymClientId) return { kind: 'none' };
+    const pending = db.select({ name: gyms.name, deletedAt: gyms.deletedAt }).from(gyms).where(eq(gyms.clientId, gymClientId)).get();
+    if (!pending) return { kind: 'none' };
+    return pending.deletedAt ? { kind: 'removed' } : { kind: 'live', name: pending.name };
   }
   const live = findGym(db, ref);
   if (live) return { kind: 'live', name: live.name };

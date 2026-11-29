@@ -348,6 +348,9 @@ describe('gym data API', () => {
       [b.clientId]: '2026-11-20T18:00:00.000Z',
     });
     expect(listGyms(db).map((g) => g.name)).toEqual(['Northside', 'Garage']);
+    // A fallback that names a gym deleted since reads "A gym you removed", not "No gym set".
+    deleteGym(db, b.clientId);
+    expect(gymRefLabel(db, null, b.clientId)).toEqual({ kind: 'removed' });
   });
 
   it('gymRefLabel: a local tombstone is removed even before the first pull', () => {

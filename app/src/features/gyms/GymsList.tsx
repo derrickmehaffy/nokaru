@@ -9,7 +9,7 @@
  * the overlay (menus, dialogs, the toast), which covers the whole screen.
  */
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -319,12 +319,35 @@ function useToastTimer(state: ToastState | null, seq: number, onHide: () => void
   useEffect(() => {
     hide.current = onHide;
   }, [onHide]);
+  const reader = useScreenReader();
   useEffect(() => {
     if (!state) return;
+    // A toast with an action stays while a screen reader is on (there's no telling how
+    // long it takes to reach "Change"); it goes with the next toast or when My gyms is left.
+    if (state.change && reader) return;
     // Longer with an action, so there is time to reach it.
     const timer = setTimeout(() => hide.current(), state.change ? 6000 : 2500);
     return () => clearTimeout(timer);
-  }, [state, seq]);
+  }, [state, seq, reader]);
+}
+
+/** Whether a screen reader (TalkBack) is on, kept current. */
+function useScreenReader(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(AccessibilityInfo.isScreenReaderEnabled())
+      .then((v) => {
+        if (live) setOn(v === true);
+      })
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setOn);
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, []);
+  return on;
 }
 
 const styles = StyleSheet.create({

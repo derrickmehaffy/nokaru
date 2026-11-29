@@ -261,6 +261,28 @@ export async function withSyncStopped<T>(fn: () => T | Promise<T>): Promise<T> {
 }
 
 const json = (v: unknown) => JSON.stringify(v);
+
+/**
+ * JSON with object keys sorted at every level, so two values compare by content and not
+ * by key order. The server's JSON columns (Postgres jsonb) don't keep our key order, so a
+ * plain JSON.stringify would see a pulled `equipment` as changed and send it back.
+ */
+export function canonicalJson(v: unknown): string {
+  const norm = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(norm);
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.keys(o)
+          .filter((k) => o[k] !== undefined)
+          .sort()
+          .map((k) => [k, norm(o[k])]),
+      );
+    }
+    return x;
+  };
+  return JSON.stringify(norm(v));
+}
 const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clientId}`;
 
 // ---------------------------------------------------------------------------
@@ -378,13 +400,16 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   const landed = !!local && !local.documentId && !local.deletedAt && !srv.deletedAt;
   const backfill = () => landed && backfillRefs(db, entity as PushEntity, local.clientId, srv.documentId) > 0;
 
+  // An update left over by the settle is new work for the flush: report it so the caller
+  // emits onEnqueued (otherwise it would wait for the next timed sync).
+  let settled = false;
   if (local && !srv.deletedAt && srv.clientId === local.clientId) {
     const create = db
       .select()
       .from(outbox)
       .where(and(eq(outbox.entity, entity), eq(outbox.clientId, local.clientId), eq(outbox.op, 'create')))
       .get();
-    if (create) settleCreate(db, entity as PushEntity, create, srv);
+    settled = create ? settleCreate(db, entity as PushEntity, create, srv) : false;
   }
 
   if (local && hasPendingOps(db, entity, local.clientId)) {
@@ -394,7 +419,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
         .where(eq(table.clientId, local.clientId))
         .run();
     }
-    return backfill();
+    return backfill() || settled;
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
@@ -414,7 +439,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
     enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
   }
   const backfilled = backfill();
-  return clash.kind !== 'none' || backfilled;
+  return settled || clash.kind !== 'none' || backfilled;
 }
 
 /**
@@ -432,7 +457,7 @@ function diffKeys(
   for (const [k, v] of Object.entries(current)) {
     if (v == null && ignoreNullFor.includes(k)) continue;
     if (strict && !(k in base)) out[k] = v;
-    else if (json(v ?? null) !== json(base[k] ?? null)) out[k] = v;
+    else if (canonicalJson(v ?? null) !== canonicalJson(base[k] ?? null)) out[k] = v;
   }
   return out;
 }
@@ -470,6 +495,11 @@ export function resetSyncRuntime(): void {
  *  - invalid without a status (no request was made: e.g. the server URL is missing or
  *    not allowed): stop; op kept as is (not the op's fault)
  *  - POST 409 whose clientId belongs to another account: re-key once, then 'failed'
+ * A failed create whose row turns out to be on the server after all (a pull brings it,
+ * or a 409 resolves it) is settled by settleCreate: what's left of its payload becomes
+ * an update re-armed as 'pending'. The create's failure was about the POST, which the
+ * server has since taken, so the leftover edits deserve a fresh try instead of waiting
+ * for a manual retry; if they are refused again, the update fails on its own.
  * Later ops for a clientId whose earlier op was skipped or failed wait too (order per row).
  * An op whose ref (refs.ts: a session's gymId) names a row whose create is still queued
  * waits too: skipped for this pass with no attempt counted, keeping its place.

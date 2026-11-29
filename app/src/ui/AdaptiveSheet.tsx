@@ -8,8 +8,8 @@
  * mid-edit keeps the editor state"). In-screen, no native Modal: place it last in the
  * container it should cover (the screen, or the right pane for `inner: 'pane'`).
  */
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -40,6 +40,20 @@ export function AdaptiveSheet({ open, onClose, cover, inner, anchor, title, chil
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  // Android Back closes the sheet (and keeps the screen under it), like its own Back and
+  // scrim. Registered only while open; the latest onClose is used.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      close.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open]);
   if (!open) return null;
   const mode: Mode = width >= WIDE_MIN_DP ? inner : cover;
   const back = mode === 'full' || mode === 'pane';

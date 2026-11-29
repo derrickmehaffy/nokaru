@@ -50,6 +50,6 @@ describe('plan preview', () => {
     const p = previewFor(rest);
     expect(p.onMachine).toBe(5);
     expect(planLineKey(p)).toBe('equip.plan.mixed');
-    expect(planLine(rest)).toBe('All 6 lifts; some use other equipment');
+    expect(planLine(rest)).toBe('All 6 lifts, some using other equipment');
   });
 });
