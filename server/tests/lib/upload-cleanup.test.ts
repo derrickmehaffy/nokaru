@@ -43,3 +43,26 @@ describe('upload-cleanup', () => {
     expect(existsSync(a.filepath)).toBe(true);
   });
 });
+
+describe('only files in the upload temp directory are deleted (QA nit)', () => {
+  it('isUploadTempFile: inside the temp dir yes; outside, or escaping with ../, no', async () => {
+    const { isUploadTempFile } = await import('../../src/middlewares/upload-cleanup');
+    expect(isUploadTempFile(join(tmpdir(), 'upload_abc'))).toBe(true);
+    expect(isUploadTempFile(join(tmpdir(), 'nested', 'upload_abc'))).toBe(true);
+    expect(isUploadTempFile('/etc/passwd')).toBe(false);
+    expect(isUploadTempFile(join(tmpdir(), '..', 'etc', 'passwd'))).toBe(false);
+    expect(isUploadTempFile(`${tmpdir()}-evil/upload_abc`)).toBe(false);
+  });
+
+  it('a file outside the temp directory is left alone', async () => {
+    const run = (ctx: object, next: () => Promise<void>) => uploadCleanup(undefined, { strapi: {} as never })(ctx as never, next);
+    const outside = join(__dirname, `outside-${process.pid}.tmp`);
+    await writeFile(outside, 'x');
+    try {
+      await run({ path: '/api/estimate/photo', request: { files: { image: { filepath: outside } } } }, async () => undefined);
+      expect(existsSync(outside)).toBe(true);
+    } finally {
+      await rm(outside, { force: true });
+    }
+  });
+});
