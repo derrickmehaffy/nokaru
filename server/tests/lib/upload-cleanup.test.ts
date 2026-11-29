@@ -56,14 +56,16 @@ describe('only files in the upload temp directory are deleted (QA nit)', () => {
 
   it('a file outside the temp directory is left alone', async () => {
     const run = (ctx: object, next: () => Promise<void>) => uploadCleanup(undefined, { strapi: {} as never })(ctx as never, next);
-    // Outside both the temp dir and the repo when the repo itself is under the temp dir (a /tmp checkout)
-    const outside = join(__dirname.startsWith(tmpdir()) ? homedir() : __dirname, `outside-${process.pid}.tmp`);
+    // A fresh directory outside the temp dir (the home directory when the checkout is itself under
+    // the temp dir), never a predictable name, removed afterwards
+    const base = await mkdtemp(join(__dirname.startsWith(tmpdir()) ? homedir() : __dirname, 'nokaru-test-'));
+    const outside = join(base, 'outside.tmp');
     await writeFile(outside, 'x');
     try {
       await run({ path: '/api/estimate/photo', request: { files: { image: { filepath: outside } } } }, async () => undefined);
       expect(existsSync(outside)).toBe(true);
     } finally {
-      await rm(outside, { force: true });
+      await rm(base, { recursive: true, force: true });
     }
   });
 });
