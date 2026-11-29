@@ -131,11 +131,15 @@ describe('inclineStep: safety first, and one step up per 7 days', () => {
     expect(inclineStep(input)).toEqual(expected);
   });
 
-  describe('the unlock: plan week 5, or 28 days after the first walk', () => {
+  describe('the unlock: plan week 5, or 28 days after the first walk with 6 walks logged', () => {
     const start = { durationMin: 25, peakInclinePct: 4, lastChange: null };
     it.each<[string, Parameters<typeof inclineStep>[0], unknown]>([
-      ['walks only: day 27 after the first walk → locked', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', lastChangeDate: null, today: '2026-12-28' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
-      ['walks only: day 28 after the first walk → unlocked, step up', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
+      ['walks only: day 27 after the first walk, 8 walks → locked', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', walksLogged: 8, lastChangeDate: null, today: '2026-12-28' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['walks only: day 28 after the first walk, 6 walks → unlocked, step up', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', walksLogged: 6, lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
+      ['walks only: day 28 but only 5 walks → locked', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', walksLogged: 5, lastChangeDate: null, today: '2026-12-29' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['walks only: one walk, then 4 weeks off → locked', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', walksLogged: 1, lastChangeDate: null, today: '2027-01-05' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['walks only: day 28 with no walksLogged given → locked (counts as 0)', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', lastChangeDate: null, today: '2026-12-29' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['walks only: the first decision after unlocking, no structured walk yet → hold at the start', { state: start, lastSession: null, planWeek: 1, firstWalkDate: '2026-12-01', walksLogged: 9, lastChangeDate: null, today: '2026-12-29' }, { action: 'hold', durationMin: 25, peakInclinePct: 4, lastChange: null }],
       ['strength only (no first walk): week 4 → locked, as before', { state: start, lastSession: easy, planWeek: 4, firstWalkDate: null, lastChangeDate: null, today: '2026-12-29' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
       ['strength only (no first walk): week 5 → unlocked, as before', { state: start, lastSession: easy, planWeek: 5, firstWalkDate: null, lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
       ['week 5 unlocks even 3 days after the first walk', { state: start, lastSession: easy, planWeek: 5, firstWalkDate: '2026-12-26', lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
