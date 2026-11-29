@@ -84,12 +84,15 @@ export function parseDecimal(text: string): number | null {
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Feet and inches → cm (1 dp), or null when not a whole, in-range height. */
+/**
+ * Feet and inches → whole cm (ruling I1: 5′10″ is 178 cm, so imperial input
+ * matches the metric targets), or null when not a whole, in-range height.
+ */
 export function imperialToCm(ft: string, inches: string): number | null {
   const f = parseDecimal(ft);
   const i = inches.trim() === '' ? 0 : parseDecimal(inches);
   if (f == null || i == null || !Number.isInteger(f) || i >= 12) return null;
-  const cm = round1((f * 12 + i) * CM_PER_IN);
+  const cm = Math.round((f * 12 + i) * CM_PER_IN);
   return cm >= HEIGHT_CM.min && cm <= HEIGHT_CM.max ? cm : null;
 }
 

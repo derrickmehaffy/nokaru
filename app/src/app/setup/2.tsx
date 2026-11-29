@@ -27,6 +27,7 @@ import { aboutYouComplete, kgToWeightText, useSetupDraft, weightsComplete } from
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
 
 type SaveState = 'idle' | 'saving' | 'failed';
 
@@ -178,6 +179,14 @@ export default function SetupGoal() {
         </View>
         <FieldError message={startErr} />
         <FieldError message={goalErr} />
+        {draft.startWeightKg != null && draft.goalWeightKg != null && draft.goalWeightKg >= draft.startWeightKg ? (
+          <View style={styles.note} accessibilityLiveRegion="polite">
+            <Icon name="info" size={16} color={t.muted} />
+            <Text style={[styles.caption, { color: t.muted, flex: 1 }]}>
+              Your goal is at or above your start weight. Targets here are for losing weight.
+            </Text>
+          </View>
+        ) : null}
         {milestones && !wide ? <Text style={[styles.caption, { color: t.muted }]}>{milestones}</Text> : null}
       </View>
       {wide && milestones && draft.startWeightKg != null && draft.goalWeightKg != null ? (
@@ -202,4 +211,5 @@ const styles = StyleSheet.create({
   weightUnit: { fontFamily: fonts.body400, fontSize: 15 },
   actions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   caption: { ...body, fontSize: 12, lineHeight: 16 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

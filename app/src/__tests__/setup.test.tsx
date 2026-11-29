@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
 import { Text } from 'react-native';
-import { renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
+import { act, renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 
 import Setup1 from '@/app/setup/1';
@@ -171,9 +171,9 @@ describe('setup', () => {
     await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
     expect(continueButton()).toBeEnabled();
 
-    // Stored metric: 5′ 10″ is 177.8 cm.
+    // Stored metric, whole cm (ruling I1): 5′ 10″ is 178 cm.
     expect(useSetupDraft.getState()).toMatchObject({
-      heightCm: 177.8,
+      heightCm: 178,
       birthDate: '1990-03-10',
       sex: 'male',
       activityLevel: 'sedentary',
@@ -197,6 +197,38 @@ describe('setup', () => {
     // Steps have no number yet: "Your baseline" (cover) or "Baseline" (inner panel).
     expect(screen.getByText(/Baseline$/i)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+  });
+
+  it('imperial input 5′10″ shows 1,830 kcal and 145 g', async () => {
+    await startSetup();
+    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await pickBirthDate('March', '10', '1990');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+    await fireEvent.press(continueButton());
+    await waitFor(() => expect(screen).toHavePathname('/setup/2'));
+    // 100 kg and 82 kg in pounds, as a person would type them.
+    await fireEvent.changeText(screen.getByLabelText('Starting weight in pounds'), '220.5');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '180.8');
+
+    expect(await screen.findByText('1,830')).toBeOnTheScreen();
+    expect(screen.getByText('145')).toBeOnTheScreen();
+  });
+
+  it('a goal at or above the start weight shows a note and Finish stays enabled', async () => {
+    seedAboutYou();
+    await startSetup('/setup/2');
+    const note = 'Your goal is at or above your start weight. Targets here are for losing weight.';
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '80');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    expect(screen.getByText(note)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '80');
+    expect(screen.getByText(note)).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '75');
+    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('timezone is saved from the device', async () => {
@@ -295,7 +327,7 @@ describe('setup', () => {
     await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
     await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
     await fireEvent.press(screen.getByRole('radio', { name: 'Female' }));
-    screen.unmount();
+    await act(async () => screen.unmount());
 
     await startSetup();
     expect(await screen.findByLabelText('Height, feet')).toHaveDisplayValue('5');
