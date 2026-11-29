@@ -41,6 +41,28 @@ describe('SEC-018: blocked permissions', () => {
     );
   });
 
+  it('blocks library-merged permissions we never use (biometrics, install referrer, badges)', () => {
+    const blocked = loadConfig().android?.blockedPermissions ?? [];
+    expect(blocked).toEqual(
+      expect.arrayContaining([
+        'android.permission.USE_BIOMETRIC',
+        'android.permission.USE_FINGERPRINT',
+        'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE',
+        'android.permission.READ_APP_BADGE',
+        'com.sec.android.provider.badge.permission.WRITE',
+        'me.everything.badger.permission.BADGE_COUNT_WRITE',
+      ]),
+    );
+    expect(blocked.filter((p) => /launcher|badge|badger/i.test(p)).length).toBeGreaterThanOrEqual(16);
+  });
+
+  it('keeps what the app needs', () => {
+    const blocked = loadConfig().android?.blockedPermissions ?? [];
+    for (const p of ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'RECEIVE_BOOT_COMPLETED']) {
+      expect(blocked.some((b) => b.endsWith('.' + p))).toBe(false);
+    }
+  });
+
   it('never asks for them either', () => {
     const asked = loadConfig().android?.permissions ?? [];
     for (const p of ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
