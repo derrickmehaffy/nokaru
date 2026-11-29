@@ -130,7 +130,15 @@ research vector is a test.
 | `weekOf(sequenceNo)` | `{ planWeek, rawWeek, slotInWeek, beyondPlan }` |
 | `setsFor({ planWeek, exercise, lighterWeek })` | `{ requiredSets, optionalSets, maxSets }`. A swap follows its slot |
 | `progressionHint({ lastSessionSets, increment, previousTopWeight })` | `firstTime`, `hold`, `backOff`, `repsTo15` or `addWeight`, with a copy key and the next weight in the increment's unit |
-| `inclineStep({ state, lastSession, planWeek, changedThisWeek })` | `locked`, `hold`, `progress`, `stepBack`, `repeat` or `maxed`, with the new duration and peak incline |
+| `inclineStep({ state, lastSession, planWeek, today, lastChangeDate, firstWalkDate, walksLogged, cap })` | `locked`, `hold`, `progress`, `stepBack`, `repeat` or `maxed`, with the new duration and peak incline. See the incline-walk notes below the table |
 | `selectExercise({ equipment, slot, busy, lastUsed })` | `{ exercise, status }`: `main`, `swap`, `lastUsed`, `skip` or `allBusy` |
 | `selectCardio({ equipment, kind })`, `inclineCap(equipment)` | the machine for a warm-up, finisher or incline walk |
 | `PRESETS`, `EQUIPMENT_FAMILIES`, `SLOTS`, `canDo` | the "My gym" toggles and presets |
+
+**Incline walk (`inclineStep`).**
+- **Dates:** `today`, `lastChangeDate` and `firstWalkDate` are the user's local `YYYY-MM-DD` (`localDateOf(date, timeZone)`).
+- **Unlock:** plan week ≥ 5, **or** at least 28 days since `firstWalkDate` **and** `walksLogged` ≥ 6.
+- **`lastSession`:** the last **structured** incline walk, or null before the first one. Never pass an easy walk from before the unlock, so the first decision after unlocking holds at the start.
+- **Step back:** hard, very hard, or pain over a day **always** steps back, even right after a change.
+- **Steps up:** at most one per 7 days since `lastChangeDate`. That is the date of the last `progress` **or** `stepBack`, so the app stores it after either.
+- **Fallback:** without `today`, the older `changedThisWeek` boolean decides.
