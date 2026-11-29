@@ -56,7 +56,8 @@ export const EXERCISE_LIBRARY = {
     "note.statin": "On a statin: normal soreness is on both sides, in the muscles trained, and eases in 1–3 days. Call your doctor about muscle pain not explained by a workout, one-sided or spreading pain, or new weakness (11)."
   },
   "readiness": {
-    "tool": "Official PAR-Q+ (https://eparmedx.com), used unmodified",
+    "tool": "Quick readiness check: five yes/no questions in our own wording, based on ACSM 2015 pre-participation screening logic (Option C in parq-in-app.md). Not the PAR-Q+ and not affiliated with the PAR-Q+ Collaboration.",
+    "learnMore": "https://eparmedx.com",
     "tiers": {
       "hold": "Chest pain, or fainting or dizziness with exercise: hold the gym plan and check with a doctor. Walking is fine.",
       "refer": "A known condition or medication: check with a doctor or exercise professional; start with walking meanwhile.",
