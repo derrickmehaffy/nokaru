@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { weekOf, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -145,14 +145,7 @@ export const hasSets = sql`json_array_length(${workoutSessions.sets}) > 0`;
 /** How far back lastWeights looks for a variant it hasn't found yet (sessions with sets). */
 const LOOKBACK = 30;
 
-const KG_PER_LB = 0.45359237;
-const kg = (s: Pick<WorkoutSet, 'weight' | 'unit'>) => (s.unit === 'kg' ? s.weight : s.weight * KG_PER_LB);
 
-function topWorking(sets: WorkoutSet[]): WorkoutSet | null {
-  const working = sets.filter((x) => x.done && !x.warmup);
-  if (working.length === 0) return null;
-  return working.reduce((a, b) => (kg(b) > kg(a) ? b : a));
-}
 
 /** Per variant, the last session's sets, plus `ref`: the gym that session was at (see refOf). */
 type Found = LastWeight & { ref: string | null };
@@ -173,7 +166,8 @@ function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => st
     }
     const ref = refOf ? refOf(s) : null;
     for (const [key, sets] of byVariant) {
-      const top = topWorking(sets);
+      // The hardest completed working set: the heaviest, or the least help when assisted (#75).
+      const top = topWorkingWeight(sets, exerciseLoad(key));
       if (!top) continue;
       const found = out[key];
       if (!found) {

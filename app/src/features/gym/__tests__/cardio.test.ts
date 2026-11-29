@@ -160,8 +160,22 @@ describe('warmupSetsLine: the warm-up names the lifts that have a warm-up set he
 
   it('bodyweight: the seated row is skipped, so only the box squat, and no machine named', () => {
     const line = warmupSetsLine(draftAt(PRESETS.bodyweight));
-    expect(line).toBe('Then one light set (about half weight) before bodyweight box squat.');
-    expect(line).not.toMatch(/leg press|seated row/i);
+    expect(line).toBe('Then one easy practice set before bodyweight box squat.');
+    expect(line).not.toMatch(/leg press|seated row|half weight/i);
+  });
+
+  it('bodyweight and bands: both picks take no added load, so one easy practice line names both', () => {
+    const line = warmupSetsLine(draftAt(PRESETS['bodyweight-bands']));
+    expect(line).toMatch(/^Then one easy practice set before .+ and .+\.$/);
+    expect(line).not.toMatch(/half weight/);
+  });
+
+  it('mixed loads: the loaded pick keeps "about half weight", the bodyweight one gets the easy line', () => {
+    const d = draftAt(PRESETS['big-box']);
+    const mixed = { ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], exercise: 'box-squat-bw' } } };
+    expect(warmupSetsLine(mixed)).toBe(
+      'Then one light set (about half weight) before seated row. Then one easy practice set before bodyweight box squat.',
+    );
   });
 
   it('no line when neither lift is done this session', () => {
