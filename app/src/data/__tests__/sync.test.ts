@@ -722,12 +722,11 @@ describe('review round 1', () => {
     server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
 
     await pull(db, server.api, 'weight_entries');
-    expect(ops().map((o) => [o.clientId, o.op])).toEqual([
-      [cid(1), 'create'],
-      [cid(1), 'delete'],
-    ]);
+    // The pull also brought cid(1)'s own row (its POST had landed): that create is settled
+    // (sync.ts settleCreate), so only the delete is left to send.
+    expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'delete']]);
 
-    expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
     expect(server.liveRows('weight-entries').map((r) => r.clientId)).toEqual([cid(9)]);
     expect(localWeight(cid(1))?.deletedAt).not.toBeNull();
   });
@@ -1087,3 +1086,88 @@ describe('sync property', () => {
 function ops2(d: Db) {
   return d.select().from(outbox).all();
 }
+
+describe('settling a create the server already has (review fixes)', () => {
+  const reversed = (o: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(o)
+        .reverse()
+        .map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? reversed(v as Record<string, unknown>) : v]),
+    );
+  const hotel = {
+    'dumbbells': { maxLb: 50 },
+    'bench': { adjustable: false },
+    'bike': {},
+    'treadmill': { maxInclinePct: 12 },
+  };
+
+  it('a pull whose settle leaves an update emits onEnqueued (a weight entry: generic, not just gyms)', async () => {
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    // Edited while the create is still queued: coalesced into its payload.
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    let seen = 0;
+    const off = onEnqueued(() => seen++);
+    await pull(db, server.api, 'weight_entries');
+    off();
+    expect(seen).toBe(1);
+    expect(ops().map((o) => [o.op, o.status, o.payload])).toEqual([['update', 'pending', { weightKg: 99 }]]);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(server.rows('weight-entries')[0]).toMatchObject({ weightKg: 99 });
+  });
+
+  it('a failed create whose settle leaves an update is re-armed as a pending update', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    server.failNextWrite('invalid', 400, [{ path: ['weightKg'], message: 'Rejected' }]);
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(1);
+    // The server holds the row after all, with a different value.
+    server.seed('weight-entries', { clientId: cid(1), ...weight(98) });
+    await pull(db, server.api, 'weight_entries');
+    expect(failedCount(db)).toBe(0);
+    expect(ops().map((o) => [o.op, o.status, o.failedAt, o.payload])).toEqual([['update', 'pending', null, { weightKg: 100 }]]);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(ops()).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('reordered equipment keys from the server are not a change: no {equipment} PUT after a pull settle', async () => {
+    await enqueue(db, {
+      entity: 'gyms',
+      clientId: cid(1),
+      op: 'create',
+      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: false },
+    });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    const srv = server.rows('gyms')[0];
+    server.edit('gyms', srv.documentId, { equipment: reversed(hotel) });
+    await pull(db, server.api, 'gyms');
+    expect(ops()).toEqual([]);
+    server.clearRequests();
+    await flush(db, server.api);
+    expect(byMethod('PUT')).toEqual([]);
+  });
+
+  it('reordered equipment keys from the server are not a change: no {equipment} PUT after a 409', async () => {
+    await enqueue(db, {
+      entity: 'gyms',
+      clientId: cid(1),
+      op: 'create',
+      payload: { name: 'Hotel', preset: 'hotel', equipment: hotel, isDefault: false },
+    });
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    const srv = server.rows('gyms')[0];
+    server.edit('gyms', srv.documentId, { equipment: reversed(hotel) });
+    server.clearRequests();
+    await flush(db, server.api);
+    expect(byMethod('PUT')).toEqual([]);
+    expect(ops()).toEqual([]);
+  });
+});

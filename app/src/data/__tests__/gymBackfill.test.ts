@@ -15,7 +15,8 @@ import { backfillRefs } from '@/data/refs';
 import { ENTITY_FIELDS, flush, LOCAL_ONLY_FIELDS, pull, resetSyncRuntime } from '@/data/sync';
 import { saveSession, type SessionDraftInput } from '@/features/gym/data';
 import { workoutSessions } from '@/features/gym/schema';
-import { createGym, deleteGym } from '@/features/gyms/data';
+import { createGym, deleteGym, updateGym } from '@/features/gyms/data';
+import { gyms } from '@/features/gyms/schema';
 import { useSession } from '@/state/session';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
@@ -375,5 +376,73 @@ describe('400 gym_not_found on a session push', () => {
     await flush(db, server.api);
     expect(listFailedOps(db).map((o) => o.clientId)).toEqual([s.clientId]);
     expect(sessionPosts()).toHaveLength(1);
+  });
+});
+
+describe('a pull that brings a gym whose own create is still queued settles that create (generic, every per-user entity)', () => {
+  const gymPosts = () => server.requests.filter((r) => r.method === 'POST' && r.path === '/api/gyms');
+  const gymPuts = () => server.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('/api/gyms/'));
+  const localGym = (clientId: string) => db.select().from(gyms).where(eq(gyms.clientId, clientId)).get()!;
+
+  it('(a) a failed gym create, then a pull that brings the gym: no failed op, the row has its documentId, the session is backfilled once', async () => {
+    const { g, s } = await sessionSentWithoutItsGym();
+    // The server has the gym after all (stored before its refusal reached us), under our clientId.
+    const srv = server.seed('gyms', { clientId: g.clientId, name: g.name, preset: g.preset, equipment: g.equipment, isDefault: g.isDefault });
+    server.clearRequests();
+
+    await pull(db, server.api, 'gyms');
+    expect(listFailedOps(db)).toEqual([]);
+    expect(localGym(g.clientId).documentId).toBe(srv.documentId);
+    // Nothing left to send for the gym: only the session's backfill is queued.
+    expect(listOps(db).map((o) => [o.entity, o.op, o.payload])).toEqual([['workout_sessions', 'update', { gymId: srv.documentId }]]);
+
+    await flush(db, server.api);
+    expect(gymPosts()).toEqual([]);
+    expect(sessionPuts().map((r) => r.body!.data)).toEqual([{ gymId: srv.documentId }]);
+    expect(localSession(s.clientId).gymId).toBe(srv.documentId);
+
+    // Idempotent: another pull and flush send nothing more.
+    await pull(db, server.api, 'gyms');
+    await flush(db, server.api);
+    expect(sessionPuts()).toHaveLength(1);
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('(b) a pending create (POST landed, response lost) with an edit queued after it: the edit still goes as an update, the backfill fires once', async () => {
+    const { g, s, gymOp } = await sessionSentWithoutItsGym();
+    retryFailedOp(db, gymOp.id);
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    // Renamed while the create is still queued: coalesced into the create's payload.
+    updateGym(db, g.clientId, { name: 'Northside 24h' });
+    server.clearRequests();
+
+    await pull(db, server.api, 'gyms');
+    const doc = serverGymDoc(g.clientId)!;
+    expect(localGym(g.clientId)).toMatchObject({ documentId: doc, name: 'Northside 24h' });
+    expect(listOps(db).map((o) => [o.entity, o.op, o.status, o.payload])).toEqual([
+      ['gyms', 'update', 'pending', { name: 'Northside 24h' }],
+      ['workout_sessions', 'update', 'pending', { gymId: doc }],
+    ]);
+
+    await flush(db, server.api);
+    expect(gymPosts()).toEqual([]);
+    expect(gymPuts().map((r) => r.body!.data)).toEqual([{ name: 'Northside 24h' }]);
+    expect(server.rows('gyms').find((r) => r.clientId === g.clientId)).toMatchObject({ name: 'Northside 24h' });
+    expect(sessionPuts().map((r) => r.body!.data)).toEqual([{ gymId: doc }]);
+    expect(localSession(s.clientId).gymId).toBe(doc);
+    await pull(db, server.api, 'gyms');
+    await flush(db, server.api);
+    expect(sessionPuts()).toHaveLength(1);
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('a pulled tombstone does not settle a queued create (the existing pending-op path keeps it)', async () => {
+    const g = newGym();
+    const srv = server.seed('gyms', { clientId: g.clientId, name: g.name, preset: g.preset, equipment: g.equipment, deletedAt: '2026-11-29T12:30:00.000Z' });
+    await pull(db, server.api, 'gyms');
+    expect(listOps(db).map((o) => [o.clientId, o.op])).toEqual([[g.clientId, 'create']]);
+    expect(srv.deletedAt).toBeTruthy();
   });
 });

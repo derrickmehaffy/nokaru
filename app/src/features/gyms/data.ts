@@ -16,7 +16,7 @@
  * patch, else the row), and clearing `currency` while a cost is set is refused locally.
  * Otherwise two coalesced edits could still reach the server as `currency_required`.
  */
-import { and, eq, isNotNull, isNull, max, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, max, ne, or, sql } from 'drizzle-orm';
 import { MAX_GYMS, PRESETS, type GymInput } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
@@ -103,8 +103,10 @@ function clearOtherDefaults(tx: Db, clientId: string): void {
 const liveCount = (db: Db) => db.select({ c: gyms.clientId }).from(gyms).where(isNull(gyms.deletedAt)).all().length;
 
 /**
- * A new gym: the row and its create op in one transaction. The first live gym is the
- * default; a later one only when asked. `equipment` is the given profile, else the
+ * A new gym: the row and its create op in one transaction. An explicit `isDefault` (the
+ * Add screen's switch) is kept as given. Without one, the first live gym is the default
+ * once the device has completed a gyms pull; before that (the server may hold a default
+ * this device hasn't seen yet) and for any later gym, it is not. `equipment` is the given profile, else the
  * preset's, else `{}` (never null: the column is NOT NULL). Past MAX_GYMS live gyms it
  * throws GymLimitError and writes nothing.
  */
@@ -115,7 +117,7 @@ export function createGym(
   const count = liveCount(db);
   if (count >= MAX_GYMS) throw new GymLimitError();
   const clientId = newClientId();
-  const isDefault = count === 0 || f.isDefault === true;
+  const isDefault = f.isDefault ?? (count === 0 && hasPulled(db, 'gyms'));
   const profile = f.equipment ?? (f.preset ? PRESETS[f.preset] : undefined) ?? {};
   const equipment = JSON.parse(JSON.stringify(profile)) as EquipmentProfileValue;
   const payload = { name: f.name, preset: f.preset, equipment, isDefault };
@@ -203,14 +205,18 @@ export function effectiveDefault(rows: GymRow[]): GymRow | null {
 /**
  * When each gym was last trained at: gym clientId → the latest startedAt of a live
  * session at it. A session names its gym by clientId (before the gym syncs) or by
- * documentId; both count. One grouped query, not the whole table.
+ * documentId, or (gymId null, backfill pending) by its local gymClientId; all count.
+ * One grouped query, not the whole table.
  */
 export function lastUsedAt(db: Db): Record<string, string> {
+  // A session synced with gymId null while its gym's create had failed still names the
+  // gym by gymClientId until the backfill lands (refs.ts): count it there meanwhile.
+  const ref = sql<string | null>`coalesce(${workoutSessions.gymId}, ${workoutSessions.gymClientId})`;
   const used = db
-    .select({ gymId: workoutSessions.gymId, at: max(workoutSessions.startedAt) })
+    .select({ gymId: ref, at: max(workoutSessions.startedAt) })
     .from(workoutSessions)
-    .where(and(isNull(workoutSessions.deletedAt), isNotNull(workoutSessions.gymId)))
-    .groupBy(workoutSessions.gymId)
+    .where(and(isNull(workoutSessions.deletedAt), or(isNotNull(workoutSessions.gymId), isNotNull(workoutSessions.gymClientId))))
+    .groupBy(ref)
     .all();
   if (used.length === 0) return {};
   const ids = db.select({ clientId: gyms.clientId, documentId: gyms.documentId }).from(gyms).all();
@@ -259,9 +265,19 @@ export type GymRefLabel = { kind: 'none' } | { kind: 'live'; name: string } | { 
 /**
  * What to show for a session's gymId. A ref with no local gym is "none" until the
  * first complete gyms pull (it may just not be here yet), and "removed" after it.
+ *
+ * `gymClientId` is the session's local-only fallback: with gymId null while the
+ * backfill is pending (the gym's create failed, then succeeds later), a live local gym
+ * it names is shown, so the session never reads "No gym set" for a gym that exists; a
+ * local tombstone it names reads "removed" (gyms.deleted.label).
  */
-export function gymRefLabel(db: Db, ref: string | null): GymRefLabel {
-  if (!ref) return { kind: 'none' };
+export function gymRefLabel(db: Db, ref: string | null, gymClientId?: string | null): GymRefLabel {
+  if (!ref) {
+    if (!gymClientId) return { kind: 'none' };
+    const pending = db.select({ name: gyms.name, deletedAt: gyms.deletedAt }).from(gyms).where(eq(gyms.clientId, gymClientId)).get();
+    if (!pending) return { kind: 'none' };
+    return pending.deletedAt ? { kind: 'removed' } : { kind: 'live', name: pending.name };
+  }
   const live = findGym(db, ref);
   if (live) return { kind: 'live', name: live.name };
   const tomb = db

@@ -40,6 +40,8 @@ beforeEach(() => {
   ids = 0;
   setIdSource(() => UUID(++ids));
   db = createDb('memory');
+  // Most tests run after the first gyms pull; the auto-default tests below clear it.
+  markPulled();
 });
 
 afterEach(() => {
@@ -48,6 +50,9 @@ afterEach(() => {
 });
 
 const tick = (ms = 1000) => (clockMs += ms);
+function markPulled() {
+  db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T12:00:00.000Z' }).run();
+}
 const row = (clientId: string) => db.select().from(gyms).where(eq(gyms.clientId, clientId)).get()!;
 const opsFor = (clientId: string) => listOps(db).filter((o) => o.clientId === clientId);
 const gym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {}) => {
@@ -86,6 +91,24 @@ describe('gym data API', () => {
     expect(c.isDefault).toBe(true);
     expect(row(a.clientId).isDefault).toBe(false);
     expect(effectiveDefault(listGyms(db))?.clientId).toBe(c.clientId);
+  });
+
+  it('before the first gyms pull the first local gym is not made the default on its own', () => {
+    // The server may already hold a default this device hasn't pulled yet: an automatic
+    // isDefault: true would take it over. An explicit choice still counts.
+    db.delete(syncState).run();
+    const a = gym('Northside Fitness');
+    expect(a.isDefault).toBe(false);
+    expect(opsFor(a.clientId)[0].payload).toMatchObject({ isDefault: false });
+    const b = gym('Garage', { isDefault: true });
+    expect(b.isDefault).toBe(true);
+    expect(opsFor(b.clientId)[0].payload).toMatchObject({ isDefault: true });
+  });
+
+  it('after the first gyms pull the first live gym is the default again', () => {
+    db.delete(syncState).run();
+    markPulled();
+    expect(gym('Northside Fitness').isDefault).toBe(true);
   });
 
   it('createGym writes the row and one create op in one transaction', () => {
@@ -279,14 +302,55 @@ describe('gym data API', () => {
   });
 
   it('gymRefLabel: null is none; a local clientId or documentId is the name; missing before the first gyms pull is none; missing after it is removed', () => {
+    db.delete(syncState).run();
     const a = gym('Northside');
     synced(a, 'doc-a');
     expect(gymRefLabel(db, null)).toEqual({ kind: 'none' });
     expect(gymRefLabel(db, a.clientId)).toEqual({ kind: 'live', name: 'Northside' });
     expect(gymRefLabel(db, 'doc-a')).toEqual({ kind: 'live', name: 'Northside' });
     expect(gymRefLabel(db, 'doc-elsewhere')).toEqual({ kind: 'none' });
-    db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T12:00:00.000Z' }).run();
+    markPulled();
     expect(gymRefLabel(db, 'doc-elsewhere')).toEqual({ kind: 'removed' });
+  });
+
+  it('an explicit isDefault: false is kept, even for the first gym after the pull (the Add switch turned off)', () => {
+    const a = gym('Northside', { isDefault: false });
+    expect(a.isDefault).toBe(false);
+    expect(opsFor(a.clientId)[0].payload).toMatchObject({ isDefault: false });
+  });
+
+  it("gymRefLabel and lastUsedAt fall back to a session's gymClientId while its backfill is pending", () => {
+    const a = gym('Northside');
+    const b = gym('Garage');
+    // Synced with gymId null because the gym's create had failed: only gymClientId names it.
+    db.insert(workoutSessions)
+      .values({
+        clientId: UUID(500),
+        updatedAt: '2026-11-27T18:00:00.000Z',
+        localDate: '2026-11-27',
+        startedAt: '2026-11-27T18:00:00.000Z',
+        sequenceNo: 1,
+        planWeek: 1,
+        sets: [],
+        cardio: [],
+        gymId: null,
+        gymClientId: a.clientId,
+      })
+      .run();
+    trainAt(b.clientId, '2026-11-20T18:00:00.000Z');
+    expect(gymRefLabel(db, null, a.clientId)).toEqual({ kind: 'live', name: 'Northside' });
+    // A gymId always wins over the fallback.
+    expect(gymRefLabel(db, b.clientId, a.clientId)).toEqual({ kind: 'live', name: 'Garage' });
+    // The fallback only names a live local gym; anything else is still "none".
+    expect(gymRefLabel(db, null, UUID(404))).toEqual({ kind: 'none' });
+    expect(lastUsedAt(db)).toEqual({
+      [a.clientId]: '2026-11-27T18:00:00.000Z',
+      [b.clientId]: '2026-11-20T18:00:00.000Z',
+    });
+    expect(listGyms(db).map((g) => g.name)).toEqual(['Northside', 'Garage']);
+    // A fallback that names a gym deleted since reads "A gym you removed", not "No gym set".
+    deleteGym(db, b.clientId);
+    expect(gymRefLabel(db, null, b.clientId)).toEqual({ kind: 'removed' });
   });
 
   it('gymRefLabel: a local tombstone is removed even before the first pull', () => {

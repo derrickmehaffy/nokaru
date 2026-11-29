@@ -13,6 +13,7 @@ import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { gymsCopy } from '@/features/gyms/copy';
 import { targetSummary } from './appInfo';
 import { RestAlertsRow } from './RestAlertsRow';
 import { outboxCounts, unsyncedPhrase } from './serverSwitch';
@@ -153,11 +154,15 @@ export function SettingsHome() {
         <ComingSoonRow icon="bookmark" title="Saved meals" last />
       </Section>
 
-      {exactAlarmSupported() ? (
-        <Section title="Gym">
-          <RestAlertsRow last />
-        </Section>
-      ) : null}
+      <Section title="Gym">
+        <Row
+          icon="fitness_center"
+          title={gymsCopy['gyms.title']}
+          onPress={() => router.push('/settings/gyms')}
+          last={!exactAlarmSupported()}
+        />
+        {exactAlarmSupported() ? <RestAlertsRow last /> : null}
+      </Section>
 
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
