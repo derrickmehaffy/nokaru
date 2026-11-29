@@ -107,3 +107,15 @@ describe('fixtures match the research library', () => {
     expect(fs.readFileSync(path.join(FIXTURES, file), 'utf8')).toBe(fs.readFileSync(path.join(dir!, file), 'utf8'));
   });
 });
+
+describe('inclineStep cap (the treadmill maximum)', () => {
+  const base = { state: { durationMin: 45, peakInclinePct: 5, lastChange: 'duration' as const }, lastSession: { rating: 'easy' as const, painOverADay: false }, planWeek: 8, changedThisWeek: false };
+  it('progress stops at the cap, then the walk is maxed', () => {
+    expect(inclineStep({ ...base, cap: 6 })).toMatchObject({ action: 'progress', peakInclinePct: 6 });
+    expect(inclineStep({ ...base, state: { ...base.state, peakInclinePct: 6, lastChange: 'duration' }, cap: 6 })).toMatchObject({ action: 'maxed', peakInclinePct: 6 });
+  });
+  it('no cap, or a cap above 8%, keeps the plan maximum', () => {
+    expect(inclineStep(base)).toEqual(inclineStep({ ...base, cap: null }));
+    expect(inclineStep({ ...base, state: { ...base.state, peakInclinePct: 8 }, cap: 12 })).toMatchObject({ action: 'maxed', peakInclinePct: 8 });
+  });
+});
