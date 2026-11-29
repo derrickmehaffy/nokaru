@@ -6,18 +6,21 @@
  * midnight). Tapping anywhere opens Move, where the gym is picked. Before the readiness
  * check, or while the plan is held, it shows the Move card's way in and no chip.
  *
- * No new copy: the lines are Move's (`move.next.card`, `move.resume`, `move.empty.*`).
+ * A bonus walk in progress adds Move's walk line under the session line (`move.walk.*`,
+ * walkResumeLine), still read-only: the card only opens Move, whose walk card resumes it.
+ *
+ * No new copy: the lines are Move's (`move.next.card`, `move.resume`, `move.empty.*`, `move.walk.*`).
  */
 import { Pressable, Text, View } from 'react-native';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body } from '@/theme/type';
+import { body, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { GymChip } from './GymChip';
-import { useDeviceToday, useNextSessionGym } from './MoveSummary';
+import { useDeviceToday, useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
 import { weekLabel } from './plan';
 import { isCleared, useReadiness } from './readiness';
 import { GYM_TARGET } from './ui';
@@ -28,6 +31,8 @@ export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: (
   const today = useDeviceToday();
   const { next, resuming, chipText } = useNextSessionGym(db, today, refreshKey);
   const cleared = readiness !== null && isCleared(readiness);
+  const walkState = useWalkResume(refreshKey);
+  const walk = walkState ? walkResumeLine(walkState) : null;
 
   let line: string;
   if (!readiness) line = copy['move.empty.noPlan.cta'];
@@ -38,7 +43,7 @@ export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: (
     <Pressable
       testID="today-workout"
       accessibilityRole="button"
-      accessibilityLabel={cleared ? `${line}, ${chipText}` : line}
+      accessibilityLabel={[line, cleared ? chipText : null, walk].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -60,6 +65,11 @@ export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: (
       <View style={{ flex: 1, gap: 8 }}>
         <Text style={[body, { color: t.text }]}>{line}</Text>
         {cleared ? <GymChip text={chipText} testID="today-gym-chip" /> : null}
+        {walk ? (
+          <Text testID="today-walk" style={[label, { color: t.text }]}>
+            {walk}
+          </Text>
+        ) : null}
       </View>
       <Icon name="chevron_right" color={t.muted} />
     </Pressable>

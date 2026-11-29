@@ -15,6 +15,12 @@
  * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
  * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
  * `move.recent.walk` in Recent sessions.
+ *
+ * While a walk is in progress (kv `gym.walk`), that card is its Resume card instead (QA #78
+ * follow-up): "Resume walk · {min} min left" (ticking), "Rate your walk" once it ended unrated,
+ * or "Unfinished walk from {date} · Finish or discard" when stale (incline.ts walkIsStale). It
+ * opens the walk screen on the draft. A strength draft is independent: its Resume stays in the
+ * main card, the walk's in the card below, so both can show at once.
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { weekOf } from '@nokaru/shared';
@@ -39,7 +45,7 @@ import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
-import { bonusWalkOffered, planWalk, walkGymNow } from './incline';
+import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
@@ -84,6 +90,43 @@ export function useDeviceToday(): string {
     };
   }, []);
   return today;
+}
+
+/** How often a walk-in-progress line re-reads the clock (it shows whole minutes). */
+export const WALK_CARD_TICK_MS = 15_000;
+
+/**
+ * The walk in progress (kv `gym.walk`) as Move and Today show it, or null. Re-read when
+ * `refreshKey` changes (focus: the walk screen saved or discarded it), when the app comes back
+ * to the foreground, and every WALK_CARD_TICK_MS while it runs unpaused.
+ */
+export function useWalkResume(refreshKey?: unknown): WalkResume | null {
+  const [tick, bump] = useReducer((n: number) => n + 1, 0);
+  // Explicit deps: the draft and the clock are read outside React state.
+  const state = useMemo(
+    () => walkResumeState(loadWalk(), clockNow()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey/tick are refresh keys
+    [refreshKey, tick],
+  );
+  const live = state?.kind === 'running' && !state.paused;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') bump();
+    });
+    const timer = live ? setInterval(bump, WALK_CARD_TICK_MS) : null;
+    return () => {
+      sub.remove();
+      if (timer) clearInterval(timer);
+    };
+  }, [live]);
+  return state;
+}
+
+/** The walk-in-progress line (Move's card, Today's line): the same words in both places. */
+export function walkResumeLine(w: WalkResume): string {
+  if (w.kind === 'stale') return fmt('move.walk.stale', { date: shortDate(w.localDate) });
+  if (w.kind === 'rate') return fmt('move.walk.rate', { min: w.min });
+  return fmt(w.paused ? 'move.walk.resume.paused' : 'move.walk.resume', { min: w.leftMin });
 }
 
 /**
@@ -181,6 +224,7 @@ export function MoveSummary({
   // Opt-in (Settings › Gym): how you check in at the session's gym (brief §1.8).
   const reminderOn = useCheckInReminder();
   const reminder = reminderOn ? checkInReminderLine(gym) : null;
+  const walk = useWalkResume(refreshKey);
   // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
   const bonus = useMemo(() => {
     if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek, db)) return null;
@@ -272,7 +316,16 @@ export function MoveSummary({
   return (
     <View style={{ gap: 12 }} testID="move-summary">
       <Card active>{main}</Card>
-      {cleared && bonus !== null && onWalk ? <BonusCard min={bonus.min} onPress={onWalk} /> : null}
+      {onWalk && walk ? (
+        <WalkCard testID="move-walk-resume" text={walkResumeLine(walk)} active onPress={onWalk} />
+      ) : cleared && bonus !== null && onWalk ? (
+        <WalkCard
+          testID="move-bonus"
+          // No treadmill at this gym: the walk is the finisher, so no incline-walk minutes (QA #78).
+          text={bonus.min === null ? copy['gym.today.bonus.finisher'] : fmt('gym.today.bonus', { min: bonus.min })}
+          onPress={onWalk}
+        />
+      ) : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
@@ -299,14 +352,16 @@ export function MoveSummary({
   );
 }
 
-/** "Optional: incline walk · ~{min} min": the whole card opens the walk. */
-function BonusCard({ min, onPress }: { min: number | null; onPress: () => void }) {
+/**
+ * The walk card: the bonus offer ("Optional: incline walk · ~{min} min"), or the walk in
+ * progress (`active`: outlined, and its words say Resume, so state isn't colour alone). The
+ * whole card opens the walk.
+ */
+function WalkCard({ testID, text, active = false, onPress }: { testID: string; text: string; active?: boolean; onPress: () => void }) {
   const { t } = useTheme();
-  // No treadmill at this gym: the walk is the finisher, so no incline-walk minutes (QA #78).
-  const text = min === null ? copy['gym.today.bonus.finisher'] : fmt('gym.today.bonus', { min });
   return (
     <Pressable
-      testID="move-bonus"
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={text}
       onPress={onPress}
@@ -315,6 +370,8 @@ function BonusCard({ min, onPress }: { min: number | null; onPress: () => void }
         borderRadius: radii.lg,
         padding: 16,
         backgroundColor: t.surface,
+        borderWidth: active ? 2 : 0,
+        borderColor: t.accent,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,

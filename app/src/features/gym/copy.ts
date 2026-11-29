@@ -223,6 +223,16 @@ export const copy = {
   'cardio.resume': 'Resume',
   'cardio.paused': 'Paused',
   'cardio.saved': 'Walk saved',
+  // added (walk Resume, QA #78 follow-up): a walk left past its end plus the grace.
+  'cardio.stale': 'This walk from {date} was never finished. Save what the timer counted, or discard it.',
+  'cardio.stale.finish': 'Finish',
+  'cardio.stale.discard': 'Discard',
+  'cardio.stale.discard.confirm': 'Discard this walk? Nothing is saved.',
+  // added (WR review): the stale line by walked time, and neutral buttons.
+  'cardio.stale.short': "This walk from {date} was under 5 minutes, so it won't be saved.",
+  'cardio.stale.unrated': "This walk from {date} wasn't rated. Rate it, or discard it.",
+  'cardio.stale.clear': 'Clear',
+  'cardio.stale.discard.no': 'Keep it',
 
   // Stop signs
   'stop.title': 'Stop signs',
@@ -274,6 +284,12 @@ export const copy = {
   'move.recent.walk': 'Bonus walk · {date} · {min} min',
   // added (I2 review): the no-treadmill fallback in Recent sessions.
   'move.recent.finisher': 'Bonus finisher · {date} · {min} min',
+  // added (walk Resume, QA #78 follow-up): the bonus card while a walk is in progress (also
+  // the Today card's walk line).
+  'move.walk.resume': 'Resume walk · {min} min left',
+  'move.walk.resume.paused': 'Resume walk · paused · {min} min left',
+  'move.walk.rate': 'Rate your walk · {min} min',
+  'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
