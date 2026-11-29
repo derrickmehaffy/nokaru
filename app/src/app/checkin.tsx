@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { Redirect, Stack, useCanGoBack, useRouter } from 'expo-router';
+import { Redirect, Stack, useCanGoBack, useRouter, type Href } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { CheckInSheet } from '@/features/checkin/CheckInSheet';
@@ -27,7 +27,7 @@ function CheckInModal() {
   useEffect(() => {
     if (!first) return;
     router.replace('/');
-    router.push('/checkin');
+    router.push('/checkin' as Href);
   }, [first, router]);
   if (first) return null;
   return <CheckInOverToday />;
