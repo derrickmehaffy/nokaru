@@ -41,6 +41,7 @@ import {
   changeGym,
   clearDraft,
   createDraft,
+  doLater,
   hasLoggedSet,
   doneSetCount,
   loadDraft,
@@ -52,6 +53,7 @@ import {
   sanitizeWeightText,
   saveDraft,
   setsLeft,
+  slotOrder,
   toSessionInput,
   type CardioTimer,
   type GymDraft,
@@ -379,9 +381,11 @@ function GymDay({
     }));
     if (nowDone) {
       const remainingHere = draftRef.current.exercises[e.slot].sets.some((s) => !s.done);
-      // The next slot done this session (skipped ones are passed over).
+      // The next slot done this session, in the day's order (skipped ones are passed over).
       const open = possibleSlots(draftRef.current);
-      const after = SLOT_EXERCISES.slice(exIdx + 1).find((x) => open.includes(x.slot));
+      const order = slotOrder(draftRef.current);
+      const afterSlot = order.slice(order.indexOf(e.slot) + 1).find((s) => open.includes(s));
+      const after = afterSlot ? SLOT_EXERCISES.find((x) => x.slot === afterSlot) : undefined;
       const nextName = remainingHere ? e.name : (after?.name ?? copy['finisher.short']);
       startRest(nextName);
     }
@@ -499,6 +503,10 @@ function GymDay({
     closeSwap();
     update((d) => skipForSession(d, slot));
   };
+  const swapLater = (slot: SlotId) => {
+    closeSwap();
+    update((d) => doLater(d, slot));
+  };
 
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
@@ -589,56 +597,60 @@ function GymDay({
             wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
           }
         >
-          {/* A slot not possible here (or skipped for this session) is one collapsed row, not a machine card. */}
-          {SLOT_EXERCISES.map((e, exIdx) => (!possibleSlots(draft).includes(e.slot) ? (
-            <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
-              <SkippedSlotRow
-                slot={e.slot}
-                machine={e.name}
-                onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
-              />
-            </View>
-          ) : (
-            <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
-              <MachineCard
-                index={exIdx}
-                week={week}
-                draft={draft.exercises[e.slot]}
-                last={last[draft.exercises[e.slot].exercise ?? e.id]}
-                atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
-                onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
-                onStepWeight={(dir) =>
-                  patchExercise(e.slot, (x) => {
-                    const cur = parseWeight(x.weightText);
-                    const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
-                    return { ...x, weightText: formatWeight(nextW) };
-                  })
-                }
-                onOpenSwap={() => setSwapFor(e.slot)}
-                onStepReps={(setIdx, dir) =>
-                  patchExercise(e.slot, (x) => ({
-                    ...x,
-                    sets: x.sets.map((s, i) =>
-                      i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
-                    ),
-                  }))
-                }
-                onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
-                onAddSet={() =>
-                  patchExercise(e.slot, (x) => {
-                    const working = x.sets.filter((s) => !s.warmup);
-                    return {
+          {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). A slot not
+              possible here (or skipped for this session) is one collapsed row, not a machine card. */}
+          {slotOrder(draft).map((slot) => SLOT_EXERCISES.findIndex((x) => x.slot === slot)).map((exIdx) => {
+            const e = SLOT_EXERCISES[exIdx];
+            return !possibleSlots(draft).includes(e.slot) ? (
+              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
+                <SkippedSlotRow
+                  slot={e.slot}
+                  machine={e.name}
+                  onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
+                />
+              </View>
+            ) : (
+              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
+                <MachineCard
+                  index={exIdx}
+                  week={week}
+                  draft={draft.exercises[e.slot]}
+                  last={last[draft.exercises[e.slot].exercise ?? e.id]}
+                  atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
+                  onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
+                  onStepWeight={(dir) =>
+                    patchExercise(e.slot, (x) => {
+                      const cur = parseWeight(x.weightText);
+                      const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
+                      return { ...x, weightText: formatWeight(nextW) };
+                    })
+                  }
+                  onOpenSwap={() => setSwapFor(e.slot)}
+                  onStepReps={(setIdx, dir) =>
+                    patchExercise(e.slot, (x) => ({
                       ...x,
-                      sets: [
-                        ...x.sets,
-                        { setIndex: working.length + 1, warmup: false, reps: e.repRange[0], done: false },
-                      ],
-                    };
-                  })
-                }
-              />
-            </View>
-          )))}
+                      sets: x.sets.map((s, i) =>
+                        i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
+                      ),
+                    }))
+                  }
+                  onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
+                  onAddSet={() =>
+                    patchExercise(e.slot, (x) => {
+                      const working = x.sets.filter((s) => !s.warmup);
+                      return {
+                        ...x,
+                        sets: [
+                          ...x.sets,
+                          { setIndex: working.length + 1, warmup: false, reps: e.repRange[0], done: false },
+                        ],
+                      };
+                    })
+                  }
+                />
+              </View>
+            );
+          })}
         </View>
 
         <CardioCard
@@ -685,6 +697,7 @@ function GymDay({
           onRemove={(family) => swapRemove(swapFor, family)}
           onAddGym={(family) => swapAddGym(swapFor, family)}
           onSkip={() => swapSkip(swapFor)}
+          onLater={() => swapLater(swapFor)}
         />
       ) : null}
       <GymsToastView />

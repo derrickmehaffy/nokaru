@@ -82,6 +82,8 @@ export interface GymDraft {
   equipment: EquipmentProfileValue;
   busy: string[];
   exercises: Record<SlotId, SlotDraft>;
+  /** The day's order of the slots after "Do later" (H3); absent: program order. Saving keeps program order. */
+  order?: SlotId[];
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
@@ -200,6 +202,27 @@ export function changeGym(
   }
   return { ...d, gymClientId: a.gym?.clientId ?? null, equipment, busy: [], exercises: ex };
 }
+
+/** The slots in the order the day shows them: program order, unless "Do later" moved one. */
+export function slotOrder(d: GymDraft): SlotId[] {
+  return d.order ? [...d.order] : [...(SLOTS as readonly SlotId[])];
+}
+
+/**
+ * Do later (brief §3.3, D12): a busy slot moves after the last slot that still has a set
+ * to do (to the end when none has), keeping its pick and its sets.
+ */
+export function doLater(d: GymDraft, slot: SlotId): GymDraft {
+  const open = new Set(possibleSlots(d).filter((s) => s !== slot && d.exercises[s].sets.some((x) => !x.done)));
+  const rest = slotOrder(d).filter((s) => s !== slot);
+  let at = rest.length;
+  while (at > 0 && !open.has(rest[at - 1])) at--;
+  if (at === 0) at = rest.length;
+  return { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+}
+
+const isOrder = (v: unknown): v is SlotId[] =>
+  Array.isArray(v) && v.length === SLOTS.length && SLOTS.every((s) => v.includes(s));
 
 /** Slots with something to do this session, in program order. */
 export function possibleSlots(d: GymDraft): SlotId[] {
@@ -345,6 +368,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(raw as unknown as GymDraft),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
+      order: isOrder(raw.order) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
       rest: isRest(raw.rest) ? raw.rest : null,

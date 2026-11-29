@@ -44,12 +44,14 @@ export interface SwapSheetProps {
   onRemove: (family: EquipmentFamily) => void;
   onAddGym: (family: EquipmentFamily) => void;
   onSkip: () => void;
+  /** Do later (D12): the slot moves after the last unfinished one; absent hides it. */
+  onLater?: () => void;
 }
 
 /** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip }: SwapSheetProps) {
+export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater }: SwapSheetProps) {
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
@@ -153,6 +155,9 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
             </Pressable>
           ))
         )}
+        {reason === 'busy' && onLater ? (
+          <GymButton testID="swap-later" icon="schedule" label={copy['lift.swap.later']} onPress={onLater} />
+        ) : null}
         <GymButton testID="swap-close" label={copy['stop.close']} onPress={onClose} />
       </View>
     </AdaptiveSheet>
