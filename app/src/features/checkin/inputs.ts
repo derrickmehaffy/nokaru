@@ -11,8 +11,9 @@
  * Reads are narrow (roadmap §3.6): each table is read for the window's date range only, and the
  * trend for at most {@link TREND_LOOKBACK_DAYS} days before the week's end.
  *
- * What comes from past check-ins arrives through {@link CheckInHistory}, and step data through
- * {@link StepsSource}; neither table exists yet (check_ins is PR 15, daily_steps PR 13).
+ * What comes from past check-ins arrives through {@link CheckInHistory} (the `check_ins` table,
+ * through `checkInHistory` in data.ts), and step data through {@link StepsSource} (null until
+ * daily_steps exists, PR 13).
  */
 import { and, asc, between, isNull } from 'drizzle-orm';
 import {
@@ -77,7 +78,7 @@ export interface PastCheckIn {
   ifThenEvents: readonly IfThenEventRecord[];
 }
 
-/** Past check-ins: in-memory in tests, the `check_ins` table from PR 15. */
+/** Past check-ins: in-memory in tests, the `check_ins` table in the app (`checkInHistory`, data.ts). */
 export interface CheckInHistory {
   /**
    * Every check-in with a `weekOf` before this one, oldest first. All of them: the if-then plans

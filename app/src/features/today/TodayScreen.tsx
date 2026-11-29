@@ -7,6 +7,7 @@ import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
@@ -194,6 +195,10 @@ export function TodayScreen() {
     />
   );
 
+  // The Monday check-in, under the sync slot (both can show); local reads only.
+  const checkIn = useCheckInBanner(db, focused);
+  const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
+
   const heroEl = (
     <Hero
       state={hero}
@@ -231,6 +236,7 @@ export function TodayScreen() {
             </View>
             <View style={styles.right}>
               {bannerEl}
+              {checkInEl}
               {workoutEl}
               {logEl}
               {listEl}
@@ -239,6 +245,7 @@ export function TodayScreen() {
         ) : (
           <>
             {bannerEl}
+            {checkInEl}
             {heroEl}
             <StatChips chips={chips} />
             {workoutEl}
