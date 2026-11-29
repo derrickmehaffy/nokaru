@@ -72,24 +72,25 @@ export function TodayScreen() {
   const currentKg = trendKg ?? profile?.startWeightKg ?? null;
   const milestone =
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
+  const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
+  const unit = units === 'imperial' ? 'lb' : 'kg';
   const chips: Chip[] = [
     { icon: 'footprint', tint: t.steps, name: 'Steps', value: '—', sub: 'steps' },
     {
       icon: 'monitor_weight',
       tint: t.accent,
       name: 'Trend weight',
-      value: trendKg != null ? formatWeight(trendKg, units) : '—',
-      sub: 'trend',
+      value: trendKg != null ? bare(trendKg) : '—',
+      spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
+      sub: `${unit} trend`,
     },
     {
       icon: 'flag',
       tint: t.gold,
       name: 'Next milestone',
-      value: milestone != null ? formatWeight(milestone, units) : '—',
-      sub:
-        milestone != null && currentKg != null
-          ? `${formatWeight(Math.abs(currentKg - milestone), units).replace(/ (lb|kg)$/, '')} to go`
-          : 'milestone',
+      value: milestone != null ? bare(milestone) : '—',
+      spoken: milestone != null ? formatWeight(milestone, units) : '—',
+      sub: milestone != null && currentKg != null ? `${bare(Math.abs(currentKg - milestone))} to go` : 'milestone',
     },
   ];
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -60,9 +61,11 @@ export function useUndoToast() {
 /** Bottom toast with an Undo action (copy: "Meal deleted · Undo", "Added …"). */
 export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () => void }) {
   const { t } = useTheme();
+  // Above the system navigation / taskbar (edge-to-edge): seen on the inner screen.
+  const insets = useSafeAreaInsets();
   if (!toast) return null;
   return (
-    <View pointerEvents="box-none" style={styles.wrap}>
+    <View pointerEvents="box-none" style={[styles.wrap, { bottom: 12 + insets.bottom }]}>
       <View
         accessibilityLiveRegion="polite"
         style={[styles.toast, { backgroundColor: t.text }]}
@@ -80,7 +83,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 16, right: 16, bottom: 12 },
+  wrap: { position: 'absolute', left: 16, right: 16 },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -55,6 +55,7 @@ export function LogBox({
           returnKeyType="send"
           submitBehavior="submit"
           maxLength={500}
+          maxFontSizeMultiplier={1.6}
           multiline
           style={[styles.input, { backgroundColor: t.surface2, color: t.text }]}
         />
@@ -103,7 +104,7 @@ const styles = StyleSheet.create({
     ...body,
     flex: 1,
     minHeight: 48,
-    maxHeight: 120,
+    maxHeight: 160,
     borderRadius: radii.md,
     paddingHorizontal: 14,
     paddingVertical: 12,

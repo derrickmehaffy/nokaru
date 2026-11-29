@@ -11,8 +11,11 @@ export interface Chip {
   tint: string;
   /** For screen readers: "Trend weight". */
   name: string;
+  /** Shown: short, no unit ("218.3"). */
   value: string;
   sub: string;
+  /** For screen readers, with the unit ("218.3 lb"); defaults to value. */
+  spoken?: string;
 }
 
 /** Steps, trend weight, next milestone: a compact row under the hero. */
@@ -24,11 +27,11 @@ export function StatChips({ chips }: { chips: Chip[] }) {
         <View
           key={c.name}
           accessible
-          accessibilityLabel={`${c.name}: ${c.value}`}
+          accessibilityLabel={`${c.name}: ${c.spoken ?? c.value}`}
           style={[styles.chip, { backgroundColor: t.surface }]}
         >
           <Icon name={c.icon} size={20} color={c.tint} />
-          <View style={{ flexShrink: 1 }}>
+          <View style={{ alignSelf: 'stretch' }}>
             <Text numberOfLines={1} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.value, { color: t.text }]}>
               {c.value}
             </Text>
@@ -50,9 +53,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    // Icon above the text: the full chip width goes to the numbers (the inner column is narrow).
+    alignItems: 'flex-start',
+    gap: 4,
   },
   value: { fontFamily: fonts.numeral700, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] },
 });
