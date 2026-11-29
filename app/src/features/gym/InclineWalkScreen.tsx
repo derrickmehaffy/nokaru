@@ -29,7 +29,6 @@ import { body, display, displayXL, fonts, headline, label, title } from '@/theme
 import { cardioFor, finisherCard } from './cardio';
 import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
-import { gymForSession } from './gymToday';
 import { newId } from './ids';
 import {
   answerPain,
@@ -47,13 +46,12 @@ import {
   saveWalk,
   saveWalkDraft,
   skipBlock,
-  walkEquipment,
+  walkGymNow,
   walkPosition,
   type WalkBlock,
   type WalkDraft,
 } from './incline';
 import { formatClock } from './plan';
-import { localToday } from './readiness';
 import { ReadinessGate } from './ReadinessGate';
 import { Card, GymButton, Muted, StopSignsIconButton } from './ui';
 
@@ -105,8 +103,9 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   const [painTick, bumpPain] = useReducer((n: number) => n + 1, 0);
 
   // The walk a Start now would be: this gym's treadmill, the next session's plan week.
-  const { sequenceNo, gym } = useMemo(() => ({ sequenceNo: nextSequenceNo(db), gym: gymForSession(db, localToday(clockNow())) }), [db]);
-  const equipment = walkEquipment(gym);
+  // The same gym as Move (walkGymNow): an open session's gym and frozen equipment win.
+  const { sequenceNo, at } = useMemo(() => ({ sequenceNo: nextSequenceNo(db), at: walkGymNow(db, clockNow()) }), [db]);
+  const equipment = at.equipment;
   const pain = useMemo(
     () => (draft ? null : pendingPainAsk(db)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- painTick is a refresh key
@@ -149,6 +148,12 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
       try {
         const n = clockNow();
         const row = saveWalk(db, { draft: d, rating, now: n });
+        if (row === null) {
+          // Too short to count: nothing saved, back to the start.
+          update(null);
+          Alert.alert(copy['cardio.tooShort']);
+          return;
+        }
         // "Next time": the next walk's own plan (planWalk, as the walk screen will run it),
         // for the next day at this gym. Same-day walks hold (the pain question waits a day).
         const next =
@@ -196,7 +201,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   const start = () => {
     const n = clockNow();
     setNow(n);
-    update(createWalkDraft({ clientId: newId(), sequenceNo, gymClientId: gym?.clientId ?? null, plan, now: n }));
+    update(createWalkDraft({ clientId: newId(), sequenceNo, gymClientId: at.gymClientId, plan, now: n }));
   };
   const togglePause = () => {
     const d = draftRef.current;
