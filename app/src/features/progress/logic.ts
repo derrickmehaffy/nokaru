@@ -10,7 +10,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { readStoredUserId } from '@/auth/accountGuard';
 import type { Db } from '@/data/db';
-import { newClientId } from '@/data/ids';
+import { newClientId, stableClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { hasAnyWeighIn } from '@/data/queries';
 
@@ -46,8 +46,11 @@ export const bareWeight = (kg: number, units: Units) => formatWeight(kg, units).
 export const unitWord = (units: Units) => (units === 'imperial' ? 'lb' : 'kg');
 
 /** Logs a weigh-in: a local row plus an outbox op (never awaits the network). */
-export async function logWeight(db: Db, p: { weightKg: number; tz: string; at: number }): Promise<string> {
-  const clientId = newClientId();
+export async function logWeight(
+  db: Db,
+  p: { weightKg: number; tz: string; at: number; clientId?: string },
+): Promise<string> {
+  const clientId = p.clientId ?? newClientId();
   const at = new Date(p.at);
   await enqueue(db, {
     entity: 'weight_entries',
@@ -110,6 +113,8 @@ export const START_SEEDED_KEY = 'weight.startSeededFor';
  * After setup saves the profile: log the start weight as the first weigh-in, once.
  * Skipped when it was already done for this account on this device, or when any
  * weigh-in exists locally (tombstones too: a re-run of setup, or data already pulled).
+ * Its clientId is derived from the account (`stableClientId`), so a reinstall that seeds it
+ * again before pulling can't create a second row on the server.
  * Returns whether it logged one.
  */
 export async function seedStartWeighIn(
@@ -117,7 +122,8 @@ export async function seedStartWeighIn(
   p: { startWeightKg: number; timezone: string; at: number },
 ): Promise<boolean> {
   const stored = readStoredUserId();
-  const account = stored.ok ? (stored.value ?? 'local') : 'local';
+  const userId = stored.ok ? stored.value : null;
+  const account = userId ?? 'local';
   const mark = () => {
     try {
       Storage.setItemSync(START_SEEDED_KEY, account);
@@ -134,7 +140,10 @@ export async function seedStartWeighIn(
     mark();
     return false;
   }
-  await logWeight(db, { weightKg: p.startWeightKg, tz: p.timezone, at: p.at });
+  // One start weigh-in per account, even across reinstalls: a clientId derived from the
+  // account makes a second create a 409 that sync resolves to the existing row.
+  const clientId = userId ? await stableClientId(`start-weight:${userId}`) : undefined;
+  await logWeight(db, { weightKg: p.startWeightKg, tz: p.timezone, at: p.at, clientId });
   mark();
   return true;
 }

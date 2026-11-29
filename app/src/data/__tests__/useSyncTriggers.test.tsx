@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { useSession } from '../../state/session';
+import { useSyncStatus } from '../../state/syncStatus';
 import type { Db } from '../db';
 import { syncAll } from '../sync';
 import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
@@ -162,5 +163,32 @@ describe('useSyncTriggers', () => {
     await jest.advanceTimersByTimeAsync(120_000);
     expect(mockSyncAll).toHaveBeenCalledTimes(1);
     mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
+
+  it('only the newest run handles a shared result: concurrent triggers still retry at 15 s', async () => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    let resolve: (r: unknown) => void = () => undefined;
+    const shared = new Promise((r) => (resolve = r));
+    mockSyncAll.mockImplementation(() => shared); // single-flight: both triggers get one promise
+    await renderHook(() => useSyncTriggers(db, { api }));
+    mockEnqueued?.();
+    await jest.advanceTimersByTimeAsync(ENQUEUE_DEBOUNCE_MS);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 1, stoppedBy: 'offline' }));
+    resolve({ sent: 0, remaining: 1, stoppedBy: 'offline' });
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(3);
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
+
+  it('connectivity regained clears the unreachable flag', async () => {
+    await renderHook(() => useSyncTriggers(db, { api }));
+    useSyncStatus.setState({ unreachable: true });
+    mockNet?.({ isConnected: false, isInternetReachable: false });
+    expect(useSyncStatus.getState().unreachable).toBe(true);
+    mockNet?.({ isConnected: true, isInternetReachable: true });
+    expect(useSyncStatus.getState().unreachable).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,16 +23,21 @@ import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import {
+  blankItem,
   buildUpdate,
+  clearStash,
   detailStatus,
   draftFrom,
   draftTotals,
   gramsInput,
   kcalInput,
+  MAX_ITEMS,
   parseDraft,
+  readStash,
   saveAsQuickLog,
   saveMealEdit,
   setRestaurantPortion,
+  stashNumbers,
   type ItemDraft,
   type MealDraft,
 } from './logic';
@@ -77,6 +82,15 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const { meal, reestimating } = useMeal(db, clientId);
   const insets = useSafeAreaInsets();
+  const offline = useNetwork((s) => s.online === false);
+  // Unsaved edits in the editor: opening another meal asks first.
+  const [dirty, setDirty] = useState(false);
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  const openOther = (id: string) => {
+    if (!meal || id === meal.clientId) return;
+    if (dirty) setLeaveTo(id);
+    else router.replace(`/meal/${id}` as Href);
+  };
   const dayMeals = useLive(
     () => (wide && meal ? mealsForDay(db, meal.localDate) : []),
     [db, wide, meal?.localDate],
@@ -101,7 +115,15 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
 
   // Keyed by clientId: opening another meal (inner list) starts a fresh draft.
   const editor = (
-    <MealEditor key={meal.clientId} db={db} meal={meal} reestimating={reestimating} onDone={leave} onDelete={() => remove(meal.clientId)} />
+    <MealEditor
+      key={meal.clientId}
+      db={db}
+      meal={meal}
+      reestimating={reestimating}
+      onDone={leave}
+      onDelete={() => remove(meal.clientId)}
+      onDirtyChange={setDirty}
+    />
   );
 
   return (
@@ -115,12 +137,28 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
                 title="This day's meals"
                 meals={dayMeals}
                 tz={tz}
-                offline={false}
+                offline={offline}
                 selected={meal.clientId}
-                onOpen={(id) => id !== meal.clientId && router.replace(`/meal/${id}` as Href)}
+                onOpen={openOther}
                 onDelete={remove}
               />
             </ScrollView>
+            {leaveTo ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+              <Confirm
+                message="This meal has changes you haven't saved. Leave without saving?"
+                confirm="Leave"
+                cancel="Stay"
+                onConfirm={() => {
+                  const id = leaveTo;
+                  setLeaveTo(null);
+                  setDirty(false);
+                  router.replace(`/meal/${id}` as Href);
+                }}
+                onCancel={() => setLeaveTo(null)}
+              />
+              </View>
+            ) : null}
           </View>
           <View style={[styles.right, { backgroundColor: t.surface, marginTop: insets.top + 12 }]}>{editor}</View>
         </View>
@@ -140,12 +178,14 @@ function MealEditor({
   reestimating,
   onDone,
   onDelete,
+  onDirtyChange,
 }: {
   db: Db;
   meal: MealRow;
   reestimating: boolean;
   onDone: () => void;
   onDelete: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
@@ -155,7 +195,19 @@ function MealEditor({
   const [quickLog, setQuickLog] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const draft = edit ?? draftFrom(meal);
+  const [confirmRestaurant, setConfirmRestaurant] = useState(false);
+  // A re-estimate that came back failed: offer the numbers the user had before it.
+  const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
+  const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
+  const draft = edit ?? draftFrom(base);
+  const dirty = edit !== null || quickLog;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  // A good estimate arrived (not mid re-estimate): the kept numbers are no longer needed.
+  useEffect(() => {
+    if (!reestimating && meal.calories != null && meal.estimateStatus !== 'failed') clearStash(meal.clientId);
+  }, [reestimating, meal.calories, meal.estimateStatus, meal.clientId]);
   const change = (patch: Partial<MealDraft>) => {
     setError(null);
     setEdit({ ...draft, ...patch });
@@ -165,16 +217,31 @@ function MealEditor({
 
   const status = detailStatus(meal, { offline, reestimating });
   const total = draftTotals(draft);
-  const hasItems = draft.items.length > 0;
+  // Item rows are shown while any exist; totals are the sum only while one has content.
+  const hasRows = draft.items.length > 0;
+  const hasItems = draft.items.some((it) => !blankItem(it));
+  const atCap = draft.items.length >= MAX_ITEMS;
+  const hasNumbers = meal.calories != null;
 
-  const toggleRestaurant = () => {
+  const applyRestaurant = () => {
+    setConfirmRestaurant(false);
     const next = !meal.restaurantPortion;
-    // A re-estimate replaces the items: drop unsaved number edits rather than mix them in.
-    if (next) setEdit(null);
+    if (next) {
+      // Keep the numbers the re-estimate replaces, so a failed one can be undone with one Save.
+      if (meal.calories != null) {
+        stashNumbers(meal.clientId, { items: meal.items ?? null, calories: meal.calories, proteinG: meal.proteinG });
+      }
+      setEdit(null);
+    }
     setRestaurantPortion(db, meal.clientId, next).catch((e: unknown) => {
       console.warn('meal: could not change restaurant portion', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const toggleRestaurant = () => {
+    // Turning it on replaces the numbers: ask first when there are unsaved edits.
+    if (!meal.restaurantPortion && edit !== null) setConfirmRestaurant(true);
+    else applyRestaurant();
   };
 
   const save = async () => {
@@ -192,6 +259,7 @@ function MealEditor({
       const update = buildUpdate(meal, draft, parsed);
       // One update for every edit on this screen.
       if (Object.keys(update).length > 0) await saveMealEdit(db, meal.clientId, update);
+      clearStash(meal.clientId);
       if (quickLog && parsed.calories != null) {
         await saveAsQuickLog(db, {
           description: meal.description,
@@ -256,7 +324,7 @@ function MealEditor({
               protein g
             </Text>
           </View>
-          {hasItems ? (
+          {hasRows ? (
             <>
               {draft.items.map((it, i) => {
                 const name = it.name.trim() || `Item ${i + 1}`;
@@ -290,15 +358,19 @@ function MealEditor({
             </>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add item"
-            onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
-            style={styles.addItem}
-          >
-            <Icon name="add" size={20} color={t.accent} />
-            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
-          </Pressable>
+          {atCap ? (
+            <Text style={[caption, { color: t.muted }]}>{`That's the most one meal can hold (${MAX_ITEMS} items).`}</Text>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add item"
+              onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
+              style={styles.addItem}
+            >
+              <Icon name="add" size={20} color={t.accent} />
+              <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
+            </Pressable>
+          )}
 
           <View style={[styles.totalRow, { borderTopColor: t.border }]}>
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
@@ -318,6 +390,12 @@ function MealEditor({
               </>
             )}
           </View>
+          {restored && edit === null ? (
+            <View style={styles.error} accessibilityLiveRegion="polite">
+              <Icon name="history" size={16} color={t.muted} />
+              <Text style={[caption, { color: t.text, flex: 1 }]}>Your earlier numbers are filled in · Save to keep them</Text>
+            </View>
+          ) : null}
           <Text style={[caption, { color: t.muted }]}>Tap a number to change it</Text>
         </View>
 
@@ -327,6 +405,7 @@ function MealEditor({
               role="switch"
               title="Restaurant portion"
               sub="On for restaurant and takeout meals. They're usually bigger than home portions."
+              note={hasNumbers && !meal.restaurantPortion ? 'Re-estimates and replaces these numbers' : undefined}
               on={meal.restaurantPortion}
               onPress={toggleRestaurant}
             />
@@ -345,6 +424,16 @@ function MealEditor({
             <Text style={[sectionLabel, { color: t.muted }]}>What we assumed</Text>
             <Text style={[label, { color: t.muted }]}>{meal.notes}</Text>
           </View>
+        ) : null}
+
+        {confirmRestaurant ? (
+          <Confirm
+            message="Re-estimating replaces the numbers, including the changes you haven't saved."
+            confirm="Re-estimate"
+            cancel="Keep editing"
+            onConfirm={applyRestaurant}
+            onCancel={() => setConfirmRestaurant(false)}
+          />
         ) : null}
 
         {error ? (
@@ -396,16 +485,48 @@ function NumberCell({
   );
 }
 
+function Confirm({
+  message,
+  confirm,
+  cancel,
+  onConfirm,
+  onCancel,
+}: {
+  message: string;
+  confirm: string;
+  cancel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <View accessibilityLiveRegion="polite" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
+      <Text style={[body, { color: t.text }]}>{message}</Text>
+      <View style={styles.confirmButtons}>
+        <View style={{ flex: 1 }}>
+          <Button variant="secondary" title={cancel} onPress={onCancel} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title={confirm} onPress={onConfirm} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function ToggleRow({
   role,
   title,
   sub,
+  note,
   on,
   onPress,
 }: {
   role: 'switch' | 'checkbox';
   title: string;
   sub: string;
+  /** An extra line in the text colour (what turning it on does). */
+  note?: string;
   on: boolean;
   onPress: () => void;
 }) {
@@ -413,7 +534,7 @@ function ToggleRow({
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityLabel={`${title}. ${sub}`}
+      accessibilityLabel={`${title}. ${sub}${note ? ` ${note}.` : ''}`}
       accessibilityState={{ checked: on }}
       onPress={onPress}
       style={styles.toggle}
@@ -421,6 +542,7 @@ function ToggleRow({
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[body, { color: t.text }]}>{title}</Text>
         <Text style={[caption, { color: t.muted }]}>{sub}</Text>
+        {note ? <Text style={[caption, { color: t.text }]}>{note}</Text> : null}
       </View>
       <Icon name={on ? 'check_box' : 'check_box_outline_blank'} filled={on} color={on ? t.accent : t.muted} />
     </Pressable>
@@ -464,6 +586,8 @@ const styles = StyleSheet.create({
   total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 },
   error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  confirm: { borderRadius: radii.md, borderWidth: 1, padding: 14, gap: 12, margin: 0 },
+  confirmButtons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

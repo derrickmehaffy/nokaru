@@ -11,6 +11,8 @@ import { setDbChangeSource } from '@/data/live';
 import { outbox, weightEntries } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
+import { isUuidV4, stableClientId } from '@/data/ids';
+import { USER_ID_KEY } from '@/auth/accountGuard';
 import {
   features,
   logWeight,
@@ -255,6 +257,28 @@ describe('start weight as the first weigh-in', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: '2026-11-28', source: 'manual' });
     expect(formatWeight(rows[0].weightKg, 'imperial')).toBe('220.4 lb');
+  });
+
+  it('uses a clientId derived from the account: two seeds give the same id', async () => {
+    const a = await stableClientId('start-weight:user-123');
+    const b = await stableClientId('start-weight:user-123');
+    expect(a).toBe(b);
+    expect(isUuidV4(a)).toBe(true);
+    expect(await stableClientId('start-weight:user-456')).not.toBe(a);
+
+    Storage.setItemSync(USER_ID_KEY, 'user-123');
+    try {
+      await seedStartWeighIn(db, { startWeightKg: lbToKg(220.4), timezone: TZ, at: at('08:00') });
+      const first = db.select().from(weightEntries).get()!.clientId;
+      expect(first).toBe(a);
+      // A reinstall (fresh local data, no mark) seeds the same clientId again.
+      const db2 = createMemoryDb();
+      Storage.removeItemSync(START_SEEDED_KEY);
+      await seedStartWeighIn(db2, { startWeightKg: lbToKg(220.4), timezone: TZ, at: at('09:00') });
+      expect(db2.select().from(weightEntries).get()!.clientId).toBe(first);
+    } finally {
+      Storage.removeItemSync(USER_ID_KEY);
+    }
   });
 
   it('skips when weigh-ins already exist (pulled, or logged before)', async () => {

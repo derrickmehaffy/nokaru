@@ -17,7 +17,7 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
 import { useSession } from '../state/session';
-import { UNREACHABLE_STOPS } from '../state/syncStatus';
+import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
 import { onEnqueued } from './outbox';
 import { syncAll, type Api, type SyncOptions } from './sync';
@@ -44,13 +44,17 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
       if (retry) clearTimeout(retry);
       retry = null;
     };
+    // Only the newest run acts on its result: concurrent triggers share one syncAll flight,
+    // and handling the same result twice would double the backoff (skipping the 15 s step).
+    let generation = 0;
     const run = () => {
       if (disposed) return;
       clearRetry();
+      const gen = ++generation;
       const { api = apiFetch, ...syncOpts } = optsRef.current;
       syncAll(db, api, syncOpts)
         .then((result) => {
-          if (disposed) return;
+          if (disposed || gen !== generation) return;
           clearRetry();
           if (result?.stoppedBy && UNREACHABLE_STOPS.has(result.stoppedBy)) {
             if (AppState.currentState !== 'active') return;
@@ -90,7 +94,11 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
     let wasOnline: boolean | null = null;
     const netSub = addNetworkStateListener((state) => {
       const online = isOnline(state);
-      if (online && wasOnline === false) run();
+      if (online && wasOnline === false) {
+        // Connectivity is back: the server may be too. The next pass says otherwise if not.
+        useSyncStatus.setState({ unreachable: false });
+        run();
+      }
       wasOnline = online;
     });
 

@@ -15,6 +15,8 @@ import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { usePendingDelete } from '@/features/today/pendingDelete';
+import { readStash } from '@/features/meal/logic';
+import { MAX_ITEMS } from '@/data/inputValidators';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -343,5 +345,131 @@ describe('meal detail', () => {
     await openMeal(id);
     expect(screen.getByRole('button', { name: 'Save' })).toBeOnTheScreen();
     expect(screen.getByTestId('meal-footer')).toBeOnTheScreen();
+  });
+
+  describe('re-estimate keeps hand numbers', () => {
+    /** A synced AI meal with the user's own numbers. */
+    async function syncedMealWithNumbers() {
+      const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32, description: 'Pad thai' });
+      await sync();
+      return id;
+    }
+
+    it('says the toggle replaces the numbers when the meal has some', async () => {
+      const id = await syncedMealWithNumbers();
+      await openMeal(id);
+      expect(screen.getByText('Re-estimates and replaces these numbers')).toBeOnTheScreen();
+    });
+
+    it('asks before re-estimating over unsaved edits; Keep editing changes nothing', async () => {
+      const id = await syncedMealWithNumbers();
+      await openMeal(id);
+      await fireEvent.changeText(screen.getByLabelText('Turkey sandwich, calories'), '500');
+      await fireEvent.press(screen.getByRole('switch', { name: /^Restaurant portion/ }));
+      expect(screen.getByText(/including the changes you haven't saved/)).toBeOnTheScreen();
+      expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toHaveLength(0);
+      await fireEvent.press(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByLabelText('Turkey sandwich, calories')).toHaveDisplayValue('500');
+      expect(row(id).restaurantPortion).toBe(false);
+      await fireEvent.press(screen.getByRole('switch', { name: /^Restaurant portion/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+      expect(row(id).restaurantPortion).toBe(true);
+    });
+
+    it('a failed re-estimate fills in the earlier numbers; one Save restores them', async () => {
+      const id = await syncedMealWithNumbers();
+      await openMeal(id);
+      await fireEvent.press(screen.getByRole('switch', { name: /^Restaurant portion/ }));
+      expect(readStash(id)).toMatchObject({ calories: 620, proteinG: 32, items: SANDWICH });
+      await sync();
+      // The server's re-estimate failed and cleared the numbers.
+      const [srv] = server.rows('meal-entries');
+      server.edit('meal-entries', srv.documentId, {
+        calories: null,
+        proteinG: null,
+        items: null,
+        estimateStatus: 'failed',
+        estimateError: 'model',
+      });
+      await sync();
+      expect(await screen.findByText('Your earlier numbers are filled in · Save to keep them')).toBeOnTheScreen();
+      expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
+      server.clearRequests();
+      await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+      await sync();
+      expect(mealPuts()).toEqual([{ items: SANDWICH, calories: 620, proteinG: 32 }]);
+      expect(readStash(id)).toBeNull();
+    });
+
+    it('a successful re-estimate clears the kept numbers', async () => {
+      const id = await syncedMealWithNumbers();
+      await openMeal(id);
+      await fireEvent.press(screen.getByRole('switch', { name: /^Restaurant portion/ }));
+      await sync();
+      const [srv] = server.rows('meal-entries');
+      server.edit('meal-entries', srv.documentId, {
+        calories: 880,
+        proteinG: 40,
+        items: [{ name: 'Pad thai', portion: 'restaurant', calories: 880, proteinG: 40 }],
+        estimateStatus: 'done',
+      });
+      await sync();
+      await waitFor(() => expect(readStash(id)).toBeNull());
+      expect(screen.queryByText(/Your earlier numbers/)).toBeNull();
+    });
+  });
+
+  it(`"Add item" stops at ${MAX_ITEMS} items with a calm note`, async () => {
+    const many = Array.from({ length: MAX_ITEMS - 1 }, (_, i) => ({ name: `Bite ${i + 1}`, portion: '', calories: 10, proteinG: 1 }));
+    const id = await seedMeal({ items: many, calories: 10 * (MAX_ITEMS - 1), proteinG: MAX_ITEMS - 1 });
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
+    expect(screen.getByText(`That's the most one meal can hold (${MAX_ITEMS} items).`)).toBeOnTheScreen();
+  });
+
+  it('clearing every item row saves items [] and keeps the totals as hand totals', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await sync();
+    await openMeal(id);
+    for (const [i, it] of SANDWICH.entries()) {
+      await fireEvent.changeText(screen.getByLabelText(`${it.name}, portion`), '');
+      await fireEvent.changeText(screen.getByLabelText(`${it.name}, calories`), '');
+      await fireEvent.changeText(screen.getByLabelText(`${it.name}, protein in grams`), '');
+      await fireEvent.changeText(screen.getByLabelText(`Item ${i + 1} name`), '');
+    }
+    // The totals become editable hand totals, starting from the meal's totals.
+    expect(screen.getByLabelText('Calories')).toHaveDisplayValue('620');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    const op = db.select().from(outbox).where(eq(outbox.clientId, id)).get();
+    expect(op?.payload).toEqual({ items: [], calories: 620, proteinG: 32 });
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ items: [], calories: 620, proteinG: 32 }]);
+  });
+
+  it('inner list shows the real offline state', async () => {
+    setDims({ width: 752 });
+    useNetwork.setState({ online: false });
+    await seedMeal({ calories: null, description: 'Soup', slot: 'breakfast' });
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    expect(screen.getByText('Saved · will estimate when online')).toBeOnTheScreen();
+  });
+
+  it('inner list: leaving unsaved edits for another meal asks first', async () => {
+    setDims({ width: 752 });
+    const other = await seedMeal({ calories: 160, description: 'Protein shake', slot: 'breakfast' });
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Turkey sandwich, calories'), '500');
+    await fireEvent.press(screen.getByRole('button', { name: /^Protein shake/ }));
+    expect(screen.getByText(/Leave without saving\?/)).toBeOnTheScreen();
+    expect(screen).toHavePathname(`/meal/${id}`);
+    await fireEvent.press(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.getByLabelText('Turkey sandwich, calories')).toHaveDisplayValue('500');
+    await fireEvent.press(screen.getByRole('button', { name: /^Protein shake/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen).toHavePathname(`/meal/${other}`));
   });
 });

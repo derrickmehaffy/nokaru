@@ -5,6 +5,8 @@
  */
 import { create } from 'zustand';
 
+import { useNetwork } from './network';
+
 interface SyncStatus {
   /** The last flush stopped because the server couldn't be reached (offline-kind or 5xx). */
   unreachable: boolean;
@@ -15,8 +17,14 @@ export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false })
 /** Kinds of stop that mean "the server wasn't reached; try again soon". */
 export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'server']);
 
-/** Records a finished pass. Gated stops (not a member, expired, aborted…) change nothing. */
+/**
+ * Records a finished pass. Gated stops (not a member, expired, aborted…) change nothing.
+ * "Unreachable" is set only while expo-network reports the device online: offline is the
+ * Offline banner's job.
+ */
 export function recordPass(stoppedBy: string | undefined): void {
   if (stoppedBy === undefined || stoppedBy === 'limit') useSyncStatus.setState({ unreachable: false });
-  else if (UNREACHABLE_STOPS.has(stoppedBy)) useSyncStatus.setState({ unreachable: true });
+  else if (UNREACHABLE_STOPS.has(stoppedBy) && useNetwork.getState().online === true) {
+    useSyncStatus.setState({ unreachable: true });
+  }
 }

@@ -8,8 +8,11 @@
  *  - `notes` is server-owned (the assumptions note): shown, never sent;
  *  - `clientId` and `owner` are never in a PUT (outbox strips them too).
  */
+import Storage from 'expo-sqlite/kv-store';
+
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
+import { MAX_ITEMS } from '@/data/inputValidators';
 import { enqueue } from '@/data/outbox';
 import type { MealRow } from '@/data/queries';
 import type { MealItem, Slot } from '@/data/schema';
@@ -30,6 +33,8 @@ export interface MealDraft {
   calories: string;
   proteinG: string;
 }
+
+export { MAX_ITEMS };
 
 /** Sanity caps against typos (the shared schema has no upper bound per item). */
 export const MAX_KCAL = 10000;
@@ -73,7 +78,7 @@ const gramsOf = (s: string): number | null => {
 };
 
 /** An item row the user left completely empty (dropped on save). */
-const blankItem = (it: ItemDraft) =>
+export const blankItem = (it: ItemDraft) =>
   it.name.trim() === '' && it.portion.trim() === '' && it.calories.trim() === '' && it.proteinG.trim() === '';
 
 export type ParsedDraft =
@@ -87,6 +92,7 @@ export type ParsedDraft =
  */
 export function parseDraft(d: MealDraft): ParsedDraft {
   const rows = d.items.filter((it) => !blankItem(it));
+  if (rows.length > MAX_ITEMS) return { ok: false, message: `One meal holds up to ${MAX_ITEMS} items.` };
   if (rows.length > 0) {
     const items: MealItem[] = [];
     for (const it of rows) {
@@ -101,11 +107,18 @@ export function parseDraft(d: MealDraft): ParsedDraft {
     const proteinG = Math.round(items.reduce((a, it) => a + it.proteinG, 0) * 10) / 10;
     return { ok: true, items, calories, proteinG };
   }
-  if (d.calories.trim() === '' && d.proteinG.trim() === '') return { ok: true, items: null, calories: null, proteinG: null };
-  const calories = kcalOf(d.calories);
+  // Every item row cleared on a meal that had items: save items [] and keep the totals
+  // as hand totals (zero when those are empty too), never a silent no-op.
+  const clearedItems = d.items.length > 0;
+  if (d.calories.trim() === '' && d.proteinG.trim() === '') {
+    return clearedItems
+      ? { ok: true, items: [], calories: 0, proteinG: 0 }
+      : { ok: true, items: null, calories: null, proteinG: null };
+  }
+  const calories = d.calories.trim() === '' ? 0 : kcalOf(d.calories);
   const proteinG = d.proteinG.trim() === '' ? 0 : gramsOf(d.proteinG);
   if (calories == null || proteinG == null) return { ok: false, message: 'Add calories and protein as numbers.' };
-  return { ok: true, items: null, calories, proteinG };
+  return { ok: true, items: clearedItems ? [] : null, calories, proteinG };
 }
 
 /** Live totals while typing (bad cells count as 0). */
@@ -133,7 +146,14 @@ export function buildUpdate(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (d.slot !== m.slot) out.slot = d.slot;
-  if (parsed.items) {
+  if (parsed.items && parsed.items.length === 0) {
+    // Items cleared: send [] with the hand totals (the server keeps them as the user's edit).
+    if ((m.items ?? []).length > 0 || parsed.calories !== m.calories || parsed.proteinG !== m.proteinG) {
+      out.items = [];
+      out.calories = parsed.calories;
+      out.proteinG = parsed.proteinG;
+    }
+  } else if (parsed.items) {
     if (!sameItems(parsed.items, m.items) || parsed.calories !== m.calories || parsed.proteinG !== m.proteinG) {
       out.items = parsed.items;
       out.calories = parsed.calories;
@@ -153,6 +173,44 @@ export function saveMealEdit(db: Db, clientId: string, update: Record<string, un
 /** The toggle: the server re-estimates when it's turned on. Sends only this field. */
 export function setRestaurantPortion(db: Db, clientId: string, on: boolean): Promise<void> {
   return enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: { restaurantPortion: on } });
+}
+
+// ---------------------------------------------------------------------------
+// Numbers kept across a re-estimate (Restaurant portion). A failed re-estimate comes back
+// with no numbers; the stash lets one Save put the user's earlier numbers back.
+
+export interface StashedNumbers {
+  items: MealItem[] | null;
+  calories: number;
+  proteinG: number | null;
+}
+const stashKey = (clientId: string) => `meal.numbersBeforeReestimate.${clientId}`;
+
+export function stashNumbers(clientId: string, n: StashedNumbers): void {
+  try {
+    Storage.setItemSync(stashKey(clientId), JSON.stringify(n));
+  } catch (e) {
+    console.warn('meal: could not keep the earlier numbers', e);
+  }
+}
+
+export function readStash(clientId: string): StashedNumbers | null {
+  try {
+    const raw = Storage.getItemSync(stashKey(clientId));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as StashedNumbers;
+    return typeof v?.calories === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStash(clientId: string): void {
+  try {
+    Storage.removeItemSync(stashKey(clientId));
+  } catch {
+    // nothing kept
+  }
 }
 
 /** "Save as quick-log": a new saved meal (shows as a chip on Today). Returns its clientId. */

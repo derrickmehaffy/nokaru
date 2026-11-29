@@ -843,7 +843,9 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);
-      if (e instanceof ApiError && GLOBAL_STOP.has(e.kind)) break;
+      // A global stop (offline, 401, 403) ends the pass and is reported, so the triggers'
+      // backoff still runs and a failed pull is never recorded as a good pass.
+      if (e instanceof ApiError && GLOBAL_STOP.has(e.kind)) return { ...result, stoppedBy: e.kind };
     }
   }
   return result;
