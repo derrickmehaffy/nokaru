@@ -109,7 +109,11 @@ async function main(): Promise<void> {
   const runsFor = (c: Case) => (c.holdout ? holdoutRuns : runs);
   const cap = Number(arg('max-cost') ?? process.env.GOLDEN_MAX_COST_USD ?? 0.25);
   const file = path.join(__dirname, '..', '..', 'tests', 'golden', 'golden-set-v2.json');
-  const { cases } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: Case[] };
+  const allCases = (JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: Case[] }).cases;
+  // --set tuning | holdout | all (default all): the hold-out cases stay unseen while tuning
+  const set = arg('set') ?? 'all';
+  const cases =
+    set === 'tuning' ? allCases.filter((c) => !c.holdout) : set === 'holdout' ? allCases.filter((c) => c.holdout) : allCases;
   const totalCalls = cases.reduce((n, c) => n + runsFor(c), 0);
   const estimator = createAnthropicEstimator({ apiKey, model, effort });
   console.log(`model ${model} | effort ${effort} | ${cases.length} cases, ${runs} runs (hold-out ${holdoutRuns}) = ${totalCalls} calls | cap $${cap}`);

@@ -118,8 +118,12 @@ it('a thrown call reports its class and status, never the request', async () => 
   expect(seen).toEqual([{ name: 'Error', status: 429 }]);
 });
 
-describe('prompt rules (spec §8.3)', () => {
-  it.each([/typical portion/i, /oil/i, /sauce/i, /drink/i, /assumption/i, /medical|diet/i, /takeout/i, /cooked weight/i, /upper part/i, /118 g/])('system prompt covers %s', (re) => {
+describe('prompt rules (spec §8.3, golden-v2 round)', () => {
+  it('drops the lean-high instruction of the earlier prompt', () => {
+    expect(SYSTEM_PROMPT).not.toMatch(/upper part/i);
+  });
+
+  it.each([/typical home portion/i, /only when the description names a restaurant, a chain or takeout/i, /published nutrition values/i, /hidden cooking oil/i, /oil/i, /sauce/i, /drink/i, /assumption/i, /medical|diet/i, /118 g/])('system prompt covers %s', (re) => {
     expect(SYSTEM_PROMPT).toMatch(re);
   });
 
