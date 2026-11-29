@@ -61,5 +61,14 @@
       "required": true,
       "private": true
     }
-  }
+  },
+  "indexes": [
+    {
+      "name": "meal_photos_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
 }

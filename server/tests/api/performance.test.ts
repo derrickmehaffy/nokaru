@@ -48,6 +48,13 @@ describe('schema', () => {
     expect(await indexesOf(`${table}_owner_lnk`)).toContain(`${table}_owner_lnk_ifk`);
   });
 
+  it('meal_photos has the sync-cursor index, the unique meal_entry index and an owner link index', async () => {
+    const names = await indexesOf('meal_photos');
+    expect(names).toContain('meal_photos_sync_cursor_idx');
+    expect(names.some((n) => /meal_entry/.test(n))).toBe(true);
+    expect(await indexesOf('meal_photos_owner_lnk')).toContain('meal_photos_owner_lnk_ifk');
+  });
+
   it.each([...PER_USER_UIDS])('%s has Draft & Publish off', (uid) => {
     expect(getStrapi().contentType(uid as never).options?.draftAndPublish).toBe(false);
   });
