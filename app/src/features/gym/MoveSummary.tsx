@@ -8,8 +8,13 @@
  * "Using {gym} until {date} · End trip". The chip opens the gym picker. While a session is
  * open (Resume), the chip shows that session's gym as plain text: it is changed in the
  * logger, before the first set.
+ *
+ * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
+ * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
+ * `move.recent.walk` in Recent sessions.
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import { weekOf } from '@nokaru/shared';
 import { AppState, Pressable, Text, View } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
@@ -21,6 +26,8 @@ import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
@@ -28,12 +35,25 @@ import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
+import { bonusWalkOffered, planWalk, walkEquipment } from './incline';
+import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
+
+/** A bonus walk (or its no-treadmill finisher): a session with cardio and no sets. */
+const walkMinutes = (s: WorkoutSessionRow): number | null =>
+  s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
+
+/** The Recent sessions row for a session or a bonus walk. */
+function recentRow(s: WorkoutSessionRow): string {
+  const min = walkMinutes(s);
+  if (min !== null) return fmt('move.recent.walk', { date: shortDate(s.localDate), min });
+  return fmt('move.recent.row', { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') });
+}
 
 /** How often the card re-checks the date while it is open (a midnight rollover). */
 export const MOVE_DATE_CHECK_MS = 60_000;
@@ -85,11 +105,14 @@ export function MoveSummary({
   db,
   onStart,
   onAddGym,
+  onWalk,
   refreshKey,
   focused = true,
 }: {
   db: Db;
   onStart: () => void;
+  /** The bonus incline walk card (from week 5): open the walk. No card without it. */
+  onWalk?: () => void;
   /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
   onAddGym?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
@@ -129,6 +152,13 @@ export function MoveSummary({
   }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
   const resuming = draft !== null && draft.sequenceNo >= next;
   const hours = useHoursChipText(gym);
+  // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
+  const bonusMin = useMemo(() => {
+    if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek)) return null;
+    const p = planWalk(db, { sequenceNo: next, equipment: walkEquipment(gym) });
+    return p.at.kind === 'walk' ? p.at.durationMin : p.step.durationMin;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
+  }, [db, next, gym, onWalk, version, refreshKey]);
 
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
@@ -211,23 +241,18 @@ export function MoveSummary({
     );
   }
 
+  const cleared = readiness !== null && isCleared(readiness);
   return (
     <View style={{ gap: 12 }} testID="move-summary">
       <Card active>{main}</Card>
+      {cleared && bonusMin !== null && onWalk ? <BonusCard min={bonusMin} onPress={onWalk} /> : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
       ) : (
         recent.map(({ s, gym: gymText }) => (
           <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
-            <Text style={[body, { color: t.text }]}>
-              {fmt('move.recent.row', {
-                n: s.sequenceNo,
-                date: shortDate(s.localDate),
-                sets: done(s),
-                setsWord: plural(done(s), 'set', 'sets'),
-              })}
-            </Text>
+            <Text style={[body, { color: t.text }]}>{recentRow(s)}</Text>
             <Muted testID="move-recent-gym">{gymText}</Muted>
           </View>
         ))
@@ -244,6 +269,34 @@ export function MoveSummary({
         onAdd={addGym}
       />
     </View>
+  );
+}
+
+/** "Optional: incline walk · ~{min} min": the whole card opens the walk. */
+function BonusCard({ min, onPress }: { min: number; onPress: () => void }) {
+  const { t } = useTheme();
+  const text = fmt('gym.today.bonus', { min });
+  return (
+    <Pressable
+      testID="move-bonus"
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        borderRadius: radii.lg,
+        padding: 16,
+        backgroundColor: t.surface,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name="directions_walk" color={t.accent} />
+      <Text style={[body, { color: t.text, flex: 1 }]}>{text}</Text>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
   );
 }
 

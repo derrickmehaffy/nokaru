@@ -160,6 +160,36 @@ export const copy = {
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
   'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
+  // Copy deck, "Cardio timer": the walk timer (spec §9.2)
+  'cardio.block': '{incline}% · {speed} mph',
+  'cardio.rail': 'A light hand for balance is fine. If you have to grip to keep up, ease off.',
+  'cardio.pause': 'Pause',
+  'cardio.skip': 'Skip block (long-press)',
+  'cardio.end': 'End early and save',
+  'cardio.rate.ask': 'How did that feel?',
+  'cardio.rate.options': 'Easy · Moderate · Hard · Very hard',
+  'cardio.cap': "You're at 45 minutes. From here, only the incline goes up.",
+  // Plan I2, open question 11: asked at the next walk, about the last one.
+  'cardio.pain.ask': 'Did anything hurt for more than a day after your last walk?',
+  'cardio.pain.yes': 'Yes',
+  'cardio.pain.no': 'No',
+  // added (I2): the walk screen, from the Cardio mockups
+  'cardio.walk.title': 'Rolling incline walk',
+  'cardio.walk.sub': 'Week {w} · bonus',
+  'cardio.walk.plan': '{min} min · up to {pct} %',
+  'cardio.block.warm': 'Warm-up',
+  'cardio.block.climb': 'Climb {n}',
+  'cardio.block.cool': 'Cool-down',
+  'cardio.now': 'Now · {block}',
+  'cardio.progress': '{elapsed} / {total}',
+  'cardio.unit.incline': 'incline',
+  'cardio.unit.speed': 'mph',
+  'cardio.left': 'left in this block',
+  'cardio.next.block': 'Next · {block} · {min} min',
+  'cardio.next.last': 'Last block',
+  'cardio.resume': 'Resume',
+  'cardio.paused': 'Paused',
+  'cardio.saved': 'Walk saved',
 
   // Stop signs
   'stop.title': 'Stop signs',
@@ -202,6 +232,10 @@ export const copy = {
   'move.resume': 'Resume session {n}',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
+  // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
+  'gym.today.bonus': 'Optional: incline walk · ~{min} min',
+  // added (I2): a bonus walk or finisher in Recent sessions (it has no sets).
+  'move.recent.walk': 'Bonus walk · {date} · {min} min',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
