@@ -14,6 +14,7 @@ import { useLogDraft } from '@/state/draft';
 import { useNetwork, useNetworkWatcher } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
+import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
@@ -70,7 +71,8 @@ export function TodayScreen() {
   const segments = meals.map((m) => m.calories ?? 0).filter((n) => n > 0);
 
   const trendKg = latestTrendKg(weights);
-  const currentKg = trendKg ?? profile?.startWeightKg ?? null;
+  // No weigh-in yet: both weight chips show "—" (never "220.0 · 0.0 to go" from the start weight).
+  const currentKg = trendKg;
   const milestone =
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
   const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
@@ -173,7 +175,8 @@ export function TodayScreen() {
 
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
-  const banner = pickBanner({ expired, offline, counts });
+  const unreachable = useSyncStatus((s) => s.unreachable);
+  const banner = pickBanner({ expired, offline, unreachable, counts });
   const bannerEl = (
     <BannerSlot
       kind={banner}

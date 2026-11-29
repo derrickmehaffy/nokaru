@@ -118,4 +118,49 @@ describe('useSyncTriggers', () => {
     useSession.getState().setExpired(false);
     expect(mockSyncAll).toHaveBeenCalledTimes(2);
   });
+
+  it('retries a pass that could not reach the server: 15 s, 30 s, then resets after success', async () => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 1, stoppedBy: 'offline' }));
+    await renderHook(() => useSyncTriggers(db, { api }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1); // mount
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2); // +15 s
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 1, stoppedBy: 'server' }));
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(3); // +30 s
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockSyncAll).toHaveBeenCalledTimes(4); // +60 s
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockSyncAll).toHaveBeenCalledTimes(5); // capped at 60 s
+    // Success (t = 225 s): no retry timer; the next failure starts again at 15 s.
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 1, remaining: 0 }));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockSyncAll).toHaveBeenCalledTimes(6);
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 1, stoppedBy: 'offline' }));
+    mockEnqueued?.();
+    await jest.advanceTimersByTimeAsync(ENQUEUE_DEBOUNCE_MS);
+    expect(mockSyncAll).toHaveBeenCalledTimes(7);
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(mockSyncAll).toHaveBeenCalledTimes(7);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(8);
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
+
+  it('does not retry while in the background', async () => {
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 1, stoppedBy: 'offline' }));
+    await renderHook(() => useSyncTriggers(db, { api }));
+    mockEnqueued?.();
+    await jest.advanceTimersByTimeAsync(ENQUEUE_DEBOUNCE_MS);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
 });

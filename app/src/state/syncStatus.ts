@@ -1,0 +1,22 @@
+/**
+ * The outcome of the last sync pass that got as far as the network: did the flush reach
+ * the server? Set by syncAll; read by Today's banner ("Can't reach the server · saving
+ * here" while the device is online but the server is not) and by the retry backoff.
+ */
+import { create } from 'zustand';
+
+interface SyncStatus {
+  /** The last flush stopped because the server couldn't be reached (offline-kind or 5xx). */
+  unreachable: boolean;
+}
+
+export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false }));
+
+/** Kinds of stop that mean "the server wasn't reached; try again soon". */
+export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'server']);
+
+/** Records a finished pass. Gated stops (not a member, expired, aborted…) change nothing. */
+export function recordPass(stoppedBy: string | undefined): void {
+  if (stoppedBy === undefined || stoppedBy === 'limit') useSyncStatus.setState({ unreachable: false });
+  else if (UNREACHABLE_STOPS.has(stoppedBy)) useSyncStatus.setState({ unreachable: true });
+}

@@ -4,6 +4,8 @@
  *  - connectivity is regained (expo-network; a native module → needs a dev-client rebuild);
  *  - 500 ms after the last enqueue (debounced);
  *  - every 5 min while foregrounded;
+ *  - after a pass that couldn't reach the server (offline-kind or 5xx) while foregrounded:
+ *    again after 15 s, 30 s, then every 60 s, back to 15 s after a pass that succeeds;
  *  - the session becomes syncable again: `expired` true→false (re-login) or
  *    `role` becomes 'Member' (so the queue flushes right after sign-in/approval).
  * syncAll is single-flight and gated on session.role === 'Member', so extra
@@ -15,12 +17,16 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
 import { useSession } from '../state/session';
+import { UNREACHABLE_STOPS } from '../state/syncStatus';
 import type { Db } from './db';
 import { onEnqueued } from './outbox';
 import { syncAll, type Api, type SyncOptions } from './sync';
 
 export const ENQUEUE_DEBOUNCE_MS = 500;
 export const FOREGROUND_INTERVAL_MS = 5 * 60_000;
+/** Retry delays after a pass that didn't reach the server: 15 s, doubling, capped at 60 s. */
+export const RETRY_FIRST_MS = 15_000;
+export const RETRY_MAX_MS = 60_000;
 
 const isOnline = (s: NetworkState) => s.isConnected === true && s.isInternetReachable !== false;
 
@@ -32,10 +38,30 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
 
   useEffect(() => {
     let disposed = false;
+    let retryDelay = RETRY_FIRST_MS;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const clearRetry = () => {
+      if (retry) clearTimeout(retry);
+      retry = null;
+    };
     const run = () => {
       if (disposed) return;
+      clearRetry();
       const { api = apiFetch, ...syncOpts } = optsRef.current;
-      syncAll(db, api, syncOpts).catch((e: unknown) => console.warn('sync failed', e));
+      syncAll(db, api, syncOpts)
+        .then((result) => {
+          if (disposed) return;
+          clearRetry();
+          if (result?.stoppedBy && UNREACHABLE_STOPS.has(result.stoppedBy)) {
+            if (AppState.currentState !== 'active') return;
+            const delay = retryDelay;
+            retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+            retry = setTimeout(run, delay);
+          } else if (!result?.stoppedBy || result.stoppedBy === 'limit') {
+            retryDelay = RETRY_FIRST_MS;
+          }
+        })
+        .catch((e: unknown) => console.warn('sync failed', e));
     };
 
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -57,6 +83,7 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
         run();
       } else {
         stopInterval();
+        clearRetry();
       }
     });
 
@@ -89,6 +116,7 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
       netSub.remove();
       offEnqueued();
       stopInterval();
+      clearRetry();
       if (debounce) clearTimeout(debounce);
     };
   }, [db]);
