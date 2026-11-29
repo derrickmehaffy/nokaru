@@ -525,6 +525,8 @@ describe('check-ins: crossed merges and 409 already_exists', () => {
     expect(kept[0]).toMatchObject({ adjustmentResponse: 'accepted', ifThenEvents: [expect.objectContaining({ type: 'checkIn', week: 4 })] });
     for (const d of [db, dbB]) {
       expect(live(d).map((r) => r.documentId)).toEqual([winnerDoc]);
+      // The answers and if-then events survive on both devices, not just on the server.
+      expect(live(d)[0]).toMatchObject({ adjustmentResponse: 'accepted', ifThenEvents: [expect.objectContaining({ type: 'checkIn', week: 4 })] });
       expect(d.select().from(outbox).all()).toHaveLength(0);
     }
   });
