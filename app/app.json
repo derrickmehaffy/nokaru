@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Nokaru",
+    "slug": "nokaru",
+    "scheme": "nokaru",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/nokaru-icon-1024.png",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "dev.rioku.nokaru",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/nokaru-icon-foreground-1024.png",
+        "monochromeImage": "./assets/nokaru-icon-monochrome-1024.png",
+        "backgroundColor": "#131917"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/nokaru-splash-1024.png",
+          "imageWidth": 112,
+          "resizeMode": "contain",
+          "backgroundColor": "#0A0E0D",
+          "dark": {
+            "image": "./assets/nokaru-splash-1024.png",
+            "backgroundColor": "#0A0E0D"
+          }
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26,
+            "targetSdkVersion": 37
+          }
+        }
+      ],
+      ["expo-navigation-bar", { "enforceContrast": false }],
+      "expo-sqlite",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
