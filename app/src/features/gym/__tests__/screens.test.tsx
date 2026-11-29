@@ -463,7 +463,7 @@ describe('swap sheet', () => {
     const legSets = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(legSets.every((x) => x.swapId === 'goblet-squat')).toBe(true);
     // Summary counts working sets only (the warm-up set isn't counted).
-    expect(screen.getByText('1 min · 1 sets')).toBeTruthy();
+    expect(screen.getByText('1 min · 1 set')).toBeTruthy();
   });
 
   it('lists every library swap for the machine (no equipment filter)', async () => {

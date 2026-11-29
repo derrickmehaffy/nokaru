@@ -24,7 +24,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { copy, fmt } from './copy';
+import { copy, fmt, plural } from './copy';
 import { lastWeights, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight } from './data';
 import {
   clearDraft,
@@ -311,7 +311,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
   const finish = () => {
     const left = setsLeft(draftRef.current);
     if (left === 0) return doSave();
-    Alert.alert(fmt('lift.finish.confirm', { n: left }), undefined, [
+    Alert.alert(fmt('lift.finish.confirm', { n: left, setsWord: plural(left, 'set', 'sets') }), undefined, [
       { text: copy['lift.finish.no'], style: 'cancel' },
       { text: copy['lift.finish.yes'], onPress: doSave },
     ]);
@@ -345,7 +345,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
             <StopSignsIconButton />
           </View>
           <Text style={[title, { color: t.text }]}>
-            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets })}
+            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') })}
           </Text>
           <Muted>{copy['summary.saved.offline']}</Muted>
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
@@ -654,7 +654,7 @@ function MachineCard({
       })
     : null;
   const target =
-    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir });
+    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir, setsWord: plural(plan.base, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
   const swap = draft.swapId ? e.swaps.find((x) => x.id === draft.swapId) : undefined;
   const cues = swap ? swap.cues : e.cues;

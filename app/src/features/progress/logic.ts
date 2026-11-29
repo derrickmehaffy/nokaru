@@ -8,7 +8,7 @@
 import { emaTrend, formatWeight, kgToLb, lbToKg, localDateOf, type Units } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
-import { readStoredUserId } from '@/auth/accountGuard';
+import { readStoredUserId, START_SEEDED_KEY } from '@/auth/accountGuard';
 import type { Db } from '@/data/db';
 import { newClientId, stableClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
@@ -107,7 +107,7 @@ export function shortDate(localDate: string): string {
 // The start weight as the first weigh-in (once).
 
 /** kv: the account (auth.userId) whose start weight was already logged on this device. */
-export const START_SEEDED_KEY = 'weight.startSeededFor';
+export { START_SEEDED_KEY };
 
 /**
  * After setup saves the profile: log the start weight as the first weigh-in, once.
