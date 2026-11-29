@@ -18,6 +18,7 @@ import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 import { DevServerFrame } from '@/features/settings/ui';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -55,6 +56,11 @@ export default function RootLayout() {
   const ready = fontsDone && hydrated && (dbReady || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
+  useEffect(() => {
+    if (hydrated && dbReady) clearStaleRestCountdown();
+  }, [hydrated, dbReady]);
 
   useEffect(() => {
     if (error) console.warn('Font load failed; falling back to system fonts', error);

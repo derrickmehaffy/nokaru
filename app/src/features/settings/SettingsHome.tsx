@@ -12,7 +12,9 @@ import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
+import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { targetSummary } from './appInfo';
+import { RestAlertsRow } from './RestAlertsRow';
 import { outboxCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
@@ -150,6 +152,12 @@ export function SettingsHome() {
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" last />
       </Section>
+
+      {exactAlarmSupported() ? (
+        <Section title="Gym">
+          <RestAlertsRow last />
+        </Section>
+      ) : null}
 
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
