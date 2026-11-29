@@ -1,24 +1,31 @@
 /**
  * Gym state kept in kv storage that belongs to the signed-in account: the readiness
- * result (health-related), the in-progress draft and the stop-signs flag. Cleared with
+ * result (health-related), the in-progress draft, the stop-signs flag, the trip, the
+ * bands tip dismissals, and the in-memory "This session" gym pick. Cleared with
  * the local tables whenever another account's data is wiped (auth/accountGuard.ts,
  * features/settings/serverSwitch.ts), after the tables. Device-level keys (the notification permission
  * ask, the scheduled rest notification id) are not account data and stay.
  */
 import Storage from 'expo-sqlite/kv-store';
 
+import { BANDS_TIP_KEY } from '@/features/gyms/bandsTip';
+import { useGymChoice } from '@/state/gymChoice';
 import { notifySessionsChanged } from './data';
 import { clearDraft } from './draft';
+import { TRIP_KEY } from './gymToday';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
   clearDraft();
-  try {
-    Storage.removeItemSync(STOP_SIGNS_SEEN_KEY);
-  } catch {
-    // ignore
+  for (const key of [STOP_SIGNS_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY]) {
+    try {
+      Storage.removeItemSync(key);
+    } catch {
+      // ignore
+    }
   }
+  useGymChoice.getState().clear();
   // The tables were just wiped: the Move summary re-reads (it isn't a live query).
   notifySessionsChanged();
 }
