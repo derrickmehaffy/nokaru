@@ -110,6 +110,7 @@ describe('ExerciseImage', () => {
     expect(CARD_MAX_HEIGHT).toBe(160);
     // The width cap keeps the ratio when the height cap would bind.
     expect(card.maxWidth).toBeCloseTo((CARD_MAX_HEIGHT * 16) / 9);
+    // Jest has no layout engine: this checks the style values; the emulator screenshots check real layout.
     // On the cover (360 dp, 16 dp gutters): the laid-out box is 16:9 and at most 160 dp high.
     const w = Math.min(360 - 2 * 16, card.maxWidth as number);
     const h = w / (card.aspectRatio as number);
@@ -119,7 +120,9 @@ describe('ExerciseImage', () => {
 
   it('every imageId in EXERCISE_LIBRARY renders without throwing', async () => {
     const ids = libraryImageIds();
-    expect(ids.length).toBeGreaterThanOrEqual(27);
+    // Every imageId anywhere in the library is visited, not just the walked sections.
+    const all = JSON.stringify(EXERCISE_LIBRARY).match(/"imageId":/g) ?? [];
+    expect(ids.length).toBe(all.length);
     for (const { imageId, kind } of ids) {
       await render(
         <ThemeProvider>

@@ -18,5 +18,6 @@ export function imageSourceFor(imageId: string): ImageSourcePropType | null {
 
 /** Tests only: replace the bundled map; null restores IMAGE_SOURCES. */
 export function setImageSourcesForTests(map: Record<string, ImageSourcePropType> | null): void {
+  if (process.env.NODE_ENV !== 'test') return;
   override = map;
 }
