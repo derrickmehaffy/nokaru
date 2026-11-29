@@ -30,6 +30,11 @@ How v2 was scored:
   - rice and pasta +2.4%;
   - chain −1.0%.
 
+**Possible overfit.** On the 9 hold-out cases, prompt v2 scored **35.5% MAPE**, against **16.0%**
+on the 30 tuning cases it was written against. The gap (+19.6 points, bar ≤5) may mean the prompt
+is overfit to the tuning set. The hold-out cases had one run each, though, so the figure is noisy.
+**Plan: re-test the hold-out set 3×** before trusting either number.
+
 ## Known big misses (prompt v2)
 
 | Case | Meal | Estimate | Reference | Error | Hypothesis (not yet checked) |
