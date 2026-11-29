@@ -76,6 +76,7 @@ describe('the gym day\'s hint', () => {
       lastSessionSets: sets,
       increment: { value: 5, unit: 'lb' },
       previousTopWeight: { weight: 85, unit: 'lb' },
+      load: 'external',
     });
     expect(hint).toEqual({ type: 'addWeight', nextWeight: 95, unit: 'lb', copyKey: 'hint.addWeight' });
   });

@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -871,12 +871,14 @@ function CardioCard({
  * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
  * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
  */
-export function hintFor(last: LastWeight | undefined): ProgressionHint {
+export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
   const unit = last?.unit ?? 'lb';
   return progressionHint({
     lastSessionSets: last ? last.sets : null,
     increment: { value: weightStep(unit), unit },
     previousTopWeight: last?.previousTop ?? null,
+    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
+    load: variantId ? exerciseLoad(variantId) : 'external',
   });
 }
 
@@ -912,7 +914,8 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
-  const hint = hintFor(last);
+  const variantId = draft.exercise ?? e.id;
+  const hint = hintFor(last, variantId);
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -974,7 +977,11 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {e.warmupSet ? <Muted>{copy['lift.warmup']}</Muted> : null}
+      {e.warmupSet ? (
+        <Muted testID={`warmup-note-${e.id}`}>
+          {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+        </Muted>
+      ) : null}
 
       <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>
       <Stepper

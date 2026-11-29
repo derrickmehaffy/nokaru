@@ -58,6 +58,8 @@ export const copy = {
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
+  // A bodyweight, band or assisted pick: "half weight" doesn't apply (shared load).
+  'lift.warmup.easy': 'One easy practice set first',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
   'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
@@ -103,6 +105,12 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
+  // Progression by load (shared #75): assisted machines take help off; bodyweight and band moves
+  // never get a weight.
+  'hint.reduceAssist': 'Next time: try one step less help ({nextWeight})',
+  'hint.unassisted': 'Next time: try it with no help',
+  'hint.repsTo12': 'Next time: aim for 12 on every set',
+  'hint.harder': 'Next time: try a harder version',
 
   // Phase 2 brief §4.4: which gym today
   'session.gym.chip': 'At {gym}',
