@@ -153,11 +153,24 @@ describe('Progress: weight', () => {
     }
   });
 
-  it('one weigh-in shows "Trend needs a few more weigh-ins"', async () => {
+  it('one weigh-in: the hero says "Trend needs a few more weigh-ins", never "Trend weight", and shows the scale weight', async () => {
     await weighIn(219.6, '2026-11-28');
     await renderProgress();
-    expect(screen.getByText('Trend needs a few more weigh-ins')).toBeOnTheScreen();
+    expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
+    expect(screen.queryByText('Trend weight')).toBeNull();
     expect(screen.getByTestId('trend-weight')).toHaveTextContent('219.6');
+    expect(screen.getByLabelText(/^Latest weigh-in 219\.6 lb/)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/^Trend weight/)).toBeNull();
+  });
+
+  it('two weigh-ins: still no "Trend weight"; the hero is the latest scale weight', async () => {
+    await weighIn(221.0, '2026-11-27');
+    await weighIn(219.2, '2026-11-28');
+    await renderProgress();
+    expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
+    expect(screen.queryByText('Trend weight')).toBeNull();
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('219.2');
+    expect(screen.getByText(/Scale today/)).toBeOnTheScreen();
   });
 
   it('three weigh-ins show the trend and "Down X lb since <start>"', async () => {
@@ -166,6 +179,7 @@ describe('Progress: weight', () => {
     await weighIn(218.0, '2026-11-28');
     await renderProgress();
     expect(screen.queryByText('Trend needs a few more weigh-ins')).toBeNull();
+    expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend weight');
     // Mean of the first three: 219.0.
     expect(screen.getByTestId('trend-weight')).toHaveTextContent('219.0');
     expect(screen.getByText(/Down 1\.4 lb since Nov 21/)).toBeOnTheScreen();
@@ -179,12 +193,16 @@ describe('Progress: weight', () => {
     await weighIn(221.0, '2026-11-26');
     await weighIn(220.0, '2026-11-27');
     await renderProgress();
-    expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.5');
+    // Two weigh-ins: no trend yet, so the hero is the latest scale weight.
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.0');
+    expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     await logTyped('219.0');
     await act(async () => {
       await syncAll(db, server.api).catch(() => undefined);
     });
-    await waitFor(() => expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.0'));
+    // The third weigh-in makes a trend: mean of 221, 220, 219.
+    await waitFor(() => expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend weight'));
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.0');
     expect(screen.getAllByText('Not synced yet')).toHaveLength(3);
     expect(db.select().from(outbox).all()).toHaveLength(3);
     // Back online: they sync once, and the marks go.

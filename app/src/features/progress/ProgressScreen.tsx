@@ -71,7 +71,15 @@ export function ProgressScreen() {
     }
   };
 
-  const scaleLine = latest
+  // Fewer than 3 weigh-ins: no trend yet. The hero shows the latest scale weight,
+  // labelled as such, never as "Trend weight" (QA).
+  const fewWeighIns = summary.trendKg != null && summary.days < TREND_MIN_WEIGH_INS && latest != null;
+  const heroKg = fewWeighIns ? latest.weightKg : summary.trendKg;
+  const scaleLine = fewWeighIns
+    ? latest.localDate === today
+      ? 'Scale today'
+      : `Last weigh-in · ${shortDate(latest.localDate)}`
+    : latest
     ? latest.localDate === today
       ? `Scale today ${bareWeight(latest.weightKg, units)}`
       : `Last weigh-in ${bareWeight(latest.weightKg, units)} · ${shortDate(latest.localDate)}`
@@ -80,14 +88,22 @@ export function ProgressScreen() {
 
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
-      <Text style={[sectionLabel, { color: t.muted }]}>Trend weight</Text>
+      <Text testID="hero-label" style={[sectionLabel, { color: t.muted }]}>
+        {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
+      </Text>
       <View
         accessible
-        accessibilityLabel={summary.trendKg != null ? `Trend weight ${bareWeight(summary.trendKg, units)} ${unit}` : 'No weigh-ins yet'}
+        accessibilityLabel={
+          heroKg == null
+            ? 'No weigh-ins yet'
+            : fewWeighIns
+              ? `Latest weigh-in ${bareWeight(heroKg, units)} ${unit}. Trend needs a few more weigh-ins`
+              : `Trend weight ${bareWeight(heroKg, units)} ${unit}`
+        }
         style={styles.heroNumber}
       >
         <Text testID="trend-weight" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.text }]}>
-          {summary.trendKg != null ? bareWeight(summary.trendKg, units) : '—'}
+          {heroKg != null ? bareWeight(heroKg, units) : '—'}
         </Text>
         <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.heroUnit, { color: t.muted }]}>
           {unit}
@@ -98,12 +114,6 @@ export function ProgressScreen() {
       ) : null}
       {scaleLine || changeLine ? (
         <Text style={[label, { color: t.muted }]}>{[scaleLine, changeLine].filter(Boolean).join(' · ')}</Text>
-      ) : null}
-      {summary.trendKg != null && summary.days < TREND_MIN_WEIGH_INS ? (
-        <View style={styles.note}>
-          <Icon name="info" size={16} color={t.muted} />
-          <Text style={[caption, { color: t.muted, flex: 1 }]}>Trend needs a few more weigh-ins</Text>
-        </View>
       ) : null}
 
       <View style={styles.logRow}>
