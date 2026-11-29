@@ -21,7 +21,6 @@ import { nodeResolve } from '@rollup/plugin-node-resolve';
 import dynamicImportVars from '@rollup/plugin-dynamic-import-vars';
 import commonjs from '@rollup/plugin-commonjs';
 import image from '@rollup/plugin-image';
-import html from 'rollup-plugin-html';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, '..');
@@ -32,7 +31,6 @@ const isExternal = (id) => !path.isAbsolute(id) && !id.startsWith('.');
 
 const plugins = () => [
   image(),
-  html(),
   json(),
   nodeResolve({ extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'] }),
   commonjs({ ignoreDynamicRequires: true }),
