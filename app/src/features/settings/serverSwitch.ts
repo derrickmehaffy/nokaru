@@ -140,8 +140,9 @@ async function signOutForSwitch(): Promise<void> {
  * Empties every local table (data, sync_state, outbox, and any table a later
  * feature adds, e.g. workout_sessions: data/localTables.ts reads them from
  * sqlite_master), the account's kv keys and the gym's account state. Sync must be held.
+ * Shared with Delete account (deleteAccount.ts). `server.url` is not touched.
  */
-function wipeLocal(db: Db): void {
+export function wipeLocal(db: Db): void {
   wipeTables(db, { includeOutbox: true });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
   clearGymAccountState();

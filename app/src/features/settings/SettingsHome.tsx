@@ -174,6 +174,19 @@ export function SettingsHome() {
       </Section>
 
       <Button variant="secondary" icon="logout" title="Sign out" onPress={askSignOut} />
+
+      {/* Separated from the rest, in the usual colours: a calm, deliberate action. */}
+      <View style={styles.danger}>
+        <Section title="Account">
+          <Row
+            icon="person_remove"
+            title="Delete account"
+            sub="Removes your account and everything you logged"
+            onPress={() => router.push('/settings/delete-account')}
+            last
+          />
+        </Section>
+      </View>
     </SettingsScreen>
   );
 }
@@ -192,6 +205,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingHorizontal: 6,
   },
+  danger: { marginTop: 16 },
   warn: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: radii.md, alignItems: 'flex-start' },
   sectionTitle: { fontFamily: fonts.body600, fontSize: 13, lineHeight: 18, letterSpacing: 13 * 0.06, paddingHorizontal: 6 },
 });
