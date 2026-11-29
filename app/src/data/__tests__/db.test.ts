@@ -28,7 +28,7 @@ describe('local database', () => {
     );
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
-      ['day_offs', 'meal_entries', 'outbox', 'saved_meals', 'sync_state', 'weight_entries'].sort(),
+      ['day_offs', 'meal_entries', 'outbox', 'saved_meals', 'sync_state', 'weight_entries', 'workout_sessions'].sort(),
     );
   });
 
