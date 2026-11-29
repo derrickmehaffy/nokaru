@@ -13,6 +13,7 @@ import {
   MaterialSymbolsRounded_400Regular_Filled,
 } from '@expo-google-fonts/material-symbols-rounded';
 
+import { DbProvider, useDbMigrations } from '@/data/DbProvider';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SystemBars } from '@/ui/SystemBars';
@@ -44,12 +45,17 @@ export default function RootLayout() {
     useSettings.persist.onFinishHydration,
     () => useSettings.persist.hasHydrated(),
   );
+  const { ready: dbReady, error: dbError } = useDbMigrations();
   const fontsDone = loaded || error != null;
-  const ready = fontsDone && hydrated;
+  const ready = fontsDone && hydrated && (dbReady || dbError != null);
 
   useEffect(() => {
     if (error) console.warn('Font load failed; falling back to system fonts', error);
   }, [error]);
+
+  useEffect(() => {
+    if (dbError) console.error('Database migration failed', dbError);
+  }, [dbError]);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -58,8 +64,10 @@ export default function RootLayout() {
   if (!ready) return null;
   return (
     <ThemeProvider>
-      {/* Slot: db provider arrives with B1; the auth gate (group C) wraps here. */}
-      <ThemedStack />
+      <DbProvider>
+        {/* Slot: the auth gate (group C) wraps here. */}
+        <ThemedStack />
+      </DbProvider>
     </ThemeProvider>
   );
 }

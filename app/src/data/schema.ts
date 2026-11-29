@@ -1,0 +1,139 @@
+/**
+ * Local SQLite schema (drizzle). Column names mirror the Strapi content types
+ * (camelCase, spec §12 + server plan B4/C2) so sync maps 1:1.
+ *
+ * Common columns on every entity table:
+ *  - clientId   text PK, uuid v4, generated on the device. For recipes (server
+ *               owned, read-only) pulled rows use clientId = documentId.
+ *  - documentId text, nullable, unique; filled once the server has the row.
+ *  - updatedAt  ISO-8601 text (the pull cursor compares against it).
+ *  - deletedAt  ISO-8601 text, null unless tombstoned. Rows are never hard-deleted.
+ *
+ * JSON columns are text with `{ mode: 'json' }`.
+ */
+import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type EstimateStatus = 'pending' | 'done' | 'low' | 'failed';
+export type EstimateError = 'daily_limit' | 'budget' | 'model';
+export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual';
+export type WeightSource = 'manual' | 'photo' | 'health_connect';
+export type OutboxOp = 'create' | 'update' | 'delete';
+export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'recipes' | 'day_offs';
+
+export interface MealItem {
+  name: string;
+  portion: string;
+  calories: number;
+  proteinG: number;
+}
+export interface MealLabel {
+  servingSize: string;
+  kcalPerServing: number;
+  proteinPerServing: number;
+  servingsEaten: number;
+}
+export interface RecipeIngredient {
+  qty: string;
+  name: string;
+}
+
+// A function: each table needs its own column builders (the unique index name
+// is derived from the table the builder is first attached to).
+const common = () => ({
+  clientId: text('clientId').primaryKey(),
+  documentId: text('documentId').unique(),
+  updatedAt: text('updatedAt').notNull(),
+  deletedAt: text('deletedAt'),
+});
+
+export const mealEntries = sqliteTable(
+  'meal_entries',
+  {
+    ...common(),
+    eatenAt: text('eatenAt').notNull(),
+    localDate: text('localDate').notNull(),
+    slot: text('slot').$type<Slot>().notNull(),
+    description: text('description').notNull(),
+    items: text('items', { mode: 'json' }).$type<MealItem[]>(),
+    label: text('label', { mode: 'json' }).$type<MealLabel>(),
+    calories: integer('calories'),
+    proteinG: real('proteinG'),
+    source: text('source').$type<MealSource>().notNull(),
+    recipe: text('recipe'),
+    savedMeal: text('savedMeal'),
+    servings: real('servings').notNull().default(1),
+    restaurantPortion: integer('restaurantPortion', { mode: 'boolean' }).notNull().default(false),
+    estimateStatus: text('estimateStatus').$type<EstimateStatus>().notNull().default('pending'),
+    estimateError: text('estimateError').$type<EstimateError>(),
+    notes: text('notes'),
+  },
+  (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
+);
+
+export const weightEntries = sqliteTable(
+  'weight_entries',
+  {
+    ...common(),
+    measuredAt: text('measuredAt').notNull(),
+    localDate: text('localDate').notNull(),
+    weightKg: real('weightKg').notNull(),
+    source: text('source').$type<WeightSource>().notNull(),
+    externalId: text('externalId').unique(),
+  },
+  (t) => [index('weight_entries_localDate_idx').on(t.localDate)],
+);
+
+export const savedMeals = sqliteTable('saved_meals', {
+  ...common(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  items: text('items', { mode: 'json' }).$type<MealItem[]>().notNull(),
+  calories: integer('calories').notNull(),
+  proteinG: real('proteinG').notNull(),
+});
+
+export const recipes = sqliteTable('recipes', {
+  ...common(),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  ingredients: text('ingredients', { mode: 'json' }).$type<RecipeIngredient[]>().notNull(),
+  steps: text('steps', { mode: 'json' }).$type<string[]>().notNull(),
+  prepMinutes: integer('prepMinutes').notNull(),
+  servings: real('servings').notNull(),
+  caloriesPerServing: integer('caloriesPerServing').notNull(),
+  proteinPerServing: real('proteinPerServing').notNull(),
+  tags: text('tags', { mode: 'json' }).$type<string[]>().notNull(),
+  image: text('image'),
+});
+
+export const dayOffs = sqliteTable('day_offs', {
+  ...common(),
+  localDate: text('localDate').notNull().unique(),
+  note: text('note'),
+});
+
+export const outbox = sqliteTable(
+  'outbox',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    entity: text('entity').$type<EntityName>().notNull(),
+    clientId: text('clientId').notNull(),
+    op: text('op').$type<OutboxOp>().notNull(),
+    payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('lastError'),
+    /** ISO-8601; null = due now. B3 sets it for backoff. */
+    nextAttemptAt: text('nextAttemptAt'),
+    createdAt: text('createdAt').notNull(),
+  },
+  (t) => [index('outbox_entity_clientId_idx').on(t.entity, t.clientId)],
+);
+
+export const syncState = sqliteTable('sync_state', {
+  entity: text('entity').$type<EntityName>().primaryKey(),
+  cursor: text('cursor'),
+});
+
+export const schema = { mealEntries, weightEntries, savedMeals, recipes, dayOffs, outbox, syncState };
+export type Schema = typeof schema;

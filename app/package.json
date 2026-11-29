@@ -6,6 +6,8 @@
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/material-symbols-rounded": "^0.4.67",
     "@expo-google-fonts/space-grotesk": "^0.4.1",
+    "babel-preset-expo": "~58.0.0",
+    "drizzle-orm": "^0.45.4",
     "expo": "~58.1.0",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
@@ -30,8 +32,12 @@
   },
   "devDependencies": {
     "@testing-library/react-native": "^14.1.0",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "babel-plugin-inline-import": "^3.0.0",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "jest": "~30.5.2",
@@ -44,7 +50,8 @@
     "android": "expo run:android",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "db:generate": "drizzle-kit generate"
   },
   "private": true,
   "engines": {
