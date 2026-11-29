@@ -51,6 +51,7 @@ describe('SEC-018: blocked permissions', () => {
         'android.permission.READ_APP_BADGE',
         'com.sec.android.provider.badge.permission.WRITE',
         'me.everything.badger.permission.BADGE_COUNT_WRITE',
+        'com.google.android.c2dm.permission.RECEIVE',
       ]),
     );
     expect(blocked.filter((p) => /launcher|badge|badger/i.test(p)).length).toBeGreaterThanOrEqual(16);

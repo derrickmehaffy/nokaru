@@ -98,6 +98,8 @@ export const BLOCKED_PERMISSIONS = [
   'com.sonymobile.home.permission.PROVIDER_INSERT_BADGE',
   'me.everything.badger.permission.BADGE_COUNT_READ',
   'me.everything.badger.permission.BADGE_COUNT_WRITE',
+  // FCM (merged by expo-notifications): the app only uses local notifications.
+  'com.google.android.c2dm.permission.RECEIVE',
 ] as const;
 
 const config: ExpoConfig = {
