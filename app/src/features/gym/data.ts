@@ -1,10 +1,13 @@
 /**
- * Gym data helpers over the local SQLite db. Writes are local-only here; the
- * sync wiring (outbox op for workout_sessions) is Track 1's.
+ * Gym data helpers over the local SQLite db. Every save is the local row plus a
+ * `workout_sessions` create in the outbox, in one transaction (docs/contracts/gym.md).
  */
-import { and, desc, isNull, max } from 'drizzle-orm';
+import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
+import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
+import { validateInput } from '@/data/inputValidators';
+import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { planWeek, type WeightUnit } from './plan';
 import {
   WorkoutSessionInput,
@@ -34,24 +37,35 @@ export function onSessionsChanged(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Validate and insert a finished session. Throws on a contract violation. */
+/**
+ * Validate and save a finished session: the local row and its outbox create are
+ * written in one transaction (so a crash never leaves one without the other), then
+ * sync is nudged. Throws (ApiError 'invalid' or a ZodError) on a contract violation,
+ * writing nothing. Idempotent per clientId: saving a draft that is already stored
+ * (a kill between the save and clearing the draft) returns the stored row.
+ */
 export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow {
+  const existing = db.select().from(workoutSessions).where(eq(workoutSessions.clientId, draft.clientId)).get();
+  if (existing) return existing;
   const input = WorkoutSessionInput.parse({
     ...draft,
     planWeek: planWeek(draft.sequenceNo),
     notes: draft.notes ?? null,
   });
-  const row = {
-    ...input,
-    notes: input.notes ?? null,
-    endedAt: input.endedAt ?? null,
-    updatedAt: input.endedAt ?? input.startedAt,
-    deletedAt: null,
-    documentId: null,
-  };
-  db.insert(workoutSessions).values(row).onConflictDoNothing().run();
+  const payload: Record<string, unknown> = { ...input, notes: input.notes ?? null, endedAt: input.endedAt ?? null };
+  const issues = validateInput('workout_sessions', payload, 'create');
+  if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
+  db.transaction((tx) => {
+    enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
+  });
+  emitEnqueued();
   listeners.forEach((l) => l());
-  return row;
+  return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;
+}
+
+/** Tell the Move summary that sessions changed (sync calls it after a pull). */
+export function notifySessionsChanged(): void {
+  listeners.forEach((l) => l());
 }
 
 /** Most recent non-deleted sessions, newest first. */
@@ -65,12 +79,24 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
     .all();
 }
 
-/** The next session's sequence number (1 for the first). */
+/**
+ * The next session's sequence number (1 for the first): the highest sequenceNo among
+ * live strength sessions, plus one. Pulled sessions from other devices count the same
+ * as local ones, so the plan carries across devices. Only strength sessions advance
+ * the sequence (gym vectors, A1): a session counts when it has at least one working
+ * (non-warm-up) set. sequenceNo is not unique (the server doesn't enforce it); two
+ * devices that both logged session N offline simply continue from N + 1.
+ */
 export function nextSequenceNo(db: Db): number {
   const [row] = db
     .select({ n: max(workoutSessions.sequenceNo) })
     .from(workoutSessions)
-    .where(and(isNull(workoutSessions.deletedAt)))
+    .where(
+      and(
+        isNull(workoutSessions.deletedAt),
+        sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0)`,
+      ),
+    )
     .all();
   return (row?.n ?? 0) + 1;
 }

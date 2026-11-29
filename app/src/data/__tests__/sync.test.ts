@@ -20,6 +20,7 @@ import {
   resetSyncRuntime,
   syncAll,
 } from '../sync';
+import { workoutSessions } from '../../features/gym/schema';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -540,7 +541,13 @@ describe('pull', () => {
   });
 
   it('fields[] lists are exactly the local table columns, for every synced entity', () => {
-    const tables = { meal_entries: mealEntries, weight_entries: weightEntries, saved_meals: savedMeals, day_offs: dayOffs };
+    const tables = {
+      meal_entries: mealEntries,
+      weight_entries: weightEntries,
+      saved_meals: savedMeals,
+      day_offs: dayOffs,
+      workout_sessions: workoutSessions,
+    };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {
       const localOnly = LOCAL_ONLY_FIELDS[entity as keyof typeof tables] ?? [];

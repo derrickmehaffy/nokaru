@@ -29,6 +29,7 @@ import { and, asc, count, desc, eq, getTableColumns } from 'drizzle-orm';
 import { ApiError } from '../api/client';
 import { nowIso } from './clock';
 import type { Db } from './db';
+import { workoutSessions } from '../features/gym/schema';
 import { validateInput } from './inputValidators';
 import {
   dayOffs,
@@ -43,13 +44,20 @@ import {
 
 /** Every synced entity is pushed and pulled (recipes are not synced: TanStack Query, task E2). */
 export type PushEntity = EntityName;
-export const PUSH_ENTITIES: readonly PushEntity[] = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs'];
+export const PUSH_ENTITIES: readonly PushEntity[] = [
+  'meal_entries',
+  'weight_entries',
+  'saved_meals',
+  'day_offs',
+  'workout_sessions',
+];
 
 export const ENTITY_TABLES = {
   meal_entries: mealEntries,
   weight_entries: weightEntries,
   saved_meals: savedMeals,
   day_offs: dayOffs,
+  workout_sessions: workoutSessions,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 
