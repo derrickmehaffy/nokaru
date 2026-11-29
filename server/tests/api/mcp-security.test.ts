@@ -203,7 +203,9 @@ describe('SEC-024: consent from the requested redirect', () => {
 });
 
 describe('SEC-025: CIMD fetches per host', () => {
-  it('at most 10 metadata fetches a minute per host', async () => {
+  it('at most 10 metadata fetches a minute per host; a known client keeps working', async () => {
+    // Claude's own client is known (cached) before the budget is spent
+    expect((await get(`${BASE}/authorize?${new URLSearchParams(params(pkce().challenge))}`)).status).toBe(200);
     const statuses: number[] = [];
     for (let i = 0; i < 11; i += 1) {
       const res = await get(`${BASE}/authorize?${new URLSearchParams(params(pkce().challenge, { client_id: `https://claude.ai/oauth/sec025-${i}` }))}`);
@@ -214,6 +216,11 @@ describe('SEC-025: CIMD fetches per host', () => {
     expect(lastMinute).toBe(10);
     expect(statuses[10]).toBe(400);
     expect(statuses.filter((s) => s === 200).length).toBeGreaterThanOrEqual(9);
+
+    // With the budget used up, a client already known still works on its stale cached document
+    await q('plugin::end-users-mcp.mcp-client').updateMany({ where: { clientId: CLIENT_ID }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const known = await get(`${BASE}/authorize?${new URLSearchParams(params(pkce().challenge))}`);
+    expect(known.status).toBe(200);
   });
 });
 

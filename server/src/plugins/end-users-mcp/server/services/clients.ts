@@ -56,8 +56,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
     const config = pluginConfig();
     // D9 / SEC-025: at most 10 fetches a minute per client ID host
+    // Spamming new client IDs on the host can use the budget up, so a client already known keeps
+    // working on its stale cached document; only an unknown one is refused
     const host = new URL(clientId).hostname.toLowerCase();
-    if (!fetchLimiter.consume(host).ok) throw new ClientError('invalid_client', 'too many client metadata fetches; try again in a minute');
+    if (!fetchLimiter.consume(host).ok) {
+      if (row && row.kind === 'cimd') return resolved(row);
+      throw new ClientError('invalid_client', 'too many client metadata fetches; try again in a minute');
+    }
     const { metadata, ttlSeconds } = await fetchClientMetadata(clientId, {
       allowedHosts: config.allowedClientIdHosts,
       transport: this.transport,

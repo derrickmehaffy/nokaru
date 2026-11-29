@@ -62,9 +62,9 @@ beforeAll(async () => {
     description: 'Test tool: the caller’s weight entries, two per page.',
     inputSchema: z.object({ cursor: z.string().optional() }),
     annotations: { readOnlyHint: true },
-    handler: async (args: { cursor?: string }, ctx: { grant: { userId: number }; cursor(p: unknown): string; position(c: unknown): unknown }) => {
+    handler: async (args: { cursor?: string }, ctx: { grant: { userId: number; includeHealthConnect: boolean }; cursor(p: unknown): string; position(c: unknown): unknown }) => {
       const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
-      const page = await listOwned(getStrapi(), 'api::weight-entry.weight-entry', ctx.grant.userId, { fields: ['weightKg', 'localDate'], orderBy: 'localDate', limit: 2, after });
+      const page = await listOwned(getStrapi(), 'api::weight-entry.weight-entry', ctx.grant, { fields: ['weightKg', 'localDate'], orderBy: 'localDate', limit: 2, after });
       return { entries: page.rows.map((r) => ({ date: r.localDate, weightKg: Number(r.weightKg) })), nextCursor: page.next ? ctx.cursor(page.next) : null };
     },
   });
@@ -192,5 +192,41 @@ describe('per-user rate limit', () => {
     } finally {
       getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
     }
+  });
+});
+
+describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', () => {
+  it('a JSON-RPC batch is refused (4xx) and runs no tool, whatever the limit', async () => {
+    const raw = await issue(alice.id);
+    const before = await getStrapi().db.query('plugin::end-users-mcp.mcp-audit').count({});
+    const batch = Array.from({ length: 50 }, (_, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name: 'test_weights', arguments: {} } }));
+    const res = await request().post(MCP).set('Host', HOST).set('Authorization', `Bearer ${raw}`).set('Accept', 'application/json, text/event-stream').set('Content-Type', 'application/json').send(JSON.stringify(batch));
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toMatch(/Batch/);
+    expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-audit').count({})).toBe(before);
+  });
+
+  it('a body over 64 KB is refused unread (413)', async () => {
+    const raw = await issue(alice.id);
+    const res = await modernCall(raw, 'test_weights', { cursor: 'x'.repeat(900_000) });
+    expect(res.status).toBe(413);
+  });
+
+  it('a banned Member gets 401 on tools/call', async () => {
+    const dan = await createUser({ role: 'Member', name: 'Dan Sample' });
+    const row = await userRow(dan.documentId);
+    const raw = await issue(row.id);
+    expect((await modernCall(raw, 'test_weights')).status).toBe(200);
+    await getStrapi().db.query('plugin::end-users.user').update({ where: { id: row.id }, data: { banned: true } });
+    expect((await modernCall(raw, 'test_weights')).status).toBe(401);
+  });
+
+  it('listOwned leaves Health Connect rows out unless the grant shares them, and refuses a caller-set source', async () => {
+    await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 91, source: 'health_connect' } });
+    const sources = async (includeHealthConnect: boolean) =>
+      (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
+    expect(await sources(false)).toEqual(['manual']);
+    expect(await sources(true)).toEqual(['health_connect', 'manual']);
+    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect: false }, { fields: ['source'], where: { source: 'health_connect' }, limit: 5 })).rejects.toThrow(/source/);
   });
 });

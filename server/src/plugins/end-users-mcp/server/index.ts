@@ -3,6 +3,7 @@ import type { Core } from '@strapi/strapi';
 import { defaultConfig, validateConfig, type McpPluginConfig } from './config';
 import mcp from './controllers/mcp';
 import oauth from './controllers/oauth';
+import { mcpBodyLimit } from './middlewares/mcp-body';
 import { revokeOnStanding } from './middlewares/revoke-on-standing';
 import { wellKnown } from './middlewares/well-known';
 import routes, { pluginConfig } from './routes';
@@ -45,6 +46,8 @@ export default {
   register({ strapi }: { strapi: Core.Strapi }) {
     // The discovery documents live at the site root, outside /api
     strapi.server.use(wellKnown(pluginConfig) as never);
+    // Before the body parser: an MCP body over 64 KB is refused unread (SEC-030)
+    strapi.server.use(mcpBodyLimit() as never);
     // A demotion or a ban revokes the user's grants and tokens (SEC-021)
     strapi.documents.use(revokeOnStanding(strapi) as never);
   },

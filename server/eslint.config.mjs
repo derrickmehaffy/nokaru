@@ -25,6 +25,32 @@ export default tseslint.config(
     },
   },
   {
+    // The Claude connector's tools (SEC-031) read only through src/lib/owned.ts (owner-scoped,
+    // tombstone-free, Health Connect filtered by the grant): no direct data access, no services
+    files: ['src/mcp-tools/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: "MemberExpression[property.name='db']", message: 'MCP tools read data only through src/lib/owned.ts.' },
+        { selector: "MemberExpression[property.name='documents']", message: 'MCP tools read data only through src/lib/owned.ts.' },
+        { selector: "MemberExpression[property.name='entityService']", message: 'MCP tools read data only through src/lib/owned.ts.' },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'knex', message: 'MCP tools read data only through src/lib/owned.ts.' },
+            { name: '@strapi/database', message: 'MCP tools read data only through src/lib/owned.ts.' },
+          ],
+          patterns: [
+            { regex: '(^|/)services/(?!registry$)', message: 'MCP tools may not call app services (the estimator, …): read through src/lib/owned.ts.' },
+            { regex: '(^|/)api/', message: 'MCP tools may not import API modules: read through src/lib/owned.ts.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['providers/**/*.js', 'src/plugins/*/strapi-server.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },

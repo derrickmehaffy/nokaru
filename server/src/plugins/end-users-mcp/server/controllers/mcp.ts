@@ -45,6 +45,12 @@ const mcpHandler = () => {
 export default () => ({
   async post(ctx: Ctx) {
     const grant = ctx.state.mcpGrant as AccessGrant;
+    // SEC-029: one message per request, so the per-user limit counts every call (Claude never batches)
+    if (Array.isArray(ctx.request.body)) {
+      ctx.status = 400;
+      ctx.body = { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batch requests are not supported' } };
+      return;
+    }
     const { perMinute, perDay } = pluginConfig().rateLimit;
     for (const verdict of [limiter('minute', perMinute, 60_000).consume(String(grant.userId)), limiter('day', perDay, 86_400_000).consume(String(grant.userId))]) {
       if (!verdict.ok) {

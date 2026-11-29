@@ -12,6 +12,22 @@ import { isPerUser, type PerUserUid } from './per-user';
 
 export type Where = Record<string, unknown>;
 
+/** Who is reading: the verified MCP grant (its user, and whether Health Connect rows are shared). */
+export interface Reader {
+  userId: number;
+  includeHealthConnect: boolean;
+}
+
+/**
+ * Health Connect rows are left out unless the grant shares them (SEC-031), for every type whose
+ * `source` can be `health_connect`: applied here, so no tool can forget it.
+ */
+const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
+  if (reader.includeHealthConnect) return {};
+  const source = strapi.contentType(uid as never)?.attributes?.source as { enum?: string[] } | undefined;
+  return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
+};
+
 export interface ListOptions {
   fields: string[];
   /** Extra conditions (never `owner` or `deletedAt`: those are fixed here). */
@@ -37,13 +53,13 @@ const assertUid = (uid: string): PerUserUid => {
 
 const assertWhere = (where: Where | undefined) => {
   for (const key of Object.keys(where ?? {})) {
-    if (key === 'owner' || key === 'deletedAt' || key === '$or' || key === '$not') throw new Error(`owned: ${key} cannot be set by a caller`);
+    if (key === 'owner' || key === 'deletedAt' || key === 'source' || key === '$or' || key === '$not') throw new Error(`owned: ${key} cannot be set by a caller`);
   }
 };
 
 const fieldsOf = (fields: string[], orderBy: string) => [...new Set(['id', orderBy, ...fields])].filter((f) => f !== 'owner');
 
-export async function listOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, userId: number, opts: ListOptions): Promise<Page<T>> {
+export async function listOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, opts: ListOptions): Promise<Page<T>> {
   assertUid(uid);
   assertWhere(opts.where);
   const orderBy = opts.orderBy ?? 'id';
@@ -55,7 +71,7 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
     : {};
   const rows = (await strapi.db.query(uid).findMany({
     select: fieldsOf(opts.fields, orderBy),
-    where: { $and: [{ owner: { id: userId } }, { deletedAt: null }, opts.where ?? {}, after] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), opts.where ?? {}, after] },
     orderBy: orderBy === 'id' ? [{ id: 'asc' }] : [{ [orderBy]: 'asc' }, { id: 'asc' }],
     limit: limit + 1,
   })) as T[];
@@ -65,10 +81,10 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
   return { rows: page, next: more && last ? { value: last[orderBy], id: last.id as number } : null };
 }
 
-export async function getOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, userId: number, documentId: string, fields: string[]): Promise<T | null> {
+export async function getOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, documentId: string, fields: string[]): Promise<T | null> {
   assertUid(uid);
   return (await strapi.db.query(uid).findOne({
     select: fieldsOf(fields, 'id'),
-    where: { $and: [{ owner: { id: userId } }, { deletedAt: null }, { documentId }] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
   })) as T | null;
 }

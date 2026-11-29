@@ -1,0 +1,39 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+
+const APP = path.resolve(__dirname, '..', '..');
+
+/**
+ * SEC-031: the lint rules that keep MCP tool code on src/lib/owned.ts. ESLint runs as its CLI (its
+ * config is ESM, which Jest's module system can't load), on stdin, as if the code were a tool file.
+ */
+const lint = async (code: string): Promise<string[]> => {
+  const run = spawnSync(process.execPath, [path.join(APP, 'node_modules', 'eslint', 'bin', 'eslint.js'), '--stdin', '--stdin-filename', 'src/mcp-tools/probe.ts', '--format', 'json'], { cwd: APP, input: code, encoding: 'utf8', timeout: 60_000 });
+  const [result] = JSON.parse(run.stdout) as Array<{ messages: Array<{ ruleId: string | null }> }>;
+  return result.messages.map((m) => m.ruleId ?? 'fatal');
+};
+
+jest.setTimeout(120_000);
+
+describe('MCP tool lint rules', () => {
+  it.each([
+    ['strapi.db', "export const f = (strapi: any) => strapi.db.query('api::meal-entry.meal-entry');\n"],
+    ['strapi.documents', "export const f = (strapi: any) => strapi.documents('api::meal-entry.meal-entry');\n"],
+    ['strapi.entityService', "export const f = (strapi: any) => strapi.entityService.findMany('x');\n"],
+  ])('%s is refused', async (_name, code) => {
+    expect(await lint(code)).toContain('no-restricted-syntax');
+  });
+
+  it.each([
+    ["import { estimate } from '../services/estimator';\nexport default estimate;\n"],
+    ["import knex from 'knex';\nexport default knex;\n"],
+    ["import x from '../api/meal-entry/services/meal-entry';\nexport default x;\n"],
+  ])('a forbidden import is refused: %s', async (code) => {
+    expect(await lint(code)).toContain('no-restricted-imports');
+  });
+
+  it('owned.ts and the registry are allowed', async () => {
+    const ok = "import { listOwned } from '../lib/owned';\nimport { ToolError } from '../plugins/end-users-mcp/server/services/registry';\nexport { listOwned, ToolError };\n";
+    expect(await lint(ok)).toEqual([]);
+  });
+});
