@@ -16,8 +16,8 @@ const config: Config = {
   moduleFileExtensions: ['ts', 'tsx', 'js', 'mjs', 'cjs', 'json'],
   globalSetup: '<rootDir>/tests/helpers/global-setup.ts',
   testTimeout: 60_000,
-  // Strapi boots are heavy; keep parallelism modest so SQLite files and CPU are not contended.
-  maxWorkers: '50%',
+  // Every worker boots its own Strapi (hundreds of MB each): at most 4, whatever the core count.
+  maxWorkers: 4,
 };
 
 export default config;
