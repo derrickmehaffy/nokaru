@@ -297,6 +297,46 @@ describe('the clash rule (one check-in per weekOf)', () => {
     expect(ifThenEventKey(ev({ week: 5, type: 'stuckYes', id: 3 }))).not.toBe(ifThenEventKey(ev({ week: 4, type: 'stuckYes', id: 3 })));
   });
 
+  it('an answer that replaces Later brings the earlier completedAt, so the change dates from its own answer', () => {
+    const srv = { ...serverCheckIn(9), adjustmentOffered: { key: 'offer.slow' }, adjustmentResponse: 'later', completedAt: '2027-01-08T19:00:00.000Z' };
+    const rival = { ...serverCheckIn(1), adjustmentOffered: { key: 'offer.slow' }, adjustmentResponse: 'accepted', completedAt: '2027-01-05T07:00:00.000Z' };
+    expect(checkInCarryOver(rival, srv)).toEqual({ adjustmentResponse: 'accepted', completedAt: '2027-01-05T07:00:00.000Z' });
+    // the server's completion was earlier: it stands
+    expect(checkInCarryOver({ ...rival, completedAt: '2027-01-09T07:00:00.000Z' }, srv)).toEqual({ adjustmentResponse: 'accepted' });
+    // no Later replaced: completedAt keeps the server's value
+    expect(checkInCarryOver({ ...rival, adjustmentResponse: null, suggestionResponse: 'tryIt' }, srv)).toEqual({ suggestionResponse: 'tryIt' });
+    // the server never completed: the rival's completion fills it
+    expect(checkInCarryOver(rival, { ...srv, completedAt: null })).toEqual({ adjustmentResponse: 'accepted', completedAt: '2027-01-05T07:00:00.000Z' });
+  });
+
+  it('end to end: the merged row dates the accepted change from the earlier completion', async () => {
+    server.seed('check-ins', serverCheckIn(9, { adjustmentOffered: { key: 'offer.slow' }, adjustmentResponse: 'later', completedAt: '2027-01-08T19:00:00.000Z' }));
+    clockMs = Date.parse('2027-01-07T08:00:00.000Z'); // Thursday, day 32
+    saveCheckIn(db, { weekOf: W4, weekNo: 4, adjustmentOffered: { key: 'offer.slow' } });
+    completeCheckIn(db, { weekOf: W4, adjustmentResponse: 'accepted' });
+    await pull(db, server.api, 'check_ins');
+    const [past] = checkInHistory(db, tz).before(mondayOfWeek(8));
+    expect(past).toMatchObject({ adjustmentResponse: 'accepted', completedOn: day(32) });
+  });
+
+  it("stats and safety carry over only onto the server's empty values", () => {
+    const rival = { ...serverCheckIn(1), stats: { avgKcal: 1795 }, safety: ['safety.fast'] };
+    expect(checkInCarryOver(rival, { ...serverCheckIn(9), stats: {}, safety: [] })).toEqual({ stats: { avgKcal: 1795 }, safety: ['safety.fast'] });
+    expect(checkInCarryOver(rival, { ...serverCheckIn(9), stats: null, safety: null })).toEqual({ stats: { avgKcal: 1795 }, safety: ['safety.fast'] });
+    expect(checkInCarryOver(rival, { ...serverCheckIn(9), stats: { avgKcal: 1810 }, safety: ['safety.lowWeek'] })).toBeNull();
+    // an empty rival never empties the server's
+    expect(checkInCarryOver({ ...rival, stats: {}, safety: [] }, { ...serverCheckIn(9), stats: {}, safety: [] })).toBeNull();
+  });
+
+  it('a server row answered and then undone (offer and completedAt, response null) is not refilled', () => {
+    const undone = { ...serverCheckIn(9), adjustmentOffered: { key: 'safety.fast' }, adjustmentResponse: null, completedAt: '2027-01-05T07:00:00.000Z' };
+    const rival = { ...serverCheckIn(1), adjustmentOffered: { key: 'safety.fast' }, adjustmentResponse: 'accepted', completedAt: '2027-01-05T06:00:00.000Z' };
+    expect(checkInCarryOver(rival, undone)).toBeNull();
+    // unanswered (not completed) or no offer: a null is a gap, and the rival fills it
+    expect(checkInCarryOver(rival, { ...undone, completedAt: null })).toEqual({ adjustmentResponse: 'accepted', completedAt: '2027-01-05T06:00:00.000Z' });
+    expect(checkInCarryOver(rival, { ...undone, adjustmentOffered: null })).toEqual({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'safety.fast' } });
+  });
+
   it('the merged event list never passes the 50-event cap', () => {
     const srvEvents = Array.from({ length: 49 }, (_, i) => ev({ week: 4, type: 'remove', id: i + 1 }));
     const localEvents = [ev({ week: 4, type: 'remove', id: 100 }), ev({ week: 4, type: 'remove', id: 101 })];

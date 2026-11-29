@@ -8,12 +8,22 @@
  * Answers (`suggestionResponse`, `adjustmentResponse`, `stepsChange`, `completedAt`):
  *  - a non-null local answer fills a null on the server row ("the server row is kept": an
  *    answer the server already has stands, so a merge never rewrites what another device showed
- *    as done, and completedAt keeps the first completion);
+ *    as done). completedAt keeps the server's value, except as below;
  *  - one exception: a decisive local `accepted` / `declined` replaces the server's `later`.
  *    Later records nothing (A14), while accepted is a target change and declined starts the
- *    cooldown; dropping either would make the history wrong;
+ *    cooldown; dropping either would make the history wrong. That answer then also brings its
+ *    `completedAt`: the earlier of the two non-null values, so an accepted change is dated from
+ *    its own answer (the history dates changes from completedAt);
+ *  - `adjustmentResponse: null` means either unanswered or undone (an accepted fast +200 that was
+ *    then undone is stored as null, inputs.ts PastCheckIn). A rival's `accepted` / `declined` can
+ *    fill it, except when the server row has both a non-null `adjustmentOffered` and a non-null
+ *    `completedAt`: that row was answered and then undone, and refilling it would bring back a
+ *    target change the owner took back;
  *  - an offer answered locally brings its offer along when the server row has none
  *    (`suggestion` with `suggestionResponse`, `adjustmentOffered` with `adjustmentResponse`).
+ *
+ * The week's record (`stats`, `safety`): the rival's is carried only when the server's is empty
+ * (`{}` / `[]`, or null), so a row opened elsewhere without its numbers gets this device's.
  *
  * If-then events: the server's list is kept as is, in order, and the rival's events whose key
  * ({@link ifThenEventKey}) isn't on it are appended in their own order (each key once), within
@@ -76,6 +86,11 @@ function canonical(v: unknown): string {
   return JSON.stringify(norm(v ?? null));
 }
 
+/** The week's record: carried only onto an empty server value. */
+const RECORD = ['stats', 'safety'] as const;
+const isEmpty = (v: unknown) =>
+  v == null || (Array.isArray(v) ? v.length === 0 : typeof v === 'object' && Object.keys(v as Row).length === 0);
+
 const events = (v: unknown): IfThenEventRecord[] => (Array.isArray(v) ? (v as IfThenEventRecord[]) : []);
 
 /**
@@ -84,16 +99,29 @@ const events = (v: unknown): IfThenEventRecord[] => (Array.isArray(v) ? (v as If
  */
 export function checkInCarryOver(rival: Row, srv: Row): Row | null {
   const carry: Row = {};
+  let replacedLater = false;
   for (const field of ANSWERS) {
     const mine = rival[field];
     if (mine == null) continue;
     const theirs = srv[field];
     const replacesLater = field === 'adjustmentResponse' && theirs === 'later' && (mine === 'accepted' || mine === 'declined');
     if (theirs != null && !replacesLater) continue;
+    // answered, then undone on the server's side: the null is the owner's undo, not a gap
+    if (field === 'adjustmentResponse' && theirs == null && srv.adjustmentOffered != null && srv.completedAt != null) continue;
     if (canonical(mine) === canonical(theirs)) continue;
     carry[field] = mine;
+    replacedLater ||= replacesLater;
     const offer = OFFER_OF[field];
     if (offer && srv[offer] == null && rival[offer] != null) carry[offer] = rival[offer];
+  }
+  // The decisive answer that replaced Later is dated from its own completion (the earlier one).
+  if (replacedLater && typeof rival.completedAt === 'string' && typeof srv.completedAt === 'string') {
+    const earlier = Date.parse(rival.completedAt) < Date.parse(srv.completedAt) ? rival.completedAt : srv.completedAt;
+    if (earlier !== srv.completedAt) carry.completedAt = earlier;
+  }
+
+  for (const field of RECORD) {
+    if (isEmpty(srv[field]) && !isEmpty(rival[field])) carry[field] = rival[field];
   }
 
   const kept = events(srv.ifThenEvents);
