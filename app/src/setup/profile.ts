@@ -2,12 +2,14 @@
  * Building and saving the profile at the end of setup (roadmap §3.3):
  * `PUT /api/me/profile` with `{ data: ProfileInput }`, which answers the Profile.
  */
-import { localDateOf, Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
+import { localDateOf, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
+import { z } from 'zod';
 
 import { apiFetch, ApiError } from '../api/client';
 import { now } from '../data/clock';
 import type { ThemePreference } from '../state/settings';
 import type { SetupDraft, SetupField } from '../state/setupDraft';
+import { isFormulaBasis, toWireProfile, validationSex, type FormulaBasis } from './formulaBasis';
 
 /** The raw device zone; an object so tests can stub it (jest's Intl isn't the module's). */
 export const device = {
@@ -34,16 +36,22 @@ export function deviceTimeZone(): string {
   return 'UTC';
 }
 
-/** The ProfileInput for a complete draft (steps 1–2). Targets are left computed (no overrides). */
+/**
+ * What setup saves: the ProfileInput fields with `formulaBasis` in place of main's
+ * `sex` (setup/formulaBasis.ts bridges the two until server PR #35 is merged).
+ */
+export type ProfileDraftInput = Partial<Omit<ProfileInputT, 'sex'>> & { formulaBasis?: FormulaBasis };
+
+/** The profile input for a complete draft (steps 1–2). Targets are left computed (no overrides). */
 export function buildProfileInput(
   d: SetupDraft,
   opts: { theme: ThemePreference; timezone?: string; at?: number },
-): Partial<ProfileInputT> {
+): ProfileDraftInput {
   const timezone = opts.timezone ?? deviceTimeZone();
   return {
     heightCm: d.heightCm ?? undefined,
     birthDate: d.birthDate ?? undefined,
-    sex: d.sex ?? undefined,
+    formulaBasis: d.formulaBasis ?? undefined,
     activityLevel: d.activityLevel ?? undefined,
     startWeightKg: d.startWeightKg ?? undefined,
     goalWeightKg: d.goalWeightKg ?? undefined,
@@ -57,7 +65,7 @@ export function buildProfileInput(
 const FIELD_NAMES: Record<Exclude<SetupField, 'form'>, true> = {
   heightCm: true,
   birthDate: true,
-  sex: true,
+  formulaBasis: true,
   activityLevel: true,
   startWeightKg: true,
   goalWeightKg: true,
@@ -68,7 +76,9 @@ export function issuesToFieldErrors(issues: readonly unknown[]): Partial<Record<
   const out: Partial<Record<SetupField, string>> = {};
   for (const raw of issues) {
     const issue = raw as { path?: unknown[]; message?: unknown };
-    const key = Array.isArray(issue.path) ? issue.path[0] : undefined;
+    const raw0 = Array.isArray(issue.path) ? issue.path[0] : undefined;
+    // An older server names the basis `sex`; it's the same field.
+    const key = raw0 === 'sex' ? 'formulaBasis' : raw0;
     const message = typeof issue.message === 'string' && issue.message ? issue.message : 'Check this value';
     const field: SetupField = typeof key === 'string' && key in FIELD_NAMES ? (key as SetupField) : 'form';
     if (!out[field]) out[field] = message;
@@ -77,9 +87,17 @@ export function issuesToFieldErrors(issues: readonly unknown[]): Partial<Record<
   return out;
 }
 
+/**
+ * The saved profile as answered. Loose on purpose: until server PR #35 is merged,
+ * main's shared Profile can't parse `formulaBasis` (or the 'average' `sex` mirror).
+ * TODO(#35): use the shared Profile schema.
+ */
+export const SavedProfileSchema = z.looseObject({ documentId: z.string() });
+export type SavedProfile = z.infer<typeof SavedProfileSchema>;
+
 export type SaveResult =
-  /** Saved. `profile` is the server's answer, or null if it didn't match the shared Profile schema. */
-  | { ok: true; profile: Profile | null }
+  /** Saved. `profile` is the server's answer, or null if it didn't match the SavedProfile schema. */
+  | { ok: true; profile: SavedProfile | null }
   /** Validation failed here or on the server: fix the fields. */
   | { ok: false; kind: 'invalid'; fieldErrors: Partial<Record<SetupField, string>> }
   /** Offline, server error, 403…: keep the inputs and offer Retry. */
@@ -87,17 +105,25 @@ export type SaveResult =
   /** 401: the gate signs out; nothing to show here. */
   | { ok: false; kind: 'signedOut' };
 
-/** Validates with the shared ProfileInput, then PUTs it. Never throws. */
-export async function saveProfile(input: Partial<ProfileInputT>): Promise<SaveResult> {
-  const parsed = ProfileInput.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
+const MISSING_BASIS = { path: ['formulaBasis'], message: 'Choose a formula basis' };
+
+/**
+ * Validates with the shared ProfileInput (through the formulaBasis adapter), then PUTs
+ * `{ data }` with `formulaBasis` (and the `sex` alias where it exists). Never throws.
+ */
+export async function saveProfile(input: ProfileDraftInput): Promise<SaveResult> {
+  const { formulaBasis, ...rest } = input;
+  const basis = isFormulaBasis(formulaBasis) ? formulaBasis : null;
+  const parsed = ProfileInput.safeParse({ ...rest, sex: basis ? validationSex(basis) : undefined });
+  if (!basis || !parsed.success) {
+    const issues = [...(basis ? [] : [MISSING_BASIS]), ...(parsed.success ? [] : parsed.error.issues.filter((i) => i.path[0] !== 'sex'))];
+    return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(issues) };
   }
   try {
     const profile = await apiFetch('/api/me/profile', {
       method: 'PUT',
-      body: JSON.stringify({ data: parsed.data }),
-      schema: Profile,
+      body: JSON.stringify({ data: toWireProfile(parsed.data, basis) }),
+      schema: SavedProfileSchema,
     });
     return { ok: true, profile };
   } catch (e) {

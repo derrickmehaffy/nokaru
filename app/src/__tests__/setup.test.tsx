@@ -15,7 +15,7 @@ import { createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { outbox, weightEntries } from '@/data/schema';
 import { START_SEEDED_KEY } from '@/features/progress/logic';
-import { device, deviceTimeZone } from '@/setup/profile';
+import { device, deviceTimeZone, issuesToFieldErrors } from '@/setup/profile';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { useSetupDraft } from '@/state/setupDraft';
@@ -34,8 +34,9 @@ const secure = SecureStore as unknown as { __store: Map<string, string> };
 
 // The fictional sample user (constraints.md); never a real person's stats.
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
+// `formulaBasis` is the app's name for the sample user's calorie-formula basis ('male').
 const SAMPLE = {
-  sex: 'male',
+  formulaBasis: 'male',
   birthDate: '1990-03-10',
   heightCm: 178,
   weightKg: 100,
@@ -115,8 +116,8 @@ async function fillSampleUser() {
   await fireEvent.press(screen.getByRole('radio', { name: 'Metric units' }));
   await fireEvent.changeText(screen.getByLabelText('Height in centimetres'), String(SAMPLE.heightCm));
   await pickBirthDate('March', '10', '1990');
-  await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
-  await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
+  await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
   await fireEvent.press(continueButton());
   await waitFor(() => expect(screen).toHavePathname('/setup/2'));
   await fireEvent.changeText(screen.getByLabelText('Starting weight in kilograms'), String(SAMPLE.weightKg));
@@ -130,7 +131,7 @@ function seedAboutYou() {
     heightCmText: '178',
     heightCm: SAMPLE.heightCm,
     birthDate: SAMPLE.birthDate,
-    sex: SAMPLE.sex,
+    formulaBasis: SAMPLE.formulaBasis,
     activityLevel: SAMPLE.activityLevel,
   });
 }
@@ -165,7 +166,7 @@ afterEach(() => {
 });
 
 describe('setup', () => {
-  it('Continue disabled until height, birth date, sex and activity are set', async () => {
+  it('Continue disabled until height, birth date, formula basis and usual day are set', async () => {
     await startSetup();
     expect(await screen.findByText('About you')).toBeOnTheScreen();
     // Imperial is the default.
@@ -178,16 +179,16 @@ describe('setup', () => {
     await pickBirthDate('March', '10', '1990');
     expect(screen.getByRole('button', { name: /^Birth date, 10 March 1990/ })).toBeOnTheScreen();
     expect(continueButton()).toBeDisabled();
-    await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
     expect(continueButton()).toBeDisabled();
-    await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     expect(continueButton()).toBeEnabled();
 
     // Stored metric, whole cm (ruling I1): 5′ 10″ is 178 cm.
     expect(useSetupDraft.getState()).toMatchObject({
       heightCm: 178,
       birthDate: '1990-03-10',
-      sex: 'male',
+      formulaBasis: 'male',
       activityLevel: 'sedentary',
     });
 
@@ -205,7 +206,7 @@ describe('setup', () => {
     expect(screen.getByText('145')).toBeOnTheScreen();
     // proteinDayFor(145) = floor5(0.85 × 145) = 120.
     expect(screen.getByText(/120 g counts as a protein day/)).toBeOnTheScreen();
-    expect(screen.getByText(/A moderate deficit below what a desk day burns/)).toBeOnTheScreen();
+    expect(screen.getByText(/A moderate deficit below a mostly sitting day/)).toBeOnTheScreen();
     // Steps have no number yet: "Your baseline" (cover) or "Baseline" (inner panel).
     expect(screen.getByText(/Baseline$/i)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
@@ -216,8 +217,8 @@ describe('setup', () => {
     await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
     await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
     await pickBirthDate('March', '10', '1990');
-    await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
-    await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     await fireEvent.press(continueButton());
     await waitFor(() => expect(screen).toHavePathname('/setup/2'));
     // 100 kg and 82 kg in pounds, as a person would type them.
@@ -261,6 +262,8 @@ describe('setup', () => {
       data: {
         heightCm: 178,
         birthDate: '1990-03-10',
+        // formulaBasis, plus the deprecated `sex` alias until server PR #35 is merged.
+        formulaBasis: 'male',
         sex: 'male',
         activityLevel: 'sedentary',
         startWeightKg: 100,
@@ -377,13 +380,90 @@ describe('setup', () => {
     await startSetup();
     await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
     await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
-    await fireEvent.press(screen.getByRole('radio', { name: 'Female' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Female-typical' }));
     await act(async () => screen.unmount());
 
     await startSetup();
     expect(await screen.findByLabelText('Height, feet')).toHaveDisplayValue('5');
     expect(screen.getByLabelText('Height, inches')).toHaveDisplayValue('10');
-    expect(screen.getByRole('radio', { name: 'Female' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Female-typical' })).toBeChecked();
+  });
+});
+
+const HELP =
+  "Pick what best fits your body right now. If you've been on hormone therapy for about a year or more, the option that matches your current hormones is usually closer. This only sets the starting estimate. From week 4, Nokaru adjusts it to your real results.";
+
+describe('formula basis (owner decision)', () => {
+  it('has no default; the label, options and helper text are as decided; the UI never says "sex"', async () => {
+    await startSetup();
+    expect(await screen.findByText('Body basis for the calorie formula')).toBeOnTheScreen();
+    for (const name of ['Male-typical', 'Female-typical', 'In between (average)']) {
+      expect(screen.getByRole('radio', { name })).not.toBeChecked();
+    }
+    expect(screen.getByText(HELP)).toBeOnTheScreen();
+    expect(screen.getByText('Your usual day')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: /^On your feet some of the day/ })).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: /^Active/ })).toBeOnTheScreen();
+    expect(screen.queryByText(/\bsex\b/i)).toBeNull();
+    expect(screen.queryByLabelText(/\bsex\b/i)).toBeNull();
+
+    // Everything else filled: still no Continue without a basis.
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await pickBirthDate('March', '10', '1990');
+    await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
+    expect(continueButton()).toBeDisabled();
+    expect(useSetupDraft.getState().formulaBasis).toBeNull();
+  });
+
+  it('"Not sure?" selects In between (average)', async () => {
+    await startSetup();
+    await fireEvent.press(await screen.findByRole('button', { name: /^Not sure\?/ }));
+    expect(screen.getByRole('radio', { name: 'In between (average)' })).toBeChecked();
+    expect(useSetupDraft.getState().formulaBasis).toBe('average');
+  });
+
+  it('In between: the reveal sits between the male and female targets, and the payload sends formulaBasis only', async () => {
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+    useSetupDraft.setState({
+      units: 'metric',
+      heightCmText: '178',
+      heightCm: SAMPLE.heightCm,
+      birthDate: SAMPLE.birthDate,
+      formulaBasis: 'average',
+      activityLevel: 'sedentary',
+    });
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    // Male 1,830, female 1,630; the midpoint constant gives 1,730.
+    expect(await screen.findByText('1,730')).toBeOnTheScreen();
+    expect(screen.getByText('145')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    const data = (putCalls()[0].body as { data: Record<string, unknown> }).data;
+    expect(data.formulaBasis).toBe('average');
+    expect('sex' in data).toBe(false);
+  });
+
+  it('the usual day is label-only: Active keeps the ×1.2 target', async () => {
+    useSetupDraft.setState({
+      units: 'metric',
+      heightCmText: '178',
+      heightCm: SAMPLE.heightCm,
+      birthDate: SAMPLE.birthDate,
+      formulaBasis: 'male',
+      activityLevel: 'moderate',
+    });
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    expect(await screen.findByText('1,830')).toBeOnTheScreen();
+  });
+
+  it("an older server's `sex` issue maps to the basis field", () => {
+    expect(issuesToFieldErrors([{ path: ['sex'], message: 'Invalid option' }])).toEqual({ formulaBasis: 'Invalid option' });
   });
 });
 
