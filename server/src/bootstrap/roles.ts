@@ -64,6 +64,10 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
   route('api::me.me.deleteAccount'),
   route('api::me.me.updateProfile'),
+  route('api::me.connected-apps.list'),
+  route('api::me.connected-apps.setSharing'),
+  route('api::me.connected-apps.revoke'),
+  route('api::me.connected-apps.revokeAll'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),

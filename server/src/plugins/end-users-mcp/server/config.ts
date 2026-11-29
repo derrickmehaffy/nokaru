@@ -1,3 +1,5 @@
+import { COPY } from './lib/copy';
+
 /**
  * The plugin's configuration (`config/plugins.ts` → `'end-users-mcp'.config`). Everything has a
  * default; `publicUrl` decides the issuer, the protected resource and the allowed Host/Origin.
@@ -38,10 +40,10 @@ export interface McpPluginConfig {
   dcrExpiryDays: number;
   /** Client ID metadata document fetching. */
   cimd: { timeoutMs: number; maxBytes: number; minCacheSeconds: number; maxCacheSeconds: number };
-  /** What the consent screen says will be readable. TODO-OWNER: wording. */
-  readableData: string[];
-  /** The label of the optional, unchecked-by-default extra share (Health Connect). TODO-OWNER: wording. */
-  optionalShareLabel: string;
+  /** Overrides of the authorize pages' text, by copy key (lib/copy.ts). PENDING OWNER: consent wording (A/B). */
+  copy: Record<string, string>;
+  /** The consumer health privacy policy, linked from the consent screen (https only; empty: no link). */
+  privacyPolicyUrl: string;
 }
 
 export const PLUGIN_PATH = '/api/end-users-mcp';
@@ -68,9 +70,8 @@ export const defaultConfig: McpPluginConfig = {
   codeTtl: 60,
   dcrExpiryDays: 30,
   cimd: { timeoutMs: 2000, maxBytes: 5 * 1024, minCacheSeconds: 5 * 60, maxCacheSeconds: 24 * 60 * 60 },
-  // TODO-OWNER: the consent wording
-  readableData: ['Your meals, with their calories and protein', 'Your workouts and gym sessions', 'Your weight log', 'Your daily targets'],
-  optionalShareLabel: 'Also share Health Connect data (steps, and weights read from Health Connect)',
+  copy: {},
+  privacyPolicyUrl: '',
 };
 
 const positive = (value: unknown, name: string) => {
@@ -108,6 +109,12 @@ export function validateConfig(config: McpPluginConfig): void {
   const token = (v: unknown) => typeof v === 'string' && /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(v) && v !== 'offline_access';
   if (!token(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
   if (!Array.isArray(config.extraScopes) || !config.extraScopes.every(token)) throw new Error('end-users-mcp: extraScopes must be scope tokens');
+  // SEC-035: the consent screen offers no opt-in for another scope yet, so none can be configured
+  if (config.extraScopes.length > 0) throw new Error('end-users-mcp: extraScopes must stay empty until the consent screen offers each as an opt-in');
+  if (!config.copy || typeof config.copy !== 'object' || Object.entries(config.copy).some(([k, v]) => !(k in COPY) || typeof v !== 'string' || v.length > 2000)) {
+    throw new Error('end-users-mcp: copy overrides must be known copy keys with text');
+  }
+  if (config.privacyPolicyUrl && !/^https:\/\//.test(config.privacyPolicyUrl)) throw new Error('end-users-mcp: privacyPolicyUrl must be https');
 }
 
 /** The issuer, the protected resource (the MCP URL exactly) and the allowed hosts and origins. */

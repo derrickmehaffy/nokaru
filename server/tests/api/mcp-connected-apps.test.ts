@@ -1,0 +1,203 @@
+/** Connected apps and the separate sharing consent (plan D7, M6). */
+import { createHash, randomBytes } from 'node:crypto';
+
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { TEST_PASSWORD, as, createUser } from '../helpers/users';
+
+const HOST = 'localhost:1337';
+const ORIGIN = `http://${HOST}`;
+const BASE = '/api/end-users-mcp';
+const RESOURCE = `${ORIGIN}${BASE}/mcp`;
+const CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+const get = (path: string) => request().get(path).set('Host', HOST);
+const post = (path: string) => request().post(path).set('Host', HOST);
+const q = (uid: string) => getStrapi().db.query(uid);
+
+let member: { email: string; documentId: string; id: number; token: string };
+const fetchedAt: number[] = [];
+
+beforeAll(async () => {
+  await setupStrapi();
+  getStrapi().config.set('plugin::end-users-mcp.oauthRateLimitPerMinute', 100_000);
+  getStrapi().config.set('plugin::end-users-mcp.signInRateLimitPerMinute', 100_000);
+  getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  const made = await createUser({ role: 'Member' });
+  const row = await q('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
+  member = { ...made, id: row.id };
+  // The metadata document of whatever client ID is asked for (on the allowlisted host)
+  getStrapi().plugin('end-users-mcp').service('clients').transport = {
+    lookup: async () => [{ address: '160.79.104.10', family: 4 }],
+    get: async (url: URL) => (fetchedAt.push(Date.now()), {
+      status: 200,
+      headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+      body: JSON.stringify({ client_id: url.toString(), client_name: 'Claude', redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' }),
+    }),
+  };
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+class Jar {
+  private cookies = new Map<string, string>();
+  take<T extends { headers: Record<string, unknown> }>(res: T): T {
+    const set = res.headers['set-cookie'];
+    for (const line of (Array.isArray(set) ? set : set ? [set] : []) as string[]) {
+      const [pair] = line.split(';');
+      const at = pair.indexOf('=');
+      this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    return res;
+  }
+  get header() {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+}
+const pkce = () => {
+  const verifier = randomBytes(32).toString('base64url');
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
+};
+const params = (challenge: string, over: Record<string, string> = {}) => ({
+  response_type: 'code', client_id: CLIENT_ID, redirect_uri: CALLBACK, code_challenge: challenge, code_challenge_method: 'S256', resource: RESOURCE, scope: 'nokaru.read offline_access', state: 'st', ...over,
+});
+const csrfOf = (html: string) => /name="csrf" value="([^"]+)"/.exec(html)?.[1] as string;
+
+async function toConsent(p: Record<string, string>) {
+  const jar = new Jar();
+  const first = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(p)}`));
+  const signIn = jar.take(await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(first.text), email: member.email, password: TEST_PASSWORD }));
+  expect(signIn.status).toBe(303);
+  const consent = jar.take(await get(signIn.headers.location).set('Cookie', jar.header));
+  return { jar, consent };
+}
+async function codeFor(over: Record<string, string> = {}) {
+  const { verifier, challenge } = pkce();
+  const p = params(challenge, over);
+  const { jar, consent } = await toConsent(p);
+  const allow = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), decision: 'allow' });
+  return { allow, code: new URL(allow.headers.location).searchParams.get('code') as string, verifier, p };
+}
+const exchange = (code: string, verifier: string, p: Record<string, string>) =>
+  post(`${BASE}/token`).type('form').send({ grant_type: 'authorization_code', code, client_id: p.client_id, redirect_uri: p.redirect_uri, code_verifier: verifier, resource: RESOURCE });
+async function connect() {
+  const { code, verifier, p } = await codeFor();
+  const token = await exchange(code, verifier, p);
+  expect(token.status).toBe(200);
+  return token.body as { access_token: string; refresh_token: string };
+}
+const refresh = (rt: string) => post(`${BASE}/token`).type('form').send({ grant_type: 'refresh_token', refresh_token: rt, client_id: CLIENT_ID, resource: RESOURCE });
+const mcpStatus = async (at: string) => (await post(`${BASE}/mcp`).set('Authorization', `Bearer ${at}`).send({})).status;
+
+
+const me = (path: string) => request().get(path).set(as(member.token));
+const apps = async () => (await me('/api/me/connected-apps')).body as { sharing: boolean; apps: Array<{ id: string; clientHost: string; lastUsedAt: string | null; verified: boolean }> };
+
+describe('the consent screen (Draft A, PENDING OWNER) and the sharing consent', () => {
+  it('Draft A, read-only: no write opt-in, Health Connect off with its disclosure, equal Allow and Don’t allow', async () => {
+    const { consent } = await toConsent(params(pkce().challenge));
+    expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
+    expect(consent.text).toContain('It can’t change anything.');
+    expect(consent.text).toContain('Nokaru never sells your data or uses it for ads.');
+    expect(consent.text).toContain('Settings › Claude access');
+    expect(consent.text).not.toMatch(/add or change|nokaru\.write|name="scope_write"/i);
+    expect(consent.text).toContain('Include Health Connect data');
+    expect(consent.text).toContain('Steps and workouts that Nokaru reads from Health Connect will also be available to Claude');
+    expect(consent.text).toMatch(/<input type="checkbox" name="include_health_connect" value="1">/);
+    expect(consent.text).toMatch(/value="deny">Don’t allow<\/button>/);
+    expect(consent.text).toMatch(/value="allow">Allow<\/button>/);
+  });
+
+  it('sharing is off at first; Allow on this screen turns it on and logs the consent with its wording version', async () => {
+    expect((await apps()).sharing).toBe(false);
+    await connect();
+    expect((await apps()).sharing).toBe(true);
+    const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null } });
+    expect(grant.consentVersion).toBe('draft-A-2026-11-29');
+    expect(grant.consentedAt).toBeTruthy();
+  });
+
+  it('a copy override changes the text without a code change', async () => {
+    getStrapi().config.set('plugin::end-users-mcp.copy', { 'consent.title': 'Connect {client} to {resource}?' });
+    try {
+      const { consent } = await toConsent(params(pkce().challenge));
+      expect(consent.text).toContain('Connect claude.ai to Nokaru?');
+    } finally {
+      getStrapi().config.set('plugin::end-users-mcp.copy', {});
+    }
+  });
+});
+
+describe('Settings › Connected apps', () => {
+  it('lists the client host and last use, and never a token', async () => {
+    await connect();
+    const res = await me('/api/me/connected-apps');
+    expect(res.status).toBe(200);
+    expect(res.body.apps.length).toBeGreaterThan(0);
+    expect(res.body.apps[0]).toMatchObject({ clientHost: 'claude.ai', verified: true, scopes: ['nokaru.read'], includeHealthConnect: false });
+    expect(res.body.apps[0].lastUsedAt).toEqual(expect.any(String));
+    expect(JSON.stringify(res.body)).not.toMatch(/token|Hash|family|code/i);
+  });
+
+  it('revoking one app leaves the others working', async () => {
+    const reg = await post(`${BASE}/register`).send({ client_name: 'Local tool', redirect_uris: [CALLBACK] });
+    const a = await connect();
+    const { code, verifier, p } = await codeFor({ client_id: reg.body.client_id });
+    const b = (await exchange(code, verifier, p)).body;
+    const list = await apps();
+    const dcr = list.apps.find((x) => !x.verified);
+    expect(dcr).toBeDefined();
+    expect((await request().delete(`/api/me/connected-apps/${dcr!.id}`).set(as(member.token))).status).toBe(204);
+    // The grant, its tokens and its refresh family all die at once
+    expect(await mcpStatus(b.access_token)).toBe(401);
+    expect((await refresh(b.refresh_token)).body.error).toBe('invalid_grant');
+    const family = await getStrapi().db.query('plugin::end-users-mcp.mcp-family').findMany({ where: { grant: { documentId: dcr!.id } } });
+    expect(family.length).toBeGreaterThan(0);
+    expect(family.every((f: { revokedAt: unknown }) => f.revokedAt)).toBe(true);
+    expect(await mcpStatus(a.access_token)).not.toBe(401);
+    expect((await refresh(a.refresh_token)).status).toBe(200);
+  });
+
+  it('another user’s app, or an unknown id, is 404', async () => {
+    const other = await createUser({ role: 'Member', name: 'Eve Sample' });
+    const mine = (await apps()).apps[0];
+    expect((await request().delete(`/api/me/connected-apps/${mine.id}`).set(as(other.token))).status).toBe(404);
+    expect((await request().delete('/api/me/connected-apps/nope').set(as(member.token))).status).toBe(404);
+  });
+
+  it('revoke-all ends every connection at once', async () => {
+    const t = await connect();
+    const res = await request().post('/api/me/connected-apps/revoke-all').set(as(member.token));
+    expect(res.status).toBe(200);
+    expect(res.body.revoked).toBeGreaterThan(0);
+    expect(await mcpStatus(t.access_token)).toBe(401);
+    expect((await apps()).apps).toEqual([]);
+  });
+
+  it('turning sharing off revokes everything, and the next tool call is a 401', async () => {
+    const t = await connect();
+    const off = await request().put('/api/me/mcp-sharing').set(as(member.token)).send({ enabled: false });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({ sharing: false });
+    expect(off.body.revoked).toBeGreaterThan(0);
+    expect(await mcpStatus(t.access_token)).toBe(401);
+    expect((await refresh(t.refresh_token)).body.error).toBe('invalid_grant');
+    expect((await apps()).sharing).toBe(false);
+    expect((await request().put('/api/me/mcp-sharing').set(as(member.token)).send({ enabled: 'yes' })).status).toBe(400);
+  });
+
+  it('a Pending user can’t list or change Connected apps', async () => {
+    const pending = await createUser({ role: 'Pending' });
+    for (const res of [
+      await request().get('/api/me/connected-apps').set(as(pending.token)),
+      await request().put('/api/me/mcp-sharing').set(as(pending.token)).send({ enabled: true }),
+      await request().post('/api/me/connected-apps/revoke-all').set(as(pending.token)),
+    ]) expect(res.status).toBe(403);
+  });
+
+  it('signed out: 401 or 403', async () => {
+    expect([401, 403]).toContain((await request().get('/api/me/connected-apps')).status);
+  });
+});

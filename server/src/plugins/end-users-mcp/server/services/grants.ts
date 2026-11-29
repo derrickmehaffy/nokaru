@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { CONSENT_WORDING_VERSION } from '../lib/copy';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -57,9 +58,37 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async upsert(input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean }, now = new Date()) {
       const query = strapi.db.query(GRANT);
       const live = await query.findOne({ where: { user: input.userId, clientId: input.clientId, revokedAt: null } });
-      const data = { clientHost: input.clientHost, scope: input.scope, includeHealthConnect: input.includeHealthConnect, lastUsedAt: now };
+      // Memo 23: each consent is logged with its time and the wording version shown
+      const data = { clientHost: input.clientHost, scope: input.scope, includeHealthConnect: input.includeHealthConnect, lastUsedAt: now, consentVersion: CONSENT_WORDING_VERSION, consentedAt: now };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };
       return (await query.create({ data: { ...data, user: input.userId, clientId: input.clientId } })) as { id: number };
+    },
+
+    /** The user's connected apps: live grants only, never a token. */
+    async listForUser(userId: number) {
+      const rows = (await strapi.db.query(GRANT).findMany({
+        where: { user: { id: userId }, revokedAt: null },
+        select: ['documentId', 'clientId', 'clientHost', 'scope', 'includeHealthConnect', 'createdAt', 'lastUsedAt'],
+        orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
+        limit: 100,
+      })) as Array<Record<string, unknown>>;
+      return rows.map((g) => ({
+        id: g.documentId as string,
+        clientHost: g.clientHost as string,
+        verified: typeof g.clientId === 'string' && (g.clientId as string).startsWith('https://'),
+        scopes: String(g.scope ?? '').split(' ').filter(Boolean),
+        includeHealthConnect: Boolean(g.includeHealthConnect),
+        connectedAt: g.createdAt,
+        lastUsedAt: g.lastUsedAt ?? null,
+      }));
+    },
+
+    /** Revokes one of the user's grants (by its documentId) and every token of it. False when it isn't theirs or is gone. */
+    async revokeForUser(userId: number, grantDocumentId: string): Promise<boolean> {
+      const grant = await strapi.db.query(GRANT).findOne({ where: { documentId: grantDocumentId, user: { id: userId }, revokedAt: null }, select: ['id'] });
+      if (!grant) return false;
+      await strapi.plugin('end-users-mcp').service('oauth').revokeGrant(grant.id);
+      return true;
     },
   };
 };

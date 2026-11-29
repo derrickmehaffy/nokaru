@@ -19,7 +19,7 @@ export const PROFILE_FIELDS = [
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId and updatedAt, nothing else. */
-export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', ...PROFILE_FIELDS];
+export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', ...PROFILE_FIELDS];
 
 /** Fields that must be set before a profile counts as set up (setup steps 1–2). */
 const REQUIRED = ['heightCm', 'birthDate', 'formulaBasis', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
@@ -55,6 +55,8 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     timezone: row.timezone as string,
     theme: (row.theme as Profile['theme']) ?? 'dark',
     favoriteRecipes: Array.isArray(row.favoriteRecipes) ? (row.favoriteRecipes as string[]) : [],
+    // Read-only here: it changes through PUT /api/me/mcp-sharing (and the authorize page's opt-in)
+    mcpSharing: row.mcpSharing === true,
     updatedAt: iso(row.updatedAt),
   };
 }

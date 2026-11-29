@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
+import { EquipmentProfile } from '../shared/gym';
+import { WeeklyHours } from '../shared/schemas';
 import { READ_SCOPE, TEXT_NOTE, num, userText, type Ctx } from './common';
+
+const parsed = (schema: z.ZodType, value: unknown) => {
+  if (value === null || value === undefined) return null;
+  const result = schema.safeParse(value);
+  return result.success ? result.data : null;
+};
 
 const GYM = 'api::gym.gym';
 
@@ -35,9 +43,10 @@ export const gymTools = () => [
       return {
         gym: {
           gymName: userText(g.name, 100),
-          hours: g.hours ?? null,
-          checkIn: (g.checkIn as string) ?? null,
-          equipment: g.equipment ?? null,
+          // SEC-035: re-parsed on read; anything that isn't valid hours or equipment is dropped
+          hours: parsed(WeeklyHours, g.hours),
+          checkIn: typeof g.checkIn === 'string' && /^[a-z-]{1,20}$/.test(g.checkIn) ? g.checkIn : null,
+          equipment: parsed(EquipmentProfile, g.equipment),
           userNote: userText(g.notes),
           holidayNote: userText(g.holidayNotes),
           ...(args.includeDetails

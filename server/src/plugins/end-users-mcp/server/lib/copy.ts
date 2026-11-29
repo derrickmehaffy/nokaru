@@ -1,0 +1,55 @@
+/**
+ * Every string the authorize pages show, by i18n key (plan D3, research memo 23). The text is
+ * memo 23's **Draft A**, a placeholder: PENDING OWNER: consent wording (A/B). An app overrides any
+ * key in config (`copy`) without touching code. `{name}` placeholders are filled, then the whole
+ * string is HTML-escaped by the page.
+ */
+export const COPY = {
+  // The consent screen (Draft A, read-only: no write opt-in is shown)
+  'consent.title': 'Let {client} use your {resource} data?',
+  'consent.read': '{client} will be able to read your food log, calories and protein, weight and trend, gym sessions, steps and targets, so you can ask it about your progress. It can’t change anything.',
+  'consent.calledItself': 'It calls itself “{name}”.',
+  'consent.unverified': 'It calls itself “{name}” (not verified).',
+  'consent.redirect': 'Access is sent back to {redirectHost}.',
+  'consent.loopbackWarning': 'Any app on this computer could receive this access.',
+  'consent.destination': 'This goes to your own Claude account at Anthropic. Anthropic’s terms and your Claude settings apply there, and {resource} can’t delete what Claude has already seen.',
+  'consent.noSale': '{resource} never sells your data or uses it for ads.',
+  'consent.withdraw': 'You can turn this off any time in {resource} › Settings › Claude access, or by removing the connector in Claude.',
+  'consent.healthConnect.label': 'Include Health Connect data',
+  'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
+  'consent.allow': 'Allow',
+  'consent.deny': 'Don’t allow',
+  'consent.privacyPolicy': 'Consumer health privacy policy',
+  // Sign-in
+  'signIn.title': 'Sign in to {resource}',
+  'signIn.lead': 'Sign in to choose what to share.',
+  'signIn.email': 'Email',
+  'signIn.password': 'Password',
+  'signIn.submit': 'Sign in',
+  'signIn.missing': 'Enter your email and password.',
+  'signIn.badCredentials': 'Email or password is incorrect.',
+  'signIn.tooMany': 'Too many sign-in attempts. Wait a minute, then try again.',
+  // Other pages
+  'pending.title': 'Your account is waiting for approval',
+  'pending.body': 'Once {resource} approves your account, you can connect apps to it.',
+  'twoFactor.title': 'Two-step sign-in is on for this account',
+  'twoFactor.body': 'Apps can’t connect to an account with two-step sign-in yet. Nothing was shared, and your account is unchanged.',
+  'twoFactor.next': 'You can keep using {resource} as usual. Connecting apps with two-step sign-in is planned.',
+  'error.title': 'This app can’t connect',
+  'error.close': 'You can close this window.',
+  'error.unknownClient': 'This app isn’t recognised.',
+  'error.unregisteredRedirect': 'This app asked to send access to an address it didn’t register.',
+  'error.tooLong': 'The request is too long.',
+  'error.formExpired': 'This form expired. Go back to the app and try again.',
+} as const;
+
+export type CopyKey = keyof typeof COPY;
+
+/** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
+export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
+
+/** A translator over the defaults and the app's overrides. */
+export const translator =
+  (overrides: Partial<Record<string, string>> = {}) =>
+  (key: CopyKey, vars: Record<string, string> = {}): string =>
+    (overrides[key] ?? COPY[key]).replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? vars[name] : whole));

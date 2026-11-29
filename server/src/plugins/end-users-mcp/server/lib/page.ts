@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
 
+import type { CopyKey } from './copy';
+
+/** The page's translator: a copy key (and its placeholders) to text. */
+export type T = (key: CopyKey, vars?: Record<string, string>) => string;
+
 const escape = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
@@ -47,34 +52,40 @@ function page(status: number, title: string, body: string, formTargets: string[]
   };
 }
 
-export const errorPage = (status: number, message: string) =>
-  page(status, 'Can’t connect', `<h1>This app can’t connect</h1><p class="error">${escape(message)}</p><p>You can close this window.</p>`);
+export const errorPage = (t: T, status: number, message: CopyKey) =>
+  page(status, t('error.title'), `<h1>${escape(t('error.title'))}</h1><p class="error">${escape(t(message))}</p><p>${escape(t('error.close'))}</p>`);
 
-export const signInPage = (action: string, fields: Hidden, resourceName: string, error?: string) =>
-  page(
+export const signInPage = (t: T, action: string, fields: Hidden, resourceName: string, error?: CopyKey) => {
+  const r = { resource: resourceName };
+  return page(
     error ? 400 : 200,
-    `Sign in to ${resourceName}`,
-    `<h1>Sign in to ${escape(resourceName)}</h1>
-<p>Sign in to choose what to share.</p>
-${error ? `<p class="error">${escape(error)}</p>` : ''}
+    t('signIn.title', r),
+    `<h1>${escape(t('signIn.title', r))}</h1>
+<p>${escape(t('signIn.lead', r))}</p>
+${error ? `<p class="error">${escape(t(error, r))}</p>` : ''}
 <form method="post" action="${escape(action)}">${hiddenFields(fields)}
-<label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
-<label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
-<div class="row"><button class="primary" type="submit">Sign in</button></div></form>`
+<label>${escape(t('signIn.email'))}<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
+<label>${escape(t('signIn.password'))}<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
+<div class="row"><button class="primary" type="submit">${escape(t('signIn.submit'))}</button></div></form>`
   );
+};
 
-export const twoFactorPage = (resourceName: string) =>
-  page(
+export const twoFactorPage = (t: T, resourceName: string) => {
+  const r = { resource: resourceName };
+  return page(
     403,
-    'Two-step sign-in is on',
-    `<h1>Two-step sign-in is on for this account</h1>
-<p class="warn">Apps can’t connect to an account with two-step sign-in yet. Nothing was shared, and your account is unchanged.</p>
-<p>You can keep using ${escape(resourceName)} as usual. Connecting apps with two-step sign-in is planned.</p>
-<p>You can close this window.</p>`
+    t('twoFactor.title', r),
+    `<h1>${escape(t('twoFactor.title', r))}</h1>
+<p class="warn">${escape(t('twoFactor.body', r))}</p>
+<p>${escape(t('twoFactor.next', r))}</p>
+<p>${escape(t('error.close'))}</p>`
   );
+};
 
-export const pendingPage = (resourceName: string) =>
-  page(403, 'Waiting for approval', `<h1>Your account is waiting for approval</h1><p>Once ${escape(resourceName)} approves your account, you can connect apps to it.</p>`);
+export const pendingPage = (t: T, resourceName: string) => {
+  const r = { resource: resourceName };
+  return page(403, t('pending.title', r), `<h1>${escape(t('pending.title', r))}</h1><p>${escape(t('pending.body', r))}</p>`);
+};
 
 export interface ConsentView {
   action: string;
@@ -85,26 +96,35 @@ export interface ConsentView {
   verified: boolean;
   redirectHost: string;
   loopbackOnly: boolean;
-  readableData: string[];
-  optionalShareLabel: string;
   redirectOrigin: string;
+  /** A link to the consumer health privacy policy, when the app has one. */
+  privacyPolicyUrl?: string;
 }
 
-export const consentPage = (v: ConsentView) =>
-  page(
+/**
+ * The consent screen (memo 23, Draft A; PENDING OWNER: consent wording A/B). Read-only: no write
+ * opt-in is shown. Allow and Don't allow have the same size. The Health Connect share is off
+ * unless ticked, with its disclosure next to it.
+ */
+export const consentPage = (t: T, v: ConsentView) => {
+  const vars = { client: v.clientHost, resource: v.resourceName, redirectHost: v.redirectHost, name: v.clientName ?? '' };
+  const policy = v.privacyPolicyUrl && /^https:\/\//.test(v.privacyPolicyUrl) ? ` · <a href="${escape(v.privacyPolicyUrl)}" rel="noopener">${escape(t('consent.privacyPolicy'))}</a>` : '';
+  return page(
     200,
-    `Connect to ${v.resourceName}`,
-    `<h1>Let <strong>${escape(v.clientHost)}</strong> read your ${escape(v.resourceName)} data?</h1>
-${v.clientName ? `<p>It calls itself “${escape(v.clientName)}”${v.verified ? '' : ' (not verified)'}.</p>` : ''}
-<p>Access is sent back to <strong>${escape(v.redirectHost)}</strong>.</p>
-${v.loopbackOnly ? '<p class="warn">Any app on this computer could receive this access.</p>' : ''}
-<p>It will be able to read, never change:</p>
-<ul>${v.readableData.map((d) => `<li>${escape(d)}</li>`).join('')}</ul>
-<!-- TODO-OWNER: consent wording -->
-<p>Your logs go to your own Claude account. Anthropic’s terms and your Claude settings apply there. ${escape(v.resourceName)} can’t delete them from Claude.</p>
+    t('consent.title', vars),
+    `<h1>${escape(t('consent.title', vars))}</h1>
+${v.clientName ? `<p>${escape(t(v.verified ? 'consent.calledItself' : 'consent.unverified', vars))}</p>` : ''}
+<p>${escape(t('consent.read', vars))}</p>
+<p>${escape(t('consent.redirect', vars))}</p>
+${v.loopbackOnly ? `<p class="warn">${escape(t('consent.loopbackWarning', vars))}</p>` : ''}
+<p>${escape(t('consent.destination', vars))}</p>
+<p>${escape(t('consent.noSale', vars))}</p>
+<p>${escape(t('consent.withdraw', vars))}</p>
 <form method="post" action="${escape(v.action)}">${hiddenFields(v.fields)}
-<label class="check"><input type="checkbox" name="include_health_connect" value="1"><span>${escape(v.optionalShareLabel)}</span></label>
-<div class="row"><button class="secondary" type="submit" name="decision" value="deny">Don’t allow</button>
-<button class="primary" type="submit" name="decision" value="allow">Allow</button></div></form>`,
+<label class="check"><input type="checkbox" name="include_health_connect" value="1"><span><strong>${escape(t('consent.healthConnect.label', vars))}</strong><br>${escape(t('consent.healthConnect.disclosure', vars))}</span></label>
+<div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allow', vars))}</button></div></form>
+<p>${policy.replace(/^ · /, '')}</p>`,
     [v.redirectOrigin]
   );
+};

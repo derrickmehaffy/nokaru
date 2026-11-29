@@ -12,6 +12,7 @@ import clients from './services/clients';
 import grants from './services/grants';
 import maintenance from './services/maintenance';
 import registry from './services/registry';
+import sharing from './services/sharing';
 import oauthService from './services/oauth';
 import tokens from './services/tokens';
 import mcpAudit from './content-types/mcp-audit/schema.json';
@@ -41,7 +42,7 @@ export default {
     'mcp-audit': { schema: mcpAudit },
   },
   controllers: { mcp, oauth },
-  services: { audit, tokens, clients, grants, oauth: oauthService, maintenance, registry },
+  services: { audit, tokens, clients, grants, oauth: oauthService, maintenance, registry, sharing },
   routes,
   register({ strapi }: { strapi: Core.Strapi }) {
     // The discovery documents live at the site root, outside /api

@@ -127,8 +127,8 @@ describe('the authorization flow with a client ID metadata document', () => {
 
   it('the consent screen names the client by its client_id host and the redirect host; no loopback warning', async () => {
     const { consent } = await toConsent(member.email, authorizeParams(pkce().challenge));
-    expect(consent.text).toContain('Let <strong>claude.ai</strong> read');
-    expect(consent.text).toContain('sent back to <strong>claude.ai</strong>');
+    expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
+    expect(consent.text).toContain('Access is sent back to claude.ai.');
     expect(consent.text).not.toContain('Any app on this computer');
     expect(consent.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
     expect(consent.headers['content-security-policy']).toMatch(/form-action 'self' https:\/\/claude\.ai/);
@@ -136,6 +136,7 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(consent.text).not.toMatch(/<script/);
     // The optional share is unchecked by default
     expect(consent.text).toMatch(/<input type="checkbox" name="include_health_connect" value="1">/);
+    expect(consent.text).not.toMatch(/include_health_connect" value="1" checked/);
   });
 
   it('the metadata document is cached: a second authorize does not fetch again', async () => {

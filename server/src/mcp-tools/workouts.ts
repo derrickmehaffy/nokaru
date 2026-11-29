@@ -1,14 +1,28 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, userSetup, userText, type Ctx } from './common';
+import { CardioBlock, WorkoutSet } from '../shared/schemas';
+import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userSetup, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
 const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'];
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean };
-const setsOf = (row: Record<string, unknown>): StoredSet[] => (Array.isArray(row.sets) ? (row.sets as StoredSet[]) : []);
+/**
+ * SEC-035: stored JSON is re-parsed on read. A set that isn't a valid WorkoutSet with library
+ * exercise ids (written past the API, say) is left out, never returned raw.
+ */
+const setsOf = (row: Record<string, unknown>): StoredSet[] =>
+  (Array.isArray(row.sets) ? row.sets : []).flatMap((raw) => {
+    const set = WorkoutSet.safeParse(raw);
+    if (!set.success || !isExerciseSlug(set.data.exerciseId) || (set.data.swapId != null && !isExerciseSlug(set.data.swapId))) return [];
+    return [{ ...set.data, swapId: set.data.swapId ?? null } as StoredSet];
+  });
+const cardioOf = (row: Record<string, unknown>) => (Array.isArray(row.cardio) ? row.cardio : []).flatMap((raw) => {
+  const block = CardioBlock.safeParse(raw);
+  return block.success ? [block.data] : [];
+});
 /** The exercise actually done: the swap when there was one. */
 const doneId = (s: StoredSet) => s.swapId ?? s.exerciseId;
 
@@ -33,7 +47,7 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
     const id = doneId(s);
     byExercise.set(id, [...(byExercise.get(id) ?? []), s]);
   }
-  const cardio = Array.isArray(row.cardio) ? (row.cardio as Array<Record<string, unknown>>) : [];
+  const cardio = cardioOf(row);
   return {
     date: row.localDate as string,
     sequenceNo: Number(row.sequenceNo),
@@ -43,7 +57,7 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
       slot: slotOf(exercise),
       sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })),
     })),
-    cardio: cardio.map((c) => ({ kind: String(c.kind), minutes: Number(c.minutes), inclinePct: c.inclinePct == null ? null : Number(c.inclinePct), speed: c.speed == null ? null : Number(c.speed) })),
+    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null })),
     userNote: userText(row.notes),
   };
 }

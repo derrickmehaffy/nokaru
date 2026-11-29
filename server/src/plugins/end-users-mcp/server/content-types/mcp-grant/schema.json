@@ -51,6 +51,13 @@
     },
     "revokedAt": {
       "type": "datetime"
+    },
+    "consentVersion": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "consentedAt": {
+      "type": "datetime"
     }
   },
   "indexes": [

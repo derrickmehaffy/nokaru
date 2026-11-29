@@ -39,6 +39,14 @@ export default {
     // The Claude connector's read-only tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
+    // The separate sharing consent lives on the profile (plan D7)
+    const profiles = () => strapi.plugin('end-users').service('profile');
+    strapi.plugin('end-users-mcp').service('sharing').setProvider({
+      isOn: async (documentId: string) => ((await profiles().findForUser(documentId, { fields: ['mcpSharing'] })) as { mcpSharing?: boolean } | null)?.mcpSharing === true,
+      turnOn: async (documentId: string) => {
+        await profiles().updateForUser(documentId, { data: { mcpSharing: true } });
+      },
+    });
     for (const tool of nokaruTools()) registry.registerTool(tool as never);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);

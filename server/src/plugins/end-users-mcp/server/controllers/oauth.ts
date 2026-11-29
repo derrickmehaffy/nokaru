@@ -5,6 +5,7 @@ import type { Core } from '@strapi/strapi';
 import { PLUGIN_PATH, allScopes, endpoints } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
+import { translator, type CopyKey } from '../lib/copy';
 import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
@@ -29,6 +30,8 @@ type Ctx = {
 };
 
 const svc = (name: string) => strapi.plugin('end-users-mcp').service(name);
+/** The pages' text: the copy keys, with the app's overrides. */
+const tr = () => translator(pluginConfig().copy);
 const formOf = (ctx: Ctx): Record<string, unknown> => (ctx.request.body && typeof ctx.request.body === 'object' ? (ctx.request.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
@@ -72,7 +75,7 @@ function signInLimited(ctx: Ctx, email: string): boolean {
   if (!refused) return false;
   const verdict = refused;
   ctx.set('Retry-After', String(verdict.retryAfter));
-  send(ctx, errorPage(429, 'Too many sign-in attempts. Wait a minute, then try again.'));
+  send(ctx, errorPage(tr(), 429, 'signIn.tooMany'));
   return true;
 }
 
@@ -135,15 +138,15 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
   try {
     client = await svc('clients').resolve(input.client_id);
   } catch (error) {
-    if (error instanceof ClientError) return { ok: false, page: errorPage(400, 'This app isn’t recognised.') };
+    if (error instanceof ClientError) return { ok: false, page: errorPage(tr(), 400, 'error.unknownClient') };
     throw error;
   }
   const redirectUri = str(input.redirect_uri);
   if (!redirectUri || !matchRedirect(client.redirectUris, redirectUri)) {
-    return { ok: false, page: errorPage(400, 'This app asked to send access to an address it didn’t register.') };
+    return { ok: false, page: errorPage(tr(), 400, 'error.unregisteredRedirect') };
   }
   const state = str(input.state);
-  if (state !== undefined && state.length > 1024) return { ok: false, page: errorPage(400, 'The request is too long.') };
+  if (state !== undefined && state.length > 1024) return { ok: false, page: errorPage(tr(), 400, 'error.tooLong') };
   const fail = (error: string, description: string): Parsed => ({ ok: false, redirect: redirectWith(redirectUri, { error, error_description: description, state }, issuer) });
 
   if (input.response_type !== 'code') return fail('unsupported_response_type', 'response_type must be code');
@@ -167,17 +170,17 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
 
 const authorizePath = `${PLUGIN_PATH}/authorize`;
 
-async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: string) {
+async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
   const config = pluginConfig();
   const fields = { ...req.params, csrf: csrfToken(ctx) };
   const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
-  if (!user) return send(ctx, signInPage(`${authorizePath}/sign-in`, fields, config.resourceName, error));
-  if (!user.mayGrant) return send(ctx, pendingPage(config.resourceName));
+  if (!user) return send(ctx, signInPage(tr(), `${authorizePath}/sign-in`, fields, config.resourceName, error));
+  if (!user.mayGrant) return send(ctx, pendingPage(tr(), config.resourceName));
   const redirect = new URL(req.redirectUri);
   const toLoopback = isLoopback(req.redirectUri);
   send(
     ctx,
-    consentPage({
+    consentPage(tr(), {
       action: `${authorizePath}/consent`,
       fields,
       resourceName: config.resourceName,
@@ -188,9 +191,8 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: string) {
       verified: req.client.kind === 'cimd',
       redirectHost: redirect.host,
       loopbackOnly: toLoopback,
-      readableData: config.readableData,
-      optionalShareLabel: config.optionalShareLabel,
       redirectOrigin: redirect.origin,
+      privacyPolicyUrl: config.privacyPolicyUrl,
     })
   );
 }
@@ -207,20 +209,20 @@ export default () => ({
   /** POST /authorize/sign-in: email and password through end-users, then back to the consent step. */
   async signIn(ctx: Ctx) {
     if (limited(ctx, 'authorize')) return;
-    if (!csrfOk(ctx)) return send(ctx, errorPage(403, 'This form expired. Go back to the app and try again.'));
+    if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
     const email = str(form.email)?.trim().toLowerCase();
     const password = str(form.password);
-    if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'Enter your email and password.');
+    if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'signIn.missing');
     // callNative skips Better Auth's router limit, so sign-in has its own: per address and email
     if (signInLimited(ctx, email)) return;
     const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
       // EU-018: a second factor can't be completed on this page yet, so say exactly that
-      if (result.reason === 'two_factor') return send(ctx, twoFactorPage(pluginConfig().resourceName));
-      return send(ctx, signInPage(`${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, 'Email or password is incorrect.'));
+      if (result.reason === 'two_factor') return send(ctx, twoFactorPage(tr(), pluginConfig().resourceName));
+      return send(ctx, signInPage(tr(), `${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, 'signIn.badCredentials'));
     }
     for (const cookie of result.cookies) ctx.append('Set-Cookie', cookie);
     const back = new URL(`${ctx.origin}${authorizePath}`);
@@ -232,7 +234,7 @@ export default () => ({
   /** POST /authorize/consent: allow (a grant and a code) or deny, back to the client with `iss`. */
   async consent(ctx: Ctx) {
     if (limited(ctx, 'authorize')) return;
-    if (!csrfOk(ctx)) return send(ctx, errorPage(403, 'This form expired. Go back to the app and try again.'));
+    if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
@@ -240,11 +242,14 @@ export default () => ({
     const { issuer } = endpoints(pluginConfig(), ctx.origin);
     const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
     if (!user) return showStep(ctx, req);
-    if (!user.mayGrant) return send(ctx, pendingPage(pluginConfig().resourceName));
+    if (!user.mayGrant) return send(ctx, pendingPage(tr(), pluginConfig().resourceName));
     ctx.set('Cache-Control', 'no-store');
     if (form.decision !== 'allow') {
       return ctx.redirect(redirectWith(req.redirectUri, { error: 'access_denied', error_description: 'The user did not allow access', state: req.state }, issuer));
     }
+    // D7 / memo 23: this dedicated screen is the separate sharing consent; Allow is its clear
+    // affirmative act, so it turns sharing on (logged on the grant with the wording version)
+    if (!(await svc('sharing').isOn(user.documentId))) await svc('sharing').turnOn(user.documentId);
     const grant = await svc('grants').upsert({
       userId: user.id,
       clientId: req.client.clientId,

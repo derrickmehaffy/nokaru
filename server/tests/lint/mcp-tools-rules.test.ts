@@ -52,6 +52,16 @@ describe('MCP tool lint rules', () => {
     expect((await lint(code)).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    ['new Function', "export const f = () => new Function('return 1');\n"],
+    ['indirect eval', "export const f = () => (0, eval)('1');\n"],
+    ['a constructor reach', "export const f = (x: any) => x.constructor('return 1');\n"],
+    ['a computed constructor', "export const f = (x: any) => x['constructor'];\n"],
+    ['./../ escaping the folder', "import { purgeTombstones } from './../lib/account-data';\nexport default purgeTombstones;\n"],
+  ])('SEC-035: %s fails lint', async (_name, code) => {
+    expect((await lint(code)).length).toBeGreaterThan(0);
+  });
+
   it('shared code and zod are allowed', async () => {
     expect(await lint("import { z } from 'zod';\nimport { emaTrend } from '../shared/trend';\nimport { weekOf } from '../shared/gym';\nexport { z, emaTrend, weekOf };\n")).toEqual([]);
   });

@@ -41,7 +41,13 @@ export default tseslint.config(
         // SEC-034: tools get an injected context and never see strapi; no dynamic imports
         { selector: "Identifier[name='strapi']", message: 'MCP tools get no strapi: use the readers in their context.' },
         { selector: 'ImportExpression', message: 'MCP tools import statically.' },
+        // SEC-035: no reaching Function through a constructor
+        { selector: "MemberExpression[property.name='constructor']", message: 'MCP tools use only their context.' },
+        { selector: "MemberExpression[computed=true][property.value='constructor']", message: 'MCP tools use only their context.' },
       ],
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
       // SEC-033: no network from tool code
       'no-restricted-globals': [
         'error',
@@ -67,7 +73,7 @@ export default tseslint.config(
           patterns: [
             // SEC-034: only this folder, the owned readers' types, the registry's types, the pure shared code and zod
             {
-              regex: '^(?!(\\./|\\.\\./lib/owned$|\\.\\./shared(/[a-z-]+)*$|\\.\\./plugins/end-users-mcp/server/services/registry$|zod$))',
+              regex: '^(?!(\\./(?!\\.\\.)[^/]+$|\\.\\./lib/owned$|\\.\\./shared(/[a-z-]+)*$|\\.\\./plugins/end-users-mcp/server/services/registry$|zod$))',
               message: 'MCP tools import only from src/mcp-tools, src/lib/owned (types), the registry (types), src/shared and zod.',
             },
             { regex: '(^|/)services/(?!registry$)', message: 'MCP tools may not call app services (the estimator, …): read through src/lib/owned.ts.' },

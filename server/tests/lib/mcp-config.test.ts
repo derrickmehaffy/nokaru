@@ -70,3 +70,14 @@ describe('end-users-mcp metadata with a public URL', () => {
     );
   });
 });
+
+describe('SEC-035 (c) and the copy overrides', () => {
+  it('extraScopes must stay empty until the consent screen offers each one', () => {
+    expect(() => validateConfig({ ...defaultConfig, extraScopes: ['nokaru.write'] })).toThrow(/extraScopes must stay empty/);
+  });
+  it('copy overrides must be known keys; the privacy policy link must be https', () => {
+    expect(() => validateConfig({ ...defaultConfig, copy: { 'consent.title': 'Allow?' } })).not.toThrow();
+    expect(() => validateConfig({ ...defaultConfig, copy: { 'consent.nope': 'x' } })).toThrow(/copy/);
+    expect(() => validateConfig({ ...defaultConfig, privacyPolicyUrl: 'http://example.test/p' })).toThrow(/https/);
+  });
+});

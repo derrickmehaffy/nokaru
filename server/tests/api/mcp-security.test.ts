@@ -196,7 +196,7 @@ describe('SEC-024: consent from the requested redirect', () => {
   it('a loopback DCR client is named by where the code goes, with the warning', async () => {
     const reg = await post(`${BASE}/register`).send({ client_name: 'Claude', redirect_uris: ['http://127.0.0.1/cb'] });
     const { consent } = await toConsent(params(pkce().challenge, { client_id: reg.body.client_id, redirect_uri: 'http://127.0.0.1:4444/cb' }));
-    expect(consent.text).toContain('Let <strong>an app on this computer</strong> read');
+    expect(consent.text).toContain('Let an app on this computer use your Nokaru data?');
     expect(consent.text).toContain('Any app on this computer could receive this access.');
     expect(consent.text).toContain('(not verified)');
   });

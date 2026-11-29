@@ -241,5 +241,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
     /** Revokes every grant of a user and every token of them (a ban, a demotion, sharing turned off). */
     revokeUser: (userId: number, now = new Date()) => revokeUser(userId, now),
+
+    /** Revokes one grant and every token of it (Connected apps). */
+    async revokeGrant(grantId: number, now = new Date()): Promise<void> {
+      await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { revokedAt: now } });
+      const families = (await strapi.db.query(FAMILY).findMany({ where: { grant: { id: grantId } }, select: ['family'] })) as Array<{ family: string }>;
+      for (const { family } of families) await revokeFamily(family, now);
+      await strapi.db.query(TOKEN).updateMany({ where: { grant: { id: grantId }, revokedAt: null }, data: { revokedAt: now } });
+    },
   };
 };
