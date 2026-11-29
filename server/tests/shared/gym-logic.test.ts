@@ -131,6 +131,20 @@ describe('inclineStep: safety first, and one step up per 7 days', () => {
     expect(inclineStep(input)).toEqual(expected);
   });
 
+  describe('the unlock: plan week 5, or 28 days after the first walk', () => {
+    const start = { durationMin: 25, peakInclinePct: 4, lastChange: null };
+    it.each<[string, Parameters<typeof inclineStep>[0], unknown]>([
+      ['walks only: day 27 after the first walk → locked', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', lastChangeDate: null, today: '2026-12-28' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['walks only: day 28 after the first walk → unlocked, step up', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-12-01', lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
+      ['strength only (no first walk): week 4 → locked, as before', { state: start, lastSession: easy, planWeek: 4, firstWalkDate: null, lastChangeDate: null, today: '2026-12-29' }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+      ['strength only (no first walk): week 5 → unlocked, as before', { state: start, lastSession: easy, planWeek: 5, firstWalkDate: null, lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
+      ['week 5 unlocks even 3 days after the first walk', { state: start, lastSession: easy, planWeek: 5, firstWalkDate: '2026-12-26', lastChangeDate: null, today: '2026-12-29' }, { action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration' }],
+      ['firstWalkDate without today → plan week only (as today)', { state: start, lastSession: easy, planWeek: 1, firstWalkDate: '2026-01-01', changedThisWeek: false }, { action: 'locked', durationMin: 25, peakInclinePct: 4 }],
+    ])('%s', (_name, input, expected) => {
+      expect(inclineStep(input)).toEqual(expected);
+    });
+  });
+
   it('a walks-only user (plan week stuck at 6) steps up once a week over 3 calendar weeks', () => {
     let state: InclineState = { durationMin: 25, peakInclinePct: 4, lastChange: null };
     let lastChangeDate: string | null = null;

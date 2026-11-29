@@ -175,8 +175,13 @@ const daysFrom = (from: string, to: string): number => {
 /** Days that must pass after a change before the next step up. */
 export const INCLINE_CHANGE_GAP_DAYS = 7;
 
+/** Days after the first logged walk that unlock incline progression without strength sessions. */
+export const INCLINE_UNLOCK_DAYS = 28;
+
 /**
- * The next structured incline walk. Locked before week 5. A hard or painful walk always undoes the
+ * The next structured incline walk. Locked until plan week 5, or until 28 days after the first
+ * logged walk (`firstWalkDate` with `today`), whichever comes first: a walks-only user's plan week
+ * never moves, since it counts strength sessions. A hard or painful walk always undoes the
  * last change, even right after one (safety first). An easy or moderate one steps up at most once
  * every 7 days: +5 min and +1% peak alternate, starting with duration (A11), within 45 min and 8%
  * (A12), and within the treadmill's own maximum when `cap` is given.
@@ -192,6 +197,7 @@ export function inclineStep({
   planWeek,
   changedThisWeek = false,
   lastChangeDate,
+  firstWalkDate,
   today,
   cap,
 }: {
@@ -202,6 +208,8 @@ export function inclineStep({
   changedThisWeek?: boolean;
   /** The local date (YYYY-MM-DD) of the last change, up or back; null when there's been none. */
   lastChangeDate?: string | null;
+  /** The local date (YYYY-MM-DD) of the user's first logged walk; with `today`, 28 days unlock. */
+  firstWalkDate?: string | null;
   /** The local date (YYYY-MM-DD) of this decision. */
   today?: string;
   /** The treadmill's highest incline (`inclineCap(equipment)`); the plan's 8% when left out. */
@@ -209,7 +217,8 @@ export function inclineStep({
 }): InclineStep {
   const { durationMin, peakInclinePct, lastChange } = state;
   const maxIncline = Math.min(MAX_INCLINE_PCT, cap ?? MAX_INCLINE_PCT);
-  if (planWeek < INCLINE_START_WEEK) return { action: 'locked', durationMin, peakInclinePct };
+  const unlockedByDays = today !== undefined && firstWalkDate != null && daysFrom(firstWalkDate, today) >= INCLINE_UNLOCK_DAYS;
+  if (planWeek < INCLINE_START_WEEK && !unlockedByDays) return { action: 'locked', durationMin, peakInclinePct };
   if (!lastSession) return { action: 'hold', durationMin, peakInclinePct, lastChange };
 
   // Safety first: too hard or painful always steps back, however recent the last change
