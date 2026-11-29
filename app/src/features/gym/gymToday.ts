@@ -18,6 +18,7 @@ import type { Db } from '@/data/db';
 import { effectiveDefault, lastUsedAt, listGyms } from '@/features/gyms/data';
 import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
+import { rekeyDraftGym } from './draft';
 
 export interface Trip {
   gymClientId: string;
@@ -90,6 +91,19 @@ export function preselectGym(a: {
     if (at && (!recent || at > a.lastUsedAt[recent.clientId])) recent = g;
   }
   return recent;
+}
+
+/**
+ * A foreign 409 re-keyed gym `from` to `to` (registered with sync's onRekey by
+ * features/gyms/syncHooks): the device-only state that names it follows, in the same
+ * flow. That is the open gym-day draft, the trip and the "This session" pick.
+ */
+export function followGymRekey(from: string, to: string): void {
+  rekeyDraftGym(from, to);
+  const trip = loadTrip();
+  if (trip?.gymClientId === from) saveTrip({ ...trip, gymClientId: to });
+  const choice = useGymChoice.getState();
+  if (choice.gymClientId === from && choice.forDate) choice.set(to, choice.forDate);
 }
 
 /**

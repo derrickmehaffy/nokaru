@@ -380,6 +380,29 @@ export function clearDraft(): void {
   }
 }
 
+const gymRekeyListeners = new Set<(from: string, to: string) => void>();
+
+/**
+ * The open gym day follows a re-key of its gym (see rekeyDraftGym). Returns unsubscribe.
+ * The screen holds the draft in memory and saves it on every edit, so it must patch its
+ * own copy too, or its next edit would write the old clientId back.
+ */
+export function onDraftGymRekeyed(listener: (from: string, to: string) => void): () => void {
+  gymRekeyListeners.add(listener);
+  return () => void gymRekeyListeners.delete(listener);
+}
+
+/**
+ * A foreign 409 re-keyed gym `from` to `to` (sync onRekey): the stored draft at that gym
+ * names the new clientId, so the session saves at the gym (an unknown uuid would go out
+ * as null) and the delete in-use check keeps matching. The open screen is told too.
+ */
+export function rekeyDraftGym(from: string, to: string): void {
+  const d = loadDraft();
+  if (d?.gymClientId === from) saveDraft({ ...d, gymClientId: to });
+  for (const l of [...gymRekeyListeners]) l(from, to);
+}
+
 /** The gym the open session is at (its clientId), or null when no session is open or it has no gym. */
 export function openSessionGymRef(): string | null {
   const gym = loadDraft()?.gymClientId;

@@ -34,6 +34,7 @@ import {
   createDraft,
   doneSetCount,
   loadDraft,
+  onDraftGymRekeyed,
   possibleSlots,
   MAX_WEIGHT,
   parseWeight,
@@ -192,6 +193,15 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     saveDraft(next);
     setDraftState(next);
   }, []);
+
+  // A foreign 409 re-keyed the session's gym: follow it, so the next edit keeps the new clientId.
+  useEffect(
+    () =>
+      onDraftGymRekeyed((from, to) => {
+        if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
+      }),
+    [update],
+  );
 
   const counting =
     draft.rest !== null || draft.warmup.endAt !== null || draft.finisher.endAt !== null;
