@@ -4,8 +4,14 @@
  *  - POST /api/<type>            { data }      → { data: entity, meta: {} }; duplicate clientId → 409
  *  - PUT  /api/<type>/:docId     { data }      → { data: entity, meta: {} }; clientId/owner are
  *                                                stripped (and flagged as a violation if sent)
- *  - GET  /api/<type>?filters…&sort…&pagination… → { data: entity[], meta: { pagination } }
+ *  - GET  /api/<type>?filters…&sort…&pagination[start|limit|withCount]…
+ *                                              → { data: entity[], meta: { pagination: { start, limit } } }
  * Entities are flat (Strapi 5): id, documentId, createdAt, updatedAt, owner, …fields.
+ *
+ * Request rules enforced (roadmap §3.6; breaking one records a violation and fails the request):
+ *  - every request sends `fields[…]`, and responses are projected to them (+ id, documentId);
+ *  - `populate` is never sent;
+ *  - list GETs page by keyset only: no pagination[page]/[pageSize], and withCount=false.
  *
  * Failure injection (none of these apply the write unless stated):
  *  - offline = true          → every request throws ApiError('offline')
@@ -41,7 +47,6 @@ export interface RecordedRequest {
   body?: { data: Record<string, unknown> };
 }
 
-const READ_ONLY = new Set(['recipes']);
 const BASE_MS = Date.parse('2026-11-28T00:00:00.000Z');
 
 // --- tiny qs-style parser: a[b][0][c]=v → { a: { b: { 0: { c: v } } } } ---
@@ -141,14 +146,32 @@ export function createFakeServer() {
     return row;
   }
 
+  function violate(msg: string): never {
+    violations.push(msg);
+    throw new Error(`fakeServer violation: ${msg}`);
+  }
+
+  function project(row: ServerRow, fields: string[]): ServerRow {
+    const out: Record<string, unknown> = { id: row.id, documentId: row.documentId };
+    for (const f of fields) if (f in row) out[f] = row[f];
+    return out as ServerRow;
+  }
+
   function handle(method: string, path: string, query: Record<string, string>, body?: { data: Record<string, unknown> }) {
     const m = /^\/api\/([a-z-]+)(?:\/([^/]+))?$/.exec(path);
     if (!m) throw new ApiError('server', { status: 404 });
     const [, type, docId] = m;
     const rows = table(type);
+    const nested = parseNested(query);
+    if (nested.populate !== undefined) violate(`${method} ${path} sent populate`);
+    const fields = Object.values((nested.fields as Tree | undefined) ?? {}) as string[];
+    if (fields.length === 0) violate(`${method} ${path} sent no fields[]`);
+    const respond = (data: ServerRow | ServerRow[], meta: Record<string, unknown> = {}) => ({
+      data: Array.isArray(data) ? data.map((r) => project(r, fields)) : project(data, fields),
+      meta,
+    });
 
     if (method === 'GET' && !docId) {
-      const nested = parseNested(query);
       let result = rows.filter((r) => !nested.filters || matches(r, nested.filters as Tree));
       const sorts = Object.values((nested.sort as Tree | undefined) ?? {}) as string[];
       result = [...result].sort((a, b) => {
@@ -160,16 +183,13 @@ export function createFakeServer() {
         return a.id - b.id;
       });
       const pag = (nested.pagination as Tree | undefined) ?? {};
-      const pageSize = Number(pag.pageSize ?? 25);
-      const page = Number(pag.page ?? 1);
-      const total = result.length;
-      return {
-        data: result.slice((page - 1) * pageSize, page * pageSize),
-        meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } },
-      };
+      if ('page' in pag || 'pageSize' in pag) violate(`GET ${path} used page-based pagination`);
+      const filteredByClientId = !!(nested.filters as Tree | undefined)?.clientId;
+      if (!filteredByClientId && pag.withCount !== 'false') violate(`GET ${path} did not send withCount=false`);
+      const start = Number(pag.start ?? 0);
+      const limit = Number(pag.limit ?? 25);
+      return respond(result.slice(start, start + limit), { pagination: { start, limit } });
     }
-
-    if (READ_ONLY.has(type) && method !== 'GET') throw new ApiError('forbidden', { status: 403 });
 
     if (method === 'POST' && !docId) {
       const data = body?.data ?? {};
@@ -178,7 +198,7 @@ export function createFakeServer() {
       }
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
       const { owner: _ignored, ...rest } = data;
-      return { data: insert(type, rest), meta: {} };
+      return respond(insert(type, rest));
     }
 
     if (method === 'PUT' && docId) {
@@ -192,7 +212,7 @@ export function createFakeServer() {
         }
       }
       Object.assign(row, data, { updatedAt: stamp() });
-      return { data: row, meta: {} };
+      return respond(row);
     }
 
     throw new ApiError('server', { status: 405 });

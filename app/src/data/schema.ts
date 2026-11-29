@@ -3,8 +3,7 @@
  * (camelCase, spec §12 + server plan B4/C2) so sync maps 1:1.
  *
  * Common columns on every entity table:
- *  - clientId   text PK, uuid v4, generated on the device. For recipes (server
- *               owned, read-only) pulled rows use clientId = documentId.
+ *  - clientId   text PK, uuid v4, generated on the device.
  *  - documentId text, nullable, unique; filled once the server has the row.
  *  - updatedAt  ISO-8601 text (the pull cursor compares against it).
  *  - deletedAt  ISO-8601 text, null unless tombstoned. Rows are never hard-deleted.
@@ -20,7 +19,11 @@ export type EstimateError = 'daily_limit' | 'budget' | 'model';
 export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual';
 export type WeightSource = 'manual' | 'photo' | 'health_connect';
 export type OutboxOpKind = 'create' | 'update' | 'delete';
-export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'recipes' | 'day_offs';
+/**
+ * Synced per-user entities. Recipes are NOT here: read-only shared data is
+ * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
+ */
+export type EntityName = 'meal_entries' | 'weight_entries' | 'saved_meals' | 'day_offs';
 
 export interface MealItem {
   name: string;
@@ -33,10 +36,6 @@ export interface MealLabel {
   kcalPerServing: number;
   proteinPerServing: number;
   servingsEaten: number;
-}
-export interface RecipeIngredient {
-  qty: string;
-  name: string;
 }
 
 // A function: each table needs its own column builders (the unique index name
@@ -100,20 +99,6 @@ export const savedMeals = sqliteTable('saved_meals', {
   proteinG: real('proteinG').notNull(),
 });
 
-export const recipes = sqliteTable('recipes', {
-  ...common(),
-  title: text('title').notNull(),
-  summary: text('summary').notNull(),
-  ingredients: text('ingredients', { mode: 'json' }).$type<RecipeIngredient[]>().notNull(),
-  steps: text('steps', { mode: 'json' }).$type<string[]>().notNull(),
-  prepMinutes: integer('prepMinutes').notNull(),
-  servings: real('servings').notNull(),
-  caloriesPerServing: integer('caloriesPerServing').notNull(),
-  proteinPerServing: real('proteinPerServing').notNull(),
-  tags: text('tags', { mode: 'json' }).$type<string[]>().notNull(),
-  image: text('image'),
-});
-
 export const dayOffs = sqliteTable(
   'day_offs',
   {
@@ -159,5 +144,5 @@ export const syncState = sqliteTable('sync_state', {
   cursorDocumentId: text('cursorDocumentId'),
 });
 
-export const schema = { mealEntries, weightEntries, savedMeals, recipes, dayOffs, outbox, syncState };
+export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState };
 export type Schema = typeof schema;

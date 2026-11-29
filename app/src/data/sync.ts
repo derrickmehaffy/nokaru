@@ -9,13 +9,15 @@
  * response; a kill in between leaves the op in place, and the re-sent create
  * gets 409 → GET by clientId → treated as success.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
 import {
+  emitEnqueued,
+  enqueueInTx,
   ENTITY_TABLES,
   hasPendingOps,
   listOps,
@@ -23,25 +25,37 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
-import { outbox, syncState, type EntityName } from './schema';
+import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
 
+/**
+ * Synced entities → Content API paths. Recipes are deliberately absent: shared
+ * read-only data is fetched and cached with TanStack Query (task E2, roadmap §3.6).
+ */
 export const ENTITY_PATHS: Record<EntityName, string> = {
   meal_entries: 'meal-entries',
   weight_entries: 'weight-entries',
   saved_meals: 'saved-meals',
   day_offs: 'day-offs',
-  recipes: 'recipes',
 };
-export const PULL_ENTITIES: readonly EntityName[] = [
-  'recipes',
-  'meal_entries',
-  'weight_entries',
-  'saved_meals',
-  'day_offs',
-];
+export const PULL_ENTITIES: readonly EntityName[] = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs'];
+/** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
+
+/**
+ * `fields[]` sent on every request (roadmap §3.6): exactly the attributes the
+ * local table stores — derived from the drizzle columns so it cannot drift.
+ * Never `populate`.
+ */
+export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromEntries(
+  (Object.keys(ENTITY_PATHS) as EntityName[]).map((e) => [e, Object.keys(getTableColumns(ENTITY_TABLES[e]))]),
+) as unknown as Record<EntityName, readonly string[]>;
+
+type Params = [string, string][];
+const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
+const encode = (params: Params) =>
+  params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const MAX_BACKOFF_MS = 300_000;
 
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
@@ -58,8 +72,11 @@ export interface FlushResult {
   sent: number;
   /** Ops still in the outbox afterwards. */
   remaining: number;
-  /** Why the run stopped early, if it did. 'not_member' = gated, nothing sent. */
-  stoppedBy?: ApiErrorKind | 'not_member';
+  /**
+   * Why the run stopped early, if it did. 'not_member' / 'expired' = gated
+   * (role isn't Member, or the session got a 401 and hasn't signed in again): nothing sent.
+   */
+  stoppedBy?: ApiErrorKind | 'not_member' | 'expired';
 }
 
 export interface SyncOptions {
@@ -81,7 +98,13 @@ export function backoffMs(attempts: number): number {
   return Math.min(2 ** attempts * 1000, MAX_BACKOFF_MS);
 }
 
-const isMember = () => useSession.getState().role === 'Member';
+/** Why sync may not run right now, or null when it may. */
+function gate(): 'not_member' | 'expired' | null {
+  const { role, expired } = useSession.getState();
+  if (role !== 'Member') return 'not_member';
+  if (expired) return 'expired';
+  return null;
+}
 const json = (v: unknown) => JSON.stringify(v);
 const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clientId}`;
 
@@ -89,47 +112,136 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
 // Applying server rows locally (shared by flush acks and pull)
 
 /**
- * Upsert a server row into the local table: match by documentId, else by
- * clientId (recipes have none: clientId = documentId). If the local row has
- * pending ops its fields are left alone (unsynced local edits win until
- * flushed), but a missing documentId is still recorded.
+ * Live-unique natural keys (see the partial unique indexes in schema.ts). A
+ * live server row can clash with a different live local row on these.
  */
-function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): void {
+const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId'>> = {
+  day_offs: 'localDate',
+  weight_entries: 'externalId',
+};
+
+type Clash =
+  | { kind: 'none' }
+  /** The local rival was never on the server: it's gone; maybe carry its note over. */
+  | { kind: 'replaced'; note?: string }
+  /** The local rival may be on the server and is older: it was tombstoned (+ delete op). */
+  | { kind: 'serverWins' }
+  /** The local rival is newer: the server row is stored tombstoned and deleted on the server. */
+  | { kind: 'localWins' };
+
+/**
+ * Merge by natural key, server wins (policy confirmed by the server):
+ *  (a) a rival without documentId whose create was never put on the wire is
+ *      dropped (row and ops); a day-off's differing non-null note is re-applied
+ *      as an update on the server row;
+ *  (b) otherwise the newer updatedAt wins (ties → server) and the loser is
+ *      tombstoned locally with a delete op, so the server converges.
+ */
+function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
+  const key = NATURAL_KEY[entity];
+  if (!key || srv.deletedAt) return { kind: 'none' };
+  const value = srv[key];
+  if (value == null) return { kind: 'none' };
+  const table = ENTITY_TABLES[entity] as typeof dayOffs | typeof weightEntries;
+  const column = key === 'localDate' ? dayOffs.localDate : weightEntries.externalId;
+  const rival = db
+    .select()
+    .from(table)
+    .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
+    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null; updatedAt: string }) | undefined;
+  if (!rival) return { kind: 'none' };
+
+  const rivalOps = db
+    .select()
+    .from(outbox)
+    .where(and(eq(outbox.entity, entity), eq(outbox.clientId, rival.clientId)))
+    .all();
+  if (!rival.documentId && !rivalOps.some((o) => o.sentAt)) {
+    db.delete(outbox)
+      .where(and(eq(outbox.entity, entity), eq(outbox.clientId, rival.clientId)))
+      .run();
+    db.delete(table).where(eq(table.clientId, rival.clientId)).run();
+    const note = rival.note;
+    if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'replaced', note };
+    return { kind: 'replaced' };
+  }
+  if (srv.updatedAt >= rival.updatedAt) {
+    enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
+    return { kind: 'serverWins' };
+  }
+  return { kind: 'localWins' };
+}
+
+/**
+ * Upsert a server row into the local table: match by documentId, else by
+ * clientId (falling back to documentId if a row has none). If the local row has
+ * pending ops its fields are left alone (unsynced local edits win until
+ * flushed), but a missing documentId is still recorded. Live natural-key
+ * clashes are merged first (resolveNaturalKeyClash).
+ * Returns true when it enqueued ops (the caller emits onEnqueued after commit).
+ */
+function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean {
   const table = ENTITY_TABLES[entity];
-  const clientId = srv.clientId ?? srv.documentId;
   const fields = pickColumns(table, srv);
   fields.deletedAt = srv.deletedAt ?? null;
 
   const local =
     db.select().from(table).where(eq(table.documentId, srv.documentId)).get() ??
-    db.select().from(table).where(eq(table.clientId, clientId)).get();
+    db.select().from(table).where(eq(table.clientId, srv.clientId ?? srv.documentId)).get();
+  const clientId = local?.clientId ?? srv.clientId ?? srv.documentId;
 
-  if (!local) {
-    db.insert(table)
-      .values({ ...fields, clientId } as never)
-      .run();
-    return;
-  }
-  if (hasPendingOps(db, entity, local.clientId)) {
+  if (local && hasPendingOps(db, entity, local.clientId)) {
     if (!local.documentId) {
       db.update(table)
         .set({ documentId: srv.documentId } as never)
         .where(eq(table.clientId, local.clientId))
         .run();
     }
-    return;
+    return false;
   }
-  db.update(table)
-    .set(fields as never)
-    .where(eq(table.clientId, local.clientId))
-    .run();
+
+  const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
+  const stamp = nowIso();
+  if (clash.kind === 'localWins') fields.deletedAt = stamp;
+
+  if (!local) {
+    db.insert(table)
+      .values({ ...fields, clientId } as never)
+      .run();
+  } else {
+    db.update(table)
+      .set(fields as never)
+      .where(eq(table.clientId, clientId))
+      .run();
+  }
+
+  if (clash.kind === 'localWins') {
+    db.insert(outbox)
+      .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp })
+      .run();
+  }
+  if (clash.kind === 'replaced' && clash.note !== undefined) {
+    enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
+  }
+  return clash.kind !== 'none';
 }
 
-function diffKeys(current: Record<string, unknown>, base: Record<string, unknown>, ignoreNullFor: readonly string[] = []) {
+/**
+ * Keys of `current` that differ from `base`.
+ * strict: a key absent from `base` counts as changed (in-flight update snapshots,
+ * where "absent" means "not sent", not "null"). Non-strict treats absent as null
+ * (create snapshots and 409 server-row comparisons).
+ */
+function diffKeys(
+  current: Record<string, unknown>,
+  base: Record<string, unknown>,
+  { ignoreNullFor = [], strict = false }: { ignoreNullFor?: readonly string[]; strict?: boolean } = {},
+) {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(current)) {
     if (v == null && ignoreNullFor.includes(k)) continue;
-    if (json(v ?? null) !== json(base[k] ?? null)) out[k] = v;
+    if (strict && !(k in base)) out[k] = v;
+    else if (json(v ?? null) !== json(base[k] ?? null)) out[k] = v;
   }
   return out;
 }
@@ -145,14 +257,17 @@ const flights = new Map<Db, Promise<FlushResult>>();
 export function resetSyncRuntime(): void {
   flights.clear();
   syncFlights.clear();
+  pullErrors.clear();
 }
 
 /**
- * Sends pending ops oldest first (createdAt, then id), each in its own
+ * Sends pending ops oldest first (autoincrement id), each in its own
  * transaction. Concurrent calls share one run.
  *
  * Errors:
- *  - offline / server (5xx): stop; op kept with attempts+1 and backoff
+ *  - offline: stop; op kept, attempts/backoff untouched (not the op's fault; the
+ *    reconnect trigger retries at once)
+ *  - server (5xx): stop; op kept with attempts+1 and backoff
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
  *  - invalid (400) / unexpected conflict: lastError (+issues) recorded, attempts+1
@@ -172,7 +287,8 @@ export function flush(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushRe
 
 async function runFlush(db: Db, api: Api, opts: SyncOptions): Promise<FlushResult> {
   const remaining = () => db.select({ id: outbox.id }).from(outbox).all().length;
-  if (!isMember()) return { sent: 0, remaining: remaining(), stoppedBy: 'not_member' };
+  const gated = gate();
+  if (gated) return { sent: 0, remaining: remaining(), stoppedBy: gated };
 
   const processed = new Set<number>();
   let sent = 0;
@@ -223,7 +339,7 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
       if (!o.sentAt) db.update(outbox).set({ sentAt: nowIso() }).where(eq(outbox.id, o.id)).run();
       let res: One;
       try {
-        res = await api<One>(base, { method: 'POST', body: json({ data: o.payload }) });
+        res = await api<One>(`${base}?${encode(fieldParams(entity))}`, { method: 'POST', body: json({ data: o.payload }) });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
         return await resolveConflict(db, api, o, base);
@@ -234,7 +350,7 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
     const documentId = localDocumentId(db, entity, o.clientId);
     if (!documentId) return 'wait'; // its create hasn't been acked yet
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
-    const res = await api<One>(`${base}/${encodeURIComponent(documentId)}`, {
+    const res = await api<One>(`${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
       method: 'PUT',
       body: json({ data }),
     });
@@ -247,17 +363,18 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
 /** POST got 409: the row exists (an earlier send landed). Fetch it and treat as success. */
 async function resolveConflict(db: Db, api: Api, o: OpRow, base: string): Promise<Outcome> {
   const entity = o.entity as PushEntity;
-  const q = `${encodeURIComponent('filters[clientId][$eq]')}=${encodeURIComponent(o.clientId)}`;
+  const q = encode([['filters[clientId][$eq]', o.clientId], ...fieldParams(entity)]);
   const res = await api<Many>(`${base}?${q}`);
   const srv = res.data[0];
-  if (!srv) throw new ApiError('server', { status: 409, message: '409 but no row for clientId' });
+  // Not retryable as-is: record and skip (failOp maps 'invalid' to skip + backoff).
+  if (!srv) throw new ApiError('invalid', { status: 409, message: '409 but no row for clientId' });
 
   return db.transaction((tx) => {
     const cur = tx.select().from(outbox).where(eq(outbox.id, o.id)).get();
     let outcome: Outcome = 'acked';
     if (cur) {
       // Whatever the server has, it isn't necessarily our latest payload: send the difference.
-      const rest = diffKeys(withoutImmutable(cur.payload), srv, SERVER_COMPUTED[entity]);
+      const rest = diffKeys(withoutImmutable(cur.payload), srv, { ignoreNullFor: SERVER_COMPUTED[entity] });
       for (const k of SERVER_OWNED[entity] ?? []) delete rest[k];
       if (cur.op !== 'create') outcome = 'requeued';
       else if (Object.keys(rest).length === 0) tx.delete(outbox).where(eq(outbox.id, o.id)).run();
@@ -310,7 +427,7 @@ function finishPut(
     if (cur && cur.op === sent.op && json(cur.payload) === sent.payload) {
       tx.delete(outbox).where(eq(outbox.id, opId)).run();
     } else if (cur && cur.op === 'update' && sent.op === 'update') {
-      const rest = diffKeys(cur.payload, JSON.parse(sent.payload) as Record<string, unknown>);
+      const rest = diffKeys(cur.payload, JSON.parse(sent.payload) as Record<string, unknown>, { strict: true });
       if (Object.keys(rest).length === 0) tx.delete(outbox).where(eq(outbox.id, opId)).run();
       else {
         tx.update(outbox).set({ payload: rest }).where(eq(outbox.id, opId)).run();
@@ -337,6 +454,8 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
 
   switch (e.kind) {
     case 'offline':
+      db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
+      return { stop: 'offline' };
     case 'server':
       bump(describe());
       return { stop: e.kind };
@@ -356,9 +475,13 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
 // ---------------------------------------------------------------------------
 // pull
 
-/** Query string for one pull page; no filters before the first row is received. */
-export function pullQuery(cursor: { updatedAt: string; documentId: string } | null): string {
-  const params: [string, string][] = [];
+/**
+ * Query string for one keyset pull page (roadmap §3.4/§3.6): compound cursor
+ * filter (none before the first row is received), stable sort, start=0 /
+ * limit=200 / withCount=false (no page, pageSize or counts), explicit fields.
+ */
+export function pullQuery(entity: EntityName, cursor: { updatedAt: string; documentId: string } | null): string {
+  const params: Params = [];
   if (cursor) {
     params.push(
       ['filters[$or][0][updatedAt][$gt]', cursor.updatedAt],
@@ -366,8 +489,15 @@ export function pullQuery(cursor: { updatedAt: string; documentId: string } | nu
       ['filters[$or][1][$and][1][documentId][$gt]', cursor.documentId],
     );
   }
-  params.push(['sort[0]', 'updatedAt:asc'], ['sort[1]', 'documentId:asc'], ['pagination[pageSize]', String(PULL_PAGE_SIZE)]);
-  return params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  params.push(
+    ['sort[0]', 'updatedAt:asc'],
+    ['sort[1]', 'documentId:asc'],
+    ['pagination[start]', '0'],
+    ['pagination[limit]', String(PULL_PAGE_SIZE)],
+    ['pagination[withCount]', 'false'],
+    ...fieldParams(entity),
+  );
+  return encode(params);
 }
 
 function readCursor(db: Db, entity: EntityName) {
@@ -384,25 +514,26 @@ function reportError(e: unknown, opts: SyncOptions): void {
 }
 
 /**
- * Pages through rows changed since the stored (updatedAt, documentId) cursor,
- * upserting each page and advancing the cursor in one transaction. Keeps going
- * while a page is full (200 rows). Throws the ApiError on failure (after
- * setting session.expired on 401 / calling onForbidden on 403).
+ * Keyset pagination: every request is start=0 of the cursor-filtered remainder.
+ * Each page's upserts and the cursor advance (to its last row) commit in one
+ * transaction. Stops on a page with fewer than 200 rows.
+ * Throws on failure (after setting session.expired on 401 / calling onForbidden on 403).
  */
 export async function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {}): Promise<void> {
-  if (!isMember()) return;
+  if (gate()) return;
   const base = `/api/${ENTITY_PATHS[entity]}`;
   for (;;) {
     let page: Many;
     try {
-      page = await api<Many>(`${base}?${pullQuery(readCursor(db, entity))}`);
+      page = await api<Many>(`${base}?${pullQuery(entity, readCursor(db, entity))}`);
     } catch (e) {
       reportError(e, opts);
       throw e;
     }
     const rows = page.data;
-    db.transaction((tx) => {
-      for (const row of rows) applyServerRow(tx as unknown as Db, entity, row);
+    const enqueued = db.transaction((tx) => {
+      let any = false;
+      for (const row of rows) any = applyServerRow(tx as unknown as Db, entity, row) || any;
       const last = rows.at(-1);
       if (last) {
         const cursor = { cursorUpdatedAt: last.updatedAt, cursorDocumentId: last.documentId };
@@ -411,7 +542,10 @@ export async function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptio
           .onConflictDoUpdate({ target: syncState.entity, set: cursor })
           .run();
       }
+      return any;
     });
+    if (enqueued) emitEnqueued();
+
     if (rows.length < PULL_PAGE_SIZE) return;
   }
 }
@@ -419,30 +553,66 @@ export async function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptio
 // ---------------------------------------------------------------------------
 // flush + pull everything
 
-const syncFlights = new Map<Db, Promise<FlushResult>>();
+interface SyncFlight {
+  promise: Promise<FlushResult>;
+  /** Another trigger arrived while running: do one more pass before resolving. */
+  dirty: boolean;
+}
+const syncFlights = new Map<Db, SyncFlight>();
+const MAX_SYNC_PASSES = 3;
+
+/** Kinds that affect every entity: no point pulling the rest. */
+const GLOBAL_STOP = new Set<string>(['offline', 'unauthorized', 'forbidden']);
+const pullErrors = new Map<EntityName, string>();
+
+/** The last pull failure per entity (cleared on that entity's next successful pull). */
+export function getPullErrors(): ReadonlyMap<EntityName, string> {
+  return pullErrors;
+}
+
+async function syncPass(db: Db, api: Api, opts: SyncOptions): Promise<FlushResult> {
+  const result = await flush(db, api, opts);
+  if (result.stoppedBy) return result;
+  for (const entity of PULL_ENTITIES) {
+    try {
+      await pull(db, api, entity, opts);
+      pullErrors.delete(entity);
+    } catch (e) {
+      // One entity failing (e.g. a bug or a local constraint) must not block the others.
+      pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+      console.warn(`sync: pull ${entity} failed`, e);
+      if (e instanceof ApiError && GLOBAL_STOP.has(e.kind)) break;
+    }
+  }
+  return result;
+}
 
 /**
- * Flush, then pull every entity. Stops at the first ApiError (offline, 401, 403…);
- * resolves with the flush result. Concurrent calls share one run.
+ * Flush, then pull every entity. Per-entity pull failures are recorded
+ * (getPullErrors) and the remaining entities still pull; offline/401/403 stop
+ * the pass. Concurrent calls share one run, but a call that arrives while it
+ * runs marks it dirty, and it runs another full pass (up to 3) before resolving,
+ * so an enqueue during the pull phase is flushed now, not at the next trigger.
  */
 export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushResult> {
   const existing = syncFlights.get(db);
-  if (existing) return existing;
-  const run = (async () => {
-    const result = await flush(db, api, opts);
-    if (result.stoppedBy) return result;
-    for (const entity of PULL_ENTITIES) {
-      try {
-        await pull(db, api, entity, opts);
-      } catch (e) {
-        if (e instanceof ApiError) break;
-        throw e;
-      }
-    }
+  if (existing) {
+    existing.dirty = true;
+    return existing.promise;
+  }
+  const flight: SyncFlight = { dirty: false, promise: Promise.resolve({ sent: 0, remaining: 0 }) };
+  flight.promise = (async () => {
+    let result: FlushResult;
+    let passes = 0;
+    do {
+      flight.dirty = false;
+      result = await syncPass(db, api, opts);
+      passes++;
+    } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
     return result;
   })().finally(() => {
-    if (syncFlights.get(db) === run) syncFlights.delete(db);
+    if (syncFlights.get(db) === flight) syncFlights.delete(db);
   });
-  syncFlights.set(db, run);
-  return run;
+  syncFlights.set(db, flight);
+  return flight.promise;
 }

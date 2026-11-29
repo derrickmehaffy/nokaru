@@ -3,7 +3,9 @@
  *  - the app comes to the foreground (and once on mount if already active);
  *  - connectivity is regained (expo-network; a native module → needs a dev-client rebuild);
  *  - 500 ms after the last enqueue (debounced);
- *  - every 5 min while foregrounded.
+ *  - every 5 min while foregrounded;
+ *  - the session becomes syncable again: `expired` true→false (re-login) or
+ *    `role` becomes 'Member' (so the queue flushes right after sign-in/approval).
  * syncAll is single-flight and gated on session.role === 'Member', so extra
  * triggers are cheap. All listeners and timers are removed on unmount.
  */
@@ -12,6 +14,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
+import { useSession } from '../state/session';
 import type { Db } from './db';
 import { onEnqueued } from './outbox';
 import { syncAll, type Api, type SyncOptions } from './sync';
@@ -73,8 +76,15 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
       }, ENQUEUE_DEBOUNCE_MS);
     });
 
+    const offSession = useSession.subscribe((state, prev) => {
+      const relogged = prev.expired && !state.expired;
+      const becameMember = state.role === 'Member' && prev.role !== 'Member';
+      if (relogged || becameMember) run();
+    });
+
     return () => {
       disposed = true;
+      offSession();
       appSub.remove();
       netSub.remove();
       offEnqueued();

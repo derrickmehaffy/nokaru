@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { useSession } from '../../state/session';
 import type { Db } from '../db';
 import { syncAll } from '../sync';
 import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
@@ -35,6 +36,7 @@ const appRemove = jest.fn();
 beforeEach(() => {
   jest.useFakeTimers();
   mockSyncAll.mockClear();
+  useSession.setState({ role: null, expired: false });
   Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, l) => {
     appListener = l as (s: AppStateStatus) => void;
@@ -95,5 +97,25 @@ describe('useSyncTriggers', () => {
     await unmount();
     jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS * 2);
     expect(mockSyncAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncs when the role becomes Member and when an expired session signs in again', async () => {
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
+    expect(mockSyncAll).not.toHaveBeenCalled();
+
+    useSession.getState().setRole('Pending');
+    expect(mockSyncAll).not.toHaveBeenCalled();
+    useSession.getState().setRole('Member');
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+
+    useSession.getState().setExpired(true); // a 401: nothing to run
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    useSession.getState().setExpired(false); // re-login
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
+
+    await unmount();
+    useSession.getState().setExpired(true);
+    useSession.getState().setExpired(false);
+    expect(mockSyncAll).toHaveBeenCalledTimes(2);
   });
 });

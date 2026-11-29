@@ -48,24 +48,6 @@ CREATE TABLE `outbox` (
 );
 --> statement-breakpoint
 CREATE INDEX `outbox_entity_clientId_idx` ON `outbox` (`entity`,`clientId`);--> statement-breakpoint
-CREATE TABLE `recipes` (
-	`clientId` text PRIMARY KEY NOT NULL,
-	`documentId` text,
-	`updatedAt` text NOT NULL,
-	`deletedAt` text,
-	`title` text NOT NULL,
-	`summary` text NOT NULL,
-	`ingredients` text NOT NULL,
-	`steps` text NOT NULL,
-	`prepMinutes` integer NOT NULL,
-	`servings` real NOT NULL,
-	`caloriesPerServing` integer NOT NULL,
-	`proteinPerServing` real NOT NULL,
-	`tags` text NOT NULL,
-	`image` text
-);
---> statement-breakpoint
-CREATE UNIQUE INDEX `recipes_documentId_unique` ON `recipes` (`documentId`);--> statement-breakpoint
 CREATE TABLE `saved_meals` (
 	`clientId` text PRIMARY KEY NOT NULL,
 	`documentId` text,
