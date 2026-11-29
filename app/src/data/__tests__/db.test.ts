@@ -4,6 +4,7 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { createDb } from '../db';
 import { mealsForDay } from '../queries';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../schema';
+import { workoutSessions } from '@/features/gym/schema';
 
 const NOW = '2026-11-28T12:00:00.000Z';
 
@@ -28,7 +29,7 @@ describe('local database', () => {
     );
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
-      ['day_offs', 'meal_entries', 'outbox', 'saved_meals', 'sync_state', 'weight_entries'].sort(),
+      ['day_offs', 'meal_entries', 'outbox', 'saved_meals', 'sync_state', 'weight_entries', 'workout_sessions'].sort(),
     );
   });
 
@@ -73,7 +74,7 @@ describe('local database', () => {
 
   it('migrated tables match schema.ts (drift guard)', () => {
     const db = createDb('memory');
-    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState]) {
+    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, workoutSessions]) {
       const cfg = getTableConfig(table);
       const actual = db
         .all<{ name: string }>(sql.raw(`pragma table_info('${cfg.name}')`))

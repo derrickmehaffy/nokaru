@@ -1,0 +1,34 @@
+/**
+ * workout_sessions (contract: docs/contracts/gym.md, `workout-sessions`).
+ * Same common sync columns as every other per-user table (src/data/schema.ts).
+ */
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
+
+/** Validation is the shared contract schema (docs/contracts/gym.md); no local copy. */
+export { WorkoutSessionInput } from '@nokaru/shared';
+
+/** One logged set: weight as entered in `unit`, never converted; reps null when not done. */
+export type WorkoutSet = SharedWorkoutSet;
+export type WorkoutCardio = CardioBlock;
+
+export const workoutSessions = sqliteTable(
+  'workout_sessions',
+  {
+    clientId: text('clientId').primaryKey(),
+    documentId: text('documentId').unique(),
+    updatedAt: text('updatedAt').notNull(),
+    deletedAt: text('deletedAt'),
+    localDate: text('localDate').notNull(),
+    startedAt: text('startedAt').notNull(),
+    endedAt: text('endedAt'),
+    sequenceNo: integer('sequenceNo').notNull(),
+    planWeek: integer('planWeek').notNull(),
+    sets: text('sets', { mode: 'json' }).$type<WorkoutSet[]>().notNull(),
+    cardio: text('cardio', { mode: 'json' }).$type<WorkoutCardio[]>().notNull(),
+    notes: text('notes'),
+  },
+  (t) => [index('workout_sessions_sequenceNo_idx').on(t.sequenceNo)],
+);
+
+export type WorkoutSessionRow = typeof workoutSessions.$inferSelect;

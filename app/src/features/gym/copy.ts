@@ -1,0 +1,173 @@
+/**
+ * Every user-facing gym string, keyed by the i18n ids of the gym copy deck
+ * (docs/research/library/copy-deck-gym.md). `{name}` marks a variable; fill
+ * it with fmt(). Keys marked "added" are not in the deck yet.
+ */
+export const copy = {
+  // Quick readiness check: verbatim from docs/research/library/parq-in-app.md,
+  // "Option C: final text". Our own questions; never PAR-Q+ wording.
+  'ready.title': "Quick readiness check",
+  'ready.intro': "Five quick questions before your first gym session. It takes under a minute and isn't a medical exam.",
+  'ready.yes': "Yes",
+  'ready.no': "No",
+  'ready.q.symptoms': "In the past few months, has being active ever brought on chest discomfort or tightness, breathlessness that felt out of proportion, dizziness or a near-faint, or a pounding or fluttering heartbeat?",
+  'ready.q.disease': "Has a doctor ever told you that you have heart disease, diabetes (type 1 or 2) or kidney disease?",
+  'ready.q.active': "Over the past 3 months, have you exercised on purpose at least 3 days a week, for 30 minutes or more, at a moderate effort or harder?",
+  'ready.q.joint': "Are you nursing an injury right now, or a sore joint, back or muscle that flares up when you move?",
+  'ready.q.other': "Has a doctor asked you to limit exercise, are you pregnant, or is there another health reason you're unsure about starting?",
+  'ready.learnMore': "Learn more: the official PAR-Q+ (opens eparmedx.com)",
+  'ready.learnMore.note': "The PAR-Q+ is a separate, more detailed questionnaire from the PAR-Q+ Collaboration. Nokaru isn't affiliated with it.",
+  'ready.submit': "See my result",
+  'ready.result.hold.title': "Check with a doctor first",
+  'ready.result.hold.body': "What you described can have causes worth ruling out before you start lifting. Please check with a doctor before the gym plan. Everyday movement and the rest of the app work now.",
+  'ready.result.hold.cta': "I've checked with a doctor",
+  'ready.result.hold.urgent': "If you have chest pain or discomfort right now, or it comes on at rest, call emergency services.",
+  'ready.result.refer.title': "A quick check-up first is a good idea",
+  'ready.result.refer.body': "Exercise helps most people with these conditions, but it's worth checking with your doctor before starting a new plan. Easy everyday activity, like walking, is usually fine meanwhile, unless you've been told otherwise.",
+  'ready.result.refer.cta1': "I've checked, start the plan",
+  'ready.result.refer.cta2': "Start with light activity for now",
+  'ready.result.start.disease.note': "You're already active, so the plan's moderate effort should suit you. Check with your doctor before doing anything much harder.",
+  'ready.result.caution.title': "Start light",
+  'ready.result.caution.body': "Pick lighter weights, skip any exercise that hurts (not just effort), and use the swap list for that machine. If it's still sore after a week, see a doctor or physiotherapist.",
+  'ready.result.start.title': "You're ready to start",
+  'ready.result.start.body': "Pick your first day. Week 1 is deliberately easy.",
+  'ready.result.start.cta': "Choose a start day",
+  'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
+  'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
+  // added
+  'ready.back': 'Back',
+  'ready.walk.card': 'For now: easy walks. Your steps still count, and the strength plan waits here.',
+  'ready.continue': 'Continue',
+  'ready.notNow': 'Not now',
+  'ready.redo': 'Quick readiness check',
+
+  // Gym day header
+  'gym.header': 'Session {n} · Week {w}',
+  'gym.header.sub': 'Full body · ~{min} min · 6 machines',
+  'gym.header.week1': 'Session {n} · Week 1 · Easy start',
+
+  // Warm-up
+  'warmup.title': 'Warm-up',
+  'warmup.body': '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
+  'warmup.start': 'Start 5:00',
+  'warmup.sets': 'Then one light set (about half weight) before leg press and seated row.',
+
+  // Strength logger
+  'lift.target': '{sets} sets · 10–12 reps · stop with {rir} left',
+  'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
+  'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
+  'lift.warmup': 'Light warm-up set first, about half weight',
+  'lift.optional3rd': '3rd set (optional)',
+  'lift.last': 'Last time: {weight} × {reps}',
+  'lift.finish.confirm': '{n} sets left. Finish anyway?',
+  // added
+  'lift.optional2nd': '2nd set (optional)',
+  'lift.set': 'Set {n}',
+  'lift.warmupSet': 'Warm-up set',
+  'lift.weight': 'Weight · {unit}',
+  'lift.reps': 'Reps',
+  'lift.done': 'Done',
+  'lift.notDone': 'Not done',
+  'lift.finish': 'Finish and save',
+  'lift.finish.yes': 'Finish',
+  'lift.finish.no': 'Keep going',
+  'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
+  'lift.swap': 'Machine busy? Swap',
+  'lift.swap.list': 'Same muscles, different equipment',
+  // added
+  'lift.swap.instead': 'Instead of {machine}',
+  'lift.swap.machine': '{machine} (the machine)',
+  'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
+  'lift.discard': 'Discard this session',
+  'lift.discard.confirm': 'Discard this session? Nothing is saved.',
+  'lift.discard.yes': 'Discard',
+
+  // Progression hints
+  'hint.addWeight': 'Next time: try {nextWeight}',
+  'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
+  'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
+  'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
+  'hint.none': 'Next time: same weight, see how it feels',
+
+  // Rest timer
+  'rest.title': 'Rest',
+  'rest.skip': 'Skip rest (long-press)',
+  'rest.add': '+30 s',
+  'rest.notif': 'Rest · {m:ss} left',
+  'rest.notif.done': 'Rest done. Next: {exercise}',
+  // added
+  'rest.notif.title': 'Rest done',
+  'rest.notif.next': 'Next: {exercise}',
+
+  // Cardio
+  'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',
+  'cardio.talk.easy': 'Easy: you could chat in full sentences, or breathe comfortably',
+  'cardio.fallback': 'Brisk walk, marching or seated marching',
+  'cardio.talk.moderate': 'Moderate: you can talk, but not sing',
+  // added
+  'cardio.start': 'Start {m:ss}',
+  'cardio.stop': 'Stop',
+  'cardio.markDone': 'Mark done',
+  'finisher.short': 'Finisher',
+  'cardio.doneLabel': 'Done · {min} min',
+
+  // Stop signs
+  'stop.title': 'Stop signs',
+  'stop.cardiac':
+    'Stop for chest pain, pressure or tightness; feeling faint or dizzy; a racing or irregular heartbeat; or unusual breathlessness. See a doctor before your next session.',
+  'stop.emergency':
+    "Chest pain that doesn't settle within a few minutes of rest: call emergency services.",
+  'stop.rhabdo':
+    "Get care today for cola- or tea-coloured urine, or severe muscle pain, swelling or weakness after a session, or pain that keeps getting worse after 2–3 days. Skip workouts until you've been seen.",
+  'stop.joint': 'Joint pain lasting more than a week: see a doctor.',
+  'stop.statin':
+    "If you take a statin: normal soreness is on both sides, in the muscles you trained, and fades in 1–3 days. Call your doctor about muscle pain that isn't from a workout, is one-sided or spreads, or new weakness.",
+  'stop.soreness': "Some soreness for 1–3 days early on is normal. Sharp pain isn't.",
+  // added
+  'stop.close': 'Close',
+  // added (owner's wording, via the coordinator): the one-line row on the gym day
+  'stop.summary': 'Stop and rest if you feel chest pain, dizziness or unusual breathlessness',
+  'stop.open': 'Stop signs',
+
+  // Summary
+  'summary.title': 'Session saved',
+  'summary.stats': '{min} min · {sets} sets',
+  'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
+  // added
+  'summary.done': 'Done',
+
+  // Move tab
+  'move.empty.noPlan':
+    'Start the beginner gym plan: 3 sessions a week, about 45–50 min, machines only.',
+  'move.empty.noPlan.cta': 'Start with a quick readiness check',
+  'move.empty.held':
+    "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
+  'move.sessions.empty': 'Your sessions and other activity show up here.',
+  // added
+  'move.next.card': 'Next: Session {n} · Week {w} · Full body',
+  'move.start': 'Start',
+  'move.held.cleared': "I've checked with my doctor, start the plan",
+  'move.resume': 'Resume session {n}',
+  'move.recent': 'Recent sessions',
+  'move.recent.row': 'Session {n} · {date} · {sets} sets',
+
+  // Resume
+  'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
+} as const;
+
+export type CopyKey = keyof typeof copy;
+
+/** Fill `{name}` placeholders. */
+export function fmt(key: CopyKey, vars: Record<string, string | number> = {}): string {
+  return copy[key].replace(/\{([^}]+)\}/g, (whole, name: string) =>
+    name in vars ? String(vars[name]) : whole,
+  );
+}
+
+/** Library stopSigns ids → copy deck keys, in display order. */
+export const stopSignKeys: Record<string, CopyKey[]> = {
+  'stop.cardiac': ['stop.cardiac', 'stop.emergency'],
+  'care.rhabdo': ['stop.rhabdo'],
+  'see.joint': ['stop.joint'],
+  'note.statin': ['stop.statin'],
+};
