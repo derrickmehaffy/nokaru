@@ -1,6 +1,7 @@
 import { Alert, AppState, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -68,8 +69,14 @@ async function advance(ms: number) {
   });
 }
 
+const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } };
+
 function wrap(node: React.ReactElement) {
-  return <ThemeProvider>{node}</ThemeProvider>;
+  return (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <ThemeProvider>{node}</ThemeProvider>
+    </SafeAreaProvider>
+  );
 }
 
 const done = (exerciseId: string, setIndex: number, weight: number, reps: number): WorkoutSet => ({
@@ -96,13 +103,25 @@ function seed(db: Db, count: number, legPress = 90) {
   }
 }
 
+const CLEARED = { tier: 'start' as const, date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } };
+
+async function answer(map: Record<string, 'yes' | 'no'>) {
+  for (const id of ['symptoms', 'disease', 'active', 'joint', 'other']) {
+    await fireEvent.press(screen.getByTestId(`q-${id}-${map[id] ?? 'no'}`));
+  }
+  await fireEvent.press(screen.getByTestId('ready-submit'));
+}
+
 describe('ReadinessGate', () => {
-  it('shows the readiness step once, then the gym content', async () => {
+  it('runs once: all no → result → full stop signs once → gym; never again after', async () => {
     const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
-    expect(screen.getByTestId('parq-link')).toBeTruthy();
+    expect(screen.getByTestId('learn-more')).toBeTruthy();
     expect(screen.queryByTestId('gym-content')).toBeNull();
-    await fireEvent.press(screen.getByTestId('ready-all-no'));
-    // Stop signs come before the first session.
+    await answer({});
+    expect(screen.getByTestId('ready-result-title').props.children).toBe("You're ready to start");
+    expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('ready-continue'));
+    // The full list, once, as the last step of the check.
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('ready-finish'));
     expect(screen.getByTestId('gym-content')).toBeTruthy();
@@ -111,32 +130,55 @@ describe('ReadinessGate', () => {
     resetReadinessCache();
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     expect(screen.getByTestId('gym-content')).toBeTruthy();
-    expect(screen.queryByTestId('parq-link')).toBeNull();
+    expect(screen.queryByTestId('ready-submit')).toBeNull();
+    const stored = JSON.parse(Storage.getItemSync(READINESS_KEY)!);
+    expect(stored).toMatchObject({ tier: 'start', cleared: false });
+    expect(stored).not.toHaveProperty('answers');
   });
 
-  it('"talk to a doctor" needs an explicit cleared confirm', async () => {
+  it('submit waits for all five answers', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await fireEvent.press(screen.getByTestId('q-symptoms-no'));
+    await fireEvent.press(screen.getByTestId('ready-submit'));
+    expect(screen.queryByTestId('ready-result-title')).toBeNull();
+  });
+
+  it('refer: "start with walking" keeps the plan held; "I\'ve checked" opens it', async () => {
     const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
-    await fireEvent.press(screen.getByTestId('ready-any-yes'));
-    await fireEvent.press(screen.getByTestId('tier-refer'));
-    expect(screen.getByTestId('tier-message')).toBeTruthy();
-    expect(screen.queryByTestId('ready-continue')).toBeNull();
+    await answer({ disease: 'yes' });
+    expect(screen.getByTestId('ready-result-title').props.children).toBe('A quick check-up first is a good idea');
+    await fireEvent.press(screen.getByTestId('ready-refer-walk'));
+    expect(screen.getByTestId('ready-held')).toBeTruthy();
+    expect(screen.queryByTestId('gym-content')).toBeNull();
     await view.unmount();
 
-    // Leaving without confirming keeps the plan on hold.
     resetReadinessCache();
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     expect(screen.getByTestId('ready-held')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('ready-held-checked'));
+    // Confirming still shows the full stop signs before the plan opens.
+    expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     expect(screen.queryByTestId('gym-content')).toBeNull();
-
-    await fireEvent.press(screen.getByTestId('ready-redo'));
-    await fireEvent.press(screen.getByTestId('ready-any-yes'));
-    await fireEvent.press(screen.getByTestId('tier-hold'));
-    await fireEvent.press(screen.getByTestId('ready-cleared'));
-    expect(screen.queryByTestId('gym-content')).toBeNull();
-    await fireEvent.press(screen.getByTestId('ready-cleared-confirm'));
     await fireEvent.press(screen.getByTestId('ready-finish'));
     expect(screen.getByTestId('gym-content')).toBeTruthy();
-    expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'hold', cleared: true });
+    expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'refer', cleared: true });
+  });
+
+  it('hold needs the explicit "I\'ve checked with a doctor"', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await answer({ symptoms: 'yes', joint: 'yes' });
+    expect(screen.getByTestId('ready-result-title').props.children).toBe('Check with a doctor first');
+    expect(screen.queryByTestId('ready-continue')).toBeNull();
+    expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'hold', cleared: false });
+    await fireEvent.press(screen.getByTestId('ready-hold-checked'));
+    await fireEvent.press(screen.getByTestId('ready-finish'));
+    expect(screen.getByTestId('gym-content')).toBeTruthy();
+  });
+
+  it('shows the disease note for known disease while already active', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await answer({ disease: 'yes', active: 'yes' });
+    expect(screen.getByTestId('ready-note-disease')).toBeTruthy();
   });
 });
 
@@ -146,13 +188,14 @@ function GymText() {
 }
 
 describe('GymDayScreen', () => {
-  beforeEach(() => setReadiness({ tier: 'clear', cleared: false, at: '2026-11-29T00:00:00.000Z' }));
+  beforeEach(() => setReadiness(CLEARED));
 
-  it('first session: week 1 sets and stop signs shown up front', async () => {
+  it('first session: week 1 sets; one calm stop-signs row, no full list', async () => {
     const db = createDb('memory');
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('gym-header').props.children).toBe('Session 1 · Week 1 · Easy start');
-    expect(screen.getByTestId('first-session-stops')).toBeTruthy();
+    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
     expect(screen.getByTestId('set-leg-press-0')).toBeTruthy();
     expect(screen.getByTestId('set-leg-press-1')).toBeTruthy();
@@ -168,7 +211,6 @@ describe('GymDayScreen', () => {
     seed(db, 3, 92.5);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('gym-header').props.children).toBe('Session 4 · Week 2');
-    expect(screen.queryByTestId('first-session-stops')).toBeNull();
     // chest press: no warm-up set, 2 working sets.
     expect(screen.getByTestId('set-chest-press-1')).toBeTruthy();
     expect(screen.queryByTestId('set-chest-press-2')).toBeNull();
@@ -178,13 +220,23 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
-  it('stop signs are one tap away', async () => {
+  it('stop signs are one tap away: header icon and the compact row open the sheet', async () => {
     const db = createDb('memory');
     seed(db, 1);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     await fireEvent.press(screen.getByTestId('stop-signs-button'));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('stop-signs-close'));
+    expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
+  });
+
+  it('offers the re-check after a year', async () => {
+    setReadiness({ ...CLEARED, date: '2025-11-01' });
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(screen.getByTestId('recheck-due')).toBeTruthy();
   });
 
   it('ticking a set starts a 90 s rest that survives background → foreground and notifies', async () => {
@@ -277,7 +329,7 @@ describe('MoveSummary', () => {
     expect(screen.getByText('Start with a quick readiness check')).toBeTruthy();
     await view.unmount();
 
-    setReadiness({ tier: 'clear', cleared: false, at: '2026-11-29T00:00:00.000Z' });
+    setReadiness(CLEARED);
     seed(db, 4);
     await render(wrap(<MoveSummary db={db} onStart={onStart} />));
     expect(screen.getByTestId('move-next').props.children).toBe('Next: Session 5 · Week 2 · Full body');

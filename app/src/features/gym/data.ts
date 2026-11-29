@@ -44,6 +44,7 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   const row = {
     ...input,
     notes: input.notes ?? null,
+    endedAt: input.endedAt ?? null,
     updatedAt: input.endedAt ?? input.startedAt,
     deletedAt: null,
     documentId: null,

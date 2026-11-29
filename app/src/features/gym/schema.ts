@@ -47,40 +47,54 @@ export const workoutSessions = sqliteTable(
 export type WorkoutSessionRow = typeof workoutSessions.$inferSelect;
 
 // --- validation ---------------------------------------------------------------
-// TODO(server PR #16): replace with WorkoutSessionInput from @nokaru/shared once
-// it merges and resolves in the app. Caps match docs/contracts/gym.md exactly.
+// TODO(PR #20): import { WorkoutSessionInput } from '@nokaru/shared' once the app
+// resolves the shared lib's zod (single-zod wiring). Until then this is an exact
+// mirror of server/src/shared/schemas.ts (main 76e4e97); keep them in step.
 
-const isoDateTime = z.iso.datetime({ offset: true });
-const libraryId = z.string().min(1).max(64);
+const MAX_SETS = 60;
+const MAX_CARDIO = 4;
+const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+const IsoDateTime = z.iso.datetime({ offset: true });
+const ClientId = z.uuid({ version: 'v4' });
+const LocalDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  .refine((s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }, 'Not a calendar date');
+const ExerciseId = z.string().trim().min(1).max(64);
 
 export const WorkoutSetInput = z.object({
-  exerciseId: libraryId,
-  swapId: libraryId.nullable().optional(),
-  setIndex: z.number().int().min(0).max(59),
+  exerciseId: ExerciseId,
+  swapId: Nullable(ExerciseId),
+  setIndex: z.int().min(0).max(MAX_SETS - 1),
   warmup: z.boolean(),
   weight: z.number().min(0).max(2000),
   unit: z.enum(['lb', 'kg']),
-  reps: z.number().int().min(0).max(50).nullable(),
+  reps: z.int().min(0).max(50).nullable(),
   done: z.boolean(),
 });
 
 export const CardioBlockInput = z.object({
   kind: z.enum(['warmup', 'finisher', 'incline_walk']),
   minutes: z.number().min(0).max(90),
-  inclinePct: z.number().min(0).max(8).nullable().optional(),
-  speed: z.number().min(0).max(25).nullable().optional(),
+  inclinePct: Nullable(z.number().min(0).max(8)),
+  speed: Nullable(z.number().min(0).max(25)),
 });
 
 export const WorkoutSessionInput = z.object({
-  clientId: z.uuid({ version: 'v4' }),
-  localDate: z.iso.date(),
-  startedAt: isoDateTime,
-  endedAt: isoDateTime.nullable(),
-  sequenceNo: z.number().int().min(1).max(100_000),
-  planWeek: z.number().int().min(1).max(12),
-  sets: z.array(WorkoutSetInput).max(60).default([]),
-  cardio: z.array(CardioBlockInput).max(4).default([]),
-  notes: z.string().trim().max(500).nullable().optional(),
+  clientId: ClientId,
+  localDate: LocalDate,
+  startedAt: IsoDateTime,
+  endedAt: Nullable(IsoDateTime),
+  sequenceNo: z.int().min(1).max(100_000),
+  planWeek: z.int().min(1).max(12),
+  sets: z.array(WorkoutSetInput).max(MAX_SETS).default([]),
+  cardio: z.array(CardioBlockInput).max(MAX_CARDIO).default([]),
+  notes: Nullable(z.string().trim().max(500)),
 });
 
-export type WorkoutSessionInput = z.infer<typeof WorkoutSessionInput>;
+// eslint-disable-next-line @typescript-eslint/no-redeclare -- value + type pair, as in @nokaru/shared
+export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;

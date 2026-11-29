@@ -2,7 +2,7 @@
  * Gym-mode primitives: ≥56 dp targets, state shown by text/icon as well as colour.
  */
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -44,6 +44,7 @@ export function GymButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? text}
       accessibilityState={{ disabled, ...accessibilityState }}
+      disabled={disabled}
       onPress={disabled ? undefined : onPress}
       onLongPress={disabled ? undefined : onLongPress}
       delayLongPress={600}
@@ -140,28 +141,89 @@ export function StopSignsPanel() {
   );
 }
 
-/** One tap from any gym screen to the stop signs. */
-export function StopSignsButton() {
+/** Bottom sheet with the full stop-signs list. */
+export function StopSignsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable
+        accessibilityLabel={copy['stop.close']}
+        onPress={onClose}
+        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}
+      />
+      <View
+        style={{
+          maxHeight: '85%',
+          backgroundColor: t.surface,
+          borderTopLeftRadius: radii.lg,
+          borderTopRightRadius: radii.lg,
+          paddingBottom: insets.bottom,
+        }}
+      >
+        <ScrollView
+          contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}
+        >
+          <StopSignsPanel />
+          <GymButton testID="stop-signs-close" label={copy['stop.close']} onPress={onClose} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/** Header icon: one tap to the stop signs from any gym screen. */
+export function StopSignsIconButton() {
+  const { t } = useTheme();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <GymButton
+      <Pressable
         testID="stop-signs-button"
-        icon="health_and_safety"
-        label={copy['stop.title']}
+        accessibilityRole="button"
+        accessibilityLabel={copy['stop.open']}
         onPress={() => setOpen(true)}
-      />
-      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
-            <StopSignsPanel />
-            <GymButton testID="stop-signs-close" label={copy['stop.close']} onPress={() => setOpen(false)} />
-          </ScrollView>
-        </View>
-      </Modal>
+        style={{
+          width: GYM_TARGET,
+          height: GYM_TARGET,
+          borderRadius: radii.full,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: t.surface2,
+        }}
+      >
+        <Icon name="health_and_safety" color={t.text} />
+      </Pressable>
+      <StopSignsSheet open={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** One calm line plus a text button that opens the full list. */
+export function StopSignsRow() {
+  const { t } = useTheme();
+  const [open, setOpen] = useState(false);
+  // Large text: stack the link under the line instead of squeezing it.
+  const stacked = useWindowDimensions().fontScale > 1.3;
+  return (
+    <View
+      testID="stop-signs-row"
+      style={{ flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'flex-start' : 'center', gap: stacked ? 0 : 10 }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: stacked ? undefined : 1 }}>
+        <Icon name="health_and_safety" size={20} color={t.muted} />
+        <Text style={[label, { color: t.muted, flex: 1 }]}>{copy['stop.summary']}</Text>
+      </View>
+      <Pressable
+        testID="stop-signs-row-open"
+        accessibilityRole="button"
+        onPress={() => setOpen(true)}
+        style={{ minHeight: GYM_TARGET, justifyContent: 'center', paddingHorizontal: 8 }}
+      >
+        <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['stop.open']}</Text>
+      </Pressable>
+      <StopSignsSheet open={open} onClose={() => setOpen(false)} />
+    </View>
   );
 }
 

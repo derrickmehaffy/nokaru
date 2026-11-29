@@ -4,28 +4,40 @@
  * it with fmt(). Keys marked "added" are not in the deck yet.
  */
 export const copy = {
-  // Readiness
-  'ready.title': 'Quick readiness check',
-  'ready.body': 'Seven yes/no questions from the official PAR-Q+. About 2 minutes.',
-  'ready.open': 'Open PAR-Q+ (eparmedx.com)',
-  'ready.allNo': 'All no',
-  'ready.anyYes': 'I answered yes to something',
-  'ready.yes.ask': 'Which one was it?',
-  'ready.tier.hold': 'Chest pain, or fainting or dizziness with exercise',
-  'ready.tier.hold.msg':
-    'Please check with a doctor before starting the gym plan. Walking and the rest of the app work now.',
-  'ready.tier.refer': 'A health condition or medication',
-  'ready.tier.refer.msg':
-    'Worth a quick check with your doctor or an exercise professional. You can start with walking meanwhile.',
-  'ready.tier.caution': 'A bone or joint problem',
-  'ready.tier.caution.msg':
-    'Start light, skip any exercise that hurts, and mention it at your next check-up.',
-  // added: explicit clearance for the hold and refer tiers
-  'ready.cleared': "I've been cleared to exercise",
-  'ready.cleared.confirm': 'Confirm: a doctor or exercise professional cleared me',
+  // Quick readiness check: verbatim from docs/research/library/parq-in-app.md,
+  // "Option C: final text". Our own questions; never PAR-Q+ wording.
+  'ready.title': "Quick readiness check",
+  'ready.intro': "Five quick questions before your first gym session. It takes under a minute and isn't a medical exam.",
+  'ready.yes': "Yes",
+  'ready.no': "No",
+  'ready.q.symptoms': "In the past few months, has being active ever brought on chest discomfort or tightness, breathlessness that felt out of proportion, dizziness or a near-faint, or a pounding or fluttering heartbeat?",
+  'ready.q.disease': "Has a doctor ever told you that you have heart disease, diabetes (type 1 or 2) or kidney disease?",
+  'ready.q.active': "Over the past 3 months, have you exercised on purpose at least 3 days a week, for 30 minutes or more, at a moderate effort or harder?",
+  'ready.q.joint': "Are you nursing an injury right now, or a sore joint, back or muscle that flares up when you move?",
+  'ready.q.other': "Has a doctor asked you to limit exercise, are you pregnant, or is there another health reason you're unsure about starting?",
+  'ready.learnMore': "Learn more: the official PAR-Q+ (opens eparmedx.com)",
+  'ready.learnMore.note': "The PAR-Q+ is a separate, more detailed questionnaire from the PAR-Q+ Collaboration. Nokaru isn't affiliated with it.",
+  'ready.submit': "See my result",
+  'ready.result.hold.title': "Check with a doctor first",
+  'ready.result.hold.body': "What you described can have causes worth ruling out before you start lifting. Please check with a doctor before the gym plan. Steps and the rest of the app work now.",
+  'ready.result.hold.cta': "I've checked with a doctor",
+  'ready.result.hold.urgent': "If you have chest pain or discomfort right now, or it comes on at rest, call emergency services.",
+  'ready.result.refer.title': "A quick check-up first is a good idea",
+  'ready.result.refer.body': "Exercise helps most people with these conditions, but it's worth checking with your doctor before starting a new plan. Easy walking is usually fine meanwhile, unless you've been told otherwise.",
+  'ready.result.refer.cta1': "I've checked, start the plan",
+  'ready.result.refer.cta2': "Start with walking for now",
+  'ready.result.start.disease.note': "You're already active, so the plan's moderate effort should suit you. Check with your doctor before doing anything much harder.",
+  'ready.result.caution.title': "Start light",
+  'ready.result.caution.body': "Pick lighter weights, skip any exercise that hurts (not just effort), and use the swap list for that machine. If it's still sore after a week, see a doctor or physiotherapist.",
+  'ready.result.start.title': "You're ready to start",
+  'ready.result.start.body': "Pick your first day. Week 1 is deliberately easy.",
+  'ready.result.start.cta': "Choose a start day",
+  'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
+  'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
+  // added
   'ready.continue': 'Continue',
-  'ready.back': 'Back',
-  'ready.redo': 'Readiness check',
+  'ready.notNow': 'Not now',
+  'ready.redo': 'Quick readiness check',
 
   // Gym day header
   'gym.header': 'Session {n} · Week {w}',
@@ -100,7 +112,9 @@ export const copy = {
   'stop.soreness': "Some soreness for 1–3 days early on is normal. Sharp pain isn't.",
   // added
   'stop.close': 'Close',
-  'stop.before': 'Before your first session, read the stop signs.',
+  // added (owner's wording, via the coordinator): the one-line row on the gym day
+  'stop.summary': 'Stop and rest if you feel chest pain, dizziness or unusual breathlessness',
+  'stop.open': 'Stop signs',
 
   // Summary
   'summary.title': 'Session saved',

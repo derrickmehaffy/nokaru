@@ -8,6 +8,7 @@ import {
   Alert,
   AppState,
   Modal,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -51,7 +52,8 @@ import {
   weightStep,
 } from './plan';
 import { extendRest, newRest, remainingMs } from './timer';
-import { Card, GymButton, Muted, SectionLabel, Stepper, StopSignsButton, StopSignsPanel } from './ui';
+import { Card, GymButton, Muted, SectionLabel, Stepper, StopSignsIconButton, StopSignsRow } from './ui';
+import { localToday, needsRecheck, useReadiness } from './readiness';
 import { ReadinessFlow } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -112,6 +114,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   const [saved, setSaved] = useState<{ minutes: number; sets: number } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
+  const readiness = useReadiness();
   const last = useMemo(() => lastWeights(db), [db]);
   const draftRef = useRef(draft);
 
@@ -300,9 +303,12 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
     return (
       <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
-          <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
-            {copy['summary.title']}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text accessibilityRole="header" style={[headline, { color: t.text, flex: 1 }]}>
+              {copy['summary.title']}
+            </Text>
+            <StopSignsIconButton />
+          </View>
           <Text style={[title, { color: t.text }]}>
             {fmt('summary.stats', { min: saved.minutes, sets: saved.sets })}
           </Text>
@@ -320,6 +326,15 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
 
   return (
     <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 8 }, column]}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
+            {headerText}
+          </Text>
+          <Muted>{fmt('gym.header.sub', { min: SESSION_MINUTES })}</Muted>
+        </View>
+        <StopSignsIconButton />
+      </View>
       {draft.rest ? (
         <RestPanel
           remaining={remainingMs(draft.rest.endAt, now)}
@@ -333,28 +348,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}
       >
-        <View style={{ gap: 4 }}>
-          <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
-            {headerText}
-          </Text>
-          <Muted>{fmt('gym.header.sub', { min: SESSION_MINUTES })}</Muted>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <StopSignsButton />
-          <GymButton
-            testID="readiness-open"
-            icon="fact_check"
-            label={copy['ready.redo']}
-            onPress={() => setReadinessOpen(true)}
-          />
-        </View>
-
-        {draft.sequenceNo === 1 ? (
-          <Card testID="first-session-stops">
-            <Text style={[body, { color: t.text }]}>{copy['stop.before']}</Text>
-            <StopSignsPanel />
-          </Card>
-        ) : null}
+        <StopSignsRow />
 
         <CardioCard
           testID="warmup-card"
@@ -428,6 +422,15 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
 
         <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
         <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
+        {needsRecheck(readiness, localToday()) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
+        <Pressable
+          testID="readiness-open"
+          accessibilityRole="button"
+          onPress={() => setReadinessOpen(true)}
+          style={{ minHeight: 56, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: 12 }}
+        >
+          <Text style={[label, { color: t.muted, textDecorationLine: 'underline' }]}>{copy['ready.redo']}</Text>
+        </Pressable>
       </ScrollView>
 
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>

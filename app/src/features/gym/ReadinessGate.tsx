@@ -1,31 +1,36 @@
 /**
- * PAR-Q+ readiness step, shown once before the first gym session. The result
- * lives on the device (kv `gym.readiness`). Re-run it any time with
- * <ReadinessFlow /> (the gym day screen has a "Readiness check" button).
+ * Quick readiness check (our own questions; see readiness.ts). Runs once
+ * before the first gym session, and again only on re-check. The full
+ * stop-signs list is shown once, as the last step of this flow.
  */
 import { useState, type ReactNode } from 'react';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
-import { body, headline } from '@/theme/type';
+import { body, caption, headline, label, title } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
 import { copy, type CopyKey } from './copy';
-import { isCleared, setReadiness, useReadiness, type ReadinessTier } from './readiness';
+import {
+  assessReadiness,
+  isCleared,
+  localToday,
+  questions,
+  setReadiness,
+  useReadiness,
+  type Answers,
+  type QuestionId,
+  type Readiness,
+  type ReadinessResult,
+} from './readiness';
 import { Card, GymButton, StopSignsPanel } from './ui';
 
-export const PARQ_URL = 'https://eparmedx.com';
+export const LEARN_MORE_URL = 'https://eparmedx.com';
 
 type Step =
-  | { kind: 'intro' }
-  | { kind: 'which' }
-  | { kind: 'tier'; tier: Exclude<ReadinessTier, 'clear'>; confirming: boolean }
-  | { kind: 'stops'; tier: ReadinessTier; cleared: boolean };
-
-const TIER_MSG: Record<Exclude<ReadinessTier, 'clear'>, CopyKey> = {
-  hold: 'ready.tier.hold.msg',
-  refer: 'ready.tier.refer.msg',
-  caution: 'ready.tier.caution.msg',
-};
+  | { kind: 'questions' }
+  | { kind: 'result'; result: ReadinessResult }
+  | { kind: 'stops'; record: Readiness };
 
 function Shell({ children }: { children: ReactNode }) {
   const { t } = useTheme();
@@ -41,102 +46,167 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-/** The readiness questions flow. Calls onDone once a result is stored. */
-export function ReadinessFlow({ onDone }: { onDone?: () => void }) {
+const RESULT_TEXT: Record<ReadinessResult['tier'], { title: CopyKey; body: CopyKey }> = {
+  start: { title: 'ready.result.start.title', body: 'ready.result.start.body' },
+  caution: { title: 'ready.result.caution.title', body: 'ready.result.caution.body' },
+  refer: { title: 'ready.result.refer.title', body: 'ready.result.refer.body' },
+  hold: { title: 'ready.result.hold.title', body: 'ready.result.hold.body' },
+};
+
+/** Result title, body and any notes for a tier. */
+function ResultText({ result }: { result: ReadinessResult }) {
   const { t } = useTheme();
-  const [step, setStep] = useState<Step>({ kind: 'intro' });
-  const now = () => new Date().toISOString();
-
-  const finish = (tier: ReadinessTier, cleared: boolean) => {
-    setReadiness({ tier, cleared, at: now() });
-    onDone?.();
-  };
-
-  const heading = (
-    <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
-      {copy['ready.title']}
-    </Text>
+  const text = RESULT_TEXT[result.tier];
+  return (
+    <>
+      <Text testID="ready-result-title" accessibilityRole="header" style={[headline, { color: t.text }]}>
+        {copy[text.title]}
+      </Text>
+      <Text style={[body, { color: t.text }]}>{copy[text.body]}</Text>
+      {result.tier === 'hold' ? (
+        <Text style={[body, { color: t.text }]}>{copy['ready.result.hold.urgent']}</Text>
+      ) : null}
+      {result.notes.disease ? (
+        <Text testID="ready-note-disease" style={[body, { color: t.muted }]}>
+          {copy['ready.result.start.disease.note']}
+        </Text>
+      ) : null}
+      {result.notes.joint ? (
+        <Text testID="ready-note-joint" style={[body, { color: t.muted }]}>
+          {copy['ready.result.caution.body']}
+        </Text>
+      ) : null}
+    </>
   );
+}
 
-  if (step.kind === 'intro') {
+function YesNo({
+  id,
+  value,
+  onChange,
+}: {
+  id: QuestionId;
+  value: boolean | undefined;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {([true, false] as const).map((v) => {
+        const selected = value === v;
+        return (
+          <GymButton
+            key={String(v)}
+            testID={`q-${id}-${v ? 'yes' : 'no'}`}
+            primary={selected}
+            icon={selected ? 'check' : undefined}
+            label={copy[v ? 'ready.yes' : 'ready.no']}
+            accessibilityState={{ checked: selected }}
+            onPress={() => onChange(v)}
+            style={{ flex: 1 }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * The readiness questions, result and one-time stop signs. `confirm` starts at
+ * the stop-signs step for a held user who now says they've checked.
+ */
+export function ReadinessFlow({ onDone, confirm }: { onDone?: () => void; confirm?: Readiness }) {
+  const { t } = useTheme();
+  const [step, setStep] = useState<Step>(() =>
+    confirm ? { kind: 'stops', record: { ...confirm, cleared: true } } : { kind: 'questions' },
+  );
+  const [answers, setAnswers] = useState<Partial<Answers>>({});
+
+  if (step.kind === 'questions') {
+    const complete = questions.every((q) => answers[q.id] !== undefined);
     return (
       <Shell>
-        {heading}
-        <Text style={[body, { color: t.text }]}>{copy['ready.body']}</Text>
+        <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
+          {copy['ready.title']}
+        </Text>
+        <Text style={[body, { color: t.muted }]}>{copy['ready.intro']}</Text>
+        {questions.map((q, i) => (
+          <Card key={q.id}>
+            <Text style={[body, { color: t.text }]}>{`${i + 1}. ${copy[q.key]}`}</Text>
+            <YesNo id={q.id} value={answers[q.id]} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
+          </Card>
+        ))}
         <GymButton
-          testID="parq-link"
-          icon="open_in_new"
-          label={copy['ready.open']}
-          accessibilityLabel={copy['ready.open']}
-          onPress={() => void Linking.openURL(PARQ_URL).catch(() => undefined)}
-        />
-        <GymButton
-          testID="ready-all-no"
+          testID="ready-submit"
           primary
-          label={copy['ready.allNo']}
-          onPress={() => setStep({ kind: 'stops', tier: 'clear', cleared: false })}
+          disabled={!complete}
+          label={copy['ready.submit']}
+          onPress={() => {
+            const result = assessReadiness(answers as Answers);
+            // Doctor-first tiers are stored at once, so leaving keeps the plan on hold.
+            if (result.tier === 'hold' || result.tier === 'refer') {
+              setReadiness({ ...result, date: localToday(), cleared: false });
+            }
+            setStep({ kind: 'result', result });
+          }}
         />
-        <GymButton testID="ready-any-yes" label={copy['ready.anyYes']} onPress={() => setStep({ kind: 'which' })} />
-      </Shell>
-    );
-  }
-
-  if (step.kind === 'which') {
-    const pick = (tier: Exclude<ReadinessTier, 'clear'>) => {
-      // A doctor-first tier is stored at once, so leaving here keeps the plan on hold.
-      if (tier !== 'caution') setReadiness({ tier, cleared: false, at: now() });
-      setStep({ kind: 'tier', tier, confirming: false });
-    };
-    return (
-      <Shell>
-        {heading}
-        <Text style={[body, { color: t.text }]}>{copy['ready.yes.ask']}</Text>
-        <GymButton testID="tier-hold" label={copy['ready.tier.hold']} onPress={() => pick('hold')} />
-        <GymButton testID="tier-refer" label={copy['ready.tier.refer']} onPress={() => pick('refer')} />
-        <GymButton testID="tier-caution" label={copy['ready.tier.caution']} onPress={() => pick('caution')} />
-        <GymButton label={copy['ready.back']} onPress={() => setStep({ kind: 'intro' })} />
-      </Shell>
-    );
-  }
-
-  if (step.kind === 'tier') {
-    return (
-      <Shell>
-        {heading}
-        <Card>
-          <Text testID="tier-message" style={[body, { color: t.text }]}>
-            {copy[TIER_MSG[step.tier]]}
+        <Pressable
+          testID="learn-more"
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL(LEARN_MORE_URL).catch(() => undefined)}
+          style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+        >
+          <Icon name="open_in_new" size={18} color={t.muted} />
+          <Text style={[label, { color: t.muted, textDecorationLine: 'underline', flex: 1 }]}>
+            {copy['ready.learnMore']}
           </Text>
-        </Card>
-        {step.tier === 'caution' ? (
+        </Pressable>
+        <Text style={[caption, { color: t.muted }]}>{copy['ready.learnMore.note']}</Text>
+      </Shell>
+    );
+  }
+
+  if (step.kind === 'result') {
+    const { result } = step;
+    const record = (cleared: boolean): Readiness => ({ ...result, date: localToday(), cleared });
+    // The plan stays on hold; the stored record already says so.
+    const leave = () => onDone?.();
+    return (
+      <Shell>
+        <ResultText result={result} />
+        {result.tier === 'hold' ? (
+          <>
+            <GymButton
+              testID="ready-hold-checked"
+              label={copy['ready.result.hold.cta']}
+              onPress={() => setStep({ kind: 'stops', record: record(true) })}
+            />
+            <GymButton testID="ready-not-now" label={copy['ready.notNow']} onPress={leave} />
+          </>
+        ) : result.tier === 'refer' ? (
+          <>
+            <GymButton
+              testID="ready-refer-checked"
+              label={copy['ready.result.refer.cta1']}
+              onPress={() => setStep({ kind: 'stops', record: record(true) })}
+            />
+            <GymButton testID="ready-refer-walk" label={copy['ready.result.refer.cta2']} onPress={leave} />
+          </>
+        ) : (
           <GymButton
             testID="ready-continue"
             primary
             label={copy['ready.continue']}
-            onPress={() => setStep({ kind: 'stops', tier: 'caution', cleared: false })}
-          />
-        ) : step.confirming ? (
-          <GymButton
-            testID="ready-cleared-confirm"
-            primary
-            label={copy['ready.cleared.confirm']}
-            onPress={() => setStep({ kind: 'stops', tier: step.tier, cleared: true })}
-          />
-        ) : (
-          <GymButton
-            testID="ready-cleared"
-            label={copy['ready.cleared']}
-            onPress={() => setStep({ ...step, confirming: true })}
+            onPress={() => setStep({ kind: 'stops', record: record(false) })}
           />
         )}
-        <GymButton label={copy['ready.back']} onPress={() => setStep({ kind: 'which' })} />
+        <Text style={[caption, { color: t.muted, marginTop: 8 }]}>{copy['ready.result.disclaimer']}</Text>
       </Shell>
     );
   }
 
+  // Shown once: the full stop-signs list, as the last step of the check.
   return (
     <Shell>
-      {heading}
       <Card>
         <StopSignsPanel />
       </Card>
@@ -144,27 +214,44 @@ export function ReadinessFlow({ onDone }: { onDone?: () => void }) {
         testID="ready-finish"
         primary
         label={copy['ready.continue']}
-        onPress={() => finish(step.tier, step.cleared)}
+        onPress={() => {
+          setReadiness(step.record);
+          onDone?.();
+        }}
       />
     </Shell>
   );
 }
 
-/** Renders children once the user is cleared; otherwise the readiness step (or the hold notice). */
+/** Renders children once the user may start the gym plan; otherwise the check or the hold notice. */
 export function ReadinessGate({ children }: { children: ReactNode }) {
   const readiness = useReadiness();
   // Once the flow starts it stays up until it finishes, even though a
-  // doctor-first answer is stored part-way through.
-  const [inFlow, setInFlow] = useState(() => readiness === null);
+  // doctor-first result is stored part-way through.
+  const [flow, setFlow] = useState<'off' | 'check' | 'confirm'>(() => (readiness === null ? 'check' : 'off'));
   const { t } = useTheme();
-  if (inFlow || readiness === null) return <ReadinessFlow onDone={() => setInFlow(false)} />;
+  if (flow !== 'off' || readiness === null) {
+    return (
+      <ReadinessFlow
+        confirm={flow === 'confirm' && readiness ? readiness : undefined}
+        onDone={() => setFlow('off')}
+      />
+    );
+  }
   if (isCleared(readiness)) return <>{children}</>;
+  const held = readiness.tier === 'hold' ? 'hold' : 'refer';
   return (
     <Shell>
-      <Text testID="ready-held" style={[body, { color: t.text }]}>
-        {copy['move.empty.held']}
-      </Text>
-      <GymButton testID="ready-redo" label={copy['ready.redo']} onPress={() => setInFlow(true)} />
+      <View testID="ready-held" style={{ gap: 12 }}>
+        <Text style={[title, { color: t.text }]}>{copy[RESULT_TEXT[held].title]}</Text>
+        <Text style={[body, { color: t.text }]}>{copy[RESULT_TEXT[held].body]}</Text>
+      </View>
+      <GymButton
+        testID="ready-held-checked"
+        label={copy[held === 'hold' ? 'ready.result.hold.cta' : 'ready.result.refer.cta1']}
+        onPress={() => setFlow('confirm')}
+      />
+      <GymButton testID="ready-redo" label={copy['ready.redo']} onPress={() => setFlow('check')} />
     </Shell>
   );
 }
