@@ -1,0 +1,46 @@
+# --- Private: personal planning material (stays on the developer's machine) ---
+docs/private/
+docs/superpowers/
+docs/product/
+docs/reviews/
+docs/research/
+design/mockups/
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+google-services.json
+
+# --- Node / tooling ---
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.pnpm-store/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# --- Expo / React Native ---
+app/.expo/
+app/android/
+app/ios/
+app/dist/
+app/web-build/
+*.apk
+*.aab
+
+# --- Strapi ---
+server/.tmp/
+server/.cache/
+server/build/
+server/dist/
+server/public/uploads/*
+!server/public/uploads/.gitkeep
+server/types/generated/
