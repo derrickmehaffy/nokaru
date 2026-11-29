@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   EXERCISE_LIBRARY,
   inclineStep,
+  type InclineState,
   progressionHint,
   setsFor,
   slotOf,
@@ -105,6 +106,44 @@ describe('fixtures match the research library', () => {
 
   (dir ? it.each(files) : it.skip.each(files))('%s is unchanged', (file) => {
     expect(fs.readFileSync(path.join(FIXTURES, file), 'utf8')).toBe(fs.readFileSync(path.join(dir!, file), 'utf8'));
+  });
+});
+
+/**
+ * inclineStep safety and the 7-day gap (proposed for gym-logic-vectors.json): a hard or painful walk
+ * always steps back, even right after a change; steps up are limited by calendar days since the
+ * last change, not by plan week, so a walks-only user still progresses weekly.
+ */
+describe('inclineStep: safety first, and one step up per 7 days', () => {
+  const easy = { rating: 'easy' as const, painOverADay: false };
+  const afterUp = { durationMin: 40, peakInclinePct: 6, lastChange: 'duration' as const };
+
+  it.each<[string, Parameters<typeof inclineStep>[0], unknown]>([
+    ['pain right after a same-week step up → step back (changedThisWeek)', { state: afterUp, lastSession: { rating: 'easy', painOverADay: true }, planWeek: 9, changedThisWeek: true }, { action: 'stepBack', durationMin: 35, peakInclinePct: 6, lastChange: null }],
+    ['hard right after a same-week step up → step back (changedThisWeek)', { state: afterUp, lastSession: { rating: 'hard', painOverADay: false }, planWeek: 9, changedThisWeek: true }, { action: 'stepBack', durationMin: 35, peakInclinePct: 6, lastChange: null }],
+    ['very hard the day after an incline step up → step back (dates)', { state: { durationMin: 35, peakInclinePct: 6, lastChange: 'incline' }, lastSession: { rating: 'veryHard', painOverADay: false }, planWeek: 9, lastChangeDate: '2026-12-07', today: '2026-12-08' }, { action: 'stepBack', durationMin: 35, peakInclinePct: 5, lastChange: null }],
+    ['easy 6 days after a change → hold', { state: afterUp, lastSession: easy, planWeek: 9, lastChangeDate: '2026-12-01', today: '2026-12-07' }, { action: 'hold', durationMin: 40, peakInclinePct: 6, lastChange: 'duration' }],
+    ['easy 7 days after a change → step up', { state: afterUp, lastSession: easy, planWeek: 9, lastChangeDate: '2026-12-01', today: '2026-12-08' }, { action: 'progress', durationMin: 40, peakInclinePct: 7, lastChange: 'incline' }],
+    ['7 days across a year end → step up', { state: afterUp, lastSession: easy, planWeek: 9, lastChangeDate: '2026-12-29', today: '2027-01-05' }, { action: 'progress', durationMin: 40, peakInclinePct: 7, lastChange: 'incline' }],
+    ['a step back counts as a change: easy 3 days later → hold', { state: { durationMin: 35, peakInclinePct: 6, lastChange: null }, lastSession: easy, planWeek: 9, lastChangeDate: '2026-12-05', today: '2026-12-08' }, { action: 'hold', durationMin: 35, peakInclinePct: 6, lastChange: null }],
+    ['with today, the dates decide and changedThisWeek is ignored', { state: afterUp, lastSession: easy, planWeek: 9, changedThisWeek: true, lastChangeDate: null, today: '2026-12-08' }, { action: 'progress', durationMin: 40, peakInclinePct: 7, lastChange: 'incline' }],
+  ])('%s', (_name, input, expected) => {
+    expect(inclineStep(input)).toEqual(expected);
+  });
+
+  it('a walks-only user (plan week stuck at 6) steps up once a week over 3 calendar weeks', () => {
+    let state: InclineState = { durationMin: 25, peakInclinePct: 4, lastChange: null };
+    let lastChangeDate: string | null = null;
+    const walks = ['2026-12-01', '2026-12-03', '2026-12-05', '2026-12-08', '2026-12-10', '2026-12-15', '2026-12-19'];
+    const actions: string[] = [];
+    for (const today of walks) {
+      const r = inclineStep({ state, lastSession: easy, planWeek: 6, lastChangeDate, today });
+      actions.push(r.action);
+      if (r.action === 'progress' || r.action === 'stepBack') lastChangeDate = today;
+      if (r.action !== 'locked') state = { durationMin: r.durationMin, peakInclinePct: r.peakInclinePct, lastChange: r.lastChange };
+    }
+    expect(actions).toEqual(['progress', 'hold', 'hold', 'progress', 'hold', 'progress', 'hold']);
+    expect(state).toEqual({ durationMin: 35, peakInclinePct: 5, lastChange: 'duration' });
   });
 });
 

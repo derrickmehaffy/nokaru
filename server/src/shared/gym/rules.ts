@@ -163,36 +163,66 @@ export type InclineStep =
   | { action: 'locked'; durationMin: number; peakInclinePct: number }
   | ({ action: 'hold' | 'progress' | 'stepBack' | 'repeat' | 'maxed' } & InclineState);
 
+/** Days from one local YYYY-MM-DD date to another (no time zone involved: both are local already). */
+const daysFrom = (from: string, to: string): number => {
+  const day = (d: string) => {
+    const [y, m, dd] = d.split('-').map(Number);
+    return Math.round(Date.UTC(y, m - 1, dd) / 86_400_000);
+  };
+  return day(to) - day(from);
+};
+
+/** Days that must pass after a change before the next step up. */
+export const INCLINE_CHANGE_GAP_DAYS = 7;
+
 /**
- * The next structured incline walk. Locked before week 5; one change a week; a hard or painful
- * walk undoes the last change; an easy or moderate one alternates +5 min and +1% peak, starting
- * with duration (A11), within 45 min and 8% (A12), and within the treadmill's own maximum when
- * `cap` is given.
+ * The next structured incline walk. Locked before week 5. A hard or painful walk always undoes the
+ * last change, even right after one (safety first). An easy or moderate one steps up at most once
+ * every 7 days: +5 min and +1% peak alternate, starting with duration (A11), within 45 min and 8%
+ * (A12), and within the treadmill's own maximum when `cap` is given.
+ *
+ * The 7 days count from `lastChangeDate`, the user's local date of the last change (up or back),
+ * to `today`, both from `localDateOf(…, timeZone)`. Calendar days, not plan weeks: the plan week
+ * only moves with strength sessions, so a walks-only user would otherwise change once ever. Without
+ * `today`, `changedThisWeek` decides (the shape of the research vectors).
  */
 export function inclineStep({
   state,
   lastSession,
   planWeek,
-  changedThisWeek,
+  changedThisWeek = false,
+  lastChangeDate,
+  today,
   cap,
 }: {
   state: InclineState;
   lastSession: { rating: WalkRating; painOverADay: boolean } | null;
   planWeek: number;
-  changedThisWeek: boolean;
+  /** Used only without `today`: whether a change happened within the last 7 days. */
+  changedThisWeek?: boolean;
+  /** The local date (YYYY-MM-DD) of the last change, up or back; null when there's been none. */
+  lastChangeDate?: string | null;
+  /** The local date (YYYY-MM-DD) of this decision. */
+  today?: string;
   /** The treadmill's highest incline (`inclineCap(equipment)`); the plan's 8% when left out. */
   cap?: number | null;
 }): InclineStep {
   const { durationMin, peakInclinePct, lastChange } = state;
   const maxIncline = Math.min(MAX_INCLINE_PCT, cap ?? MAX_INCLINE_PCT);
   if (planWeek < INCLINE_START_WEEK) return { action: 'locked', durationMin, peakInclinePct };
-  if (!lastSession || changedThisWeek) return { action: 'hold', durationMin, peakInclinePct, lastChange };
+  if (!lastSession) return { action: 'hold', durationMin, peakInclinePct, lastChange };
 
+  // Safety first: too hard or painful always steps back, however recent the last change
   if (lastSession.rating === 'hard' || lastSession.rating === 'veryHard' || lastSession.painOverADay) {
     if (lastChange === 'duration') return { action: 'stepBack', durationMin: durationMin - STEP_MIN, peakInclinePct, lastChange: null };
     if (lastChange === 'incline') return { action: 'stepBack', durationMin, peakInclinePct: peakInclinePct - STEP_PCT, lastChange: null };
     return { action: 'repeat', durationMin, peakInclinePct, lastChange: null };
   }
+
+  // Only steps up are limited to one a week
+  const recent =
+    today !== undefined ? lastChangeDate != null && daysFrom(lastChangeDate, today) < INCLINE_CHANGE_GAP_DAYS : changedThisWeek;
+  if (recent) return { action: 'hold', durationMin, peakInclinePct, lastChange };
 
   const durationCapped = durationMin >= MAX_WALK_MIN;
   const inclineCapped = peakInclinePct >= maxIncline;
