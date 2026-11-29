@@ -65,7 +65,9 @@ that PR.
 - **Nokaru workaround:** `server/src/middlewares/sign-up-constant-body.ts`, registered in
   `server/config/middlewares.ts` as `global::sign-up-constant-body`. It replaces every 200 from
   `POST /api/auth/sign-up/email` with `{"status":true}` and removes `set-auth-token` and
-  `set-cookie`. Errors pass through unchanged. The contract in `docs/contracts/auth-endpoints.md`
+  `set-cookie`. It matches a canonical form of the path (percent-decoded, lower-cased, slashes
+  collapsed, no trailing slash), so no spelling that reaches the endpoint escapes it. Errors pass
+  through unchanged. The contract in `docs/contracts/auth-endpoints.md`
   documents the constant body. Tests are in `server/tests/auth/flows.test.ts` ("sign-up never
   tells whether an address has an account").
   **Delete once fixed:** the middleware file and its line in `config/middlewares.ts`. Keep the
@@ -77,8 +79,9 @@ that PR.
      documentId generator, the same `role` and the same plugin fields.
   2. Or make `advanced.database.generateId` for `model: "user"` return the plugin's documentId, so
      `ctx.context.generateId` never falls back.
-  3. Either way, add a response hook on `/sign-up/email` that drops `user` from the answer when
-     verification is required, so nothing about the account is returned.
+  3. Either way, add a Better Auth `after` hook on `/sign-up/email`, inside the engine so every
+     entry point goes through it, that drops `user` from the answer when verification is required.
+     Then nothing about the account is returned, and no downstream path matching is needed.
   Timing: Nokaru measured a median of ~140 ms for a new address and ~105 ms for an existing one
   (2026-11-28). The gap is under 100 ms, but it exists, because the new address hashes a password
   and sends an email. Consider equalising it (for example, hashing a dummy password and queuing

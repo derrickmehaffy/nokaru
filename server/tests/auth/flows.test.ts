@@ -157,6 +157,20 @@ describe('sign-up never tells whether an address has an account', () => {
     expect((await signIn(email, 'someone-elses-password-7')).status).toBe(401);
   });
 
+  it.each([
+    '/api/auth/sign-up/email/',
+    '/api/auth//sign-up/email',
+    '/api/auth/Sign-Up/Email',
+    '/api/auth/sign-up/%65mail',
+    '/api/auth/sign-up/email?x=1',
+  ])('no spelling of the path leaks a user: %s', async (path) => {
+    const existing = newAddress();
+    await signUp(existing);
+    const res = await request().post(path).send({ name: 'Sam Sample', email: existing, password: PASSWORD });
+    if (res.status === 200) expect(res.text).toBe('{"status":true}');
+    expect(res.text).not.toMatch(/"user"/);
+  });
+
   it('sign-up errors pass through unchanged', async () => {
     const weak = await signUp(newAddress(), 'short');
     expect(weak.status).toBe(400);
