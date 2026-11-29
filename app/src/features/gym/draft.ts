@@ -149,6 +149,12 @@ function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
   return sets;
 }
 
+/** The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere). */
+function prefill(last: Record<string, LastWeight>, exercise: string): { weightText: string; unit: WeightUnit | null } {
+  const prev = last[exercise];
+  return prev ? { weightText: formatWeight(prev.weight), unit: prev.unit } : { weightText: '', unit: null };
+}
+
 /** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
 function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
@@ -233,13 +239,21 @@ export function hasLoggedSet(d: GymDraft): boolean {
 /**
  * The session moves to another gym before its first set (brief §3.1): that gym's
  * equipment is frozen in instead (big-box for no gym), the busy list starts again, and
- * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick is
- * unchanged keeps what was typed; one whose pick changes starts fresh (weight from `last`).
+ * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick changes
+ * starts fresh (weight from `last`). A slot whose pick is unchanged keeps its sets, and its
+ * weight too when it was typed; a weight still equal to the old gym's pre-fill (`prevLast`)
+ * is re-filled from `last`, so it agrees with "Last time" and the hint at the new gym.
  * The clientId, sequence, start time and cardio timers are kept.
  */
 export function changeGym(
   d: GymDraft,
-  a: { gym: GymRow | null; lastUsed: Record<SlotId, string | null>; last: Record<string, LastWeight> },
+  a: {
+    gym: GymRow | null;
+    lastUsed: Record<SlotId, string | null>;
+    last: Record<string, LastWeight>;
+    /** The pre-fill source at the gym being left (nearestLast there); absent: keep every weight. */
+    prevLast?: Record<string, LastWeight>;
+  },
 ): GymDraft {
   const { planWeek } = weekOf(d.sequenceNo);
   const equipment = clone(a.gym ? a.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
@@ -252,10 +266,15 @@ export function changeGym(
       continue;
     }
     const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
-    ex[slot] =
-      sel.exercise !== null && sel.exercise === cur.exercise
-        ? { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets }
-        : slotFor(slot, sel, planWeek, a.last);
+    if (sel.exercise === null || sel.exercise !== cur.exercise) {
+      ex[slot] = slotFor(slot, sel, planWeek, a.last);
+      continue;
+    }
+    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise).weightText;
+    const fresh = prefill(a.last, cur.exercise);
+    ex[slot] = untouched
+      ? { exercise: cur.exercise, status: sel.status, weightText: fresh.weightText, unit: fresh.unit ?? cur.unit, sets: cur.sets }
+      : { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets };
   }
   return { ...d, gymClientId: a.gym?.clientId ?? null, equipment, busy: [], exercises: ex };
 }

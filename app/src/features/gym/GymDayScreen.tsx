@@ -504,7 +504,10 @@ function GymDay({
     if (hasLoggedSet(draftRef.current)) return;
     if (p.gymClientId === draftRef.current.gymClientId) return;
     const next = p.gymClientId ? findGym(db, p.gymClientId) : null;
-    update((d) => changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })) }));
+    // `last` is the pre-fill source at the gym being left: an untouched pre-fill follows the move.
+    update((d) =>
+      changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })), prevLast: last }),
+    );
   };
   const addGym = () => {
     closePicker();
