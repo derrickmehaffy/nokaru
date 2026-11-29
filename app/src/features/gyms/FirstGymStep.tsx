@@ -50,7 +50,7 @@ export function FirstGymStep({ db, onDone }: { db: Db; onDone: () => void }) {
 
   return (
     <View testID="first-gym" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-      <ScrollView testID="first-gym-scroll" contentContainerStyle={styles.content}>
+      <ScrollView testID="first-gym-scroll" contentContainerStyle={[styles.content, { paddingBottom: 48 + insets.bottom }]}>
         <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
           {gymsCopy['gyms.firstRun.title']}
         </Text>
