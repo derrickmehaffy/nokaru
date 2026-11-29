@@ -58,12 +58,16 @@ export const copy = {
   'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
   // added (I1)
   'warmup.sets.and': '{a} and {b}',
+  // Bodyweight, band and assisted picks: no "half weight" (copy deck, PM 2026-11-29).
+  'warmup.sets.easy': 'Then one easy practice set before {lifts}.',
 
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
+  // A bodyweight, band or assisted pick: "half weight" doesn't apply (shared load).
+  'lift.warmup.easy': 'One easy practice set first',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
   'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
@@ -99,6 +103,11 @@ export const copy = {
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
+  // By load: bodyweight and band show reps only; assisted shows help, not weight.
+  'lift.last.reps': 'Last time: {reps} reps',
+  'lift.last.reps.otherGym': 'Last time: {reps} reps at {gym}',
+  'lift.help': '{weight} of help',
+  'lift.help.none': 'no help',
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
@@ -109,6 +118,21 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
+  // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
+  'hint.reduceAssist': 'Next time: {nextWeight} of help',
+  'hint.unassisted': 'Next time: try it with no help',
+  'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
+  'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
+  'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // Bodyweight and band: no weight is ever suggested.
+  'hint.repsTo12': 'Next time: aim for 12 on every set',
+  'hint.harder': 'Next time: make it a little harder',
+  'harder.box-squat-bw': 'Next time: a lower seat, or pause at the bottom',
+  'harder.incline-pushup': 'Next time: hands on a lower surface',
+  'harder.glute-bridge': 'Next time: hold 3 seconds at the top',
+  'harder.band-row': 'Next time: a stronger band, or sit further back',
+  'harder.band-pulldown': 'Next time: a stronger band, or kneel further back',
+  'harder.band-overhead-press': 'Next time: a stronger band, or feet wider on it',
 
   // Phase 2 brief §4.4: which gym today
   'session.gym.chip': 'At {gym}',

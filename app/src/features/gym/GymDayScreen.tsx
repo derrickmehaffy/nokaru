@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -41,7 +41,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural } from './copy';
+import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   changeGym,
@@ -917,13 +917,49 @@ function CardioCard({
  * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
  * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
  */
-export function hintFor(last: LastWeight | undefined): ProgressionHint {
+export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
   const unit = last?.unit ?? 'lb';
   return progressionHint({
     lastSessionSets: last ? last.sets : null,
     increment: { value: weightStep(unit), unit },
     previousTopWeight: last?.previousTop ?? null,
+    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
+    load: variantId ? exerciseLoad(variantId) : 'external',
   });
+}
+
+/**
+ * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
+ * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
+ * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
+ * has one, else the generic line.
+ */
+export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  if (assisted && hint.copyKey === 'hint.holdWeight') {
+    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
+  }
+  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
+  if (hint.copyKey === 'hint.harder') {
+    const own = `harder.${variantId}`;
+    if (own in copy) return own as CopyKey;
+  }
+  return hint.copyKey as CopyKey;
+}
+
+/**
+ * "Last time" for this variant, by its load: a weight for external moves, help for assisted
+ * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ */
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null): string {
+  const reps = last.reps.map((r) => r ?? '–').join('/');
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band') {
+    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
+  }
+  const w = `${formatWeight(last.weight)} ${last.unit}`;
+  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
 }
 
 function MachineCard({
@@ -958,7 +994,8 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
-  const hint = hintFor(last);
+  const variantId = draft.exercise ?? e.id;
+  const hint = hintFor(last, variantId);
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -1000,11 +1037,7 @@ function MachineCard({
       ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
-          {fmt(atGym ? 'lift.last.otherGym' : 'lift.last', {
-            weight: `${formatWeight(last.weight)} ${last.unit}`,
-            reps: last.reps.map((r) => r ?? '–').join('/'),
-            gym: atGym ?? '',
-          })}
+          {lastLine(last, variantId, atGym)}
         </Muted>
       ) : (
         <Muted>{copy['lift.firstTime']}</Muted>
@@ -1013,14 +1046,18 @@ function MachineCard({
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
           <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hint.copyKey, {
+            {fmt(hintCopyKey(hint, variantId), {
               nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
               prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
             })}
           </Text>
         </View>
       ) : null}
-      {e.warmupSet ? <Muted>{copy['lift.warmup']}</Muted> : null}
+      {e.warmupSet ? (
+        <Muted testID={`warmup-note-${e.id}`}>
+          {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+        </Muted>
+      ) : null}
 
       <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>
       <Stepper
