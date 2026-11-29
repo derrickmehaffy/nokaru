@@ -1,0 +1,66 @@
+import { kgToLb } from './units';
+
+export type Sex = 'male' | 'female';
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
+
+export type TargetInput = {
+  sex: Sex;
+  /** YYYY-MM-DD */
+  birthDate: string;
+  heightCm: number;
+  weightKg: number;
+  activityLevel: ActivityLevel;
+  goalWeightKg: number;
+};
+
+export type Targets = {
+  /** Mifflin–St Jeor, unrounded */
+  bmr: number;
+  /** bmr × activity factor, unrounded */
+  tdee: number;
+  /** tdee − 500, floored by sex, rounded to the nearest 10 */
+  calories: number;
+  /** 0.8 g per lb of goal weight, rounded to the nearest 5 */
+  proteinG: number;
+  /** The "protein day" threshold (a day that reaches it counts): 0.83 × proteinG, rounded to 5 */
+  proteinDayG: number;
+};
+
+const ACTIVITY_FACTOR: Record<ActivityLevel, number> = {
+  sedentary: 1.2,
+  light: 1.375,
+  moderate: 1.55,
+  active: 1.725,
+};
+
+const DEFICIT_KCAL = 500;
+const FLOOR_KCAL: Record<Sex, number> = { male: 1500, female: 1200 };
+const PROTEIN_G_PER_LB_GOAL = 0.8;
+const PROTEIN_DAY_FACTOR = 0.83;
+
+/** Round half up to a multiple of `step`, tolerant of float noise (1824.9999… is 1825). */
+const roundTo = (value: number, step: number): number => Math.round(value / step + 1e-9) * step;
+
+/** Whole years between `birthDate` and `asOf`, both YYYY-MM-DD. */
+const ageOn = (birthDate: string, asOf: string): number => {
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const [ay, am, ad] = asOf.split('-').map(Number);
+  const hadBirthday = am > bm || (am === bm && ad >= bd);
+  return ay - by - (hadBirthday ? 0 : 1);
+};
+
+/**
+ * Daily targets from the profile: Mifflin–St Jeor BMR × activity factor, a 500 kcal deficit with a
+ * floor of 1,500 (male) or 1,200 (female), and protein from the goal weight.
+ *
+ * @param asOf YYYY-MM-DD the age is counted at; default today in UTC.
+ */
+export function computeTargets(p: TargetInput, asOf?: string): Targets {
+  const age = ageOn(p.birthDate, asOf ?? new Date().toISOString().slice(0, 10));
+  const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * age + (p.sex === 'male' ? 5 : -161);
+  const tdee = bmr * ACTIVITY_FACTOR[p.activityLevel];
+  const calories = roundTo(Math.max(tdee - DEFICIT_KCAL, FLOOR_KCAL[p.sex]), 10);
+  const proteinG = roundTo(PROTEIN_G_PER_LB_GOAL * kgToLb(p.goalWeightKg), 5);
+  const proteinDayG = roundTo(PROTEIN_DAY_FACTOR * proteinG, 5);
+  return { bmr, tdee, calories, proteinG, proteinDayG };
+}
