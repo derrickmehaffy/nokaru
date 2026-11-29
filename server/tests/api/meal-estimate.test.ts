@@ -1,6 +1,6 @@
 import { createEstimator } from '../../src/services/estimator';
 import { uuid } from '../helpers/fixtures';
-import { burgerEstimate, fakeAnthropic, type FakeReply } from '../helpers/fake-anthropic';
+import { burgerEstimate, fakeAnthropic, fakeAnthropicWithLatency, type FakeReply } from '../helpers/fake-anthropic';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
@@ -27,6 +27,7 @@ const useFake = (...replies: FakeReply[]) => {
 
 const usageRows = () => getStrapi().db.query('api::ai-usage.ai-usage');
 const todayUtc = () => new Date().toISOString().slice(0, 10);
+const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 let member: { token: string; documentId: string };
 
@@ -93,7 +94,7 @@ it('61st estimate in a day → failed with estimateError daily_limit', async () 
   const user = await createUser({ role: 'Member' });
   for (let i = 0; i < 60; i += 1) {
     await usageRows().create({
-      data: { owner: (await userRow(user.documentId)).id, localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' },
+      data: { owner: (await userRow(user.documentId)).id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' },
     });
   }
   const res = await request().post(MEALS).set(as(user.token)).send({ data: meal() });
@@ -109,7 +110,7 @@ it('61st estimate in a day → failed with estimateError daily_limit', async () 
 it('monthly budget exhausted → failed with budget', async () => {
   process.env.AI_MONTHLY_BUDGET_USD = '0.5';
   await usageRows().create({
-    data: { owner: (await userRow(member.documentId)).id, localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' },
+    data: { owner: (await userRow(member.documentId)).id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' },
   });
   const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
   expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget' });
@@ -170,7 +171,7 @@ it('parallel creates cannot exceed the daily limit', async () => {
   const user = await createUser({ role: 'Member' });
   const id = (await userRow(user.documentId)).id;
   for (let i = 0; i < 57; i += 1) {
-    await usageRows().create({ data: { owner: id, localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' } });
+    await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' } });
   }
   const results = await Promise.all(
     Array.from({ length: 8 }, () => request().post(MEALS).set(as(user.token)).send({ data: meal() }))
@@ -186,6 +187,76 @@ it('servings outside the schema are never sent to the model', async () => {
   expect(fake.calls).toHaveLength(0);
   expect(await usageRows().count()).toBe(0);
   expect(res.status).toBe(400);
+});
+
+it('a retry storm of one clientId reaches the model once: 1 call, 1 ledger row, 1×201 and 9×409', async () => {
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+  const data = meal();
+  const results = await Promise.all(
+    Array.from({ length: 10 }, () => request().post(MEALS).set(as(member.token)).send({ data }))
+  );
+  const statuses = results.map((r) => r.status).sort();
+  expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+  expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+  expect(fake.calls).toHaveLength(1);
+  expect(await usageRows().count()).toBe(1);
+  expect(results.find((r) => r.status === 201)!.body.data.estimateStatus).toBe('done');
+});
+
+it("another user's clientId: 409, no model call, and never an un-estimated save", async () => {
+  const B = await createUser({ role: 'Member' });
+  const data = meal();
+  await request().post(MEALS).set(as(member.token)).send({ data });
+  const callsBefore = fake.calls.length;
+  const res = await request().post(MEALS).set(as(B.token)).send({ data });
+  expect(res.status).toBe(409);
+  expect(fake.calls).toHaveLength(callsBefore);
+  const rows = await getStrapi().db.query('api::meal-entry.meal-entry').findMany({ where: { clientId: data.clientId }, populate: ['owner'] });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].owner.documentId).toBe(member.documentId);
+});
+
+it('B reusing a clientId does not stop B\'s own new meals being estimated', async () => {
+  const B = await createUser({ role: 'Member' });
+  await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  const mine = await request().post(MEALS).set(as(B.token)).send({ data: meal() });
+  expect(mine.body.data.estimateStatus).toBe('done');
+});
+
+it('over the limit, the client\'s own items are kept with totals recomputed from them', async () => {
+  process.env.AI_MONTHLY_BUDGET_USD = '0';
+  const items = [
+    { name: 'Egg', portion: '1', calories: 70, proteinG: 6.2 },
+    { name: 'Toast', portion: '1 slice', calories: 80, proteinG: 3 },
+  ];
+  const withItems = await request().post(MEALS).set(as(member.token)).send({ data: meal({ items }) });
+  expect(withItems.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget', calories: 150, proteinG: 9.2 });
+  expect(withItems.body.data.items).toHaveLength(2);
+
+  const without = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(without.body.data).toMatchObject({ items: [], calories: null, proteinG: null });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('model output over a cap: failed, model_output_invalid, usage recorded, nothing invalid stored, never a 500', async () => {
+  useFake({ kind: 'ok', output: { ...burgerEstimate, items: [{ name: 'x', portion: '1', calories: 1e12, proteinG: 1 }] } });
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model_output_invalid', calories: null, items: [] });
+  expect(await usageRows().count()).toBe(1);
+  expect((await usageRows().findOne({})).inputTokens).toBe(900);
+});
+
+it('the monthly spend is one SUM over this month only', async () => {
+  const { monthSpentUsd } = await import('../../src/middlewares/meal-estimate');
+  const id = (await userRow(member.documentId)).id;
+  await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.25, model: 'm' } });
+  await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' } });
+  await usageRows().create({ data: { owner: id, month: '2020-01', localDate: '2020-01-15', inputTokens: 1, outputTokens: 1, costUsd: 99, model: 'm' } });
+  expect(await monthSpentUsd(getStrapi())).toBeCloseTo(0.75, 6);
 });
 
 it('a duplicate clientId is a 409 and is not estimated again', async () => {

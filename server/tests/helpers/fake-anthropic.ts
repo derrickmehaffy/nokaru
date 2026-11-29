@@ -8,12 +8,18 @@ export type FakeReply =
 
 /** A stand-in for the Anthropic client: records every call, answers from a queue (last reply repeats). */
 export function fakeAnthropic(...replies: FakeReply[]) {
+  return fakeAnthropicWithLatency(0, ...replies);
+}
+
+/** The same fake, answering after `latencyMs` (a realistic model call). */
+export function fakeAnthropicWithLatency(latencyMs: number, ...replies: FakeReply[]) {
   const calls: ParseParams[] = [];
   const queue = [...replies];
   const client: AnthropicLike = {
     messages: {
       async parse(params) {
         calls.push(params);
+        if (latencyMs > 0) await new Promise((r) => setTimeout(r, latencyMs));
         const reply = queue.length > 1 ? queue.shift()! : queue[0];
         const usage = { input_tokens: 900, output_tokens: 300 };
         if (!reply || reply.kind === 'throw') throw reply?.error ?? new Error('boom');

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MealItem } from '../../shared/schemas';
+import { MAX_ITEMS, MealItem } from '../../shared/schemas';
 import { SYSTEM_PROMPT, userPrompt } from './prompt';
 
 /**
@@ -46,7 +46,7 @@ export interface EstimateResult {
   status: 'done' | 'low' | 'failed';
   items: MealItem[];
   notes?: string;
-  error?: 'model';
+  error?: 'model' | 'model_output_invalid';
   usage?: { inputTokens: number; outputTokens: number };
 }
 
@@ -59,10 +59,33 @@ export const MAX_TOKENS = 8_000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Scales a model item by servings and checks it against the shared MealItem schema. */
+/**
+ * Hard caps on what the model may return, checked before anything is stored. Output that breaks
+ * one is not trimmed or partly kept: the estimate fails (`model_output_invalid`), so an injected
+ * "1e12 kcal" can never reach a database column.
+ */
+export const OUTPUT_CAPS = { items: MAX_ITEMS, itemKcal: 5000, itemProteinG: 500, nameChars: 200, portionChars: 200, notesChars: 2000 };
+
+const withinCaps = (output: ModelEstimate): boolean =>
+  output.items.length <= OUTPUT_CAPS.items &&
+  output.notes.length <= OUTPUT_CAPS.notesChars &&
+  output.items.every(
+    (i) =>
+      i.name.trim().length >= 1 &&
+      i.name.length <= OUTPUT_CAPS.nameChars &&
+      i.portion.length <= OUTPUT_CAPS.portionChars &&
+      Number.isFinite(i.calories) &&
+      i.calories >= 0 &&
+      i.calories <= OUTPUT_CAPS.itemKcal &&
+      Number.isFinite(i.proteinG) &&
+      i.proteinG >= 0 &&
+      i.proteinG <= OUTPUT_CAPS.itemProteinG
+  );
+
 const toItem = (item: ModelEstimate['items'][number], servings: number): MealItem | null => {
   const parsed = MealItem.safeParse({
-    name: item.name.trim().slice(0, 200),
-    portion: servings === 1 ? item.portion.slice(0, 200) : `${servings} × ${item.portion}`.slice(0, 200),
+    name: item.name.trim(),
+    portion: servings === 1 ? item.portion : `${servings} × ${item.portion}`.slice(0, 200),
     calories: Math.round(item.calories * servings),
     proteinG: round1(item.proteinG * servings),
   });
@@ -77,6 +100,8 @@ export function createEstimator(deps: {
   client: AnthropicLike;
   model: string;
   formatFor?: (schema: typeof ModelEstimate) => unknown;
+  /** Told the class and HTTP status of a failed call, never the request or the key. */
+  onError?: (info: { name: string; status?: number }) => void;
 }): Estimator {
   const format = deps.formatFor ? deps.formatFor(ModelEstimate) : { type: 'json_schema', schema: z.toJSONSchema(ModelEstimate) };
 
@@ -91,7 +116,9 @@ export function createEstimator(deps: {
           messages: [{ role: 'user', content: userPrompt(input) }],
           output_config: { effort: 'low', format },
         });
-      } catch {
+      } catch (error) {
+        const e = error as { name?: string; constructor?: { name?: string }; status?: number };
+        deps.onError?.({ name: e?.constructor?.name ?? e?.name ?? 'Error', status: typeof e?.status === 'number' ? e.status : undefined });
         return { status: 'failed', items: [], error: 'model' };
       }
 
@@ -99,15 +126,15 @@ export function createEstimator(deps: {
       const output = response.stop_reason === 'refusal' ? null : response.parsed_output;
       const checked = output ? ModelEstimate.safeParse(output) : null;
       if (!checked?.success) return { status: 'failed', items: [], error: 'model', usage };
+      if (!withinCaps(checked.data)) return { status: 'failed', items: [], error: 'model_output_invalid', usage };
 
-      const items = checked.data.items
-        .map((item) => toItem(item, input.servings))
-        .filter((item): item is MealItem => item !== null);
+      const items = checked.data.items.map((item) => toItem(item, input.servings));
+      if (items.some((item) => item === null)) return { status: 'failed', items: [], error: 'model_output_invalid', usage };
       if (items.length === 0) return { status: 'failed', items: [], error: 'model', usage };
 
       return {
         status: checked.data.confidence === 'low' ? 'low' : 'done',
-        items,
+        items: items as MealItem[],
         notes: checked.data.notes.trim() || undefined,
         usage,
       };

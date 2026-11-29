@@ -7,14 +7,78 @@
     "displayName": "AI usage",
     "description": "One row per model call: the ledger behind the daily limit and the monthly budget. No public routes."
   },
-  "options": { "draftAndPublish": false },
-  "pluginOptions": { "i18n": { "localized": false } },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
   "attributes": {
-    "owner": { "type": "relation", "relation": "manyToOne", "target": "plugin::end-users.user" },
-    "localDate": { "type": "string", "required": true, "maxLength": 10 },
-    "inputTokens": { "type": "integer", "required": true, "min": 0 },
-    "outputTokens": { "type": "integer", "required": true, "min": 0 },
-    "costUsd": { "type": "decimal", "required": true, "columnType": { "type": "decimal", "args": [12, 6] } },
-    "model": { "type": "string", "required": true }
-  }
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "clientId": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "month": {
+      "type": "string",
+      "required": true,
+      "maxLength": 7
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "maxLength": 10
+    },
+    "inputTokens": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "outputTokens": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "costUsd": {
+      "type": "decimal",
+      "required": true,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          12,
+          6
+        ]
+      }
+    },
+    "model": {
+      "type": "string",
+      "required": true
+    }
+  },
+  "indexes": [
+    {
+      "name": "ai_usages_month_idx",
+      "columns": [
+        "month"
+      ]
+    },
+    {
+      "name": "ai_usages_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    },
+    {
+      "name": "ai_usages_client_id_idx",
+      "columns": [
+        "client_id"
+      ]
+    }
+  ]
 }

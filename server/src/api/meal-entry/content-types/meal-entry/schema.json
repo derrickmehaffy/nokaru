@@ -124,7 +124,8 @@
       "enum": [
         "daily_limit",
         "budget",
-        "model"
+        "model",
+        "model_output_invalid"
       ]
     },
     "notes": {

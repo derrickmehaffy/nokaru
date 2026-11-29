@@ -23,7 +23,13 @@ export default {
     if (apiKey) {
       strapi
         .service('api::estimator.estimator')
-        .use(createAnthropicEstimator({ apiKey, model: process.env.AI_MODEL_TEXT || 'claude-haiku-5-5' }));
+        .use(
+          createAnthropicEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_TEXT || 'claude-haiku-5-5',
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] model call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
     } else if (process.env.NODE_ENV !== 'test') {
       strapi.log.warn('[estimator] ANTHROPIC_API_KEY is not set: meal estimates will fail (estimateStatus "failed").');
     }

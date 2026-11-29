@@ -2,11 +2,17 @@ import type { Core } from '@strapi/strapi';
 
 import type { EstimateResult, Estimator } from '../services/estimator';
 import { MAX_TOKENS } from '../services/estimator';
+import createError from 'http-errors';
+
 import { costUsd } from '../services/estimator/prices';
+import { totalsOf } from './validate-input';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const USAGE = 'api::ai-usage.ai-usage';
 export const DAILY_LIMIT = 60;
+
+/** How long a reservation for a clientId counts as an estimate still in progress. */
+const IN_FLIGHT_MS = 2 * 60_000;
 
 /** What a reservation is charged until the real usage is known: a long prompt and a full answer. */
 const RESERVED_INPUT_TOKENS = 4_000;
@@ -19,7 +25,7 @@ type Ctx = {
 };
 
 const utcDay = (d = new Date()) => d.toISOString().slice(0, 10);
-const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+const utcMonth = (d = new Date()) => d.toISOString().slice(0, 7);
 const budgetUsd = () => {
   const n = Number(process.env.AI_MONTHLY_BUDGET_USD ?? 20);
   return Number.isFinite(n) && n >= 0 ? n : 20;
@@ -37,23 +43,34 @@ const servings = (v: unknown): number | null => {
   return Number.isFinite(n) && n > 0 && n <= 20 ? n : null;
 };
 
-/** Writes the result onto the entry: totals are always the sum of the items, never the model's. */
+/**
+ * Writes the result onto the entry. Estimated totals are always the sum of the model's items, never
+ * its own totals. When no estimate is made (a limit, or the model failed), the entry keeps the
+ * client's own items, if any, with totals recomputed from them: never items with null totals.
+ */
 const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }) => {
   if (result.status === 'failed') {
-    Object.assign(data, { estimateStatus: 'failed', estimateError: result.error, calories: null, proteinG: null });
-    if ('items' in result) Object.assign(data, { items: [], notes: null });
+    const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
+    const totals = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
+    Object.assign(data, { estimateStatus: 'failed', estimateError: result.error, items, ...totals, notes: null });
     return;
   }
-  const calories = result.items.reduce((sum, i) => sum + i.calories, 0);
-  const proteinG = Math.round(result.items.reduce((sum, i) => sum + i.proteinG, 0) * 10) / 10;
   Object.assign(data, {
     items: result.items,
-    calories,
-    proteinG,
+    ...totalsOf(result.items),
     estimateStatus: result.status,
     estimateError: null,
     notes: result.notes ?? null,
   });
+};
+
+/** This calendar month's (UTC) spend over all users: one SUM on the indexed `month` column. */
+export const monthSpentUsd = async (strapi: Core.Strapi): Promise<number> => {
+  const { tableName } = strapi.db.metadata.get(USAGE);
+  const row = (await strapi.db.connection(tableName).where('month', utcMonth()).sum({ total: 'cost_usd' }).first()) as
+    | { total: number | string | null }
+    | undefined;
+  return Number(row?.total ?? 0);
 };
 
 /** One estimate at a time per owner on this instance, so the limit checks and the reservation can't interleave. */
@@ -98,11 +115,6 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       const text = description(data.description);
       const count = servings(data.servings);
       if (text === null || count === null) return next(); // the schema refuses it
-      // A retried create (same clientId) is a 409 later on: don't pay for an estimate first
-      if (typeof data.clientId === 'string') {
-        const exists = await strapi.db.query(MEAL).findOne({ where: { clientId: data.clientId }, select: ['id'] });
-        if (exists) return next();
-      }
       input = { description: text, servings: count, restaurantPortion: data.restaurantPortion === true };
     } else if (data.restaurantPortion === true && ctx.params.id) {
       const current = (await strapi.db.query(MEAL).findOne({
@@ -127,21 +139,33 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
 
     const usage = strapi.db.query(USAGE);
     const model = modelName();
+    const clientId = isCreate && typeof data.clientId === 'string' ? data.clientId : null;
 
+    // Deduplication, the limits and the reservation run under one per-owner lock, so a retry storm
+    // of one clientId reaches the model once
     const reservation = await exclusive(owner.id, async () => {
+      if (clientId) {
+        // Already saved (by anyone: clientId is unique): the create answers 409, unbilled
+        const saved = await strapi.db.query(MEAL).findOne({ where: { clientId }, select: ['id'] });
+        if (saved) return 'saved' as const;
+        // This owner's estimate for it is still running: answer 409 now
+        const running = await usage.findOne({
+          where: { clientId, owner: { id: owner.id }, createdAt: { $gte: new Date(Date.now() - IN_FLIGHT_MS).toISOString() } },
+          select: ['id'],
+        });
+        if (running) return 'in_flight' as const;
+      }
+
       const today = await usage.count({ where: { owner: { id: owner.id }, localDate: utcDay() } });
       if (today >= DAILY_LIMIT) return 'daily_limit' as const;
 
-      const month = (await usage.findMany({
-        where: { createdAt: { $gte: monthStart().toISOString() } },
-        select: ['costUsd'],
-      })) as Array<{ costUsd: number | string }>;
-      const spent = month.reduce((sum, r) => sum + Number(r.costUsd), 0);
-      if (spent >= budgetUsd()) return 'budget' as const;
+      if ((await monthSpentUsd(strapi)) >= budgetUsd()) return 'budget' as const;
 
       return (await usage.create({
         data: {
           owner: owner.id,
+          clientId,
+          month: utcMonth(),
           localDate: utcDay(),
           inputTokens: 0,
           outputTokens: 0,
@@ -151,6 +175,12 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       })) as { id: number };
     });
 
+    if (reservation === 'saved') return next();
+    if (reservation === 'in_flight') {
+      const conflict = createError(409, 'An entry with this clientId already exists');
+      conflict.name = 'ConflictError';
+      throw conflict;
+    }
     if (reservation === 'daily_limit' || reservation === 'budget') {
       apply(data, { status: 'failed', error: reservation });
       return next();

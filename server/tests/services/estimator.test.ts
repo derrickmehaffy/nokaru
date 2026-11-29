@@ -64,11 +64,58 @@ it('servings scale every item; calories stay whole numbers', async () => {
   expect(r.items.map((i) => i.proteinG)).toEqual([42, 0, 6]);
 });
 
-it('drops impossible items (negative or non-numeric) and fails if none are left', async () => {
-  const bad = { ...burgerEstimate, items: [{ name: 'x', portion: '', calories: -5, proteinG: 1 }] };
-  const fake = fakeAnthropic({ kind: 'ok', output: bad });
-  const r = await createEstimator({ client: fake.client, model: 'm' }).estimate(input);
-  expect(r).toMatchObject({ status: 'failed', error: 'model' });
+describe('output caps (anything over a cap fails the estimate; nothing is stored)', () => {
+  const run = async (output: typeof burgerEstimate) =>
+    createEstimator({ client: fakeAnthropic({ kind: 'ok', output }).client, model: 'm' }).estimate(input);
+  const one = (over: Partial<(typeof burgerEstimate)['items'][number]>) => ({
+    ...burgerEstimate,
+    items: [{ ...burgerEstimate.items[0], ...over }],
+  });
+
+  it.each([
+    ['1e12 kcal', one({ calories: 1e12 })],
+    ['5001 kcal', one({ calories: 5001 })],
+    ['negative kcal', one({ calories: -5 })],
+    ['501 g protein', one({ proteinG: 501 })],
+    ['a 201-character name', one({ name: 'x'.repeat(201) })],
+    ['a blank name', one({ name: '  ' })],
+    ['500 items', { ...burgerEstimate, items: Array.from({ length: 500 }, () => burgerEstimate.items[1]) }],
+    ['51 items', { ...burgerEstimate, items: Array.from({ length: 51 }, () => burgerEstimate.items[1]) }],
+    ['a 20,000-character note', { ...burgerEstimate, notes: 'x'.repeat(20_000) }],
+  ])('%s → failed, model_output_invalid, usage kept', async (_label, output) => {
+    const r = await run(output as typeof burgerEstimate);
+    expect(r).toMatchObject({ status: 'failed', error: 'model_output_invalid', items: [] });
+    expect(r.usage).toEqual({ inputTokens: 900, outputTokens: 300 });
+    expect(r.notes).toBeUndefined();
+  });
+
+  it.each([
+    ['5000 kcal and 500 g in one item', one({ calories: 5000, proteinG: 500 })],
+    ['50 items', { ...burgerEstimate, items: Array.from({ length: 50 }, () => burgerEstimate.items[1]) }],
+    ['a 2,000-character note', { ...burgerEstimate, notes: 'x'.repeat(2000) }],
+  ])('%s is at the cap and accepted', async (_label, output) => {
+    expect((await run(output as typeof burgerEstimate)).status).toBe('done');
+  });
+
+  it('NaN kcal is unparseable → failed (model), nothing stored', async () => {
+    expect(await run(one({ calories: Number.NaN }))).toMatchObject({ status: 'failed', items: [] });
+  });
+
+  it('no items at all → failed, model', async () => {
+    expect(await run({ ...burgerEstimate, items: [] })).toMatchObject({ status: 'failed', error: 'model' });
+  });
+});
+
+it('a thrown call reports its class and status, never the request', async () => {
+  const seen: unknown[] = [];
+  const error = Object.assign(new Error('rate limited'), { status: 429 });
+  const estimator = createEstimator({
+    client: fakeAnthropic({ kind: 'throw', error }).client,
+    model: 'm',
+    onError: (info) => seen.push(info),
+  });
+  await estimator.estimate(input);
+  expect(seen).toEqual([{ name: 'Error', status: 429 }]);
 });
 
 describe('prompt rules (spec §8.3)', () => {

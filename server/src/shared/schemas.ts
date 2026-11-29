@@ -73,7 +73,7 @@ export const MealEntryInput = z.object({
 export type MealEntryInput = z.input<typeof MealEntryInput>;
 
 export const EstimateStatus = z.enum(['pending', 'done', 'low', 'failed']);
-export const EstimateError = z.enum(['daily_limit', 'budget', 'model']);
+export const EstimateError = z.enum(['daily_limit', 'budget', 'model', 'model_output_invalid']);
 
 export const MealEntry = MealEntryInput.extend({
   ...Synced,
