@@ -47,8 +47,15 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   weight_entries: 'weight-entries',
   saved_meals: 'saved-meals',
   day_offs: 'day-offs',
+  workout_sessions: 'workout-sessions',
 };
-export const PULL_ENTITIES: readonly EntityName[] = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs'];
+export const PULL_ENTITIES: readonly EntityName[] = [
+  'meal_entries',
+  'weight_entries',
+  'saved_meals',
+  'day_offs',
+  'workout_sessions',
+];
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
 
@@ -761,6 +768,27 @@ function reportError(e: unknown, opts: SyncOptions): void {
   if (e.kind === 'forbidden') opts.onForbidden?.();
 }
 
+const pulledListeners = new Set<(entity: EntityName) => void>();
+
+/**
+ * Fires after a pulled page with rows has committed (screens that don't use a live
+ * query, e.g. the Move summary, refresh on it). Returns unsubscribe.
+ */
+export function onPulled(listener: (entity: EntityName) => void): () => void {
+  pulledListeners.add(listener);
+  return () => void pulledListeners.delete(listener);
+}
+
+function emitPulled(entity: EntityName): void {
+  for (const l of [...pulledListeners]) {
+    try {
+      l(entity);
+    } catch {
+      // a faulty listener must not fail the pull
+    }
+  }
+}
+
 /**
  * Keyset pagination: every request is start=0 of the cursor-filtered remainder.
  * Each page's upserts and the cursor advance (to its last row) commit in one
@@ -803,6 +831,7 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
       return any;
     });
     if (enqueued) emitEnqueued();
+    if (rows.length > 0) emitPulled(entity);
 
     if (rows.length < PULL_PAGE_SIZE) return;
   }

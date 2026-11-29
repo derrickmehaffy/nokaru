@@ -64,6 +64,8 @@ export const librarySchema = z.looseObject({
   stopSigns: z.record(z.string(), z.string()),
   readiness: z.looseObject({
     tool: z.string(),
+    /** Where "Learn more" points (the official PAR-Q+ site); optional. */
+    learnMore: z.url().optional(),
     tiers: z.looseObject({ hold: z.string(), refer: z.string(), caution: z.string() }),
   }),
   exercises: z.array(strengthExercise).length(6),

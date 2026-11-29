@@ -1,7 +1,8 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import { computeTargets, localDateOf } from '@nokaru/shared';
+import { computeTargets, localDateOf, type ActivityLevel } from '@nokaru/shared';
 
+import { basisOfProfile } from '../../setup/formulaBasis';
 import { groupThousands } from '../../setup/targets';
 
 /** "1.0.0 (12)" from the installed APK; the app.config version when native info is missing. */
@@ -35,20 +36,22 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : nul
  */
 export function targetSummary(profile: Record<string, unknown> | null | undefined, at: Date = new Date()): TargetSummary | null {
   if (!profile) return null;
-  const sex = profile.sex === 'male' || profile.sex === 'female' ? profile.sex : null;
-  const activity = str(profile.activityLevel) as 'sedentary' | 'light' | 'moderate' | 'active' | null;
+  // formulaBasis (server PR #35), or the deprecated `sex` from an older server.
+  const formulaBasis = basisOfProfile(profile);
   const heightCm = num(profile.heightCm);
   const weightKg = num(profile.startWeightKg);
   const goalWeightKg = num(profile.goalWeightKg);
   const birthDate = str(profile.birthDate);
-  if (!sex || !activity || heightCm == null || weightKg == null || goalWeightKg == null || !birthDate) return null;
+  if (!formulaBasis || heightCm == null || weightKg == null || goalWeightKg == null || !birthDate) return null;
   let asOf: string;
   try {
     asOf = localDateOf(at, str(profile.timezone) ?? 'UTC');
   } catch {
     asOf = at.toISOString().slice(0, 10);
   }
-  const computed = computeTargets({ sex, birthDate, heightCm, weightKg, activityLevel: activity, goalWeightKg }, asOf);
+  // The shared starting target is ×1.2 whatever the usual-day answer (spec §10).
+  const activityLevel = (str(profile.activityLevel) ?? 'sedentary') as ActivityLevel;
+  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg }, asOf);
   const calOverride = num(profile.calorieTarget);
   const proteinOverride = num(profile.proteinTargetG);
   return {

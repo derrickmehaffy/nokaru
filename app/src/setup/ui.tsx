@@ -56,26 +56,40 @@ export function SetupScreen({
   const { wide } = useSetupLayout();
   const twoPane = wide && aside != null;
 
+  // The actions are a sticky footer outside the scroll, so Continue / Finish are never
+  // below the fold or under the navigation bar: it pads itself by the bottom inset
+  // (two-pane: the frame already does), and the scroll content stops above it.
+  const footerPad = (twoPane ? 0 : insets.bottom) + 12;
   const column = (
-    <ScrollView
-      style={{ flex: 1 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[
-        styles.scroll,
-        {
-          paddingTop: (twoPane ? 0 : insets.top) + (twoPane ? 40 : 24),
-          paddingBottom: (twoPane ? 0 : insets.bottom) + 24,
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingTop: (twoPane ? 0 : insets.top) + (twoPane ? 40 : 24),
+            paddingBottom: 16,
+            paddingLeft: twoPane ? 8 : 20,
+            paddingRight: twoPane ? 24 : 20,
+          },
+        ]}
+      >
+        <View style={[styles.column, wide && !twoPane && { maxWidth: 520 }]}>{children}</View>
+      </ScrollView>
+      <View
+        testID="setup-footer"
+        style={{
+          paddingTop: 12,
+          paddingBottom: footerPad,
           paddingLeft: twoPane ? 8 : 20,
           paddingRight: twoPane ? 24 : 20,
-        },
-      ]}
-    >
-      <View style={[styles.column, wide && !twoPane && { maxWidth: 520 }]}>
-        {children}
-        <View style={{ flexGrow: 1, minHeight: 8 }} />
-        {actions}
+          backgroundColor: t.bg,
+        }}
+      >
+        <View style={[styles.column, { flexGrow: 0 }, wide && !twoPane && { maxWidth: 520 }]}>{actions}</View>
       </View>
-    </ScrollView>
+    </View>
   );
 
   return (

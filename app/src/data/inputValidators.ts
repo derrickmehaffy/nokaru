@@ -15,7 +15,7 @@
  *  - updates: the create schema without clientId, `.partial()` (the contract's update
  *    schema). clientId and owner are immutable and stripped before validation.
  */
-import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput } from '@nokaru/shared';
+import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput } from '@nokaru/shared';
 import { z } from 'zod';
 
 import type { OutboxValidator, PushEntity } from './outbox';
@@ -40,6 +40,8 @@ const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional(
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
+/** A PUT replaces `sets` / `cardio` whole (docs/contracts/gym.md), so updates send full arrays. */
+const WorkoutSessionCreate = WorkoutSessionInput.strict();
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -48,6 +50,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
   saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
   day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },
+  workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

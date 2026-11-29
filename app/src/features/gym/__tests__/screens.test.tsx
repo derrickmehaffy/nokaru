@@ -5,7 +5,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { GymDayScreen } from '../GymDayScreen';
+import { copy } from '../copy';
+import { GymDayScreen, KEEP_AWAKE_TAG } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
 import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
@@ -14,7 +15,13 @@ import { foregroundBehavior, REST_KIND } from '../notify';
 import { READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
-jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: jest.fn(async () => undefined),
+  deactivateKeepAwake: jest.fn(async () => undefined),
+}));
+const keepAwake = jest.requireMock<{ activateKeepAwakeAsync: jest.Mock; deactivateKeepAwake: jest.Mock }>(
+  'expo-keep-awake',
+);
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => 'c0000000-0000-4000-8000-000000000001') }));
 jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
@@ -523,5 +530,78 @@ describe('weight input and notifications', () => {
     expect(ours.shouldShowBanner).toBe(false);
     expect(other.shouldShowBanner).toBe(true);
     expect(other.shouldShowList).toBe(true);
+  });
+});
+
+const URGENT = 'If you have chest pain or discomfort right now, or it comes on at rest, call emergency services.';
+
+describe('hold: the emergency line', () => {
+  const held = { tier: 'hold' as const, date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } };
+
+  it('the copy is verbatim from the readiness research (Option C)', () => {
+    expect(copy['ready.result.hold.urgent']).toBe(URGENT);
+  });
+
+  it('shows on the hold result', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await answer({ symptoms: 'yes' });
+    expect(screen.getByTestId('ready-hold-urgent')).toBeTruthy();
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('shows on the held gym screen, announced as an alert', async () => {
+    setReadiness(held);
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(screen.getByTestId('ready-held')).toBeTruthy();
+    const line = screen.getByTestId('ready-hold-urgent');
+    expect(line.props.accessibilityRole).toBe('alert');
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('shows on the held Move card', async () => {
+    setReadiness(held);
+    await render(wrap(<MoveSummary db={createDb('memory')} onStart={jest.fn()} />));
+    expect(screen.getByTestId('move-held')).toBeTruthy();
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('is not shown for the refer tier', async () => {
+    setReadiness({ ...held, tier: 'refer' });
+    await render(wrap(<MoveSummary db={createDb('memory')} onStart={jest.fn()} />));
+    expect(screen.queryByTestId('ready-hold-urgent')).toBeNull();
+  });
+});
+
+describe('keep-awake', () => {
+  beforeEach(() => {
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    keepAwake.activateKeepAwakeAsync.mockClear();
+    keepAwake.deactivateKeepAwake.mockClear();
+  });
+
+  it('is held while the gym day shows and released on unmount', async () => {
+    const view = await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledWith(KEEP_AWAKE_TAG);
+    expect(keepAwake.deactivateKeepAwake).not.toHaveBeenCalled();
+    await view.unmount();
+    expect(keepAwake.deactivateKeepAwake).toHaveBeenCalledWith(KEEP_AWAKE_TAG);
+  });
+
+  it('follows focus: released on blur, held again on focus', async () => {
+    const db = createDb('memory');
+    const view = await render(wrap(<GymDayScreen db={db} keepAwake />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    await view.rerender(wrap(<GymDayScreen db={db} keepAwake={false} />));
+    expect(keepAwake.deactivateKeepAwake).toHaveBeenCalledTimes(1);
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    await view.rerender(wrap(<GymDayScreen db={db} keepAwake />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('is never held on the held (readiness) screen', async () => {
+    setReadiness({ ...CLEARED, tier: 'hold' });
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(keepAwake.activateKeepAwakeAsync).not.toHaveBeenCalled();
   });
 });

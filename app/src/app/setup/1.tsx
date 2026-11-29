@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { ActivityLevel, Sex } from '@nokaru/shared';
+import type { ActivityLevel } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import { BirthDateSheet, formatBirthDate } from '@/setup/BirthDateSheet';
+import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import {
   Card,
   CardLabel,
   FieldError,
   NumberInput,
   OptionRow,
-  Segmented,
   SetupScreen,
   StepProgress,
   StepTitle,
   UnitsToggle,
   useSetupLayout,
-  type Choice,
 } from '@/setup/ui';
 import { aboutYouComplete, HEIGHT_CM, useSetupDraft } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -25,19 +24,15 @@ import { radii } from '@/theme/tokens';
 import { fonts, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
-const SEX_CHOICES: readonly Choice<Sex>[] = [
-  { value: 'male', label: 'Male' },
-  { value: 'female', label: 'Female' },
-];
-
 /**
- * Activity at work (spec §8.1). Workouts are counted separately, so these
- * map conservatively: a physical job is "moderate" (×1.55), not "active".
+ * "Your usual day" (owner decision): stored as activityLevel for context only. The
+ * starting target is ×1.2 whatever the answer (spec §10); week 4 adapts it. "Active"
+ * keeps the earlier conservative mapping to 'moderate'.
  */
 const ACTIVITY: { value: ActivityLevel; icon: string; title: string; sub: string }[] = [
-  { value: 'sedentary', icon: 'desk', title: 'Desk job', sub: 'Mostly sitting, at an office or at home' },
-  { value: 'light', icon: 'directions_walk', title: 'On my feet some', sub: 'Retail, teaching, walking meetings' },
-  { value: 'moderate', icon: 'construction', title: 'Physical job', sub: 'Lifting or moving most of the day' },
+  { value: 'sedentary', icon: 'chair', title: 'Mostly sitting', sub: 'At a desk, at home or driving' },
+  { value: 'light', icon: 'directions_walk', title: 'On your feet some of the day', sub: 'Retail, teaching, walking meetings' },
+  { value: 'moderate', icon: 'construction', title: 'Active', sub: 'Lifting or moving most of the day' },
 ];
 
 const imperialRange = () => {
@@ -143,14 +138,51 @@ export default function SetupAboutYou() {
         <FieldError message={draft.fieldErrors.birthDate} />
 
         <Card>
-          <CardLabel>Sex (for the calorie formula)</CardLabel>
-          <Segmented label="Sex" choices={SEX_CHOICES} value={draft.sex} onChange={draft.setSex} />
-          <FieldError message={draft.fieldErrors.sex} />
+          <CardLabel>{FORMULA_BASIS_COPY.label}</CardLabel>
+          <View
+            testID="formula-basis"
+            accessibilityRole="radiogroup"
+            accessibilityLabel={FORMULA_BASIS_COPY.label}
+            style={{ gap: 8 }}
+          >
+            {FORMULA_BASES.map((b) => {
+              const on = draft.formulaBasis === b;
+              return (
+                <Pressable
+                  key={b}
+                  testID={`formula-basis-${b}`}
+                  accessibilityRole="radio"
+                  accessibilityLabel={FORMULA_BASIS_COPY.choices[b]}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => draft.setFormulaBasis(b)}
+                  style={[
+                    styles.basisRow,
+                    { backgroundColor: on ? t.surfaceHi : t.surface2 },
+                    on && { borderColor: t.accentSoft, borderWidth: 1 },
+                  ]}
+                >
+                  <Icon name={on ? 'radio_button_checked' : 'radio_button_unchecked'} color={on ? t.accent : t.muted} />
+                  <Text style={[styles.basisText, { color: t.text }]}>{FORMULA_BASIS_COPY.choices[b]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            testID="formula-basis-not-sure"
+            accessibilityRole="button"
+            accessibilityLabel={`${FORMULA_BASIS_COPY.notSure} Choose ${FORMULA_BASIS_COPY.choices.average}`}
+            onPress={() => draft.setFormulaBasis('average')}
+            style={styles.notSure}
+          >
+            <Text style={[styles.notSureText, { color: t.accent }]}>{FORMULA_BASIS_COPY.notSure}</Text>
+          </Pressable>
+          <Text style={[styles.note, { color: t.muted }]}>{FORMULA_BASIS_COPY.help}</Text>
+          <FieldError message={draft.fieldErrors.formulaBasis} />
         </Card>
 
         <Card>
-          <CardLabel>Activity at work</CardLabel>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Activity at work" style={{ gap: 8 }}>
+          <CardLabel>Your usual day</CardLabel>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Your usual day" style={{ gap: 8 }}>
             {ACTIVITY.map((a) => (
               <OptionRow
                 key={a.value}
@@ -164,7 +196,7 @@ export default function SetupAboutYou() {
           </View>
           <FieldError message={draft.fieldErrors.activityLevel} />
           <Text style={[styles.note, { color: t.muted }]}>
-            Workouts don’t change this. They’re counted separately and never added to what you can eat.
+            This doesn’t change your starting target. Workouts are counted separately and never added to what you can eat.
           </Text>
         </Card>
       </View>
@@ -206,4 +238,16 @@ const styles = StyleSheet.create({
   unitMark: { fontFamily: fonts.numeral600, fontSize: 20, marginLeft: 2 },
   unitWord: { ...sectionLabel, textTransform: 'none', marginLeft: 6 },
   note: { fontFamily: fonts.body400, fontSize: 12, lineHeight: 17 },
+  basisRow: {
+    minHeight: 48,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  basisText: { fontFamily: fonts.body500, fontSize: 15, lineHeight: 20, flex: 1 },
+  notSure: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
+  notSureText: { fontFamily: fonts.body600, fontSize: 15, textDecorationLine: 'underline' },
 });

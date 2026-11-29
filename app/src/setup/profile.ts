@@ -34,16 +34,19 @@ export function deviceTimeZone(): string {
   return 'UTC';
 }
 
-/** The ProfileInput for a complete draft (steps 1–2). Targets are left computed (no overrides). */
+/** What setup saves: the shared ProfileInput with `formulaBasis` (never the deprecated `sex`). */
+export type ProfileDraftInput = Partial<Omit<ProfileInputT, 'sex'>>;
+
+/** The profile input for a complete draft (steps 1–2). Targets are left computed (no overrides). */
 export function buildProfileInput(
   d: SetupDraft,
   opts: { theme: ThemePreference; timezone?: string; at?: number },
-): Partial<ProfileInputT> {
+): ProfileDraftInput {
   const timezone = opts.timezone ?? deviceTimeZone();
   return {
     heightCm: d.heightCm ?? undefined,
     birthDate: d.birthDate ?? undefined,
-    sex: d.sex ?? undefined,
+    formulaBasis: d.formulaBasis ?? undefined,
     activityLevel: d.activityLevel ?? undefined,
     startWeightKg: d.startWeightKg ?? undefined,
     goalWeightKg: d.goalWeightKg ?? undefined,
@@ -57,7 +60,7 @@ export function buildProfileInput(
 const FIELD_NAMES: Record<Exclude<SetupField, 'form'>, true> = {
   heightCm: true,
   birthDate: true,
-  sex: true,
+  formulaBasis: true,
   activityLevel: true,
   startWeightKg: true,
   goalWeightKg: true,
@@ -68,7 +71,9 @@ export function issuesToFieldErrors(issues: readonly unknown[]): Partial<Record<
   const out: Partial<Record<SetupField, string>> = {};
   for (const raw of issues) {
     const issue = raw as { path?: unknown[]; message?: unknown };
-    const key = Array.isArray(issue.path) ? issue.path[0] : undefined;
+    const raw0 = Array.isArray(issue.path) ? issue.path[0] : undefined;
+    // An older server names the basis `sex`; it's the same field.
+    const key = raw0 === 'sex' ? 'formulaBasis' : raw0;
     const message = typeof issue.message === 'string' && issue.message ? issue.message : 'Check this value';
     const field: SetupField = typeof key === 'string' && key in FIELD_NAMES ? (key as SetupField) : 'form';
     if (!out[field]) out[field] = message;
@@ -87,8 +92,12 @@ export type SaveResult =
   /** 401: the gate signs out; nothing to show here. */
   | { ok: false; kind: 'signedOut' };
 
-/** Validates with the shared ProfileInput, then PUTs it. Never throws. */
-export async function saveProfile(input: Partial<ProfileInputT>): Promise<SaveResult> {
+/** Shown when the server can't store In between yet (a server from before #35). */
+export const AVERAGE_NOT_SUPPORTED =
+  'This server needs an update before In between can be saved. Pick another option for now, or try again later.';
+
+/** Validates with the shared ProfileInput, then PUTs `{ data }` with `formulaBasis`. Never throws. */
+export async function saveProfile(input: ProfileDraftInput): Promise<SaveResult> {
   const parsed = ProfileInput.safeParse(input);
   if (!parsed.success) {
     return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
@@ -110,7 +119,13 @@ export async function saveProfile(input: Partial<ProfileInputT>): Promise<SaveRe
       }
       // A 400 from the server (status set); a response that fails the schema has a 2xx status.
       if (e.kind === 'invalid' && e.status === 400) {
-        return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(e.issues ?? []) };
+        const fieldErrors = issuesToFieldErrors(e.issues ?? []);
+        // A server older than #35 refuses 'average' (on `sex` or `formulaBasis`): say so calmly
+        // instead of showing the raw validation text.
+        if (parsed.data.formulaBasis === 'average' && fieldErrors.formulaBasis) {
+          fieldErrors.formulaBasis = AVERAGE_NOT_SUPPORTED;
+        }
+        return { ok: false, kind: 'invalid', fieldErrors };
       }
     }
     return { ok: false, kind: 'retry' };

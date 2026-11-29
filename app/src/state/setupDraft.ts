@@ -8,7 +8,9 @@
  * in range; the raw texts are kept so a half-typed field survives a remount.
  */
 import { create } from 'zustand';
-import { kgToLb, lbToKg, type ActivityLevel, type Sex, type Units } from '@nokaru/shared';
+import { kgToLb, lbToKg, type ActivityLevel, type Units } from '@nokaru/shared';
+
+import type { FormulaBasis } from '../setup/formulaBasis';
 
 /** heightCm bounds from the shared ProfileInput. */
 export const HEIGHT_CM = { min: 100, max: 250 } as const;
@@ -20,7 +22,7 @@ const CM_PER_IN = 2.54;
 export type SetupField =
   | 'heightCm'
   | 'birthDate'
-  | 'sex'
+  | 'formulaBasis'
   | 'activityLevel'
   | 'startWeightKg'
   | 'goalWeightKg'
@@ -35,7 +37,8 @@ export interface SetupDraft {
   heightCm: number | null;
   /** YYYY-MM-DD, already checked against the shared BirthDate schema. */
   birthDate: string | null;
-  sex: Sex | null;
+  /** The calorie formula's basis (setup/formulaBasis.ts). No default: the person picks. */
+  formulaBasis: FormulaBasis | null;
   activityLevel: ActivityLevel | null;
   startWeightText: string;
   startWeightKg: number | null;
@@ -50,7 +53,7 @@ interface SetupDraftState extends SetupDraft {
   setHeightImperial: (ft: string, inches: string) => void;
   setHeightMetric: (cm: string) => void;
   setBirthDate: (date: string) => void;
-  setSex: (sex: Sex) => void;
+  setFormulaBasis: (basis: FormulaBasis) => void;
   setActivityLevel: (level: ActivityLevel) => void;
   setStartWeight: (text: string) => void;
   setGoalWeight: (text: string) => void;
@@ -65,7 +68,7 @@ const initial: SetupDraft = {
   heightCmText: '',
   heightCm: null,
   birthDate: null,
-  sex: null,
+  formulaBasis: null,
   activityLevel: null,
   startWeightText: '',
   startWeightKg: null,
@@ -166,7 +169,8 @@ export const useSetupDraft = create<SetupDraftState>()((set) => ({
   setHeightMetric: (heightCmText) =>
     set((s) => ({ heightCmText, heightCm: metricToCm(heightCmText), fieldErrors: without(s.fieldErrors, 'heightCm') })),
   setBirthDate: (birthDate) => set((s) => ({ birthDate, fieldErrors: without(s.fieldErrors, 'birthDate') })),
-  setSex: (sex) => set((s) => ({ sex, fieldErrors: without(s.fieldErrors, 'sex') })),
+  setFormulaBasis: (formulaBasis) =>
+    set((s) => ({ formulaBasis, fieldErrors: without(s.fieldErrors, 'formulaBasis') })),
   setActivityLevel: (activityLevel) =>
     set((s) => ({ activityLevel, fieldErrors: without(s.fieldErrors, 'activityLevel') })),
   setStartWeight: (startWeightText) =>
@@ -185,9 +189,9 @@ export const useSetupDraft = create<SetupDraftState>()((set) => ({
   reset: () => set(initial),
 }));
 
-/** Step 1 is complete: height, birth date, sex and activity are all set and valid. */
+/** Step 1 is complete: height, birth date, formula basis and usual day are all set and valid. */
 export function aboutYouComplete(d: SetupDraft): boolean {
-  return d.heightCm != null && d.birthDate != null && d.sex != null && d.activityLevel != null;
+  return d.heightCm != null && d.birthDate != null && d.formulaBasis != null && d.activityLevel != null;
 }
 
 /** Step 2's weights are set and valid. */

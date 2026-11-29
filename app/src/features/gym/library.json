@@ -50,7 +50,8 @@
     "note.statin": "On a statin: normal soreness is on both sides, in the muscles trained, and eases in 1–3 days. Call your doctor about muscle pain not explained by a workout, one-sided or spreading pain, or new weakness (11)."
   },
   "readiness": {
-    "tool": "Official PAR-Q+ (https://eparmedx.com), used unmodified",
+    "tool": "Quick readiness check: five yes/no questions in our own wording, based on ACSM 2015 pre-participation screening logic (Option C in parq-in-app.md). Not the PAR-Q+ and not affiliated with the PAR-Q+ Collaboration.",
+    "learnMore": "https://eparmedx.com",
     "tiers": {
       "hold": "Chest pain, or fainting or dizziness with exercise: hold the gym plan and check with a doctor. Walking is fine.",
       "refer": "A known condition or medication: check with a doctor or exercise professional; start with walking meanwhile.",
@@ -104,7 +105,8 @@
             "Hold a dumbbell at your chest, feet a bit wider than hips.",
             "Sit back and down until you lightly touch the bench, then stand."
           ],
-          "commonMistake": "Knees caving inward; push them out over your toes."
+          "commonMistake": "Knees caving inward; push them out over your toes.",
+          "imageId": "goblet-squat"
         },
         {
           "id": "box-squat-bw",
@@ -114,10 +116,12 @@
           "cues": [
             "Arms forward for balance; sit to the bench and stand without rocking."
           ],
-          "commonMistake": "Dropping onto the seat instead of lowering with control."
+          "commonMistake": "Dropping onto the seat instead of lowering with control.",
+          "imageId": "box-squat-bw"
         }
       ],
-      "evidence": "Machines and free weights give similar strength and size gains in beginners (01 [23]; ACSM 2026, 01 [14])."
+      "evidence": "Machines and free weights give similar strength and size gains in beginners (01 [23]; ACSM 2026, 01 [14]).",
+      "imageId": "leg-press"
     },
     {
       "repRange": [
@@ -164,7 +168,8 @@
             "Lie back with dumbbells over your chest, elbows about 45° from your sides.",
             "Lower until your upper arms are level with the bench, then press up."
           ],
-          "commonMistake": "Flaring elbows straight out to the sides."
+          "commonMistake": "Flaring elbows straight out to the sides.",
+          "imageId": "db-bench"
         },
         {
           "id": "incline-pushup",
@@ -175,10 +180,12 @@
             "Hands on a bench just wider than shoulders, body in one straight line.",
             "Lower your chest to the edge and push back up. Higher hands make it easier."
           ],
-          "commonMistake": "Hips sagging; squeeze your glutes to keep a straight line."
+          "commonMistake": "Hips sagging; squeeze your glutes to keep a straight line.",
+          "imageId": "incline-pushup"
         }
       ],
-      "evidence": "Push-ups at a matched effort build strength similarly to bench pressing (09 [47])."
+      "evidence": "Push-ups at a matched effort build strength similarly to bench pressing (09 [47]).",
+      "imageId": "chest-press"
     },
     {
       "repRange": [
@@ -225,7 +232,8 @@
             "One knee and hand on the bench, back flat.",
             "Pull the dumbbell toward your hip, then lower it all the way."
           ],
-          "commonMistake": "Twisting your torso to lift the weight."
+          "commonMistake": "Twisting your torso to lift the weight.",
+          "imageId": "db-row"
         },
         {
           "id": "cable-row",
@@ -236,7 +244,8 @@
             "Sit tall with a slight knee bend.",
             "Pull the handle to your lower ribs, elbows close to your body."
           ],
-          "commonMistake": "Rocking back and forth to move the weight."
+          "commonMistake": "Rocking back and forth to move the weight.",
+          "imageId": "cable-row"
         },
         {
           "id": "band-row",
@@ -247,10 +256,12 @@
             "Sit tall, legs straight, band looped around your feet.",
             "Pull your elbows back past your ribs, then return slowly."
           ],
-          "commonMistake": "Leaning back to make it easier."
+          "commonMistake": "Leaning back to make it easier.",
+          "imageId": "band-row"
         }
       ],
-      "evidence": "Equipment type made no consistent difference to results (ACSM 2026, 01 [14])."
+      "evidence": "Equipment type made no consistent difference to results (ACSM 2026, 01 [14]).",
+      "imageId": "seated-row"
     },
     {
       "repRange": [
@@ -297,7 +308,8 @@
             "More counterweight makes it easier.",
             "Pull your chest toward the bar, then lower all the way."
           ],
-          "commonMistake": "Choosing too little assist and cutting the reps short."
+          "commonMistake": "Choosing too little assist and cutting the reps short.",
+          "imageId": "assisted-pullup"
         },
         {
           "id": "cable-pulldown-1arm",
@@ -308,7 +320,8 @@
             "Half-kneel facing the cable.",
             "Pull your elbow down to your side, then let your arm rise fully."
           ],
-          "commonMistake": "Rotating your body instead of pulling with your back."
+          "commonMistake": "Rotating your body instead of pulling with your back.",
+          "imageId": "cable-pulldown-1arm"
         },
         {
           "id": "db-pullover",
@@ -319,7 +332,8 @@
             "Lie on the bench holding one dumbbell over your chest with both hands.",
             "Lower it behind your head with slightly bent elbows until you feel a stretch, then pull it back over your chest."
           ],
-          "commonMistake": "Bending your elbows a lot, which turns it into a triceps move."
+          "commonMistake": "Bending your elbows a lot, which turns it into a triceps move.",
+          "imageId": "db-pullover"
         },
         {
           "id": "band-pulldown",
@@ -330,10 +344,12 @@
             "Anchor the band high and kneel facing it.",
             "Pull your elbows down to your sides, then let your arms rise slowly."
           ],
-          "commonMistake": "Pulling with your arms only; lead with your elbows."
+          "commonMistake": "Pulling with your arms only; lead with your elbows.",
+          "imageId": "band-pulldown"
         }
       ],
-      "evidence": "Similar strength gains across equipment types (01 [14][23])."
+      "evidence": "Similar strength gains across equipment types (01 [14][23]).",
+      "imageId": "lat-pulldown"
     },
     {
       "repRange": [
@@ -378,7 +394,8 @@
             "Hips pressed into the pad, knees just off the edge.",
             "Curl your heels toward your glutes, then lower slowly."
           ],
-          "commonMistake": "Lifting your hips off the pad."
+          "commonMistake": "Lifting your hips off the pad.",
+          "imageId": "lying-leg-curl"
         },
         {
           "id": "db-rdl",
@@ -389,7 +406,8 @@
             "Soft knees; push your hips back and slide the weights down your thighs.",
             "Stop when you feel a stretch behind your thighs, keeping your back flat, then stand."
           ],
-          "commonMistake": "Rounding your back to reach lower."
+          "commonMistake": "Rounding your back to reach lower.",
+          "imageId": "db-rdl"
         },
         {
           "id": "glute-bridge",
@@ -400,10 +418,12 @@
             "Lie on your back, knees bent, feet flat and hip-width.",
             "Push through your heels to lift your hips until your body is straight from knees to shoulders, pause, then lower."
           ],
-          "commonMistake": "Arching your lower back at the top instead of squeezing your glutes."
+          "commonMistake": "Arching your lower back at the top instead of squeezing your glutes.",
+          "imageId": "glute-bridge"
         }
       ],
-      "evidence": "Machines vs free weights: similar results; pick what's free (01 [23])."
+      "evidence": "Machines vs free weights: similar results; pick what's free (01 [23]).",
+      "imageId": "seated-leg-curl"
     },
     {
       "repRange": [
@@ -451,7 +471,8 @@
             "Sit tall against the bench; dumbbells start at shoulder height.",
             "Press up and slightly in, then lower to shoulder height."
           ],
-          "commonMistake": "Leaning back to turn it into a chest press."
+          "commonMistake": "Leaning back to turn it into a chest press.",
+          "imageId": "db-shoulder-press"
         },
         {
           "id": "high-incline-db-press",
@@ -461,7 +482,8 @@
           "cues": [
             "Bench at about 60°; press up from your upper chest."
           ],
-          "commonMistake": "Letting the dumbbells drift too far forward."
+          "commonMistake": "Letting the dumbbells drift too far forward.",
+          "imageId": "high-incline-db-press"
         },
         {
           "id": "standing-db-press",
@@ -472,7 +494,8 @@
             "Stand tall, feet hip-width, dumbbells at shoulder height.",
             "Brace your stomach and press up without leaning back, then lower to your shoulders."
           ],
-          "commonMistake": "Leaning back or arching to push the weight up."
+          "commonMistake": "Leaning back or arching to push the weight up.",
+          "imageId": "standing-db-press"
         },
         {
           "id": "band-overhead-press",
@@ -483,10 +506,12 @@
             "Stand on the band, handles at shoulder height.",
             "Press straight up, then lower slowly."
           ],
-          "commonMistake": "Locking your knees or arching your back."
+          "commonMistake": "Locking your knees or arching your back.",
+          "imageId": "band-overhead-press"
         }
       ],
-      "evidence": "The spec keeps this at 2 sets; similar results across equipment (01 [14])."
+      "evidence": "The spec keeps this at 2 sets; similar results across equipment (01 [14]).",
+      "imageId": "shoulder-press"
     }
   ],
   "cardio": [
@@ -504,7 +529,8 @@
       "stopSigns": [
         "stop.cardiac"
       ],
-      "evidence": "A general warm-up plus a specific light set is the evidence-backed combination (01, warm-ups)."
+      "evidence": "A general warm-up plus a specific light set is the evidence-backed combination (01, warm-ups).",
+      "imageId": "warmup-bike"
     },
     {
       "id": "finisher-easy",
@@ -520,7 +546,8 @@
       "stopSigns": [
         "stop.cardiac"
       ],
-      "evidence": "Little or no interference with strength at this dose (12 [47][48])."
+      "evidence": "Little or no interference with strength at this dose (12 [47][48]).",
+      "imageId": "finisher-easy"
     },
     {
       "id": "incline-walk",
@@ -557,7 +584,8 @@
         "stop.cardiac",
         "see.joint"
       ],
-      "evidence": "Incline walking cuts knee loads ~19–26% vs faster level walking in adults with obesity (12 [33][34]); the talk test is a valid intensity guide (12 [24][25]); 8% at ~3 mph is already near vigorous for a beginner (12)."
+      "evidence": "Incline walking cuts knee loads ~19–26% vs faster level walking in adults with obesity (12 [33][34]); the talk test is a valid intensity guide (12 [24][25]); 8% at ~3 mph is already near vigorous for a beginner (12).",
+      "imageId": "incline-walk"
     }
   ],
   "accessory": [
@@ -573,19 +601,22 @@
           "id": "dead-bug",
           "name": "Dead bug",
           "dose": "2 × 6–8 per side",
-          "cue": "Lower back gently pressed to the floor; extend the opposite arm and leg slowly."
+          "cue": "Lower back gently pressed to the floor; extend the opposite arm and leg slowly.",
+          "imageId": "dead-bug"
         },
         {
           "id": "bird-dog",
           "name": "Bird dog",
           "dose": "2 × 6–8 per side",
-          "cue": "On hands and knees, reach the opposite arm and leg long without tipping your hips."
+          "cue": "On hands and knees, reach the opposite arm and leg long without tipping your hips.",
+          "imageId": "bird-dog"
         },
         {
           "id": "plank",
           "name": "Front plank (knees down if needed)",
           "dose": "2 × 20–30 s",
-          "cue": "Straight line from head to knees or heels; breathe normally."
+          "cue": "Straight line from head to knees or heels; breathe normally.",
+          "imageId": "plank"
         }
       ],
       "stretches": [
@@ -593,19 +624,22 @@
           "id": "hip-flexor",
           "name": "Half-kneeling hip-flexor stretch",
           "dose": "30–60 s per side",
-          "cue": "Tuck your pelvis slightly and shift forward until you feel the front of the back hip."
+          "cue": "Tuck your pelvis slightly and shift forward until you feel the front of the back hip.",
+          "imageId": "hip-flexor"
         },
         {
           "id": "doorway-chest",
           "name": "Doorway chest stretch",
           "dose": "30–60 s",
-          "cue": "Forearms on the frame at shoulder height; step through gently."
+          "cue": "Forearms on the frame at shoulder height; step through gently.",
+          "imageId": "doorway-chest"
         },
         {
           "id": "hamstring",
           "name": "Seated hamstring stretch",
           "dose": "30–60 s per side",
-          "cue": "Leg straight, hinge forward from the hips with a flat back."
+          "cue": "Leg straight, hinge forward from the hips with a flat back.",
+          "imageId": "hamstring"
         }
       ],
       "rules": [
@@ -613,7 +647,9 @@
         "Stretching after lifting doesn't speed recovery (09 [49]); do it because it feels good.",
         "Stop if it hurts (pain, not just effort)."
       ],
-      "evidence": "Core work isn't better than other exercise for back pain (09; 01); spot reduction doesn't work (01 [35]); lifting itself improves range of motion (01 [40]); stretching doesn't prevent injury (01 [41])."
+      "evidence": "Core work isn't better than other exercise for back pain (09; 01); spot reduction doesn't work (01 [35]); lifting itself improves range of motion (01 [40]); stretching doesn't prevent injury (01 [41]).",
+      "imageId": "core-stretch-finisher"
     }
-  ]
+  ],
+  "changes": "imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now"
 }

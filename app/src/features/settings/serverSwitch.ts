@@ -15,15 +15,17 @@
  * the URL changes, and no sync pass runs in between.
  */
 import Constants from 'expo-constants';
-import { count, eq, sql } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import { isAllowedServerUrl } from '../../api/guardUrl';
-import { DATA_TABLES, USER_ID_KEY } from '../../auth/accountGuard';
+import { USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
 import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
+import { wipeTables } from '../../data/localTables';
 import { outbox } from '../../data/schema';
+import { clearGymAccountState } from '../gym/accountState';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
 import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../../state/serverUrl';
 
@@ -134,26 +136,15 @@ async function signOutForSwitch(): Promise<void> {
   else await clearLocalSession();
 }
 
-/** Every table in the database except SQLite's and drizzle's own (migrations). */
-function localTables(db: Db): string[] {
-  const rows = db.all(
-    sql`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '__drizzle%'`,
-  ) as { name: string }[];
-  return rows.map((r) => r.name);
-}
-
 /**
  * Empties every local table (data, sync_state, outbox, and any table a later
- * feature adds, e.g. workout_sessions) and the account's kv keys. Sync must be held.
+ * feature adds, e.g. workout_sessions: data/localTables.ts reads them from
+ * sqlite_master), the account's kv keys and the gym's account state. Sync must be held.
  */
 function wipeLocal(db: Db): void {
-  const tables = localTables(db);
-  db.transaction((tx) => {
-    for (const table of DATA_TABLES) tx.delete(table).run();
-    tx.delete(outbox).run();
-    for (const name of tables) tx.run(sql.raw(`DELETE FROM "${name.replace(/"/g, '""')}"`));
-  });
+  wipeTables(db, { includeOutbox: true });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
+  clearGymAccountState();
   resetSyncRuntime();
 }
 

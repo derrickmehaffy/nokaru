@@ -17,6 +17,19 @@ describe('exercise library', () => {
     expect(librarySchema.safeParse(rawLibrary).success).toBe(true);
   });
 
+  it('readiness describes our own check (Option C) and links the PAR-Q+ only as "learn more"', () => {
+    const { readiness } = librarySchema.parse(rawLibrary);
+    expect(readiness.tool).toMatch(/^Quick readiness check/);
+    expect(readiness.tool).toMatch(/Not the PAR-Q\+/);
+    expect(readiness.learnMore).toBe('https://eparmedx.com');
+  });
+
+  it('learnMore is optional', () => {
+    const lib = structuredClone(rawLibrary) as { readiness: Record<string, unknown> };
+    delete lib.readiness.learnMore;
+    expect(librarySchema.safeParse(lib).success).toBe(true);
+  });
+
   it('has the 6 machines in program order', () => {
     expect(exercises.map((e) => e.id)).toEqual([
       'leg-press',

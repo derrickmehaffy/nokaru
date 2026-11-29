@@ -199,6 +199,34 @@ export function StopSignsIconButton() {
   );
 }
 
+/**
+ * The hold tier's emergency line (`ready.result.hold.urgent`, verbatim). Shown on the
+ * result, the held gym screen and the held Move card, in the text colour with an icon
+ * (never colour alone), and announced as an alert by screen readers.
+ */
+export function UrgentLine() {
+  const { t } = useTheme();
+  return (
+    <View
+      testID="ready-hold-urgent"
+      accessible
+      accessibilityRole="alert"
+      accessibilityLabel={copy['ready.result.hold.urgent']}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        padding: 12,
+        borderRadius: radii.sm,
+        backgroundColor: t.surface2,
+      }}
+    >
+      <Icon name="emergency" size={22} color={t.text} />
+      <Text style={[body, { color: t.text, flex: 1 }]}>{copy['ready.result.hold.urgent']}</Text>
+    </View>
+  );
+}
+
 /** One calm line plus a text button that opens the full list. */
 export function StopSignsRow() {
   const { t } = useTheme();

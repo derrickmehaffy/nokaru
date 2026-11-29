@@ -2,19 +2,19 @@
  * Move tab card: the next (or in-progress) gym session plus the last 3 sessions.
  * Route-agnostic: the host decides what "Start" opens (the GymDayScreen).
  */
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, title } from '@/theme/type';
 import { copy, fmt } from './copy';
-import { listSessions, nextSequenceNo, onSessionsChanged } from './data';
+import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
 import { weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
-import { Card, GymButton, Muted, SectionLabel } from './ui';
+import { Card, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 function shortDate(localDate: string): string {
   const [y, m, d] = localDate.split('-').map(Number);
@@ -23,17 +23,25 @@ function shortDate(localDate: string): string {
   return `${months[m - 1]} ${d}`;
 }
 
-export function MoveSummary({ db, onStart }: { db: Db; onStart: () => void }) {
+export function MoveSummary({
+  db,
+  onStart,
+  refreshKey,
+}: {
+  db: Db;
+  onStart: () => void;
+  /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
+  refreshKey?: unknown;
+}) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const [version, setVersion] = useState(0);
-  useEffect(() => onSessionsChanged(() => setVersion((v) => v + 1)), []);
-
-  // version is a refresh key: re-read after each save.
-  void version;
-  const next = nextSequenceNo(db);
-  const recent = listSessions(db, 3);
-  const draft = loadDraft();
+  const version = useSessionsVersion();
+  // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
+  const { next, recent, draft } = useMemo(
+    () => ({ next: nextSequenceNo(db), recent: listSessions(db, 3), draft: loadDraft() }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
+    [db, version, refreshKey],
+  );
   const resuming = draft !== null && draft.sequenceNo >= next;
 
   let main;
@@ -51,6 +59,7 @@ export function MoveSummary({ db, onStart }: { db: Db; onStart: () => void }) {
         <Text testID="move-held" style={[body, { color: t.text }]}>
           {copy['move.empty.held']}
         </Text>
+        {readiness.tier === 'hold' ? <UrgentLine /> : null}
         {readiness.tier === 'refer' ? <WalkingCard /> : null}
         <GymButton
           testID="move-held-cleared"
