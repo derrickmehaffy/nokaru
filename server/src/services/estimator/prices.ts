@@ -21,13 +21,16 @@ export const dearestCostUsd = (inputTokens: number, outputTokens: number): numbe
   (inputTokens * DEAREST.input + outputTokens * DEAREST.output) / 1_000_000;
 
 /**
- * What a call is charged in the ledger. When a server-side fallback ran, both the declined run and
- * the rescue may bill, and the rescue bills at the model that served it, so both are counted, the
- * rescue at the serving model's price (the dearest if it isn't listed). Errs high on purpose.
+ * What a call is charged in the ledger: each attempt the API reports (`usage.iterations`) at its own
+ * model's price, the requested model where the attempt names none. That covers a decline before
+ * any output (billed at its real tokens, often none) and one mid-stream (its partial output), plus
+ * the rescue at the fallback model's price. Without iterations, the top-level usage at the requested
+ * model. An unlisted model is charged at the dearest listed price.
  */
 export const callCostUsd = (
   model: string,
-  usage: { inputTokens: number; outputTokens: number; servedBy?: string; fallback?: boolean }
+  usage: { inputTokens: number; outputTokens: number; attempts?: Array<{ model: string | null; inputTokens: number; outputTokens: number }> }
 ): number =>
-  costUsd(model, usage.inputTokens, usage.outputTokens) +
-  (usage.fallback ? costUsd(usage.servedBy ?? '', usage.inputTokens, usage.outputTokens) : 0);
+  usage.attempts?.length
+    ? usage.attempts.reduce((sum, a) => sum + costUsd(a.model ?? model, a.inputTokens, a.outputTokens), 0)
+    : costUsd(model, usage.inputTokens, usage.outputTokens);

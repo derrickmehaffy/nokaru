@@ -73,7 +73,7 @@ it('records one ai-usage row with the cost of the call', async () => {
   expect(rows[0].owner.documentId).toBe(member.documentId);
 });
 
-it('a server-side fallback is charged for both runs, the rescue at the serving model\'s price', async () => {
+it('a server-side fallback is charged per attempt, the rescue at the serving model\'s price', async () => {
   fake = fakeAnthropic({ kind: 'ok', output: burgerEstimate, fallbackTo: 'claude-opus-4-8' });
   getStrapi()
     .service('api::estimator.estimator')
@@ -81,8 +81,10 @@ it('a server-side fallback is charged for both runs, the rescue at the serving m
   const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
   expect(res.body.data.estimateStatus).toBe('done');
   const [row] = await usageRows().findMany({});
-  // 900 in / 300 out: Sonnet 5.5 ($2/$10) + Opus 4.8 ($5/$25)
-  expect(Number(row.costUsd)).toBeCloseTo(0.0048 + 0.012, 8);
+  // Declined before output: Sonnet 5.5 900 in / 0 out ($0.0018) + Opus 4.8 rescue 900 in / 300 out ($0.012)
+  expect(Number(row.costUsd)).toBeCloseTo(0.0018 + 0.012, 8);
+  expect(row.inputTokens).toBe(1800);
+  expect(row.outputTokens).toBe(300);
   expect(row.model).toBe('claude-opus-4-8');
 });
 

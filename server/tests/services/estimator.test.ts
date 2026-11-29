@@ -160,3 +160,36 @@ describe('the SDK adapter', () => {
     expect(s.seen.plain[0]).not.toHaveProperty('fallbacks');
   });
 });
+
+describe('ledger pricing from usage.iterations', () => {
+  const sonnet = 'claude-sonnet-5-5';
+  const run = async (reply: Parameters<typeof fakeAnthropic>[0]) =>
+    createEstimator({ client: fakeAnthropic(reply).client, model: sonnet }).estimate(input);
+
+  it('no fallback, no iterations: the top-level usage at the requested model', async () => {
+    const { callCostUsd } = await import('../../src/services/estimator/prices');
+    const r = await run({ kind: 'ok', output: burgerEstimate });
+    expect(r.usage).toEqual({ inputTokens: 900, outputTokens: 300 });
+    expect(callCostUsd(sonnet, r.usage!)).toBeCloseTo((900 * 2 + 300 * 10) / 1e6, 10);
+  });
+
+  it('no fallback with one iteration (the live shape: model null): the same price', async () => {
+    const { callCostUsd } = await import('../../src/services/estimator/prices');
+    const usage = { inputTokens: 1090, outputTokens: 243, attempts: [{ model: null, inputTokens: 1090, outputTokens: 243 }] };
+    expect(callCostUsd(sonnet, usage)).toBeCloseTo((1090 * 2 + 243 * 10) / 1e6, 10);
+  });
+
+  it('declined before any output: the decline costs its input only, the rescue at its own model', async () => {
+    const { callCostUsd } = await import('../../src/services/estimator/prices');
+    const r = await run({ kind: 'ok', output: burgerEstimate, fallbackTo: 'claude-opus-5-5', declinedOutputTokens: 0 });
+    expect(r.usage).toMatchObject({ fallback: true, servedBy: 'claude-opus-5-5', inputTokens: 1800, outputTokens: 300 });
+    expect(callCostUsd(sonnet, r.usage!)).toBeCloseTo((900 * 2) / 1e6 + (900 * 4 + 300 * 20) / 1e6, 10);
+  });
+
+  it('declined mid-stream: the partial output is charged too', async () => {
+    const { callCostUsd } = await import('../../src/services/estimator/prices');
+    const r = await run({ kind: 'ok', output: burgerEstimate, fallbackTo: 'claude-opus-5-5', declinedOutputTokens: 150 });
+    expect(r.usage).toMatchObject({ inputTokens: 900 + 1050, outputTokens: 450 });
+    expect(callCostUsd(sonnet, r.usage!)).toBeCloseTo((900 * 2 + 150 * 10) / 1e6 + (1050 * 4 + 300 * 20) / 1e6, 10);
+  });
+});

@@ -31,7 +31,12 @@ export interface AnthropicLike {
     parse(params: ParseParams): Promise<{
       stop_reason: string | null;
       parsed_output: ModelEstimate | null;
-      usage: { input_tokens: number; output_tokens: number; iterations?: Array<{ type: string }> | null };
+      usage: {
+        input_tokens: number;
+        output_tokens: number;
+        /** One entry per attempt (the served one and any that declined), each with its own tokens */
+        iterations?: Array<{ type: string; model?: string | null; input_tokens?: number; output_tokens?: number }> | null;
+      };
       /** The model that served the answer (a fallback model, when one ran) */
       model?: string;
     }>;
@@ -49,8 +54,17 @@ export interface EstimateResult {
   items: MealItem[];
   notes?: string;
   error?: 'model' | 'model_output_invalid';
-  /** `fallback`: a server-side fallback ran, and `servedBy` answered */
-  usage?: { inputTokens: number; outputTokens: number; servedBy?: string; fallback?: boolean };
+  /**
+   * Tokens over every attempt. `attempts` are the API's `usage.iterations` (each priced at its own
+   * model: null means the requested one); `fallback`: a server-side fallback ran, `servedBy` answered.
+   */
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    attempts?: Array<{ model: string | null; inputTokens: number; outputTokens: number }>;
+    servedBy?: string;
+    fallback?: boolean;
+  };
 }
 
 export interface Estimator {
@@ -135,12 +149,18 @@ export function createEstimator(deps: {
         return { status: 'failed', items: [], error: 'model' };
       }
 
-      const fallback = (response.usage.iterations ?? []).some((entry) => entry.type === 'fallback_message');
-      const usage = {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-        ...(fallback ? { fallback: true, servedBy: response.model } : {}),
-      };
+      const iterations = (response.usage.iterations ?? []).filter((e) => typeof e.input_tokens === 'number');
+      const fallback = iterations.some((e) => e.type === 'fallback_message');
+      // The top-level usage is the served attempt only; the iterations are every attempt
+      const attempts = iterations.map((e) => ({ model: e.model ?? null, inputTokens: e.input_tokens ?? 0, outputTokens: e.output_tokens ?? 0 }));
+      const usage = attempts.length
+        ? {
+            inputTokens: attempts.reduce((s, a) => s + a.inputTokens, 0),
+            outputTokens: attempts.reduce((s, a) => s + a.outputTokens, 0),
+            attempts,
+            ...(fallback ? { fallback: true, servedBy: response.model } : {}),
+          }
+        : { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
       const output = response.stop_reason === 'refusal' ? null : response.parsed_output;
       const checked = output ? ModelEstimate.safeParse(output) : null;
       if (!checked?.success) return { status: 'failed', items: [], error: 'model', usage };

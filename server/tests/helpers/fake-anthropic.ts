@@ -1,7 +1,14 @@
 import type { AnthropicLike, ModelEstimate, ParseParams } from '../../src/services/estimator';
 
 export type FakeReply =
-  | { kind: 'ok'; output: ModelEstimate; usage?: { input_tokens: number; output_tokens: number }; fallbackTo?: string }
+  | {
+      kind: 'ok';
+      output: ModelEstimate;
+      usage?: { input_tokens: number; output_tokens: number };
+      fallbackTo?: string;
+      /** Output tokens of the declined attempt: 0 = declined before any output, >0 = mid-stream */
+      declinedOutputTokens?: number;
+    }
   | { kind: 'refusal' }
   | { kind: 'unparsed' }
   | { kind: 'throw'; error?: Error };
@@ -30,7 +37,13 @@ export function fakeAnthropicWithLatency(latencyMs: number, ...replies: FakeRepl
             stop_reason: 'end_turn',
             parsed_output: reply.output,
             model: reply.fallbackTo,
-            usage: { ...(reply.usage ?? usage), iterations: [{ type: 'message' }, { type: 'fallback_message' }] },
+            usage: {
+              ...(reply.usage ?? usage),
+              iterations: [
+                { type: 'message', model: null, input_tokens: 900, output_tokens: reply.declinedOutputTokens ?? 0 },
+                { type: 'fallback_message', model: reply.fallbackTo, input_tokens: 900 + (reply.declinedOutputTokens ?? 0), output_tokens: 300 },
+              ],
+            },
           };
         }
         return { stop_reason: 'end_turn', parsed_output: reply.output, usage: reply.usage ?? usage };
