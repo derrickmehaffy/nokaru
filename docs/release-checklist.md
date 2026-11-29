@@ -9,6 +9,7 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 - [ ] The server has every server change the app relies on. Phase 2 gyms need `6b46e82` (#34 workout-session.gymId, which includes #33 gyms) or newer: the server rejects unknown `fields[]`, so an older server fails every session save. If `/api/health` reports `commit: unknown`, confirm the deployed commit another way before building.
 
 ## 2. Build
+- [ ] Build from a **clean checkout**: `app/.env.local` (or any `app/.env*.local`) must not exist, because Expo's bundler reads it directly. The release build now enforces this and the server URL and dev-flag checks below: it fails before bundling, with a message per problem (`app/plugins/withReleaseGuard.js`).
 - [ ] In the **same shell** that runs both prebuild and Gradle, `export EXPO_PUBLIC_SERVER_URL=https://api.nokaru.app` and `export EXPO_PUBLIC_GIT_SHA=<short sha>`. The JS bundle is built inside `assembleRelease`, so a variable set only for prebuild, or in another terminal, silently goes missing.
 - [ ] **No dev flags:** `NOKARU_ALLOW_DEV_HTTP`, `EXPO_PUBLIC_ALLOW_DEV_HTTP`, `NOKARU_DEV_CLIENT` and `NOKARU_HC_DEV_WRITE` are all unset.
 - [ ] `npx expo prebuild -p android --clean`, then `./gradlew assembleRelease`, in that shell.
