@@ -255,7 +255,13 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
     const d = draftRef.current;
     void cancelScheduled(d.rest?.notificationId);
     const n = Date.now();
-    saveSession(db, toSessionInput(d, n));
+    try {
+      saveSession(db, toSessionInput(d, n));
+    } catch {
+      // Keep the draft; nothing is lost. The values on screen are clamped, so this is rare.
+      Alert.alert(copy['lift.saveFailed']);
+      return;
+    }
     clearDraft();
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),

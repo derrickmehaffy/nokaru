@@ -8,8 +8,7 @@ export {
   listSessions,
   nextSequenceNo,
   onSessionsChanged,
-  workoutSessionInput,
-  type WorkoutSessionInput,
+  WorkoutSessionInput,
   type LastWeight,
 } from './data';
 export { workoutSessions, type WorkoutSessionRow, type WorkoutSet, type WorkoutCardio } from './schema';

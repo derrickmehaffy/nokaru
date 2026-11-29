@@ -104,7 +104,8 @@ export function createDraft(args: {
 
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
-  return Number.isFinite(n) && n >= 0 ? n : 0;
+  // Contract cap: 0-2000.
+  return Number.isFinite(n) && n >= 0 ? Math.min(2000, n) : 0;
 }
 
 /** Working sets shown but not ticked done. */
@@ -120,11 +121,6 @@ export function doneSetCount(draft: GymDraft): number {
   let n = 0;
   for (const e of Object.values(draft.exercises)) n += e.sets.filter((s) => s.done).length;
   return n;
-}
-
-/** Minutes credited for a cardio card (planned length if it ran to the end or was ticked). */
-export function cardioMinutes(timer: CardioTimer): number | null {
-  return timer.doneMinutes;
 }
 
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {

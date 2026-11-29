@@ -67,7 +67,7 @@ describe('gym data', () => {
 
   it('rejects more than 60 sets, more than 4 cardio, reps over 50', () => {
     const db = createDb('memory');
-    const many = Array.from({ length: 61 }, (_, i) => set('leg-press', i, 50, 10));
+    const many = Array.from({ length: 61 }, (_, i) => set('leg-press', i % 60, 50, 10));
     expect(() => saveSession(db, session(1, many))).toThrow();
     expect(() => saveSession(db, session(1, [set('leg-press', 1, 50, 51)]))).toThrow();
     const cardio = Array.from({ length: 5 }, () => ({ kind: 'warmup' as const, minutes: 5 }));

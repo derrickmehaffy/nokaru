@@ -57,6 +57,7 @@ export const copy = {
   'lift.finish': 'Finish and save',
   'lift.finish.yes': 'Finish',
   'lift.finish.no': 'Keep going',
+  'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',

@@ -3,50 +3,18 @@
  * sync wiring (outbox op for workout_sessions) is Track 1's.
  */
 import { and, desc, isNull, max } from 'drizzle-orm';
-import { z } from 'zod';
 
 import type { Db } from '@/data/db';
 import { planWeek, type WeightUnit } from './plan';
-import { workoutSessions, type WorkoutCardio, type WorkoutSessionRow, type WorkoutSet } from './schema';
+import {
+  WorkoutSessionInput,
+  workoutSessions,
+  type WorkoutCardio,
+  type WorkoutSessionRow,
+  type WorkoutSet,
+} from './schema';
 
-const iso = z.iso.datetime({ offset: true });
-
-/** Local mirror of the contract's WorkoutSessionInput (shared schema to come). */
-export const workoutSessionInput = z.object({
-  clientId: z.uuid(),
-  localDate: z.iso.date(),
-  startedAt: iso,
-  endedAt: iso.nullable(),
-  sequenceNo: z.number().int().min(1),
-  planWeek: z.number().int().min(1).max(12),
-  sets: z
-    .array(
-      z.object({
-        exerciseId: z.string().min(1),
-        swapId: z.string().min(1).optional(),
-        setIndex: z.number().int().min(0),
-        warmup: z.boolean(),
-        weight: z.number().min(0),
-        unit: z.enum(['lb', 'kg']),
-        reps: z.number().int().min(0).max(50).nullable(),
-        done: z.boolean(),
-      }),
-    )
-    .max(60),
-  cardio: z
-    .array(
-      z.object({
-        kind: z.enum(['warmup', 'finisher', 'incline_walk']),
-        minutes: z.number().min(0).max(90),
-        inclinePct: z.number().min(0).max(8).optional(),
-        speed: z.number().min(0).optional(),
-      }),
-    )
-    .max(4),
-  notes: z.string().max(500).nullable().optional(),
-});
-
-export type WorkoutSessionInput = z.infer<typeof workoutSessionInput>;
+export { WorkoutSessionInput };
 
 export interface SessionDraftInput {
   clientId: string;
@@ -68,7 +36,7 @@ export function onSessionsChanged(fn: () => void): () => void {
 
 /** Validate and insert a finished session. Throws on a contract violation. */
 export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow {
-  const input = workoutSessionInput.parse({
+  const input = WorkoutSessionInput.parse({
     ...draft,
     planWeek: planWeek(draft.sequenceNo),
     notes: draft.notes ?? null,
