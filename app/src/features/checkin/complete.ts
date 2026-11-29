@@ -13,6 +13,7 @@ import type { IfThenEventRecord, OfferOption } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { completeCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
+import { noteSampleCheckIn, sampleWeeksHere } from './devSample';
 import type { CheckInWeekModel } from './model';
 
 /** What was offered, as stored in `adjustmentOffered`. */
@@ -29,14 +30,30 @@ export function statsSnapshot(week: CheckInWeekModel): Record<string, unknown> {
   };
 }
 
-/** The fields every write carries: the row's number, its stats and the safety keys shown. */
+/**
+ * The fields every write carries: the row's number, its stats, the safety keys shown, and the
+ * week's events (this week's `checkIn` first, then the answers so far), so an answered but never
+ * completed week still has its check-in in the history.
+ */
 function base(week: CheckInWeekModel): CheckInWrite {
   return {
     weekOf: week.weekOf,
     weekNo: week.weekNo,
     stats: statsSnapshot(week),
     safety: week.decision.messages.map((m) => m.key),
+    ifThenEvents: [week.ifThen.checkInEvent, ...weekAnswers(week)],
   };
+}
+
+/**
+ * Saves (or completes) the week. With Developer options' sample weeks on this device the row is
+ * local only and noted for "Remove sample weeks" (devSample.ts); otherwise it is queued as usual.
+ */
+function save(db: Db, write: CheckInWrite, complete = false): CheckInRow {
+  const localOnly = sampleWeeksHere();
+  const row = complete ? completeCheckIn(db, write, { localOnly }) : saveCheckIn(db, write, { localOnly });
+  if (localOnly) noteSampleCheckIn(row.clientId);
+  return row;
 }
 
 /** This week's answers so far (the row's events after the `checkIn` one). */
@@ -56,12 +73,12 @@ export function recordIfThen(
     write.suggestion = suggestion.suggestion;
     write.suggestionResponse = suggestion.response;
   }
-  return saveCheckIn(db, write);
+  return save(db, write);
 }
 
 /** Skip: the suggestion and its answer, no event. */
 export function recordSkip(db: Db, week: CheckInWeekModel, suggestion: Record<string, unknown>): CheckInRow {
-  return saveCheckIn(db, { ...base(week), suggestion, suggestionResponse: 'skipped' });
+  return save(db, { ...base(week), suggestion, suggestionResponse: 'skipped' });
 }
 
 /**
@@ -77,15 +94,15 @@ export function recordOffer(
 ): CheckInRow {
   const write: CheckInWrite = { ...base(week), adjustmentOffered: offered as unknown as Record<string, unknown>, adjustmentResponse: response };
   if (stepsChange !== undefined) write.stepsChange = stepsChange;
-  return saveCheckIn(db, write);
+  return save(db, write);
 }
 
 /** Undo of the accepted fast +200 (after the profile is back): stored as `null` (K3). */
 export function recordUndo(db: Db, week: CheckInWeekModel): CheckInRow {
-  return saveCheckIn(db, { weekOf: week.weekOf, adjustmentResponse: null });
+  return save(db, { weekOf: week.weekOf, adjustmentResponse: null });
 }
 
 /** Done: completes the week (offline-safe), with the `checkIn` event first in the list. */
 export function finishCheckIn(db: Db, week: CheckInWeekModel): CheckInRow {
-  return completeCheckIn(db, { ...base(week), ifThenEvents: [week.ifThen.checkInEvent, ...weekAnswers(week)] });
+  return save(db, base(week), true);
 }

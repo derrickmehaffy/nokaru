@@ -75,10 +75,19 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const fastMsg = decision.messages.find((m) => m.key === 'safety.fast');
 
   /** Profile first; the answer only once it is saved (PM ruling). */
+  // One save at a time: a double tap must not send two changes (state updates too late for that)
+  const inFlight = useRef(false);
   const change = async (which: 'fast' | 'offer', run: () => Promise<boolean>, record: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
-    const ok = await run();
-    setBusy(false);
+    let ok = false;
+    try {
+      ok = await run();
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
     if (!ok) {
       setFailed(which);
       return;
@@ -137,6 +146,8 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     area: week.ifThen.area,
     gaps: week.ifThen.gaps,
     canSuggest: week.ifThen.canSuggest,
+    hasSteps: week.hasSteps,
+    planActive: week.inputs.ifThen.area.planActive,
     answers,
     skipped: row?.suggestionResponse === 'skipped',
   };
@@ -175,11 +186,14 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   );
   const stats = <StatsCard key="stats" stats={week.inputs.stats} showSteps={week.hasSteps} targets={week.targets} />;
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} />;
+  // An answered offer renders from the row: after Accept the live decision is computed from the
+  // new target and may have no offer left (noOptionLeft at the floor)
+  const shownOffer = slowAnswered && offered?.key === 'offer.slow' ? { key: 'offer.slow' as const, options: offered.options } : decision.offer;
   const offer =
-    decision.offer && (slowAnswered || !dismissed.has('offer')) ? (
+    shownOffer && (slowAnswered || !dismissed.has('offer')) ? (
       <OfferCard
         key="offer"
-        offer={decision.offer}
+        offer={shownOffer}
         floor={CHECKIN_CONSTANTS.calorieFloor[profile.formulaBasis ?? profile.sex ?? 'male']}
         medicationMode={week.medicationMode}
         answered={slowAnswered}
@@ -210,8 +224,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={checkinCopy['checkin.later']}
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
         onPress={onClose}
-        style={[styles.close, { backgroundColor: t.surface2 }]}
+        style={[styles.close, { backgroundColor: t.surface2, opacity: busy ? 0.6 : 1 }]}
       >
         <Icon name="close" color={t.text} />
       </Pressable>
@@ -219,7 +235,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   );
   const footer = (
     <Buttons>
-      <CardButton testID="checkin-done" title={checkinCopy['checkin.done']} variant="primary" onPress={done} />
+      <CardButton testID="checkin-done" title={checkinCopy['checkin.done']} variant="primary" disabled={busy} onPress={done} />
     </Buttons>
   );
 

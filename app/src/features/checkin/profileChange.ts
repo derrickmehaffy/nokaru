@@ -7,26 +7,17 @@
  *
  * "Only the changed fields": the server's PUT takes the whole ProfileInput and sets a field that
  * is left out to null (server/src/api/me/controllers/me.ts; favoriteRecipes to []), so the body is
- * the cached profile with only the changed fields replaced. medicationMode and its start date are
- * left out, which the server keeps as they are.
+ * the profile with only the changed fields replaced. That profile is fetched fresh first
+ * (`GET /api/me`, PM ruling on review); a failed fetch is a failed save. medicationMode and its
+ * start date are left out, which the server keeps as they are.
  */
 import { Profile, ProfileInput } from '@nokaru/shared';
-import Storage from 'expo-sqlite/kv-store';
 
 import { ApiError, apiFetch } from '@/api/client';
+import { getMe } from '@/auth/me';
 import { setProfile, useProfile } from '@/state/profile';
 import { useNetwork } from '@/state/network';
-import { DEV_SAMPLE_KEY } from './flags';
-
-/** A dev build with "Seed sample weeks" on: the cached profile is the sample's, never sent. */
-function sampleWeeksHere(): boolean {
-  if (!__DEV__) return false;
-  try {
-    return Storage.getItemSync(DEV_SAMPLE_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
+import { sampleWeeksHere } from './devSample';
 
 /** What an offer may change. */
 export type ProfileChange = Partial<Pick<Profile, 'calorieTarget' | 'stepsTarget'>>;
@@ -58,9 +49,19 @@ export function profileInputWith(p: Profile, change: ProfileChange): ProfileInpu
  * Resolves true when saved; false when offline, invalid or refused (nothing changed). Never throws.
  */
 export async function writeProfileChange(change: ProfileChange): Promise<boolean> {
-  const p = useProfile.getState().profile;
-  if (!p || useNetwork.getState().online === false || sampleWeeksHere()) return false;
-  const data = profileInputWith(p, change);
+  if (!useProfile.getState().profile || useNetwork.getState().online === false || sampleWeeksHere()) return false;
+  // PM ruling (review): the change goes onto a fresh copy of the profile, so a field changed on
+  // another device since this one cached it isn't sent back stale. No fresh copy: a failed save.
+  let fresh: Profile;
+  try {
+    const parsed = Profile.safeParse((await getMe()).profile);
+    if (!parsed.success) return false;
+    fresh = parsed.data;
+  } catch (e) {
+    console.warn('checkin: could not refresh the profile before the change', e);
+    return false;
+  }
+  const data = profileInputWith(fresh, change);
   if (!data) return false;
   try {
     const saved = await apiFetch('/api/me/profile', { method: 'PUT', body: JSON.stringify({ data }), schema: Profile });
@@ -69,7 +70,7 @@ export async function writeProfileChange(change: ProfileChange): Promise<boolean
   } catch (e) {
     if (e instanceof ApiError && e.kind === 'invalid' && e.status != null && e.status >= 200 && e.status < 300) {
       // Saved, but the answer has a shape we didn't expect: keep the change locally
-      setProfile({ ...p, ...change });
+      setProfile({ ...fresh, ...change });
       return true;
     }
     console.warn('checkin: the profile change was not saved', e);

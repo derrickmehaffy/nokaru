@@ -55,6 +55,10 @@ export interface IfThenView {
   area: PlanArea | null;
   gaps: PlanArea[];
   canSuggest: boolean;
+  /** A steps source exists (Health Connect): without one, never a steps plan. */
+  hasSteps: boolean;
+  /** A workout plan is active: without one, never a workouts plan. */
+  planActive: boolean;
   /** This week's answers so far (the row's events after `checkIn`). */
   answers: IfThenEventRecord[];
   skipped: boolean;
@@ -69,7 +73,10 @@ export interface Suggestion {
 /** The areas a suggestion may come from, in order: the gaps first, then the rest (Another). */
 function candidates(v: IfThenView): PlanArea[] {
   const taken = new Set(v.plans.filter((p) => p.status === 'pending' || p.status === 'active').map((p) => p.area));
-  const first = v.area ? [v.area] : [];
+  // Areas with nothing to act on are never suggested (no steps source, no active workout plan)
+  if (!v.hasSteps) taken.add('steps');
+  if (!v.planActive) taken.add('workouts');
+  const first = v.area && !taken.has(v.area) ? [v.area] : [];
   const rest = [...v.gaps, ...AREAS].filter((a) => !taken.has(a) && !first.includes(a));
   return [...new Set([...first, ...rest])];
 }

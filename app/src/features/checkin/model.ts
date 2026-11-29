@@ -160,6 +160,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
 /** The tables the check-in reads: a change to any of them is a new data version. */
 export const CHECKIN_TABLES: readonly TableName[] = ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions'];
 
+let cache: { db: Db; today: string; profile: Profile | null; version: number; value: CheckInWeekModel | null } | null = null;
 let version = 0;
 const versionListeners = new Set<() => void>();
 let detach: (() => void) | null = null;
@@ -183,12 +184,13 @@ function subscribeVersion(listener: () => void): () => void {
     if (versionListeners.size === 0 && detach) {
       detach();
       detach = null;
+      // Nothing watches the tables now: a kept week could go stale, so forget it
+      cache = null;
     }
   };
 }
 const getVersion = () => version;
 
-let cache: { db: Db; today: string; profile: Profile | null; version: number; value: CheckInWeekModel | null } | null = null;
 
 /** Tests: forget the memoised week. */
 export function resetCheckInWeekCache(): void {

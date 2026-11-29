@@ -13,9 +13,11 @@ import { createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { listOps } from '@/data/outbox';
 import { mealEntries, weightEntries } from '@/data/schema';
+import { finishCheckIn, recordOffer } from '@/features/checkin/complete';
 import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
 import { buildCheckInWeek } from '@/features/checkin/model';
+import { checkIns } from '@/features/checkin/schema';
 import { writeProfileChange } from '@/features/checkin/profileChange';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -148,5 +150,28 @@ describe('release builds (__DEV__ false)', () => {
     );
     expect(src).not.toMatch(/import [^;]*features\/checkin\/(DevSeedRows|devSeed)/);
     expect(src).toMatch(/__DEV__\s*\?[\s\S]{0,120}require\('@\/features\/checkin\/DevSeedRows'\)/);
+  });
+});
+
+describe('check-in answers while the sample is here (review fix)', () => {
+  it('Done while seeded leaves no outbox op, and Remove leaves no check_ins row', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile: useProfile.getState().profile })!;
+    recordOffer(db, week, { key: 'offer.slow', option: week.decision.offer!.options[0], options: week.decision.offer!.options }, 'declined');
+    finishCheckIn(db, buildCheckInWeek(db, { today: '2026-11-30', profile: useProfile.getState().profile }) ?? week);
+    expect(db.select().from(checkIns).all()).toHaveLength(1);
+    expect(listOps(db)).toEqual([]);
+    removeSampleWeeks(db);
+    expect(db.select().from(checkIns).all()).toEqual([]);
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('without the sample, the same answers are queued as usual', () => {
+    seedSampleWeeks(db, '2026-11-30');
+    const profile = useProfile.getState().profile;
+    Storage.removeItemSync(DEV_SAMPLE_KEY); // as if the rows were the user's own
+    const week = buildCheckInWeek(db, { today: '2026-11-30', profile })!;
+    finishCheckIn(db, week);
+    expect(listOps(db)).toHaveLength(1);
   });
 });

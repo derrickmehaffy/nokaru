@@ -14,24 +14,26 @@
  * Guarded twice: the Developer options row only exists under __DEV__ (and is required lazily, so a
  * release bundle drops it), and these functions throw outside __DEV__.
  */
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
 import { nowIso } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
-import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { setProfile, useProfile } from '@/state/profile';
 import { DEV_SAMPLE_KEY } from './flags';
+import { checkIns } from './schema';
 import { addDays, mondayOf } from './week';
 
 export { DEV_SAMPLE_KEY };
 
 
 interface SeedRecord {
-  rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[] };
+  /** `checkIns`: answers written while the sample was here (devSample.ts noteSampleCheckIn). */
+  rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[]; checkIns?: string[] };
   profile: Profile | null;
 }
 
@@ -154,6 +156,12 @@ export function removeSampleWeeks(db: Db): void {
     if (rec.rows.meals.length) tx.delete(mealEntries).where(inArray(mealEntries.clientId, rec.rows.meals)).run();
     if (rec.rows.dayOffs.length) tx.delete(dayOffs).where(inArray(dayOffs.clientId, rec.rows.dayOffs)).run();
     if (rec.rows.sessions.length) tx.delete(workoutSessions).where(inArray(workoutSessions.clientId, rec.rows.sessions)).run();
+    const answers = rec.rows.checkIns ?? [];
+    if (answers.length) {
+      tx.delete(checkIns).where(inArray(checkIns.clientId, answers)).run();
+      // None should exist (they were local only); never leave one behind for a deleted row
+      tx.delete(outbox).where(and(eq(outbox.entity, 'check_ins'), inArray(outbox.clientId, answers))).run();
+    }
   });
   Storage.removeItemSync(DEV_SAMPLE_KEY);
   if (rec.profile) setProfile(rec.profile);

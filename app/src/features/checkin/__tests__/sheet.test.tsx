@@ -186,23 +186,37 @@ function pastCheckIn(weekNo: number, fields: Record<string, unknown>, start = ST
 }
 
 // ---------------------------------------------------------------------------
-// The fake server: only PUT /api/me/profile
+// The fake server: GET /api/me (the fresh profile before a change) and PUT /api/me/profile
 
-type Handler = (body: unknown) => Response;
+type Handler = (body: unknown) => Response | Promise<Response>;
 let profileHandler: Handler | null;
+let meHandler: Handler | null;
+/** The server's copy of the profile; null: the same as the device's cached one. */
+let serverProfile: Profile | null;
 const calls: { method: string; path: string; body: unknown }[] = [];
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const saved = (body: unknown): Response =>
-  json(200, { ...(body as { data: object }).data, documentId: 'prof1', updatedAt: '2026-11-30T12:00:00.000Z', favoriteRecipes: [] });
+const saved = (body: unknown): Response => {
+  const data = (body as { data: Profile }).data;
+  serverProfile = { ...data, documentId: 'prof1', updatedAt: '2026-11-30T12:00:00.000Z', favoriteRecipes: data.favoriteRecipes ?? [] };
+  return json(200, serverProfile);
+};
+const me = (): Response =>
+  json(200, {
+    user: { documentId: 'user1', name: 'Sam Example', email: 'sam@example.com' },
+    role: 'Member',
+    profile: serverProfile ?? useProfile.getState().profile,
+  });
 const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.toString());
   const method = (init.method ?? 'GET').toUpperCase();
   const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : undefined;
   calls.push({ method, path: url.pathname, body });
   if (method === 'PUT' && url.pathname === '/api/me/profile' && profileHandler) return profileHandler(body);
+  if (method === 'GET' && url.pathname === '/api/me' && meHandler) return meHandler(body);
   return new Promise<Response>(() => undefined); // anything else hangs: nothing may wait on it
 });
+const meGets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/me');
 const profilePuts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/api/me/profile');
 const realFetch = globalThis.fetch;
 
@@ -277,6 +291,8 @@ beforeEach(() => {
   setServerUrl('http://localhost:1337');
   calls.length = 0;
   profileHandler = saved;
+  meHandler = me;
+  serverProfile = null;
   fetchMock.mockClear();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -847,5 +863,88 @@ describe('completing, layout and copy', () => {
     await renderRouter(routes, { initialUrl: '/checkin' });
     expect(await screen.findByTestId('today')).toBeOnTheScreen();
     expect(screen.queryByTestId('checkin-sheet')).toBeNull();
+  });
+});
+
+describe('review fixes', () => {
+  it('a floor-clamped Accept still shows offer.accepted.kcal when the new target leaves no option', async () => {
+    useProfile.setState({ profile: { ...SAM, calorieTarget: 1600 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText('Target is now 1,500 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    // At the floor the live decision has no option left: the answer still shows, from the row
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.noOfferReason).toBe('noOptionLeft');
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+  });
+
+  it('the change goes onto a fresh profile: a newer server value survives the Accept PUT', async () => {
+    serverProfile = { ...SAM, goalWeightKg: 80, updatedAt: '2026-11-29T09:00:00.000Z' };
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(meGets()).toHaveLength(1);
+    const data = (profilePuts()[0].body as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ goalWeightKg: 80, calorieTarget: 1680 });
+    expect(useProfile.getState().profile?.goalWeightKg).toBe(80);
+  });
+
+  it('a non-empty favoriteRecipes round-trips through the PUT', async () => {
+    serverProfile = { ...SAM, favoriteRecipes: ['rec1', 'rec2'] };
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.');
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.favoriteRecipes).toEqual(['rec1', 'rec2']);
+    expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['rec1', 'rec2']);
+  });
+
+  it('a failed GET /api/me is a failed save: no PUT, the offer stays, nothing recorded', async () => {
+    meHandler = () => json(500, { error: { status: 500 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(0);
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+  });
+
+  it('a double tap saves once, and Done and Later wait while the save is in flight', async () => {
+    let release: (r: Response) => void = () => undefined;
+    meHandler = () => new Promise<Response>((r) => (release = r));
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const accept = screen.getByRole('button', { name: 'Accept' });
+    await fireEvent.press(accept);
+    await fireEvent.press(accept);
+    expect(meGets()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
+    await act(async () => release(me()));
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+  });
+
+  it('an answered but never completed week has its checkIn event in the history', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    await press('No thanks');
+    await screen.findByText(checkinCopy['offer.declined']);
+    expect(thisWeek()?.completedAt).toBeNull();
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }]);
+  });
+
+  it('Another never offers steps without a steps source, nor workouts without a plan', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      seen.add(String(screen.getByText(/^After .*, I'll .*\.$/).props.children));
+      await press('Another');
+    }
+    expect([...seen].sort()).toEqual([checkinCopy['ifthen.example.logging'], checkinCopy['ifthen.example.protein']].sort());
   });
 });
