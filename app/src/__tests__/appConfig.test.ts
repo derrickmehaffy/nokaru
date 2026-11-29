@@ -72,6 +72,20 @@ describe('SEC-018: blocked permissions', () => {
   });
 });
 
+describe('on-time rest alerts: exact alarms', () => {
+  it('declares SCHEDULE_EXACT_ALARM as the one permitted addition', () => {
+    const config = loadConfig();
+    expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM']);
+    expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
+  });
+
+  it('never USE_EXACT_ALARM: not asked, and blocked even if a library merges it', () => {
+    const config = loadConfig();
+    expect((config.android?.permissions ?? []).some((a) => a.endsWith('USE_EXACT_ALARM'))).toBe(false);
+    expect(config.android?.blockedPermissions).toContain('android.permission.USE_EXACT_ALARM');
+  });
+});
+
 describe('SEC-019: dev-client scheme', () => {
   it('a release-style prebuild registers no exp+nokaru scheme', () => {
     const config = loadConfig();

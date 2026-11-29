@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -44,7 +43,7 @@ import {
   type GymDraft,
 } from './draft';
 import { newId } from './ids';
-import { installForegroundHandler, setRestNotification } from './notify';
+import { useRestAlerts } from './restAlerts';
 import { candidatesFor, rirFor, SLOT_EXERCISES } from './library';
 import {
   formatClock,
@@ -178,35 +177,31 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     setDraftState(next);
   }, []);
 
-  useEffect(() => {
-    installForegroundHandler();
-  }, []);
-
   const counting =
     draft.rest !== null || draft.warmup.endAt !== null || draft.finisher.endAt !== null;
   const [now, bumpNow] = useNow(counting && !saved);
 
   // --- rest timer --------------------------------------------------------
-
-  const notifyRest = (endAt: number | null, nextLabel = '') =>
-    void setRestNotification(endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
+  // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
+  // AppState handling live in useRestAlerts; the screen only reports rest changes.
+  const alerts = useRestAlerts(() => draftRef.current.rest, bumpNow);
+  const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
     (nextLabel: string) => {
       const rest = newRest(Date.now(), nextLabel);
       bumpNow();
       update((d) => ({ ...d, rest }));
-      // The notifier cancels any previous rest notification first.
-      void setRestNotification(rest.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
+      restStarted(rest);
     },
-    [update, bumpNow],
+    [update, bumpNow, restStarted],
   );
 
   const endRest = useCallback(() => {
     if (!draftRef.current.rest) return;
-    void setRestNotification(null);
+    restEnded();
     update((d) => ({ ...d, rest: null }));
-  }, [update]);
+  }, [update, restEnded]);
 
   const addRest = () => {
     const r = draftRef.current.rest;
@@ -214,7 +209,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     const extended = extendRest(r, Date.now(), 30);
     bumpNow();
     update((d) => ({ ...d, rest: extended }));
-    notifyRest(extended.endAt, extended.nextLabel);
+    alerts.changed(extended);
   };
 
   // Timer ends: vibrate, clear the notification, credit cardio minutes.
@@ -233,21 +228,6 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
       }
     }
   }, [now, saved, endRest, update]);
-
-  // Foreground: the screen shows the timer, so drop the pending notification.
-  // Background: schedule one for the rest end.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const r = draftRef.current.rest;
-      if (state === 'active') {
-        bumpNow();
-        void setRestNotification(null);
-      } else if (state === 'background' && r && r.endAt > Date.now()) {
-        void setRestNotification(r.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: r.nextLabel }));
-      }
-    });
-    return () => sub.remove();
-  }, [bumpNow]);
 
   // --- sets ----------------------------------------------------------------
   const week = weekOf(draft.sequenceNo).planWeek;
@@ -298,7 +278,9 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
       Alert.alert(copy['lift.saveFailed']);
       return;
     }
-    void setRestNotification(null);
+    restEnded();
+    // The summary stays mounted: nothing is resting any more (no countdown on background).
+    draftRef.current = { ...d, rest: null };
     clearDraft();
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
@@ -322,7 +304,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
         text: copy['lift.discard.yes'],
         style: 'destructive',
         onPress: () => {
-          void setRestNotification(null);
+          restEnded();
           clearDraft();
           onDone?.();
         },
@@ -485,6 +467,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
           setFirstStops(false);
         }}
       />
+      {alerts.sheet}
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
         <ReadinessFlow onDone={() => setReadinessOpen(false)} />
       </Modal>
