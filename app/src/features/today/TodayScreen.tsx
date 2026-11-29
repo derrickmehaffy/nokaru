@@ -97,9 +97,12 @@ export function TodayScreen() {
   // --- writes --------------------------------------------------------------------
 
   const send = (text: string, slot: Slot) => {
-    logTextMeal(db, { text, slot, tz, at: now() })
-      .then(() => useLogDraft.getState().reset())
-      .catch((e: unknown) => console.warn('today: could not log the meal', e));
+    // The box is already cleared (LogBox); on a local write failure, give the text back.
+    logTextMeal(db, { text, slot, tz, at: now() }).catch((e: unknown) => {
+      console.warn('today: could not log the meal', e);
+      const draft = useLogDraft.getState();
+      if (!draft.text) draft.setText(text);
+    });
   };
 
   const quickLog = (meal: ExactMeal) => {

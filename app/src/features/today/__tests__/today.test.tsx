@@ -248,6 +248,42 @@ describe('Today', () => {
     expect(liveMeals()).toHaveLength(0);
   });
 
+  it('two presses of Send in one frame create exactly one meal', async () => {
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    const button = screen.getByRole('button', { name: 'Log meal' });
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    expect(liveMeals()).toHaveLength(1);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('');
+  });
+
+  it('the default slot follows the clock while the app sits open (10:00 → 19:00 shows Dinner)', async () => {
+    jest.useFakeTimers();
+    clockMs = at('10:00');
+    await renderToday();
+    expect(screen.getByRole('button', { name: /^Breakfast · tap to change/ })).toBeOnTheScreen();
+    clockMs = at('19:00');
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByRole('button', { name: /^Dinner · tap to change/ })).toBeOnTheScreen();
+  });
+
+  it('no "Offline" banner while online, even with pending ops that last saw no connection', async () => {
+    useNetwork.setState({ online: true });
+    await seedMeal({ calories: 300 });
+    await seedMeal({ calories: 200 });
+    db.update(outbox).set({ lastError: JSON.stringify({ kind: 'offline', status: null, message: 'x', issues: null }) }).run();
+    await renderToday();
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    await act(async () => useNetwork.setState({ online: false }));
+    expect(screen.getByText('Offline · 2 waiting to sync')).toBeOnTheScreen();
+  });
+
   it('slot defaults from local time (10:29 breakfast, 10:30 lunch)', async () => {
     clockMs = at('10:29');
     await renderToday();

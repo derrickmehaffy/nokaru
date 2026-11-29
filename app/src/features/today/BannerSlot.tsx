@@ -8,11 +8,15 @@ import { Icon } from '@/ui/Icon';
 
 export type BannerKind = 'expired' | 'failed' | 'offline' | 'retrying';
 
-/** At most one banner: session expired, then failed ops, then offline, then retrying. */
+/**
+ * At most one banner: session expired, then failed ops, then offline (only when the device
+ * really is offline, per expo-network), then retrying. Pending ops while online show nothing:
+ * they are on their way.
+ */
 export function pickBanner(p: { expired: boolean; offline: boolean; counts: OutboxCounts }): BannerKind | null {
   if (p.expired) return 'expired';
   if (p.counts.failed > 0) return 'failed';
-  if (p.counts.pending > 0 && (p.offline || p.counts.offline > 0)) return 'offline';
+  if (p.counts.pending > 0 && p.offline) return 'offline';
   if (p.counts.retrying > 0) return 'retrying';
   return null;
 }

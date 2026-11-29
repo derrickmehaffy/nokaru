@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { defaultSlot } from '@nokaru/shared';
 
@@ -11,6 +11,25 @@ import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { nextSlot, SLOT_LABEL } from './logic';
+
+/** How often the default slot is re-read while the box is on screen. */
+export const SLOT_TICK_MS = 60_000;
+
+/** Re-renders every minute and when the app returns, so time-of-day defaults stay current. */
+function useMinuteTick(): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setTick((n) => n + 1);
+    const timer = setInterval(bump, SLOT_TICK_MS);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') bump();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+}
 
 /** Feature flags for the log box. The camera (phase 1b) stays off in this build. */
 export const features = { camera: false };
@@ -34,12 +53,25 @@ export function LogBox({
   const { t } = useTheme();
   const text = useLogDraft((s) => s.text);
   const picked = useLogDraft((s) => s.slot);
+  useMinuteTick();
   const slot = picked ?? defaultSlot(new Date(now()), tz);
   const canSend = text.trim().length > 0;
+  const sending = useRef(false);
 
+  // One create per send: read the draft from the store (not this render's copy), clear it
+  // synchronously, and ignore a second press in the same frame.
   const send = () => {
-    if (!canSend) return;
-    onSend(text.trim(), slot);
+    if (sending.current) return;
+    const draft = useLogDraft.getState();
+    const value = draft.text.trim();
+    if (!value) return;
+    sending.current = true;
+    requestAnimationFrame(() => {
+      sending.current = false;
+    });
+    const sendSlot = draft.slot ?? defaultSlot(new Date(now()), tz);
+    draft.reset();
+    onSend(value, sendSlot);
   };
 
   return (
