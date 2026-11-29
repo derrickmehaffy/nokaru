@@ -17,7 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { setsFor, weekOf } from '@nokaru/shared';
+import { progressionHint, setsFor, weekOf, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Db } from '@/data/db';
@@ -53,7 +53,6 @@ import {
   SESSION_MINUTES,
   weightStep,
 } from './plan';
-import { progressionHint } from './progression';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -617,6 +616,19 @@ function CardioCard({
   );
 }
 
+/**
+ * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
+ * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
+ */
+export function hintFor(last: LastWeight | undefined): ProgressionHint {
+  const unit = last?.unit ?? 'lb';
+  return progressionHint({
+    lastSessionSets: last ? last.sets : null,
+    increment: { value: weightStep(unit), unit },
+    previousTopWeight: last?.previousTop ?? null,
+  });
+}
+
 function MachineCard({
   index,
   week,
@@ -647,13 +659,7 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
-  const hint = last
-    ? progressionHint({
-        lastSessionSets: last.sets,
-        increment: { value: weightStep(last.unit), unit: last.unit },
-        previousTopWeight: last.previousTop,
-      })
-    : null;
+  const hint = hintFor(last);
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
