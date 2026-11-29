@@ -1,0 +1,77 @@
+{
+  "kind": "collectionType",
+  "collectionName": "weight_entries",
+  "info": {
+    "singularName": "weight-entry",
+    "pluralName": "weight-entries",
+    "displayName": "Weight entry",
+    "description": "A weigh-in, stored in kg."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "measuredAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "weightKg": {
+      "type": "decimal",
+      "required": true,
+      "min": 20,
+      "max": 400,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          7,
+          3
+        ]
+      }
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "manual",
+        "photo",
+        "health_connect"
+      ],
+      "required": true
+    },
+    "externalId": {
+      "type": "string",
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 200
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  }
+}

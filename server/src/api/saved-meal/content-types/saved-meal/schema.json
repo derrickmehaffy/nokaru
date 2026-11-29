@@ -1,0 +1,66 @@
+{
+  "kind": "collectionType",
+  "collectionName": "saved_meals",
+  "info": {
+    "singularName": "saved-meal",
+    "pluralName": "saved-meals",
+    "displayName": "Saved meal",
+    "description": "A meal the user saved to log again in one tap."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 120
+    },
+    "description": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "items": {
+      "type": "json"
+    },
+    "calories": {
+      "type": "integer",
+      "min": 0,
+      "required": true
+    },
+    "proteinG": {
+      "type": "decimal",
+      "min": 0,
+      "required": true,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          7,
+          1
+        ]
+      }
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  }
+}

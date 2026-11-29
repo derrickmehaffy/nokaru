@@ -46,6 +46,7 @@
     "better-auth": "1.7.14",
     "better-call": "1.4.4",
     "better-sqlite3": "12.11.1",
+    "http-errors": "2.0.0",
     "jsonwebtoken": "9.0.3",
     "knex": "3.3.0",
     "kysely": "0.29.7",
@@ -63,6 +64,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@swc/jest": "^0.2.39",
+    "@types/http-errors": "^2.0.5",
     "@types/jest": "^29.5.14",
     "@types/node": "^22",
     "@types/react": "^18",

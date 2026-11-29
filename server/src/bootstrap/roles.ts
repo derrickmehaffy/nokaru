@@ -1,5 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
+import { PER_USER_UIDS } from '../lib/per-user';
+
 export const PENDING = 'Pending';
 export const MEMBER = 'Member';
 
@@ -23,6 +25,14 @@ type PermissionRow = {
   conditions: Array<{ name: string; params?: Record<string, unknown> }>;
 };
 
+/** A grant on a per-user type, limited to the caller's own entries ("is the owner" on `owner`). */
+const owned = (uid: string, action: string): PermissionRow => ({
+  action: `${uid}.${action}`,
+  subject: null,
+  properties: {},
+  conditions: [{ name: 'plugin::end-users.is-owner', params: { field: 'owner' } }],
+});
+
 /** A route-level grant (a custom route: no subject, no fields, no conditions). */
 const route = (action: string): PermissionRow => ({ action, subject: null, properties: {}, conditions: [] });
 
@@ -39,6 +49,9 @@ export const pendingPermissions = (): PermissionRow[] => [route('api::me.me.find
 export const memberPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
   route('api::me.me.updateProfile'),
+  ...PER_USER_UIDS.flatMap((uid) =>
+    (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
+  ),
 ];
 
 const findRole = async (strapi: Core.Strapi, name: string): Promise<Row | null> =>
