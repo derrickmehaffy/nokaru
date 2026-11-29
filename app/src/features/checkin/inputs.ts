@@ -15,7 +15,7 @@
  * through `checkInHistory` in data.ts), and step data through {@link StepsSource} (null until
  * daily_steps exists, PR 13).
  */
-import { and, asc, between, isNull } from 'drizzle-orm';
+import { and, between, isNull } from 'drizzle-orm';
 import {
   completeWeeksAt,
   dateOfTrackingDay,
@@ -39,12 +39,13 @@ import {
 } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import * as queries from '@/data/queries';
+import { dayOffs, mealEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { addDays, mondayOf } from './week';
 
 /** The trend (hero and "since you started") reads at most this many days, ending with the week. */
-export const TREND_LOOKBACK_DAYS = 90;
+export const TREND_LOOKBACK_DAYS = queries.WEIGH_IN_WINDOW_DAYS;
 
 /**
  * One past check-in, as the check-in rules need it: the fields of a `check_ins` row (S-CI2) that
@@ -305,16 +306,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     }),
   });
 
-  // Weigh-ins: the trend lookback (it holds the rate window); one per date, the later entry wins (A1)
-  const weights = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, addDays(statsTo, 1 - TREND_LOOKBACK_DAYS), statsTo)))
-    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  const byDate = new Map<string, number>();
-  for (const w of weights) byDate.set(w.localDate, w.weightKg);
-  const weighIns = [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+  // Weigh-ins: the trend lookback (it holds the rate window), through the one read Today's trend
+  // uses too (`weighInWindow`, QA PR 16): one per date, the later entry wins (A1)
+  const weighIns = queries.weighInWindow(db, statsTo);
   const rateFrom = date(7 * (n - 3) + 1);
   const trend = emaTrend(weighIns);
   const trendAt = (to: string) => {
@@ -337,6 +331,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   for (const s of sessions) {
     const minutes = s.cardio.reduce((sum, b) => sum + b.minutes, 0);
     activeMinutes += minutes;
+    // Strength: a done working set (warm-ups don't count). Anything else with cardio is a bonus
+    // session, including one whose working sets were all left undone: the PM confirmed that's
+    // intended (QA, PR 16).
     if (s.sets.some((x) => x.done && !x.warmup)) strength += 1;
     else if (minutes > 0) bonus += 1;
   }
