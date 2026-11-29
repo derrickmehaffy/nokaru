@@ -87,9 +87,11 @@ async function ensureChannel(): Promise<void> {
     // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 400, 200, 400],
-    // The lock screen shows only that a notification exists, like the rest countdown's channel.
-    // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    // No lockscreenVisibility: Android ignores it on a channel the app creates (QA read the
+    // channel back as -1000, "no override"); only the user can change it in settings.
+    // Privacy on the lock screen has to be set per notification, and expo-notifications
+    // (58.x) has no Android visibility in its content input, so "Rest done" can't set it.
+    // The rest countdown (modules/nokaru-rest-countdown) sets VISIBILITY_PRIVATE itself.
   });
   channelReady = true;
 }
