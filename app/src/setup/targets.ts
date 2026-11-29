@@ -1,12 +1,10 @@
 /**
- * The setup 2 targets reveal (spec §8.1, §10): the starting targets (the
- * formulaBasis adapter's preview of computeTargets, ×1.2 always), each target
+ * The setup 2 targets reveal (spec §8.1, §10): the shared computeTargets
+ * (×1.2 always, whatever the usual day), each target
  * with one line of *why*. Copy is calm and factual: the deficit is "moderate",
  * never "−500". The usual-day answer is context only and never changes the target.
  */
-import { kgToLb, type Units } from '@nokaru/shared';
-
-import { previewTargets, type FormulaBasis } from './formulaBasis';
+import { CALORIE_FLOOR, computeTargets, kgToLb, type FormulaBasis, type Units } from '@nokaru/shared';
 
 export interface RevealTarget {
   key: 'calories' | 'protein' | 'steps';
@@ -33,17 +31,19 @@ export interface RevealInput {
 }
 
 export function revealTargets(p: RevealInput): RevealTarget[] {
-  const targets = previewTargets(
+  const targets = computeTargets(
     {
       formulaBasis: p.formulaBasis,
       birthDate: p.birthDate,
       heightCm: p.heightCm,
       weightKg: p.startWeightKg,
+      // Context only: the shared starting target is ×1.2 whatever this says.
+      activityLevel: 'sedentary',
       goalWeightKg: p.goalWeightKg,
     },
     p.asOf,
   );
-  const { floored } = targets;
+  const floored = targets.tdee - 500 < CALORIE_FLOOR[p.formulaBasis];
   const perWeek = p.units === 'imperial' ? '1 lb' : '0.5 kg';
   return [
     {

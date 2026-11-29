@@ -15,7 +15,7 @@ import { outbox } from '@/data/schema';
 import { ENTITY_FIELDS, ENTITY_PATHS, flush, onPulled, pull, PULL_ENTITIES, resetSyncRuntime } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { useSession } from '@/state/session';
-import { listSessions, nextSequenceNo, saveSession, type SessionDraftInput } from '../data';
+import { listSessions, nextSequenceNo, onSessionsChanged, saveSession, type SessionDraftInput } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { getReadiness, READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions, type WorkoutSet } from '../schema';
@@ -166,6 +166,13 @@ describe('sequence across devices', () => {
     expect(nextSequenceNo(db)).toBe(2);
   });
 
+  it('finishing with no done working set does not advance the plan', () => {
+    saveSession(db, session(1));
+    saveSession(db, session(2, [set('leg-press', 1, 90, null), set('chest-press', 1, 40, null)]));
+    expect(listSessions(db, 5)).toHaveLength(2);
+    expect(nextSequenceNo(db)).toBe(2);
+  });
+
   it('tombstoned sessions do not count', () => {
     saveSession(db, session(1));
     saveSession(db, session(2));
@@ -199,6 +206,16 @@ describe('cross-account safety', () => {
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(Storage.getItemSync(STOP_SIGNS_SEEN_KEY)).toBeNull();
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('user-b');
+  });
+
+  it('the wipe tells the Move summary to re-read', async () => {
+    Storage.setItemSync(USER_ID_KEY, 'user-a');
+    saveSession(db, session(1));
+    const changed = jest.fn();
+    const off = onSessionsChanged(changed);
+    await createAccountGuard(db).discard('user-b');
+    off();
+    expect(changed).toHaveBeenCalled();
   });
 
   it('a synced workout (empty outbox) is wiped silently when another known account signs in', async () => {

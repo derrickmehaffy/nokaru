@@ -1,8 +1,8 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import { localDateOf } from '@nokaru/shared';
+import { computeTargets, localDateOf, type ActivityLevel } from '@nokaru/shared';
 
-import { basisOfProfile, previewTargets } from '../../setup/formulaBasis';
+import { basisOfProfile } from '../../setup/formulaBasis';
 import { groupThousands } from '../../setup/targets';
 
 /** "1.0.0 (12)" from the installed APK; the app.config version when native info is missing. */
@@ -49,8 +49,9 @@ export function targetSummary(profile: Record<string, unknown> | null | undefine
   } catch {
     asOf = at.toISOString().slice(0, 10);
   }
-  // The starting target is ×1.2 whatever the usual-day answer (spec §10).
-  const computed = previewTargets({ formulaBasis, birthDate, heightCm, weightKg, goalWeightKg }, asOf);
+  // The shared starting target is ×1.2 whatever the usual-day answer (spec §10).
+  const activityLevel = (str(profile.activityLevel) ?? 'sedentary') as ActivityLevel;
+  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg }, asOf);
   const calOverride = num(profile.calorieTarget);
   const proteinOverride = num(profile.proteinTargetG);
   return {

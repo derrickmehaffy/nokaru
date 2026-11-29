@@ -98,8 +98,8 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
  * The next session's sequence number (1 for the first): the highest sequenceNo among
  * live strength sessions, plus one. Pulled sessions from other devices count the same
  * as local ones, so the plan carries across devices. Only strength sessions advance
- * the sequence (gym vectors, A1): a session counts when it has at least one working
- * (non-warm-up) set. sequenceNo is not unique (the server doesn't enforce it); two
+ * the sequence (gym vectors, A1): a session counts when it has at least one DONE working
+ * (non-warm-up) set, so finishing with nothing ticked doesn't advance the plan. sequenceNo is not unique (the server doesn't enforce it); two
  * devices that both logged session N offline simply continue from N + 1.
  */
 export function nextSequenceNo(db: Db): number {
@@ -109,7 +109,7 @@ export function nextSequenceNo(db: Db): number {
     .where(
       and(
         isNull(workoutSessions.deletedAt),
-        sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0)`,
+        sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0 and json_extract(value, '$.done') = 1)`,
       ),
     )
     .all();

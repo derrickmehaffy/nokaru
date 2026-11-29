@@ -262,9 +262,8 @@ describe('setup', () => {
       data: {
         heightCm: 178,
         birthDate: '1990-03-10',
-        // formulaBasis, plus the deprecated `sex` alias until server PR #35 is merged.
+        // formulaBasis only: never the deprecated `sex`.
         formulaBasis: 'male',
-        sex: 'male',
         activityLevel: 'sedentary',
         startWeightKg: 100,
         goalWeightKg: 82,
@@ -445,6 +444,37 @@ describe('formula basis (owner decision)', () => {
     const data = (putCalls()[0].body as { data: Record<string, unknown> }).data;
     expect(data.formulaBasis).toBe('average');
     expect('sex' in data).toBe(false);
+  });
+
+  it('a server that refuses In between gets a calm message, not the raw validation text', async () => {
+    handlers['PUT /api/me/profile'] = () =>
+      json(400, {
+        error: {
+          status: 400,
+          name: 'ValidationError',
+          message: 'Invalid profile',
+          details: { issues: [{ path: ['sex'], message: 'Invalid option: expected one of "male"|"female"', code: 'invalid_value' }] },
+        },
+      });
+    useSetupDraft.setState({
+      units: 'metric',
+      heightCmText: '178',
+      heightCm: SAMPLE.heightCm,
+      birthDate: SAMPLE.birthDate,
+      formulaBasis: 'average',
+      activityLevel: 'sedentary',
+    });
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    expect(
+      await screen.findByText(
+        'This server needs an update before In between can be saved. Pick another option for now, or try again later.',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Invalid option/)).toBeNull();
+    expect(screen).toHavePathname('/setup/2');
   });
 
   it('the usual day is label-only: Active keeps the ×1.2 target', async () => {

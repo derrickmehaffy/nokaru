@@ -102,7 +102,7 @@ export function ProgressScreen() {
         }
         style={styles.heroNumber}
       >
-        <Text testID="trend-weight" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.text }]}>
+        <Text testID="weight-hero" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.text }]}>
           {heroKg != null ? bareWeight(heroKg, units) : '—'}
         </Text>
         <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.heroUnit, { color: t.muted }]}>

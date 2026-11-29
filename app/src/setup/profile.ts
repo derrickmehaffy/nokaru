@@ -2,14 +2,12 @@
  * Building and saving the profile at the end of setup (roadmap §3.3):
  * `PUT /api/me/profile` with `{ data: ProfileInput }`, which answers the Profile.
  */
-import { localDateOf, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
-import { z } from 'zod';
+import { localDateOf, Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
 
 import { apiFetch, ApiError } from '../api/client';
 import { now } from '../data/clock';
 import type { ThemePreference } from '../state/settings';
 import type { SetupDraft, SetupField } from '../state/setupDraft';
-import { isFormulaBasis, toWireProfile, validationSex, type FormulaBasis } from './formulaBasis';
 
 /** The raw device zone; an object so tests can stub it (jest's Intl isn't the module's). */
 export const device = {
@@ -36,11 +34,8 @@ export function deviceTimeZone(): string {
   return 'UTC';
 }
 
-/**
- * What setup saves: the ProfileInput fields with `formulaBasis` in place of main's
- * `sex` (setup/formulaBasis.ts bridges the two until server PR #35 is merged).
- */
-export type ProfileDraftInput = Partial<Omit<ProfileInputT, 'sex'>> & { formulaBasis?: FormulaBasis };
+/** What setup saves: the shared ProfileInput with `formulaBasis` (never the deprecated `sex`). */
+export type ProfileDraftInput = Partial<Omit<ProfileInputT, 'sex'>>;
 
 /** The profile input for a complete draft (steps 1–2). Targets are left computed (no overrides). */
 export function buildProfileInput(
@@ -87,17 +82,9 @@ export function issuesToFieldErrors(issues: readonly unknown[]): Partial<Record<
   return out;
 }
 
-/**
- * The saved profile as answered. Loose on purpose: until server PR #35 is merged,
- * main's shared Profile can't parse `formulaBasis` (or the 'average' `sex` mirror).
- * TODO(#35): use the shared Profile schema.
- */
-export const SavedProfileSchema = z.looseObject({ documentId: z.string() });
-export type SavedProfile = z.infer<typeof SavedProfileSchema>;
-
 export type SaveResult =
-  /** Saved. `profile` is the server's answer, or null if it didn't match the SavedProfile schema. */
-  | { ok: true; profile: SavedProfile | null }
+  /** Saved. `profile` is the server's answer, or null if it didn't match the shared Profile schema. */
+  | { ok: true; profile: Profile | null }
   /** Validation failed here or on the server: fix the fields. */
   | { ok: false; kind: 'invalid'; fieldErrors: Partial<Record<SetupField, string>> }
   /** Offline, server error, 403…: keep the inputs and offer Retry. */
@@ -105,25 +92,21 @@ export type SaveResult =
   /** 401: the gate signs out; nothing to show here. */
   | { ok: false; kind: 'signedOut' };
 
-const MISSING_BASIS = { path: ['formulaBasis'], message: 'Choose a formula basis' };
+/** Shown when the server can't store In between yet (a server from before #35). */
+export const AVERAGE_NOT_SUPPORTED =
+  'This server needs an update before In between can be saved. Pick another option for now, or try again later.';
 
-/**
- * Validates with the shared ProfileInput (through the formulaBasis adapter), then PUTs
- * `{ data }` with `formulaBasis` (and the `sex` alias where it exists). Never throws.
- */
+/** Validates with the shared ProfileInput, then PUTs `{ data }` with `formulaBasis`. Never throws. */
 export async function saveProfile(input: ProfileDraftInput): Promise<SaveResult> {
-  const { formulaBasis, ...rest } = input;
-  const basis = isFormulaBasis(formulaBasis) ? formulaBasis : null;
-  const parsed = ProfileInput.safeParse({ ...rest, sex: basis ? validationSex(basis) : undefined });
-  if (!basis || !parsed.success) {
-    const issues = [...(basis ? [] : [MISSING_BASIS]), ...(parsed.success ? [] : parsed.error.issues.filter((i) => i.path[0] !== 'sex'))];
-    return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(issues) };
+  const parsed = ProfileInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
   }
   try {
     const profile = await apiFetch('/api/me/profile', {
       method: 'PUT',
-      body: JSON.stringify({ data: toWireProfile(parsed.data, basis) }),
-      schema: SavedProfileSchema,
+      body: JSON.stringify({ data: parsed.data }),
+      schema: Profile,
     });
     return { ok: true, profile };
   } catch (e) {
@@ -136,7 +119,13 @@ export async function saveProfile(input: ProfileDraftInput): Promise<SaveResult>
       }
       // A 400 from the server (status set); a response that fails the schema has a 2xx status.
       if (e.kind === 'invalid' && e.status === 400) {
-        return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(e.issues ?? []) };
+        const fieldErrors = issuesToFieldErrors(e.issues ?? []);
+        // A server older than #35 refuses 'average' (on `sex` or `formulaBasis`): say so calmly
+        // instead of showing the raw validation text.
+        if (parsed.data.formulaBasis === 'average' && fieldErrors.formulaBasis) {
+          fieldErrors.formulaBasis = AVERAGE_NOT_SUPPORTED;
+        }
+        return { ok: false, kind: 'invalid', fieldErrors };
       }
     }
     return { ok: false, kind: 'retry' };
