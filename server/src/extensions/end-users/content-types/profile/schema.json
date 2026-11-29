@@ -1,0 +1,38 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_profiles",
+  "info": {
+    "singularName": "profile",
+    "pluralName": "profiles",
+    "displayName": "Profile",
+    "description": "Custom data of an end user"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {
+    "i18n": { "localized": false },
+    "graphql": { "typeName": "EndUserProfile" }
+  },
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "plugin::end-users.user",
+      "required": true,
+      "configurable": false
+    },
+    "heightCm": { "type": "decimal", "columnType": { "type": "decimal", "args": [6, 1] } },
+    "birthDate": { "type": "date" },
+    "sex": { "type": "enumeration", "enum": ["male", "female"] },
+    "activityLevel": { "type": "enumeration", "enum": ["sedentary", "light", "moderate", "active"] },
+    "goalWeightKg": { "type": "decimal", "columnType": { "type": "decimal", "args": [7, 3] } },
+    "startWeightKg": { "type": "decimal", "columnType": { "type": "decimal", "args": [7, 3] } },
+    "startDate": { "type": "date" },
+    "calorieTarget": { "type": "integer" },
+    "proteinTargetG": { "type": "integer" },
+    "stepsTarget": { "type": "integer" },
+    "units": { "type": "enumeration", "enum": ["imperial", "metric"], "default": "imperial" },
+    "timezone": { "type": "string" },
+    "theme": { "type": "enumeration", "enum": ["dark", "light", "system"], "default": "dark" },
+    "favoriteRecipes": { "type": "json" }
+  }
+}

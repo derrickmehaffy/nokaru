@@ -19,12 +19,12 @@ it('createUser can approve a user to Member (replacing Pending)', async () => {
   expect(await rolesOf(documentId)).toEqual(['Member']);
 });
 
-it('Pending has no Content API permissions', async () => {
+it('Pending has no Content API permissions beyond GET /api/me', async () => {
   const pending = await getStrapi().db.query('plugin::end-users.role').findOne({
     where: { name: 'Pending' },
     populate: ['permissions'],
   });
-  expect(pending.permissions).toEqual([]);
+  expect(pending.permissions.map((p: { action: string }) => p.action)).toEqual(['api::me.me.find']);
 });
 
 it('Pending user GET /api/users/me → 403 (what Authenticated may do, Pending may not)', async () => {

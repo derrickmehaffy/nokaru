@@ -16,16 +16,30 @@ const ROLES = [
   },
 ] as const;
 
-/**
- * The Content API permissions of Member, as code (filled in by tasks C2 and C3). Each start sets
- * the role to exactly this list.
- */
-export const memberPermissions = (): Array<{
+type PermissionRow = {
   action: string;
   subject: string | null;
   properties: Record<string, unknown>;
   conditions: Array<{ name: string; params?: Record<string, unknown> }>;
-}> => [];
+};
+
+/** A route-level grant (a custom route: no subject, no fields, no conditions). */
+const route = (action: string): PermissionRow => ({ action, subject: null, properties: {}, conditions: [] });
+
+/**
+ * Pending may only ask who it is (GET /api/me), so the app can show the Pending screen. Nothing
+ * else: no content, no profile writes, no estimates.
+ */
+export const pendingPermissions = (): PermissionRow[] => [route('api::me.me.find')];
+
+/**
+ * The Content API permissions of Member, as code (C2 and C3 add the collections). Each start sets
+ * the role to exactly this list.
+ */
+export const memberPermissions = (): PermissionRow[] => [
+  route('api::me.me.find'),
+  route('api::me.me.updateProfile'),
+];
 
 const findRole = async (strapi: Core.Strapi, name: string): Promise<Row | null> =>
   (await strapi.db.query('plugin::end-users.role').findOne({ where: { name } })) as Row | null;
@@ -54,7 +68,7 @@ export async function ensureRoles(strapi: Core.Strapi): Promise<{ pending: strin
     ids[name] = role.documentId;
   }
 
-  await syncPermissions(strapi, ids[PENDING], []);
+  await syncPermissions(strapi, ids[PENDING], pendingPermissions());
   await syncPermissions(strapi, ids[MEMBER], memberPermissions());
 
   const settings = plugin.service('settings');
