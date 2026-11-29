@@ -202,13 +202,16 @@ export function DevServerFrame({ children }: { children: ReactNode }) {
   const stored = useServerUrl((s) => s.serverUrl);
   const insets = useSafeAreaInsets();
   const url = resolveServerUrl(stored);
-  if (isDefaultServer(url)) return <>{children}</>;
+  const dev = !isDefaultServer(url);
+  // The tree keeps the same shape either way: toggling the pill must not remount the app.
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={[styles.pillBar, { paddingTop: insets.top + 4 }]}>
-        <DevPill host={hostOf(url)} />
-      </View>
-      <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0 }}>
+      {dev ? (
+        <View style={[styles.pillBar, { paddingTop: insets.top + 4 }]}>
+          <DevPill host={hostOf(url)} />
+        </View>
+      ) : null}
+      <SafeAreaInsetsContext.Provider value={dev ? { ...insets, top: 0 } : insets}>
         <View style={{ flex: 1 }}>{children}</View>
       </SafeAreaInsetsContext.Provider>
     </View>

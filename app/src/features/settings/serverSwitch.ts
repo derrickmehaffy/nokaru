@@ -21,7 +21,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { isAllowedServerUrl } from '../../api/guardUrl';
 import { DATA_TABLES, USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
-import { ME_CACHE_KEY } from '../../auth/state';
+import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { outbox } from '../../data/schema';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
@@ -99,6 +99,15 @@ export type SwitchResult =
   | { ok: false; reason: 'invalid'; message: string }
   | { ok: false; reason: 'same' };
 
+/**
+ * Signed in: the C1 sign-out (best-effort server call, then the local session).
+ * Signed out: only the local session, so an unreachable server can't stall the switch.
+ */
+async function signOutForSwitch(): Promise<void> {
+  if (await readToken()) await signOut();
+  else await clearLocalSession();
+}
+
 /** Empties every local table (data, sync_state, outbox) and the account's kv keys. Sync must be held. */
 function wipeLocal(db: Db): void {
   db.transaction((tx) => {
@@ -127,7 +136,7 @@ export async function switchServer(
 
   await withSyncStopped(async () => {
     // Sign out against the server the session belongs to, before the URL changes.
-    await (opts.signOutFn ?? signOut)();
+    await (opts.signOutFn ?? signOutForSwitch)();
     wipeLocal(db);
     setServerUrl(verdict.url);
   });

@@ -337,6 +337,14 @@ describe('server switch', () => {
     await waitFor(() => expect(screen.queryByTestId('dev-pill')).toBeNull());
   });
 
+  it('signed out, the switch makes no network call', async () => {
+    secure.__store.clear();
+    const res = await switchServer(mockDb, 'http://localhost:1337', { allowHttp: true });
+    expect(res).toEqual({ ok: true, url: 'http://localhost:1337' });
+    expect(calls).toHaveLength(0);
+    expect(useAuth.getState().status).toBe('signedOut');
+  });
+
   it('switching to the server already in use is a no-op', async () => {
     const signOutFn = jest.fn();
     expect(await switchServer(mockDb, DEFAULT_SERVER_URL, { signOutFn })).toEqual({ ok: false, reason: 'same' });
