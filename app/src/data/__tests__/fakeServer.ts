@@ -16,7 +16,8 @@
  * Failure injection (none of these apply the write unless stated):
  *  - offline = true          → every request throws ApiError('offline')
  *  - failNext(kind, status)  → the next request throws that ApiError
- *  - failNextWrite(kind, status) → the next POST/PUT throws that ApiError (GETs pass)
+ *  - failNextWrite(kind, status) → the next POST/PUT throws that ApiError (GETs pass);
+ *                              calls queue up: two calls fail the next two writes
  *  - crashNextWrite()        → the next POST/PUT IS applied, then throws CrashError
  *                              (the client never sees the response: a kill after send, before ack)
  *  - freezeTime(iso)         → every write gets exactly this updatedAt (same-millisecond ties)
@@ -26,6 +27,8 @@
  *    it on the owner's other live gyms and moves their updatedAt; a tombstone clears its own;
  *  - a POST past MAX_GYMS live gyms is 400 `too_many_gyms` (seed() is not capped);
  *  - a `monthlyCost` without a `currency` (on the row as written) is 400 `currency_required`.
+ * Workout sessions (server #65): a POST/PUT whose non-null `gymId` names no gym the caller
+ * owns (a tombstone still counts as owned) is 400 `gym_not_found`.
  *
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
@@ -137,7 +140,7 @@ export function createFakeServer() {
   let frozen: string | null = null;
   let pendingFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
   let crashWrite = false;
-  let pendingWriteFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
+  const pendingWriteFailures: ({ kind: ApiErrorKind; status?: number; issues?: unknown[] } | ApiError)[] = [];
 
   const table = (type: string) => {
     let t = tables.get(type);
@@ -195,6 +198,12 @@ export function createFakeServer() {
     }
   }
 
+  function checkSessionGym(type: string, data: Record<string, unknown>): void {
+    if (type !== 'workout-sessions' || data.gymId == null) return;
+    const held = table('gyms').some((g) => g.documentId === data.gymId && g.owner === server.user);
+    if (!held) throw validationError('Unknown gym', 'gym_not_found', 'gymId');
+  }
+
   function violate(msg: string): never {
     violations.push(msg);
     throw new Error(`fakeServer violation: ${msg}`);
@@ -248,6 +257,7 @@ export function createFakeServer() {
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
       const { owner: _ignored, ...rest } = data;
       checkGymWrite(type, rest, true);
+      checkSessionGym(type, rest);
       return respond(insert(type, rest));
     }
 
@@ -262,6 +272,7 @@ export function createFakeServer() {
         }
       }
       checkGymWrite(type, { ...row, ...data }, false);
+      checkSessionGym(type, data);
       Object.assign(row, data, { updatedAt: stamp() });
       applyGymDefault(type, row);
       return respond(row);
@@ -285,9 +296,9 @@ export function createFakeServer() {
       pendingFailure = null;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
-    if (pendingWriteFailure && method !== 'GET') {
-      const f = pendingWriteFailure;
-      pendingWriteFailure = null;
+    if (pendingWriteFailures.length > 0 && method !== 'GET') {
+      const f = pendingWriteFailures.shift()!;
+      if (f instanceof ApiError) throw f;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
     const result = handle(method, path, query, body);
@@ -309,16 +320,20 @@ export function createFakeServer() {
     failNext(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
       pendingFailure = { kind, status, issues };
     },
-    /** The next POST/PUT throws this ApiError without being applied (GETs pass). */
+    /** The next POST/PUT throws this ApiError without being applied (GETs pass). Calls queue up. */
     failNextWrite(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
-      pendingWriteFailure = { kind, status, issues };
+      pendingWriteFailures.push({ kind, status, issues });
+    },
+    /** The next POST/PUT gets the server's 400 `gym_not_found` (details.code), not applied. Queues with failNextWrite. */
+    failNextWriteGymNotFound() {
+      pendingWriteFailures.push(validationError('Unknown gym', 'gym_not_found', 'gymId'));
     },
     crashNextWrite() {
       crashWrite = true;
     },
     disarmCrash() {
       crashWrite = false;
-      pendingWriteFailure = null;
+      pendingWriteFailures.length = 0;
     },
     freezeTime(iso: string | null) {
       frozen = iso;

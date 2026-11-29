@@ -34,7 +34,7 @@ import {
   withoutImmutable,
   type PushEntity,
 } from './outbox';
-import { rekeyRefs, resolveRefs } from './refs';
+import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
@@ -64,13 +64,16 @@ export const PULL_ENTITIES: readonly EntityName[] = [
 export const PULL_PAGE_SIZE = 200;
 
 /**
- * Local columns the phase-1 server doesn't have yet (the meal `label` from a
- * nutrition-label scan arrives with camera capture, roadmap 1b). They are never
- * requested in `fields[]` nor sent in bodies: the server answers 400
- * "Invalid key" for unknown attributes. Remove an entry once the server has it.
+ * Local columns the server doesn't have. They are never requested in `fields[]`, never
+ * sent in bodies (the server answers 400 "Invalid key" for unknown attributes), and a
+ * pulled or acked row never overwrites them.
+ *  - meal `label`: arrives on the server with camera capture (roadmap 1b); remove the
+ *    entry then;
+ *  - session `gymClientId`: device-only for good (refs.ts REF_KEEP_COLUMNS, backfill).
  */
 export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['label'],
+  workout_sessions: ['gymClientId'],
 };
 
 /**
@@ -336,13 +339,17 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
  */
 function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean {
   const table = ENTITY_TABLES[entity];
-  const fields = pickColumns(table, srv);
+  const fields = serverData(entity, pickColumns(table, srv));
   fields.deletedAt = srv.deletedAt ?? null;
 
   const local =
     db.select().from(table).where(eq(table.documentId, srv.documentId)).get() ??
     db.select().from(table).where(eq(table.clientId, srv.clientId ?? srv.documentId)).get();
   const clientId = local?.clientId ?? srv.clientId ?? srv.documentId;
+  // The local row's create has just landed (its first documentId), and it's live on both
+  // sides: rows that went out without a ref to it get it now (refs.ts backfillRefs).
+  const landed = !!local && !local.documentId && !local.deletedAt && !srv.deletedAt;
+  const backfill = () => landed && backfillRefs(db, entity as PushEntity, local.clientId, srv.documentId) > 0;
 
   if (local && hasPendingOps(db, entity, local.clientId)) {
     if (!local.documentId) {
@@ -351,7 +358,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
         .where(eq(table.clientId, local.clientId))
         .run();
     }
-    return false;
+    return backfill();
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
@@ -370,7 +377,8 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   if (clash.kind === 'serverKept' && clash.note !== undefined) {
     enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
   }
-  return clash.kind !== 'none';
+  const backfilled = backfill();
+  return clash.kind !== 'none' || backfilled;
 }
 
 /**
@@ -516,11 +524,16 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
   // Refs to other rows (refs.ts): a ref whose target's create is still queued waits
   // (no attempt counted, the op keeps its place); a resolved ref is stored on the op
   // before anything is sent, so a re-send, a 409 diff and the in-flight check all see it.
+  // A ref sent as null because its target's create failed is kept on the local row in
+  // the same transaction (refs.ts keepRefs), so a crash can't lose it.
   const resolved = resolveRefs(db, entity, queued.payload);
   if (resolved.kind === 'wait') return 'wait';
   let o = queued;
   if (resolved.payload !== queued.payload) {
-    db.update(outbox).set({ payload: resolved.payload }).where(eq(outbox.id, queued.id)).run();
+    db.transaction((tx) => {
+      tx.update(outbox).set({ payload: resolved.payload }).where(eq(outbox.id, queued.id)).run();
+      if (resolved.kept) keepRefs(tx as unknown as Db, entity, queued.clientId, resolved.kept);
+    });
     o = { ...queued, payload: resolved.payload };
   }
   const sentSnapshot = { op: o.op, payload: json(o.payload) };
@@ -688,8 +701,63 @@ function finishPut(
   });
 }
 
+/** Does the error's message, issues or body mention `word`? */
+function mentions(e: ApiError, word: string): boolean {
+  return json({ message: e.message, issues: e.issues ?? null, body: e.body ?? null }).includes(word);
+}
+
+/**
+ * Dev aid: a 400 that mentions gymId usually means the server and the app disagree
+ * (a server without gyms, or an older one). One clear line, no payload, no ids.
+ */
+function warnGymIdMismatch(e: unknown, what: string): void {
+  if (!__DEV__ || !(e instanceof ApiError) || e.status !== 400 || !mentions(e, 'gymId')) return;
+  console.warn(
+    `sync: the server refused ${what} over gymId (400). The server may not match this app: sessions with a gym need the server with gyms.`,
+  );
+}
+
+/**
+ * Server #65 (server/src/middlewares/session-gym.ts): a session push whose gymId names
+ * no gym the caller owns is a 400 ValidationError with `error.details.code`
+ * 'gym_not_found'. That contract field is the only thing matched.
+ */
+function isGymNotFound(e: ApiError): boolean {
+  const code = (e.body as { error?: { details?: { code?: unknown } } } | undefined)?.error?.details?.code;
+  return e.status === 400 && code === 'gym_not_found';
+}
+
+/**
+ * On gym_not_found the workout must never be dropped: the op runs again at once, with
+ * no attempt counted. The outbox row is re-read in a transaction, since it may have
+ * changed while the request was in flight:
+ *  - still the same op with the gymId that was refused: its current payload (with any
+ *    edit merged meanwhile) gets gymId null;
+ *  - anything else (an update that became a delete, a new gymId, gone): it is left as
+ *    it is and simply runs again.
+ * Only once per refused gymId: the resent op has gymId null, so a second gym_not_found
+ * fails it the usual way. The local gymClientId is left as it is; backfill only runs
+ * when a gym's own create lands, never for a gym the server refused.
+ */
+function retryWithoutGym(db: Db, o: OpRow, e: ApiError): boolean {
+  if (o.entity !== 'workout_sessions' || o.op === 'delete' || !isGymNotFound(e)) return false;
+  const refused = o.payload?.gymId;
+  if (refused == null) return false;
+  db.transaction((tx) => {
+    const cur = tx.select().from(outbox).where(eq(outbox.id, o.id)).get();
+    if (!cur || cur.op !== o.op || cur.payload?.gymId !== refused) return;
+    tx.update(outbox)
+      .set({ payload: { ...cur.payload, gymId: null } })
+      .where(eq(outbox.id, o.id))
+      .run();
+  });
+  return true;
+}
+
 function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
   if (!(e instanceof ApiError)) throw e;
+  if (retryWithoutGym(db, o, e)) return 'retry';
+  warnGymIdMismatch(e, `a ${o.entity} ${o.op}`);
   const bump = (lastError: string) => {
     const attempts = o.attempts + 1;
     db.update(outbox)
@@ -832,7 +900,10 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
     try {
       page = await call<Many>(run, api, `${base}?${pullQuery(entity, readCursor(db, entity))}`);
     } catch (e) {
-      if (!(e instanceof SyncAborted)) reportError(e, opts);
+      if (!(e instanceof SyncAborted)) {
+        reportError(e, opts);
+        warnGymIdMismatch(e, `a ${entity} pull`);
+      }
       throw e;
     }
     const rows = page.data;
