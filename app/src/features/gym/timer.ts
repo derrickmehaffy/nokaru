@@ -4,6 +4,7 @@
  */
 import { REST_SECONDS } from './plan';
 import type { RestState } from './draft';
+import type { SlotId } from './library';
 
 export function remainingMs(endAt: number | null, now: number): number {
   return endAt === null ? 0 : Math.max(0, endAt - now);
@@ -13,9 +14,9 @@ export function isRunning(endAt: number | null, now: number): boolean {
   return endAt !== null && endAt > now;
 }
 
-export function newRest(now: number, nextLabel: string, seconds = REST_SECONDS): RestState {
+export function newRest(now: number, nextLabel: string, seconds = REST_SECONDS, nextSlot?: SlotId | null): RestState {
   const durationMs = seconds * 1000;
-  return { endAt: now + durationMs, durationMs, nextLabel };
+  return { endAt: now + durationMs, durationMs, nextLabel, ...(nextSlot !== undefined ? { nextSlot } : {}) };
 }
 
 export function extendRest(rest: RestState, now: number, seconds: number): RestState {

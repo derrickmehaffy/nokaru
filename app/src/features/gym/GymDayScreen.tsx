@@ -23,7 +23,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { gyms } from '@/features/gyms/schema';
+import { hasPendingOps } from '@/data/outbox';
 import { useGymChoice } from '@/state/gymChoice';
+import { useNetwork } from '@/state/network';
+import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
@@ -50,6 +53,8 @@ import {
   onDraftGymRekeyed,
   possibleSlots,
   MAX_WEIGHT,
+  restNextLabel,
+  slotName,
   parseWeight,
   PLANNED_MINUTES,
   sanitizeWeightText,
@@ -254,7 +259,14 @@ function GymDay({
   // The session has its gym now: a "This session" pick is consumed (after render, since the
   // Move card underneath listens to it).
   useEffect(() => useGymChoice.getState().clear(), []);
-  const [saved, setSaved] = useState<{ minutes: number; sets: number; skipped: number } | null>(null);
+  const [saved, setSaved] = useState<{
+    minutes: number;
+    sets: number;
+    skipped: number;
+    /** The saved session, and the sync pass count when it was saved (the "will sync" line). */
+    clientId: string;
+    passesAtSave: number;
+  } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
@@ -341,14 +353,27 @@ function GymDay({
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
-    (nextLabel: string) => {
-      const rest = newRest(Date.now(), nextLabel);
+    (nextLabel: string, nextSlot: SlotId | null) => {
+      const rest = newRest(Date.now(), nextLabel, undefined, nextSlot);
       bumpNow();
       update((d) => ({ ...d, rest }));
       restStarted(rest);
     },
     [update, bumpNow, restStarted],
   );
+
+  // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
+  // and in the "Rest done" notification, which is rescheduled with the new text.
+  const changedRest = alerts.changed;
+  useEffect(() => {
+    const r = draft.rest;
+    if (!r || r.endAt <= Date.now()) return;
+    const label = restNextLabel(draft, r);
+    if (label === r.nextLabel) return;
+    const renamed = { ...r, nextLabel: label };
+    update((d) => (d.rest ? { ...d, rest: { ...d.rest, nextLabel: label } } : d));
+    changedRest(renamed);
+  }, [draft, update, changedRest]);
 
   const endRest = useCallback(() => {
     if (!draftRef.current.rest) return;
@@ -402,9 +427,10 @@ function GymDay({
       const open = possibleSlots(draftRef.current);
       const order = slotOrder(draftRef.current);
       const afterSlot = order.slice(order.indexOf(e.slot) + 1).find((s) => open.includes(s));
-      const after = afterSlot ? SLOT_EXERCISES.find((x) => x.slot === afterSlot) : undefined;
-      const nextName = remainingHere ? e.name : (after?.name ?? copy['finisher.short']);
-      startRest(nextName);
+      // Named as it's done this session: a swapped slot reads as its swap.
+      const nextSlot = remainingHere ? e.slot : (afterSlot ?? null);
+      const nextName = nextSlot ? slotName(draftRef.current, nextSlot) : copy['finisher.short'];
+      startRest(nextName, nextSlot);
     }
   };
 
@@ -429,6 +455,8 @@ function GymDay({
   const doSave = () => {
     const d = draftRef.current;
     const n = Date.now();
+    // Noted before the save nudges sync: a later pass count means a push was attempted.
+    const passesAtSave = useSyncStatus.getState().passes;
     try {
       saveSession(db, toSessionInput(d, n));
     } catch {
@@ -444,6 +472,8 @@ function GymDay({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
+      clientId: d.clientId,
+      passesAtSave,
     });
   };
 
@@ -552,7 +582,7 @@ function GymDay({
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
           ) : null}
-          <Muted>{copy['summary.saved.offline']}</Muted>
+          <WillSyncLine db={db} clientId={saved.clientId} passesAtSave={saved.passesAtSave} />
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -746,6 +776,20 @@ function GymDay({
 }
 
 // --- pieces -------------------------------------------------------------------
+
+/**
+ * "Saved on your phone. It'll sync when you're back online.", only while it's true: the
+ * device is offline, or a push was attempted since the save and the session is still
+ * queued. Online with the push accepted (or not attempted yet): no line. Re-read on every
+ * network change and finished sync pass.
+ */
+function WillSyncLine({ db, clientId, passesAtSave }: { db: Db; clientId: string; passesAtSave: number }) {
+  const online = useNetwork((s) => s.online);
+  const passes = useSyncStatus((s) => s.passes);
+  const queued = hasPendingOps(db, 'workout_sessions', clientId);
+  const show = queued && (online === false || passes > passesAtSave);
+  return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
+}
 
 function RestPanel({
   remaining,

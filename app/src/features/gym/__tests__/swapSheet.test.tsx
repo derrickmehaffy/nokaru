@@ -419,7 +419,7 @@ describe('review fixes: logged sets are never lost', () => {
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     const s = await openSwap('leg-press');
-    expect(within(s).getByText("You've logged sets here. Finish on this machine, or do it later.")).toBeOnTheScreen();
+    expect(within(s).getByText("You've logged sets here. Finish this one, or do it later.")).toBeOnTheScreen();
     expect(within(s).queryByRole('button', { name: 'Skip' })).toBeNull();
     expect(within(s).getByRole('button', { name: 'Wait' })).toBeOnTheScreen();
     expect(within(s).getByRole('button', { name: 'Do later' })).toBeOnTheScreen();
@@ -516,5 +516,53 @@ describe('review fixes: logged sets are never lost', () => {
     expect(screen.queryByTestId('toast')).toBeNull();
     expect(loadDraft()!.equipment).not.toHaveProperty('leg-press');
     expect(loadDraft()!.exercises['leg-press'].exercise).toBe('goblet-squat');
+  });
+});
+
+describe('QA polish from #70: "Next:" names the swapped exercise', () => {
+  const notifications = () => jest.requireMock('expo-notifications') as { scheduleNotificationAsync: jest.Mock };
+  /** The body of the latest "Rest done" notification scheduled. */
+  async function lastNotificationBody() {
+    for (let i = 0; i < 5; i++) await act(async () => undefined);
+    const calls = notifications().scheduleNotificationAsync.mock.calls;
+    return (calls.at(-1)?.[0] as { content: { body: string } } | undefined)?.content.body;
+  }
+  const restPanel = () => screen.getByTestId('rest-panel');
+  /** Ticks every set of `slot`, the last one starting the rest before the next slot. */
+  async function finishSlot(slot: string) {
+    const toggles = screen.getAllByTestId(new RegExp(`^toggle-${slot}-\\d+$`));
+    for (const t of toggles) await fireEvent.press(t);
+  }
+
+  beforeEach(() => notifications().scheduleNotificationAsync.mockClear());
+
+  it('the rest after the last set of a slot names the next slot by its swap, in the panel and the notification', async () => {
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
+    await finishSlot('leg-press');
+    expect(within(restPanel()).getByText(/Next: Dumbbell bench press$/)).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe('Next: Dumbbell bench press');
+  });
+
+  it('a rest within a swapped slot names that swap, not the machine', async () => {
+    await openDay();
+    await openSwap('leg-press');
+    await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(within(restPanel()).getByText(/Next: Goblet squat to a bench$/)).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe('Next: Goblet squat to a bench');
+  });
+
+  it('swapping the next slot during the rest updates the panel and reschedules the notification', async () => {
+    await openDay();
+    await finishSlot('leg-press');
+    expect(within(restPanel()).getByText(/Next: Chest press$/)).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe('Next: Chest press');
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
+    expect(within(restPanel()).getByText(/Next: Dumbbell bench press$/)).toBeOnTheScreen();
+    expect(await lastNotificationBody()).toBe('Next: Dumbbell bench press');
+    expect(loadDraft()?.rest?.nextLabel).toBe('Dumbbell bench press');
   });
 });

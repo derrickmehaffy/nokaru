@@ -63,6 +63,11 @@ export interface RestState {
   durationMs: number;
   /** Name of what comes next (exercise or finisher), for the panel and notification. */
   nextLabel: string;
+  /**
+   * The slot that comes next (null: the finisher; absent in rests stored before it). The
+   * label follows that slot's current pick, so a swap during the rest renames it.
+   */
+  nextSlot?: SlotId | null;
 }
 
 /**
@@ -87,6 +92,17 @@ export interface GymDraft {
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
+}
+
+/** What the slot is done as this session: its swap's name when swapped, else the machine's. */
+export function slotName(d: GymDraft, slot: SlotId): string {
+  const pick = d.exercises[slot]?.exercise;
+  return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
+}
+
+/** The rest's "next" name for the draft as it is now (a swap during the rest renames it). */
+export function restNextLabel(d: GymDraft, rest: RestState): string {
+  return rest.nextSlot ? slotName(d, rest.nextSlot) : rest.nextLabel;
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });

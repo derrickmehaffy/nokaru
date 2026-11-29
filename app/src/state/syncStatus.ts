@@ -10,9 +10,14 @@ import { useNetwork } from './network';
 interface SyncStatus {
   /** The last flush stopped because the server couldn't be reached (offline-kind or 5xx). */
   unreachable: boolean;
+  /**
+   * Finished sync passes so far (any outcome). A screen notes it when it writes, and a
+   * higher count means a push was attempted since (e.g. the gym summary's "will sync").
+   */
+  passes: number;
 }
 
-export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false }));
+export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false, passes: 0 }));
 
 /** Kinds of stop that mean "the server wasn't reached; try again soon". */
 export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'server']);
@@ -23,6 +28,7 @@ export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'serve
  * Offline banner's job.
  */
 export function recordPass(stoppedBy: string | undefined): void {
+  useSyncStatus.setState((s) => ({ passes: s.passes + 1 }));
   if (stoppedBy === undefined || stoppedBy === 'limit') useSyncStatus.setState({ unreachable: false });
   else if (UNREACHABLE_STOPS.has(stoppedBy) && useNetwork.getState().online === true) {
     useSyncStatus.setState({ unreachable: true });
