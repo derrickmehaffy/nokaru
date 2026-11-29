@@ -53,7 +53,8 @@
     "description": {
       "type": "text",
       "required": true,
-      "maxLength": 500
+      "maxLength": 500,
+      "minLength": 1
     },
     "items": {
       "type": "json"
