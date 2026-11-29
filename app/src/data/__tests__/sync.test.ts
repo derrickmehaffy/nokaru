@@ -396,7 +396,7 @@ describe('flush', () => {
       },
     });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'meal_entries', clientId: cid(1), op: 'update', payload: { label: null, notes: 'x' } });
+    await enqueue(db, { entity: 'meal_entries', clientId: cid(1), op: 'update', payload: { label: null, description: 'Chicken rice bowl, large' } });
     await flush(db, server.api);
     await pull(db, server.api, 'meal_entries');
     const meal = server.requests.filter((r) => r.path.startsWith('/api/meal-entries'));

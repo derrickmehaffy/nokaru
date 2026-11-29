@@ -6,6 +6,9 @@
       "@nokaru/shared": [
         "../server/src/shared/index.ts"
       ],
+      "zod": [
+        "./node_modules/zod"
+      ],
       "@/*": [
         "./src/*"
       ]

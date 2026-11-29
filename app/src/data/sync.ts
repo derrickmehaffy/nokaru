@@ -89,10 +89,10 @@ const encode = (params: Params) =>
 export const MAX_BACKOFF_MS = 300_000;
 
 /**
- * Iteration guards (resource safety): a loop that should end on its own throws
- * instead of spinning. One flush runs at most this many op sends (a longer queue
- * throws after committing them; the next trigger carries on), and one pull at most
- * this many pages (200 000 rows).
+ * Iteration guards (resource safety): a loop that should end on its own stops instead
+ * of spinning. One flush runs at most this many op sends, then returns
+ * `stoppedBy: 'limit'` (what ran is committed; syncAll re-arms for the rest). One pull
+ * runs at most this many pages (200 000 rows), then throws SyncLoopGuardError.
  */
 export const MAX_FLUSH_STEPS = 1000;
 export const MAX_PULL_PAGES = 1000;
@@ -116,9 +116,9 @@ export class SyncLoopGuardError extends Error {
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
 };
-/** Never re-sent after a 409: the server alone sets these. */
+/** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
-  meal_entries: ['estimateStatus', 'estimateError'],
+  meal_entries: ['estimateStatus', 'estimateError', 'notes'],
 };
 
 export interface FlushResult {
@@ -131,8 +131,10 @@ export interface FlushResult {
    * (role isn't Member, or the session got a 401 and hasn't signed in again): nothing sent.
    * Also set when the gate closes mid-run. 'aborted' = stopSync/withSyncStopped
    * (sign-out, account discard, wipe) cancelled the run; nothing after that was written.
+   * 'limit' = the flush hit MAX_FLUSH_STEPS op sends; what ran is committed, and syncAll
+   * still pulls and re-arms one more run for the rest.
    */
-  stoppedBy?: ApiErrorKind | 'not_member' | 'expired' | 'aborted';
+  stoppedBy?: ApiErrorKind | 'not_member' | 'expired' | 'aborted' | 'limit';
 }
 
 export interface SyncOptions {
@@ -411,6 +413,7 @@ export function resetSyncRuntime(): void {
  *  - offline: stop; op kept, attempts/backoff untouched (not the op's fault; the
  *    reconnect trigger retries at once)
  *  - server (5xx): stop; op kept with attempts+1 and backoff
+ *  - 404 on PUT (the row is gone or not the caller's): the op moves to 'failed'; continue
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
  *  - invalid (400) / unexpected conflict on PUT: the op moves to 'failed' (lastError,
@@ -479,7 +482,8 @@ async function flushOps(
       break;
     }
     if (!next) break;
-    if (step >= loopLimits.flush) throw new SyncLoopGuardError('flush', loopLimits.flush);
+    // Iteration guard: stop gracefully; syncAll re-arms a run while it makes progress.
+    if (step >= loopLimits.flush) return { sent, remaining: remaining(), stoppedBy: 'limit' };
 
     checkpoint(run);
     processed.add(next.id);
@@ -695,6 +699,12 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
       return { stop: 'offline' };
     case 'server':
+      // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
+      // stopping would block the whole queue behind it: fail this op, carry on.
+      if (e.status === 404) {
+        fail();
+        return 'skip';
+      }
       bump(describe());
       return { stop: e.kind };
     case 'unauthorized':
@@ -815,6 +825,7 @@ interface SyncFlight {
   dirty: boolean;
 }
 const syncFlights = new Map<Db, SyncFlight>();
+const outboxSize = (db: Db) => db.select({ id: outbox.id }).from(outbox).all().length;
 const MAX_SYNC_PASSES = 3;
 
 /** Kinds that affect every entity: no point pulling the rest. */
@@ -828,7 +839,8 @@ export function getPullErrors(): ReadonlyMap<EntityName, string> {
 
 async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
   const result = await flushIn(db, api, opts, run);
-  if (result.stoppedBy) return result;
+  // 'limit' isn't an error: pull anyway (syncAll re-arms the rest of the flush).
+  if (result.stoppedBy && result.stoppedBy !== 'limit') return result;
   for (const entity of PULL_ENTITIES) {
     try {
       await pullIn(db, api, entity, opts, run);
@@ -863,13 +875,18 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
   flight.promise = (async () => {
     let result: FlushResult;
     let passes = 0;
+    let progressed = false;
     do {
       flight.dirty = false;
+      const before = outboxSize(db);
       result = await syncPass(db, api, opts, run);
+      progressed = result.remaining < before;
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
     // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
-    rearm = flight.dirty && !result.stoppedBy;
+    // Flush limit hit: one more run for the rest, but only while the outbox shrinks
+    // (a run that makes no progress must not re-arm forever).
+    rearm = (flight.dirty && !result.stoppedBy) || (result.stoppedBy === 'limit' && progressed);
     return result;
   })().finally(() => {
     if (syncFlights.get(db) === flight) syncFlights.delete(db);

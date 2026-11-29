@@ -249,11 +249,15 @@ export function failedCount(db: Db): number {
   return failedCountQuery(db).get()?.n ?? 0;
 }
 
-/** Puts a failed op back in the queue (pending, due now), then triggers a flush. False if it isn't failed. */
+/**
+ * Puts a failed op back in the queue (pending, due now), then triggers a flush. False if
+ * it isn't failed. The re-key count is reset too: a create that failed on a second
+ * clientId collision may re-key once more.
+ */
 export function retryFailedOp(db: Db, id: number): boolean {
   const res = db
     .update(outbox)
-    .set({ status: 'pending', failedAt: null, issues: null, nextAttemptAt: null })
+    .set({ status: 'pending', failedAt: null, issues: null, nextAttemptAt: null, rekeys: 0 })
     .where(and(eq(outbox.id, id), eq(outbox.status, 'failed')))
     .run() as { changes?: number };
   const ok = (res.changes ?? 0) > 0;

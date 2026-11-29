@@ -38,6 +38,10 @@ import {
 } from '../sync';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.fn(() => 'c0000000-0000-4000-8000-000000004242'),
+}));
+
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
@@ -333,6 +337,18 @@ describe('B4.2 failed state', () => {
     expect(localWeight(cid(1))?.deletedAt).not.toBeNull();
   });
 
+  it('a 404 on PUT (row gone or not ours) fails that op and the flush carries on', async () => {
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(90) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(91) });
+    await flush(db, server.api);
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 92 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'update', payload: { weightKg: 93 } });
+    server.failNextWrite('server', 404);
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 1 });
+    expect(listFailedOps(db)).toEqual([expect.objectContaining({ clientId: cid(1), op: 'update', status: 'failed' })]);
+    expect(server.liveRows('weight-entries').find((r) => r.clientId === cid(2))?.weightKg).toBe(93);
+  });
+
   it('an unexpected 409 on PUT fails the op instead of retrying it forever', async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
     await flush(db, server.api);
@@ -404,10 +420,42 @@ describe('B4.3 global clientId collision', () => {
     expect(server.rows('weight-entries').map((r) => r.clientId)).toEqual([cid(77)]);
   });
 
+  it('retryFailedOp resets the re-key count, so a create that failed on a second collision can re-key again', async () => {
+    let n = 77;
+    setIdSource(() => cid(n++));
+    server.seedForeign('weight-entries', { clientId: cid(1), ...weight(70) });
+    server.seedForeign('weight-entries', { clientId: cid(77), ...weight(70) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await flush(db, server.api);
+    const [failed] = listFailedOps(db);
+    expect(failed).toMatchObject({ clientId: cid(77), rekeys: 1 });
+
+    expect(retryFailedOp(db, failed.id)).toBe(true);
+    expect(ops()[0]).toMatchObject({ status: 'pending', rekeys: 0 });
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(server.rows('weight-entries').map((r) => r.clientId)).toEqual([cid(78)]);
+    expect(localWeight(cid(78))?.documentId).toBe(server.rows('weight-entries')[0].documentId);
+  });
+
   it('newClientId makes uuid v4s', () => {
     const a = newClientId();
     expect(isUuidV4(a)).toBe(true);
     expect(newClientId()).not.toBe(a);
+  });
+
+  it('newClientId falls back to expo-crypto when the runtime has no crypto.randomUUID', () => {
+    const c = globalThis.crypto as { randomUUID?: unknown };
+    const own = Object.getOwnPropertyDescriptor(c, 'randomUUID');
+    // Shadow the (prototype) method with an own undefined property.
+    Object.defineProperty(c, 'randomUUID', { value: undefined, configurable: true, writable: true });
+    const expoCrypto = jest.requireMock<{ randomUUID: jest.Mock }>('expo-crypto');
+    try {
+      expect(newClientId()).toBe(cid(4242));
+      expect(expoCrypto.randomUUID).toHaveBeenCalled();
+    } finally {
+      if (own) Object.defineProperty(c, 'randomUUID', own);
+      else delete c.randomUUID;
+    }
   });
 });
 
@@ -418,7 +466,9 @@ describe('B4.4 input validators', () => {
   it('accept fictional samples for every entity, create and update', () => {
     expect(run('meal_entries', { clientId: cid(1), ...meal })).toBeNull();
     expect(run('meal_entries', { clientId: cid(1), ...meal, calories: null, proteinG: null })).toBeNull();
-    expect(run('meal_entries', { notes: 'x', label: null }, 'update')).toBeNull();
+    expect(run('meal_entries', { description: 'x', label: null }, 'update')).toBeNull();
+    // notes is server-owned (contract: ignored on writes): refused locally so an edit is never lost.
+    expect(run('meal_entries', { notes: 'x' }, 'update')).not.toBeNull();
     expect(run('weight_entries', { clientId: cid(1), ...weight(90.9), externalId: null })).toBeNull();
     expect(run('weight_entries', { weightKg: 91 }, 'update')).toBeNull();
     const items = [{ name: 'Rice', portion: '1 cup', calories: 200, proteinG: 4 }];
@@ -483,17 +533,43 @@ describe('B4.4 input validators', () => {
 });
 
 describe('B4 iteration guards', () => {
-  it('a flush that would run more ops than the guard allows throws instead of spinning', async () => {
+  it("a flush that hits the op limit stops gracefully with stoppedBy 'limit'", async () => {
     setLoopLimitsForTests({ flush: 2 });
     for (let i = 1; i <= 3; i++) {
       await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(90) });
     }
-    await expect(flush(db, server.api)).rejects.toBeInstanceOf(SyncLoopGuardError);
-    // What ran is committed; the rest is left for the next trigger.
+    await expect(flush(db, server.api)).resolves.toEqual({ sent: 2, remaining: 1, stoppedBy: 'limit' });
+    // What ran is committed; the rest is left for the next run.
     expect(server.liveRows('weight-entries')).toHaveLength(2);
     expect(ops()).toHaveLength(1);
     setLoopLimitsForTests(null);
-    await expect(flush(db, server.api)).resolves.toMatchObject({ sent: 1, remaining: 0 });
+    await expect(flush(db, server.api)).resolves.toEqual({ sent: 1, remaining: 0 });
+  });
+
+  it('syncAll at the op limit still pulls, and re-arms one more run that drains the rest', async () => {
+    setLoopLimitsForTests({ flush: 2 });
+    server.seed('meal-entries', { clientId: cid(50), ...meal });
+    for (let i = 1; i <= 3; i++) {
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(90) });
+    }
+    await expect(syncAll(db, server.api)).resolves.toMatchObject({ sent: 2, remaining: 1, stoppedBy: 'limit' });
+    // The pull phase ran.
+    expect(db.select().from(mealEntries).where(eq(mealEntries.clientId, cid(50))).get()).toBeDefined();
+    // The re-armed run (setTimeout 0) sends the last op.
+    for (let i = 0; i < 50 && ops().length > 0; i++) await tick();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(ops()).toEqual([]);
+    expect(server.liveRows('weight-entries')).toHaveLength(3);
+  });
+
+  it('syncAll does not re-arm when a limited run made no progress', async () => {
+    setLoopLimitsForTests({ flush: 0 });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(90) });
+    await expect(syncAll(db, server.api)).resolves.toMatchObject({ sent: 0, remaining: 1, stoppedBy: 'limit' });
+    server.clearRequests();
+    for (let i = 0; i < 10; i++) await tick();
+    expect(server.requests).toEqual([]);
+    expect(ops()).toHaveLength(1);
   });
 
   it('exactly the guard number of ops completes without tripping it', async () => {

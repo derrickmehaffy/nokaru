@@ -10,14 +10,28 @@
  *
  * JSON columns are text with `{ mode: 'json' }`.
  */
+import type {
+  EstimateError as SharedEstimateError,
+  EstimateStatus as SharedEstimateStatus,
+  MealSource as SharedMealSource,
+  SlotSchema,
+  WeightSource as SharedWeightSource,
+} from '@nokaru/shared';
 import { sql } from 'drizzle-orm';
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { z } from 'zod';
 
-export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
-export type EstimateStatus = 'pending' | 'done' | 'low' | 'failed';
-export type EstimateError = 'daily_limit' | 'budget' | 'model';
-export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual';
-export type WeightSource = 'manual' | 'photo' | 'health_connect';
+// Enums derived from the shared zod schemas (type-only: nothing from @nokaru/shared
+// is loaded at runtime by this file, so drizzle-kit can still read it).
+export type Slot = z.infer<typeof SlotSchema>;
+export type EstimateStatus = z.infer<typeof SharedEstimateStatus>;
+export type EstimateError = z.infer<typeof SharedEstimateError>;
+/**
+ * The shared sources plus local-only ones reserved for camera capture (roadmap 1b).
+ * The validator only accepts the shared values, so 'photo' / 'label' can't be sent yet.
+ */
+export type MealSource = z.infer<typeof SharedMealSource> | 'photo' | 'label';
+export type WeightSource = z.infer<typeof SharedWeightSource>;
 export type OutboxOpKind = 'create' | 'update' | 'delete';
 /**
  * pending: flush sends it (subject to backoff).

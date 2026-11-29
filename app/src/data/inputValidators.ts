@@ -1,30 +1,26 @@
 /**
- * The outbox validator registry's default: zod `*Input` schemas checked at enqueue
- * time (an invalid payload throws to the caller and nothing is written). The server
- * answers 400 with `error.details.issues[]` when these schemas fail, so a payload
- * that passes here should never fail there.
+ * The outbox validator registry's default: the shared `*Input` schemas from
+ * @nokaru/shared (server/src/shared/schemas.ts), checked at enqueue time. An invalid
+ * payload throws to the caller and nothing is written. The server validates `data`
+ * against the same schemas (docs/contracts/sync.md, "Validation"), so a payload that
+ * passes here should never get a 400 there.
  *
- * TODO(@nokaru/shared): this is the one module that imports the input schemas. When
- * the app can import the shared package, change the import below to '@nokaru/shared'
- * and delete inputSchemas.ts. Nothing else changes.
- *
- * App-side rules layered on the shared schemas (B4 report, decisions):
- *  - strict: an unknown key is an error, because Strapi answers 400 "Invalid key" for
- *    unknown attributes, and the shared z.object would silently accept one;
- *  - meal `label` (LOCAL_ONLY_FIELDS in sync.ts) is allowed and shape-checked locally,
- *    but never sent;
- *  - meal `notes` is allowed: it is a MealEntry attribute the server accepts on PUT;
- *  - meal and saved-meal `items` are capped at MAX_ITEMS (shared: 50);
- *  - updates are the create schema without clientId, `.partial()` (clientId and owner
- *    are immutable and stripped before validation).
+ * Only app-side extensions live here, each an explicit `.extend()` / `.strict()`:
+ *  - strict: an unknown key is an error locally. The server drops unknown keys
+ *    silently, so without this a typo would be stored on the device and lost upstream.
+ *  - meal `label` (LOCAL_ONLY_FIELDS in sync.ts): allowed and shape-checked locally,
+ *    stripped from every request (the phase-1 server has no such attribute).
+ *  - meal `notes` is NOT accepted: the contract lists it as server-owned and ignored
+ *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
+ *  - updates: the create schema without clientId, `.partial()` (the contract's update
+ *    schema). clientId and owner are immutable and stripped before validation.
  */
+import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput } from '@nokaru/shared';
 import { z } from 'zod';
 
-import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput } from './inputSchemas';
 import type { OutboxValidator, PushEntity } from './outbox';
 
-/** Re-exported shared cap on meal / saved-meal items. */
-export { MAX_ITEMS } from './inputSchemas';
+export { MAX_ITEMS } from '@nokaru/shared';
 
 /** Local-only: stored on the device, never sent until the server has the attribute. */
 export const MealLabel = z.strictObject({
@@ -34,10 +30,8 @@ export const MealLabel = z.strictObject({
   servingsEaten: z.number().positive(),
 });
 
-const MealCreate = MealEntryInput.extend({
-  notes: z.string().nullable().optional(),
-  label: MealLabel.nullable().optional(),
-}).strict();
+/** Local extension: the nutrition-label scan (never sent). */
+const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional() }).strict();
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
