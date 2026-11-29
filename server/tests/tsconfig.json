@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "types": ["node", "jest"]
+  },
+  "include": ["./**/*.ts", "../src/**/*.ts", "../config/**/*.ts", "../types/**/*.d.ts"],
+  "exclude": ["../src/plugins/**", "../src/admin/**"]
+}
