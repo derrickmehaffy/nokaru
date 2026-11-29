@@ -88,7 +88,10 @@ Optional, with their defaults:
 curl https://YOUR-PROJECT.strapiapp.com/api/health
 ```
 
-That should answer `{"ok":true,"strapiVersion":"0.0.0-experimental.…","serverTime":"…"}`.
+That should answer `{"ok":true,"strapiVersion":"0.0.0-experimental.…","serverTime":"…","commit":"…"}`.
+`commit` is the short SHA of the build that's running: compare it with the latest commit on `main`
+to see whether a deploy has landed (`unknown` if the build couldn't tell; see
+[`contracts/health.md`](contracts/health.md)).
 
 ```bash
 curl https://YOUR-PROJECT.strapiapp.com/.well-known/assetlinks.json
