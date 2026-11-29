@@ -5,7 +5,8 @@ defaults of `AI_MODEL_TEXT` and `AI_EFFORT_TEXT`). Derrick accepted it for phase
 doesn't meet the full accuracy bar. This page records where it stands, so phase 1b starts from
 the known gaps. The estimator code and the golden set land with server PR #5
 (`server/src/services/estimator/`, `server/tests/golden/golden-set-v2.json`,
-`server/scripts/golden/run.ts`).
+`server/scripts/golden/run.ts`). Prompt v1, for comparison, is in git history (removed from the
+code after #5).
 
 ## Where it stands (golden set v2, 39 sourced cases)
 
@@ -30,8 +31,8 @@ How v2 was scored:
   - rice and pasta +2.4%;
   - chain −1.0%.
 
-**Possible overfit.** On the 9 hold-out cases, prompt v2 scored **35.5% MAPE**, against **16.0%**
-on the 30 tuning cases it was written against. The gap (+19.6 points, bar ≤5) may mean the prompt
+**Possible overfit.** On the 9 hold-out cases, prompt v2 scored **35.5% MAPE** and **44% in range**,
+against **16.0% MAPE** and **77% in range** on the 30 tuning cases it was written against. The gap (+19.6 points, bar ≤5) may mean the prompt
 is overfit to the tuning set. The hold-out cases had one run each, though, so the figure is noisy.
 **Plan: re-test the hold-out set 3×** before trusting either number.
 
