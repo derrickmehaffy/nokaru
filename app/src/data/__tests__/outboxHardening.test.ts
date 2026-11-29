@@ -287,11 +287,14 @@ describe('B4.2 failed state', () => {
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
-    await pull(db, server.api, 'weight_entries'); // records the documentId for the pending create
-    expect(localWeight(cid(1))?.documentId).toBeTruthy();
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
     expect(failedCount(db)).toBe(1);
+    // A failed create whose row has a documentId: a pull now settles such a create
+    // (sync.ts settleCreate), so this state comes from a pulled tombstone or an older
+    // build. Set it directly.
+    const doc = server.rows('weight-entries')[0].documentId;
+    db.update(weightEntries).set({ documentId: doc }).where(eq(weightEntries.clientId, cid(1))).run();
 
     expect(discardFailedOp(db, listFailedOps(db)[0].id)).toBe(true);
     expect(localWeight(cid(1))?.deletedAt).toBe(new Date(T0).toISOString());

@@ -722,12 +722,11 @@ describe('review round 1', () => {
     server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
 
     await pull(db, server.api, 'weight_entries');
-    expect(ops().map((o) => [o.clientId, o.op])).toEqual([
-      [cid(1), 'create'],
-      [cid(1), 'delete'],
-    ]);
+    // The pull also brought cid(1)'s own row (its POST had landed): that create is settled
+    // (sync.ts settleCreate), so only the delete is left to send.
+    expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'delete']]);
 
-    expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
     expect(server.liveRows('weight-entries').map((r) => r.clientId)).toEqual([cid(9)]);
     expect(localWeight(cid(1))?.deletedAt).not.toBeNull();
   });

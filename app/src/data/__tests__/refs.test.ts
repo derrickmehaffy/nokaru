@@ -4,7 +4,7 @@
  * create, then sends the documentId. A failed or vanished gym sends null. The server
  * never receives a clientId as a gymId.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { eq } from 'drizzle-orm';
 
 import { setClock } from '@/data/clock';

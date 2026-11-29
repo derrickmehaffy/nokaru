@@ -330,11 +330,38 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
 }
 
 /**
+ * A create the server already holds under our clientId (a 409 we resolved, or a pull
+ * that brought the row): it is settled like an ack. What the server lacks of our payload
+ * (edits coalesced into the create after it was sent) is left as an update, pending and
+ * re-armed if the create had failed; with nothing left the op is dropped. Returns true
+ * when an update remains.
+ */
+function settleCreate(tx: Db, entity: PushEntity, op: OpRow, srv: ServerEntity): boolean {
+  const rest = diffKeys(withoutImmutable(op.payload), srv, { ignoreNullFor: SERVER_COMPUTED[entity] });
+  for (const k of SERVER_OWNED[entity] ?? []) delete rest[k];
+  if (Object.keys(rest).length === 0) {
+    tx.delete(outbox).where(eq(outbox.id, op.id)).run();
+    return false;
+  }
+  tx.update(outbox)
+    .set({ op: 'update', payload: rest, status: 'pending', failedAt: null, issues: null, nextAttemptAt: null })
+    .where(eq(outbox.id, op.id))
+    .run();
+  return true;
+}
+
+/**
  * Upsert a server row into the local table: match by documentId, else by
  * clientId (falling back to documentId if a row has none). If the local row has
  * pending ops its fields are left alone (unsynced local edits win until
  * flushed), but a missing documentId is still recorded. Live natural-key
  * clashes are merged first (resolveNaturalKeyClash).
+ *
+ * A live server row with the local row's own clientId whose create op is still queued
+ * (pending, or failed: the POST landed but its answer was lost or refused) means the
+ * create reached the server: it is settled here (settleCreate), the same as a 409
+ * resolution, so a failed create never lingers until a manual retry and the flush
+ * doesn't re-POST it. This is generic: every per-user entity goes through here.
  * Returns true when it enqueued ops (the caller emits onEnqueued after commit).
  */
 function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean {
@@ -350,6 +377,15 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   // sides: rows that went out without a ref to it get it now (refs.ts backfillRefs).
   const landed = !!local && !local.documentId && !local.deletedAt && !srv.deletedAt;
   const backfill = () => landed && backfillRefs(db, entity as PushEntity, local.clientId, srv.documentId) > 0;
+
+  if (local && !srv.deletedAt && srv.clientId === local.clientId) {
+    const create = db
+      .select()
+      .from(outbox)
+      .where(and(eq(outbox.entity, entity), eq(outbox.clientId, local.clientId), eq(outbox.op, 'create')))
+      .get();
+    if (create) settleCreate(db, entity as PushEntity, create, srv);
+  }
 
   if (local && hasPendingOps(db, entity, local.clientId)) {
     if (!local.documentId) {
@@ -599,14 +635,8 @@ async function resolveConflict(db: Db, api: Api, o: OpRow, base: string, run: Ru
     let outcome: Outcome = 'acked';
     if (cur) {
       // Whatever the server has, it isn't necessarily our latest payload: send the difference.
-      const rest = diffKeys(withoutImmutable(cur.payload), srv, { ignoreNullFor: SERVER_COMPUTED[entity] });
-      for (const k of SERVER_OWNED[entity] ?? []) delete rest[k];
       if (cur.op !== 'create') outcome = 'requeued';
-      else if (Object.keys(rest).length === 0) tx.delete(outbox).where(eq(outbox.id, o.id)).run();
-      else {
-        tx.update(outbox).set({ op: 'update', payload: rest }).where(eq(outbox.id, o.id)).run();
-        outcome = 'requeued';
-      }
+      else if (settleCreate(tx as unknown as Db, entity, cur, srv)) outcome = 'requeued';
     }
     applyServerRow(tx as unknown as Db, entity, srv);
     return outcome;
