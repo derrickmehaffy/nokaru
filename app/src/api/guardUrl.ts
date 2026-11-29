@@ -3,7 +3,8 @@
 const URL_RE = /^(https?):\/\/([^/?#@\s]+)(?:[/?#]\S*)?$/i;
 
 function isPrivateIPv4(host: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  // Leading-zero octets are octal to real resolvers (010.0.0.1 is 8.0.0.1): reject them.
+  const m = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(host);
   if (!m) return false;
   const o = m.slice(1).map(Number);
   if (o.some((n) => n > 255)) return false;
@@ -25,6 +26,10 @@ export function isAllowedServerUrl(url: string): boolean {
   const hp = /^([^:]+)(?::(\d{1,5}))?$/.exec(authority);
   if (!hp) return false;
   const host = hp[1].toLowerCase();
+  if (hp[2] !== undefined) {
+    const port = Number(hp[2]);
+    if (port < 1 || port > 65535) return false;
+  }
   if (scheme === 'https') return true;
   return host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2' || isPrivateIPv4(host);
 }

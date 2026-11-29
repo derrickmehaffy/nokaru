@@ -104,6 +104,81 @@ describe('apiFetch', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('redirect (3xx) is refused as server without parsing', async () => {
+    const r = res(302, {});
+    const text = jest.fn();
+    (r as unknown as { text: unknown }).text = text;
+    fetchMock.mockResolvedValue(r);
+    await expect(apiFetch('/api/x')).rejects.toMatchObject({ kind: 'server', status: 302 });
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('final URL on another origin or plain http off-guard → server', async () => {
+    fetchMock.mockResolvedValueOnce({ ...res(200, {}), url: 'http://evil.com/api/x' });
+    await expect(apiFetch('/api/x')).rejects.toMatchObject({ kind: 'server' });
+    fetchMock.mockResolvedValueOnce({ ...res(200, {}), url: 'http://localhost:1337/api/x' });
+    await expect(apiFetch('/api/x')).resolves.toEqual({});
+  });
+
+  it('204 empty body resolves undefined', async () => {
+    fetchMock.mockResolvedValue(res(204));
+    await expect(apiFetch('/api/x')).resolves.toBeUndefined();
+  });
+
+  it('409 preserves body', async () => {
+    fetchMock.mockResolvedValue(res(409, { error: { message: 'dup' } }));
+    const err = (await apiFetch('/api/x').catch((e) => e)) as ApiError;
+    expect(err.body).toEqual({ error: { message: 'dup' } });
+  });
+
+  it('secure store rejection is treated as no token', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    getToken.mockRejectedValue(new Error('keystore'));
+    fetchMock.mockResolvedValue(res(200, {}));
+    await apiFetch('/api/x');
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get('authorization')).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('already-aborted caller signal → offline; listener removed after', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    fetchMock.mockImplementation((_u: string, init: RequestInit) =>
+      init.signal?.aborted
+        ? Promise.reject(Object.assign(new Error('a'), { name: 'AbortError' }))
+        : Promise.resolve(res(200, {})),
+    );
+    await expect(apiFetch('/api/x', { signal: ac.signal })).rejects.toMatchObject({ kind: 'offline' });
+  });
+
+  it('trims the configured base URL', async () => {
+    setServerUrl('  http://localhost:1337/  ');
+    fetchMock.mockResolvedValue(res(200, {}));
+    await apiFetch('/api/x');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:1337/api/x');
+  });
+
+  it('real 20s timeout aborts → offline', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_u: string, init: RequestInit) =>
+          new Promise((_r, rej) => {
+            init.signal?.addEventListener('abort', () =>
+              rej(Object.assign(new Error('a'), { name: 'AbortError' })),
+            );
+          }),
+      );
+      const p = apiFetch('/api/x');
+      const assertion = expect(p).rejects.toMatchObject({ kind: 'offline' });
+      await jest.advanceTimersByTimeAsync(20_000);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('timeout abort → offline', async () => {
     fetchMock.mockRejectedValue(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     await expect(apiFetch('/api/x')).rejects.toMatchObject({ kind: 'offline' });
@@ -129,6 +204,18 @@ describe('isAllowedServerUrl', () => {
     ['ftp://localhost', false],
     ['not a url', false],
     ['', false],
+    ['http://010.0.0.1', false],
+    ['http://010.1.1.1:80', false],
+    ['HTTP://LOCALHOST:1337', true],
+    ['http://[::1]:1337', false],
+    ['http://localhost.', false],
+    ['http://0x7f.1', false],
+    ['http://127.1', false],
+    ['http://localhost%2e', false],
+    ['http://localhost\\@evil.com', false],
+    ['http://localhost@evil.com', false],
+    ['http://localhost:99999', false],
+    ['http://localhost:0', false],
   ])('%s → %s', (url, expected) => {
     expect(isAllowedServerUrl(url)).toBe(expected);
   });

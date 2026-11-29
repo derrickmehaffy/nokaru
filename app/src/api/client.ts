@@ -66,7 +66,7 @@ function emit(listeners: Set<Listener>): void {
 }
 
 function baseUrl(): string {
-  const raw = getServerUrl() ?? process.env.EXPO_PUBLIC_SERVER_URL ?? '';
+  const raw = (getServerUrl() ?? process.env.EXPO_PUBLIC_SERVER_URL ?? '').trim();
   return raw.replace(/\/+$/, '');
 }
 
@@ -78,6 +78,21 @@ async function parseBody(res: Response): Promise<unknown> {
   } catch {
     return text;
   }
+}
+
+function originOf(url: string): string | null {
+  const m = /^(https?:\/\/[^/?#]+)/i.exec(url);
+  return m ? m[1].toLowerCase() : null;
+}
+
+function isRedirectedAway(res: Response, base: string): boolean {
+  if (res.status >= 300 && res.status < 400) return true;
+  if (res.type === 'opaqueredirect' || res.status === 0) return true;
+  if (res.url) {
+    if (originOf(res.url) !== originOf(base)) return true;
+    if (!isAllowedServerUrl(res.url)) return true;
+  }
+  return false;
 }
 
 function extractIssues(body: unknown): unknown[] | undefined {
@@ -106,12 +121,19 @@ export async function apiFetch<T = unknown>(
   if (rest.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  let token: string | null = null;
+  try {
+    token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  } catch (e) {
+    console.warn('apiFetch: could not read auth token', e);
+  }
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  callerSignal?.addEventListener('abort', () => controller.abort());
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  else callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
 
   let res: Response;
   let body: unknown;
@@ -119,14 +141,31 @@ export async function apiFetch<T = unknown>(
     res = await fetch(`${base}${path.startsWith('/') ? path : `/${path}`}`, {
       ...rest,
       headers,
+      // Honoured by fetch implementations that support it; see redirect check below.
+      redirect: 'manual',
       signal: controller.signal,
     });
-    body = await parseBody(res);
   } catch {
     // TypeError (network failure) or AbortError (timeout / caller abort)
     throw new ApiError('offline');
   } finally {
     clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+
+  // Redirects. RN's fetch (whatwg-fetch over the native XHR/OkHttp stack) does not honour
+  // redirect:'manual' and follows redirects itself, so the Authorization header may already
+  // have been sent to the target; we cannot prevent that, only refuse to use the response.
+  // We therefore reject any 3xx / opaque redirect, and any response whose final URL
+  // (res.url, set from xhr.responseURL) leaves the base origin or fails the guard.
+  // Never parse the body of such a response.
+  if (isRedirectedAway(res, base)) {
+    throw new ApiError('server', { status: res.status, message: 'Unexpected redirect' });
+  }
+  try {
+    body = await parseBody(res);
+  } catch {
+    throw new ApiError('offline');
   }
 
   if (res.ok) {
