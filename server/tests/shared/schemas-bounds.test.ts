@@ -34,8 +34,11 @@ describe('calorieTarget is never below the floor for the sex', () => {
     ['female', 1499, true],
     ['male', 6000, true],
     ['male', 6001, false],
-  ] as const)('%s %d → %s', (sex, calorieTarget, ok) => {
-    const r = ProfileInput.safeParse({ ...profile, sex, calorieTarget });
+    ['average', 1350, true],
+    ['average', 1349, false],
+  ] as const)('%s %d → %s', (basis, calorieTarget, ok) => {
+    const { sex: _sex, ...rest } = profile;
+    const r = ProfileInput.safeParse({ ...rest, formulaBasis: basis, calorieTarget });
     expect(r.success).toBe(ok);
     if (!ok) expect(issuePaths(r)).toContain('calorieTarget');
   });
@@ -48,8 +51,10 @@ describe('calorieTarget is never below the floor for the sex', () => {
 
   it('the Profile response schema applies the same rule', () => {
     const meta = { documentId: 'p9o8i7u6y5t4r3e2w1q0a1s2', updatedAt: '2026-11-28T14:05:01.000Z' };
-    expect(Profile.safeParse({ ...profile, ...meta, calorieTarget: 1499 }).success).toBe(false);
-    expect(Profile.safeParse({ ...profile, ...meta, calorieTarget: 1500 }).success).toBe(true);
+    const { sex: _sex, ...rest } = profile;
+    const answer = { ...rest, formulaBasis: 'male' as const, ...meta };
+    expect(Profile.safeParse({ ...answer, calorieTarget: 1499 }).success).toBe(false);
+    expect(Profile.safeParse({ ...answer, calorieTarget: 1500 }).success).toBe(true);
   });
 });
 

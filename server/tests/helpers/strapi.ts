@@ -41,11 +41,13 @@ async function freshPostgresSchema(): Promise<void> {
  * index and constraint tests can run on Postgres; not in CI yet). Jest runs one file at a time per
  * worker, so the worker id keeps parallel files apart and the reset gives each file a clean start.
  */
-export async function setupStrapi(): Promise<Core.Strapi> {
+export async function setupStrapi({ keepDatabase = false }: { keepDatabase?: boolean } = {}): Promise<Core.Strapi> {
   if (instance) return instance;
 
   applyTestEnv();
-  if (testDatabaseClient() === 'postgres') {
+  if (keepDatabase) {
+    // Boot again on this file's database as it is (a migration test): nothing is reset
+  } else if (testDatabaseClient() === 'postgres') {
     await freshPostgresSchema();
   } else {
     process.env.DATABASE_CLIENT = 'sqlite';

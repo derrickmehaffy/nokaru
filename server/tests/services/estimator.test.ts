@@ -211,3 +211,22 @@ describe('a call the API refused before running the model', () => {
     expect(r).toEqual({ status: 'failed', items: [], error: 'model' });
   });
 });
+
+describe('no prompt carries sex, gender or the formula basis', () => {
+  it('the text and photo prompts never mention them', async () => {
+    const { PHOTO_SYSTEM_PROMPT, photoUserPrompt } = await import('../../src/services/estimator/photo-prompt');
+    const texts = [
+      SYSTEM_PROMPT,
+      userPrompt({ description: 'Two eggs and toast', restaurantPortion: true }),
+      PHOTO_SYSTEM_PROMPT,
+      ...(['auto', 'meal', 'label', 'scale'] as const).map((mode) => photoUserPrompt({ mode, note: 'half', unitHint: 'kg' })),
+    ];
+    for (const text of texts) expect(text).not.toMatch(/\b(sex|gender|male|female|formula ?basis|man|woman)\b/i);
+  });
+
+  it('the estimate input has only the meal fields', () => {
+    // EstimateInput is { description, servings, restaurantPortion }: nothing from the profile
+    const input: import('../../src/services/estimator').EstimateInput = { description: 'x', servings: 1, restaurantPortion: false };
+    expect(Object.keys(input).sort()).toEqual(['description', 'restaurantPortion', 'servings']);
+  });
+});

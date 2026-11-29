@@ -229,6 +229,25 @@ describe('a call the API rejected before running the model is not charged', () =
   });
 });
 
+it('the formula basis (or any profile field) never reaches the model', async () => {
+  const user = await createUser({ role: 'Member' });
+  const saved = await request()
+    .put('/api/me/profile')
+    .set(as(user.token))
+    .send({
+      data: {
+        heightCm: 170, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', goalWeightKg: 70,
+        startWeightKg: 80, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
+      },
+    });
+  expect(saved.status).toBe(200);
+  expect(saved.body.formulaBasis).toBe('average');
+  await request().post(MEALS).set(as(user.token)).send({ data: meal() });
+  expect(fake.calls).toHaveLength(1);
+  const sent = JSON.stringify(fake.calls[0]);
+  expect(sent).not.toMatch(/formulaBasis|formula_basis|\bsex\b|gender|average|heightCm|birthDate/i);
+});
+
 it('parallel creates cannot exceed the daily limit', async () => {
   const user = await createUser({ role: 'Member' });
   const id = (await userRow(user.documentId)).id;

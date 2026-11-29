@@ -92,3 +92,42 @@ it("one user's profile is not another's", async () => {
   const me = await request().get('/api/me').set(as(b.token));
   expect(me.body.profile).toBeNull();
 });
+
+describe('formulaBasis (the profile field that was `sex`)', () => {
+  const put = (token: string, body: Record<string, unknown>) => request().put('/api/me/profile').set(as(token)).send({ data: body });
+  const { sex: _sex, ...withoutSex } = profileInput;
+
+  it("stores 'average' and answers formulaBasis, plus the deprecated sex mirror", async () => {
+    const { token } = await createUser({ role: 'Member' });
+    const res = await put(token, { ...withoutSex, formulaBasis: 'average' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ formulaBasis: 'average', sex: 'average' });
+    const me = await request().get('/api/me').set(as(token));
+    expect(me.body.profile).toMatchObject({ formulaBasis: 'average', sex: 'average' });
+    expect(MeResponse.safeParse(me.body).success).toBe(true);
+  });
+
+  it('the deprecated `sex` on write is still accepted, as formulaBasis (one release)', async () => {
+    const { token } = await createUser({ role: 'Member' });
+    const res = await put(token, { ...withoutSex, sex: 'female' });
+    expect(res.status).toBe(200);
+    expect(res.body.formulaBasis).toBe('female');
+  });
+
+  it('formulaBasis wins when both are sent', async () => {
+    const { token } = await createUser({ role: 'Member' });
+    const res = await put(token, { ...withoutSex, sex: 'male', formulaBasis: 'average' });
+    expect(res.body.formulaBasis).toBe('average');
+  });
+
+  it("the 'average' floor (1,350) applies to a manual calorie target", async () => {
+    const { token } = await createUser({ role: 'Member' });
+    expect((await put(token, { ...withoutSex, formulaBasis: 'average', calorieTarget: 1349 })).status).toBe(400);
+    expect((await put(token, { ...withoutSex, formulaBasis: 'average', calorieTarget: 1350 })).status).toBe(200);
+  });
+
+  it('an unknown basis is 400', async () => {
+    const { token } = await createUser({ role: 'Member' });
+    expect((await put(token, { ...withoutSex, formulaBasis: 'other' })).status).toBe(400);
+  });
+});

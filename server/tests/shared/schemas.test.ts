@@ -60,6 +60,12 @@ const weighIn = {
   source: 'manual',
 } as const;
 
+/** The server's answer for an input profile: formulaBasis, plus the deprecated sex mirror. */
+const answer = (p: { sex?: string; [k: string]: unknown }) => {
+  const { sex, ...rest } = p;
+  return { ...rest, formulaBasis: sex, sex };
+};
+
 const profile = {
   heightCm: 178,
   birthDate: '1990-03-10',
@@ -136,7 +142,8 @@ describe('schemas accept the sample day', () => {
 
   it('ProfileInput and Profile', () => {
     expect(ProfileInput.safeParse(profile).success).toBe(true);
-    expect(Profile.safeParse({ ...profile, ...meta }).success).toBe(true);
+    // The server answers formulaBasis (and, for one release, the deprecated sex mirror)
+    expect(Profile.safeParse({ ...answer(profile), ...meta }).success).toBe(true);
     expect(ProfileInput.safeParse({ ...profile, timezone: 'Mars/Olympus' }).success).toBe(false);
     expect(ProfileInput.safeParse({ ...profile, theme: 'neon' }).success).toBe(false);
   });
@@ -144,7 +151,7 @@ describe('schemas accept the sample day', () => {
   it('MeResponse', () => {
     const user = { documentId: 'u1s2e3r4d5o6c7i8d9a0b1c2', name: 'Sam Sample', email: 'sam.sample@example.test' };
     expect(MeResponse.safeParse({ user, role: 'Pending', profile: null }).success).toBe(true);
-    expect(MeResponse.safeParse({ user, role: 'Member', profile: { ...profile, ...meta } }).success).toBe(true);
+    expect(MeResponse.safeParse({ user, role: 'Member', profile: { ...answer(profile), ...meta } }).success).toBe(true);
     expect(MeResponse.safeParse({ user, role: 'Admin', profile: null }).success).toBe(false);
   });
 

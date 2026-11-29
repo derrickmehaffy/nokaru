@@ -5,6 +5,9 @@
 import { z } from 'zod';
 
 import { CALORIE_FLOOR } from './targets';
+
+/** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
+export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
 import { lbToKg } from './units';
 
 /** A calendar date, `YYYY-MM-DD`, that exists. */
@@ -295,7 +298,8 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
 const ProfileFields = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  sex: z.enum(['male', 'female']),
+  formulaBasis: FormulaBasisSchema,
+  /** Context only: the starting target always uses ×1.2 (spec §10). */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
@@ -311,24 +315,42 @@ const ProfileFields = z.object({
   favoriteRecipes: z.array(DocumentId).optional(),
 });
 
-/** A calorie target, when set, is at least the floor for the user's sex (1,500 male, 1,200 female). */
-const calorieTargetAboveFloor = (p: { sex: 'male' | 'female'; calorieTarget?: number | null }, ctx: z.RefinementCtx) => {
-  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.sex]) {
+/** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
+const calorieTargetAboveFloor = (
+  p: { formulaBasis: 'male' | 'female' | 'average'; calorieTarget?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.formulaBasis]) {
     ctx.addIssue({
       code: 'custom',
       path: ['calorieTarget'],
-      message: `Calorie target must be at least ${CALORIE_FLOOR[p.sex]} for ${p.sex}`,
+      message: `Calorie target must be at least ${CALORIE_FLOOR[p.formulaBasis]}`,
     });
   }
 };
 
-export const ProfileInput = ProfileFields.superRefine(calorieTargetAboveFloor);
+/**
+ * Deprecated for one release: `sex` is accepted on write as the old name of `formulaBasis` (the
+ * app's group C code still sends it). `formulaBasis` wins when both are sent.
+ */
+const acceptSexAlias = (input: unknown) => {
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const { sex, ...rest } = input as Record<string, unknown>;
+    if (sex !== undefined && rest.formulaBasis === undefined) return { ...rest, formulaBasis: sex };
+    return rest;
+  }
+  return input;
+};
+
+export const ProfileInput = z.preprocess(acceptSexAlias, ProfileFields.superRefine(calorieTargetAboveFloor));
 export type ProfileInput = z.infer<typeof ProfileInput>;
 
 export const Profile = ProfileFields.extend({
   documentId: DocumentId,
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
+  /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
+  sex: FormulaBasisSchema.optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

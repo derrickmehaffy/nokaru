@@ -1,4 +1,4 @@
-import { computeTargets, proteinDayFor, type TargetInput } from '../../src/shared/targets';
+import { BMR_CONSTANT, CALORIE_FLOOR, computeTargets, proteinDayFor, type Sex, type TargetInput } from '../../src/shared/targets';
 
 /** The fictional sample user. Never real people's data. */
 const sample: TargetInput = {
@@ -61,14 +61,14 @@ describe('computeTargets', () => {
     expect(computeTargets(sample, '2026-03-10').bmr).toBeCloseTo(1937.5, 6);
   });
 
-  it.each([
-    ['light', 1.375],
-    ['moderate', 1.55],
-    ['active', 1.725],
-  ] as const)('%s multiplies BMR by %d', (activityLevel, factor) => {
-    const t = computeTargets({ ...sample, activityLevel }, '2026-11-28');
-    expect(t.tdee).toBeCloseTo(1937.5 * factor, 6);
-  });
+  it.each(['sedentary', 'light', 'moderate', 'active'] as const)(
+    'activity %s gives the same target: the start always uses ×1.2 (spec §10)',
+    (activityLevel) => {
+      const t = computeTargets({ ...sample, activityLevel }, '2026-11-28');
+      expect(t.tdee).toBeCloseTo(1937.5 * 1.2, 6);
+      expect(t).toEqual(computeTargets({ ...sample, activityLevel: 'sedentary' }, '2026-11-28'));
+    },
+  );
 
   it('every result rounds calories to 10 and protein to 5', () => {
     for (let kg = 45; kg <= 180; kg += 3.7) {
@@ -85,5 +85,47 @@ describe('computeTargets', () => {
 
   it('defaults asOf to today (UTC)', () => {
     expect(computeTargets(sample)).toEqual(computeTargets(sample, new Date().toISOString().slice(0, 10)));
+  });
+});
+
+describe('formula basis (male, female, average)', () => {
+  const base = { birthDate: '1990-11-28', heightCm: 170, weightKg: 80, activityLevel: 'sedentary' as const, goalWeightKg: 70 };
+
+  it("'average' uses the midpoint constant −78, between male (+5) and female (−161)", () => {
+    const male = computeTargets({ ...base, formulaBasis: 'male' }, '2026-11-28');
+    const female = computeTargets({ ...base, formulaBasis: 'female' }, '2026-11-28');
+    const average = computeTargets({ ...base, formulaBasis: 'average' }, '2026-11-28');
+    expect(BMR_CONSTANT).toEqual({ male: 5, female: -161, average: -78 });
+    expect(average.bmr).toBeCloseTo(male.bmr - 83, 6);
+    expect(average.bmr).toBeCloseTo(female.bmr + 83, 6);
+    expect(average.bmr).toBeCloseTo((male.bmr + female.bmr) / 2, 6);
+    expect(average.proteinG).toBe(male.proteinG);
+  });
+
+  it("'average' has its own floor, 1,350", () => {
+    expect(CALORIE_FLOOR).toEqual({ male: 1500, female: 1200, average: 1350 });
+    const small = { birthDate: '1960-01-01', heightCm: 150, weightKg: 48, activityLevel: 'sedentary' as const, goalWeightKg: 45 };
+    expect(computeTargets({ ...small, formulaBasis: 'average' }, '2026-11-28').calories).toBe(1350);
+    expect(computeTargets({ ...small, formulaBasis: 'female' }, '2026-11-28').calories).toBe(1200);
+  });
+
+  it('the deprecated `sex` input gives exactly the same targets as `formulaBasis`', () => {
+    for (const basis of ['male', 'female', 'average'] as const) {
+      expect(computeTargets({ ...base, sex: basis }, '2026-11-28')).toEqual(computeTargets({ ...base, formulaBasis: basis }, '2026-11-28'));
+    }
+  });
+
+  it('male and female are unchanged: the sample (male, sedentary) is still 1,830 kcal / 145 g / 120 g', () => {
+    expect(computeTargets(sample, '2026-11-28')).toMatchObject({ calories: 1830, proteinG: 145, proteinDayG: 120 });
+  });
+});
+
+describe("the app's current usage still compiles and works (one release of `sex`)", () => {
+  it('a TargetInput with `sex`, CALORIE_FLOOR[sex] and the Sex type', () => {
+    // Mirrors app/src/__tests__/shared-import.test.ts and app/src/setup/targets.ts on main
+    const sampleUser: TargetInput = { sex: 'male', birthDate: '1990-03-10', heightCm: 178, weightKg: 100.244, activityLevel: 'sedentary', goalWeightKg: 82 };
+    expect(computeTargets(sampleUser, '2026-11-28')).toMatchObject({ calories: 1830, proteinG: 145, proteinDayG: 120 });
+    const p: { sex: Sex } = { sex: 'female' };
+    expect(CALORIE_FLOOR[p.sex]).toBe(1200);
   });
 });

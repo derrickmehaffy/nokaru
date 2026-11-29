@@ -22,7 +22,7 @@
     },
     "heightCm": { "type": "decimal", "columnType": { "type": "decimal", "args": [6, 1] } },
     "birthDate": { "type": "date" },
-    "sex": { "type": "enumeration", "enum": ["male", "female"] },
+    "formulaBasis": { "type": "enumeration", "enum": ["male", "female", "average"] },
     "activityLevel": { "type": "enumeration", "enum": ["sedentary", "light", "moderate", "active"] },
     "goalWeightKg": { "type": "decimal", "columnType": { "type": "decimal", "args": [7, 3] } },
     "startWeightKg": { "type": "decimal", "columnType": { "type": "decimal", "args": [7, 3] } },
