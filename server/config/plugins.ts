@@ -23,7 +23,16 @@ const deniedTypes = [
   'application/x-mach-binary',
 ];
 
-const config = (_params: Core.Config.Shared.ConfigParams): Core.Config.Plugin => ({
+const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => ({
+  'end-users': {
+    enabled: true,
+    resolve: './src/plugins/end-users',
+    config: {
+      secret: env('END_USERS_SECRET'),
+      appName: 'Nokaru',
+      trustedOrigins: env.array('TRUSTED_ORIGINS', []),
+    },
+  },
   upload: {
     config: {
       security: {

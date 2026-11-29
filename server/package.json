@@ -15,7 +15,14 @@
     "upgrade:dry": "npx @strapi/upgrade latest --dry",
     "test": "jest",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tests/tsconfig.json",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "build:plugins": "node scripts/build-end-users.mjs",
+    "prebuild": "npm run build:plugins",
+    "predevelop": "npm run build:plugins",
+    "predev": "npm run build:plugins",
+    "prestart": "npm run build:plugins",
+    "pretest": "npm run build:plugins",
+    "pretypecheck": "npm run build:plugins"
   },
   "dependencies": {
     "@better-auth/core": "1.7.14",
