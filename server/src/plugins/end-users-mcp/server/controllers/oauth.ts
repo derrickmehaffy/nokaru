@@ -1,0 +1,275 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
+import type { Core } from '@strapi/strapi';
+
+import { PLUGIN_PATH, endpoints } from '../config';
+import { ClientError } from '../lib/cimd';
+import { isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
+import { consentPage, errorPage, pendingPage, signInPage, type Hidden, type Page } from '../lib/page';
+import { createRateLimiter } from '../lib/rate-limit';
+import { pluginConfig } from '../routes';
+import type { ResolvedClient } from '../services/clients';
+import { GrantError } from '../services/oauth';
+
+declare const strapi: Core.Strapi;
+
+type Ctx = {
+  method: string;
+  ip: string;
+  origin: string;
+  query: Record<string, unknown>;
+  request: { body?: unknown; headers: Record<string, string | string[] | undefined> };
+  status: number;
+  body: unknown;
+  type: string;
+  cookies: { get(name: string): string | undefined };
+  set(name: string, value: string | string[]): void;
+  append(name: string, value: string | string[]): void;
+  redirect(url: string): void;
+};
+
+const svc = (name: string) => strapi.plugin('end-users-mcp').service(name);
+const formOf = (ctx: Ctx): Record<string, unknown> => (ctx.request.body && typeof ctx.request.body === 'object' ? (ctx.request.body as Record<string, unknown>) : {});
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+
+/** Per-IP limits on the OAuth endpoints (in memory, per route). */
+const limiters = new Map<string, ReturnType<typeof createRateLimiter>>();
+function limited(ctx: Ctx, route: string): boolean {
+  const max = pluginConfig().oauthRateLimitPerMinute;
+  const key = `${route}:${max}`;
+  let limiter = limiters.get(key);
+  if (!limiter) {
+    limiter = createRateLimiter({ max, windowMs: 60_000 });
+    limiters.set(key, limiter);
+  }
+  const verdict = limiter.consume(ctx.ip);
+  if (verdict.ok) return false;
+  ctx.set('Retry-After', String(verdict.retryAfter));
+  ctx.status = 429;
+  ctx.body = { error: 'slow_down', error_description: 'Too many requests' };
+  return true;
+}
+
+const send = (ctx: Ctx, p: Page) => {
+  for (const [k, v] of Object.entries(p.headers)) ctx.set(k, v);
+  ctx.status = p.status;
+  ctx.type = 'text/html; charset=utf-8';
+  ctx.body = p.html;
+};
+
+const oauthError = (ctx: Ctx, status: number, error: string, description: string) => {
+  ctx.set('Cache-Control', 'no-store');
+  ctx.status = status;
+  ctx.body = { error, error_description: description };
+};
+
+/** The CSRF token: an HttpOnly cookie (`__Host-` on https) and the same value in each form. */
+const csrfName = () => (pluginConfig().publicUrl.startsWith('https:') ? '__Host-mcp_csrf' : 'mcp_csrf');
+function csrfToken(ctx: Ctx): string {
+  const existing = ctx.cookies.get(csrfName());
+  if (existing && /^[A-Za-z0-9_-]{43}$/.test(existing)) return existing;
+  const token = randomBytes(32).toString('base64url');
+  const secure = csrfName().startsWith('__Host-') ? '; Secure' : '';
+  ctx.append('Set-Cookie', `${csrfName()}=${token}; Path=/; HttpOnly; SameSite=Lax${secure}`);
+  return token;
+}
+function csrfOk(ctx: Ctx): boolean {
+  const cookie = ctx.cookies.get(csrfName());
+  const field = str(formOf(ctx).csrf);
+  if (!cookie || !field || cookie.length !== field.length) return false;
+  return timingSafeEqual(Buffer.from(cookie), Buffer.from(field));
+}
+
+interface AuthorizeRequest {
+  client: ResolvedClient;
+  redirectUri: string;
+  state?: string;
+  codeChallenge: string;
+  resource: string;
+  scope: string;
+  offline: boolean;
+  /** The request's own parameters, to carry through the sign-in and consent forms. */
+  params: Hidden;
+}
+
+/** Where an error goes: a page (no trusted redirect yet) or the client's redirect, with `iss`. */
+type Parsed = { ok: true; req: AuthorizeRequest } | { ok: false; page: Page } | { ok: false; redirect: string };
+
+function redirectWith(redirectUri: string, params: Record<string, string | undefined>, issuer: string): string {
+  const url = new URL(redirectUri);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, v);
+  url.searchParams.set('iss', issuer);
+  return url.toString();
+}
+
+async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise<Parsed> {
+  const config = pluginConfig();
+  const { issuer, resource } = endpoints(config, ctx.origin);
+  let client: ResolvedClient;
+  try {
+    client = await svc('clients').resolve(input.client_id);
+  } catch (error) {
+    if (error instanceof ClientError) return { ok: false, page: errorPage(400, 'This app isn’t recognised.') };
+    throw error;
+  }
+  const redirectUri = str(input.redirect_uri);
+  if (!redirectUri || !matchRedirect(client.redirectUris, redirectUri)) {
+    return { ok: false, page: errorPage(400, 'This app asked to send access to an address it didn’t register.') };
+  }
+  const state = str(input.state);
+  if (state !== undefined && state.length > 1024) return { ok: false, page: errorPage(400, 'The request is too long.') };
+  const fail = (error: string, description: string): Parsed => ({ ok: false, redirect: redirectWith(redirectUri, { error, error_description: description, state }, issuer) });
+
+  if (input.response_type !== 'code') return fail('unsupported_response_type', 'response_type must be code');
+  if (input.code_challenge_method !== 'S256' || !isPkceValue(input.code_challenge)) return fail('invalid_request', 'PKCE with S256 is required');
+  if (input.resource !== resource) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
+  const scope = parseScope(input.scope, config.scope);
+  if (!scope) return fail('invalid_scope', `only ${config.scope} and offline_access can be granted`);
+
+  const params: Hidden = {
+    client_id: client.clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge: input.code_challenge as string,
+    code_challenge_method: 'S256',
+    resource,
+    scope: str(input.scope),
+    state,
+  };
+  return { ok: true, req: { client, redirectUri, state, codeChallenge: input.code_challenge as string, resource, scope: scope.scope, offline: scope.offline, params } };
+}
+
+const authorizePath = `${PLUGIN_PATH}/authorize`;
+
+async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: string) {
+  const config = pluginConfig();
+  const fields = { ...req.params, csrf: csrfToken(ctx) };
+  const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
+  if (!user) return send(ctx, signInPage(`${authorizePath}/sign-in`, fields, config.resourceName, error));
+  if (!user.mayGrant) return send(ctx, pendingPage(config.resourceName));
+  const redirect = new URL(req.redirectUri);
+  send(
+    ctx,
+    consentPage({
+      action: `${authorizePath}/consent`,
+      fields,
+      resourceName: config.resourceName,
+      clientHost: req.client.clientHost,
+      clientName: req.client.clientName,
+      verified: req.client.kind === 'cimd',
+      redirectHost: redirect.host,
+      loopbackOnly: req.client.loopbackOnly,
+      readableData: config.readableData,
+      optionalShareLabel: config.optionalShareLabel,
+      redirectOrigin: redirect.origin,
+    })
+  );
+}
+
+export default () => ({
+  /** GET /authorize: validates the request, then the sign-in, pending or consent page. */
+  async authorize(ctx: Ctx) {
+    if (limited(ctx, 'authorize')) return;
+    const parsed = await parseAuthorize(ctx, ctx.query);
+    if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
+    await showStep(ctx, parsed.req);
+  },
+
+  /** POST /authorize/sign-in: email and password through end-users, then back to the consent step. */
+  async signIn(ctx: Ctx) {
+    if (limited(ctx, 'authorize')) return;
+    if (!csrfOk(ctx)) return send(ctx, errorPage(403, 'This form expired. Go back to the app and try again.'));
+    const form = formOf(ctx);
+    const parsed = await parseAuthorize(ctx, form);
+    if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
+    const email = str(form.email)?.trim().toLowerCase();
+    const password = str(form.password);
+    if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'Enter your email and password.');
+    const result = await svc('grants').signIn(email, password, ctx.request.headers);
+    if (!result.ok) {
+      const message = result.reason === 'two_factor' ? 'Accounts with two-step sign-in can’t connect apps yet.' : 'Email or password is incorrect.';
+      return send(ctx, signInPage(`${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, message));
+    }
+    for (const cookie of result.cookies) ctx.append('Set-Cookie', cookie);
+    const back = new URL(`${ctx.origin}${authorizePath}`);
+    for (const [k, v] of Object.entries(parsed.req.params)) if (v !== undefined) back.searchParams.set(k, v);
+    ctx.status = 303;
+    ctx.set('Location', back.pathname + back.search);
+  },
+
+  /** POST /authorize/consent: allow (a grant and a code) or deny, back to the client with `iss`. */
+  async consent(ctx: Ctx) {
+    if (limited(ctx, 'authorize')) return;
+    if (!csrfOk(ctx)) return send(ctx, errorPage(403, 'This form expired. Go back to the app and try again.'));
+    const form = formOf(ctx);
+    const parsed = await parseAuthorize(ctx, form);
+    if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
+    const { req } = parsed;
+    const { issuer } = endpoints(pluginConfig(), ctx.origin);
+    const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
+    if (!user) return showStep(ctx, req);
+    if (!user.mayGrant) return send(ctx, pendingPage(pluginConfig().resourceName));
+    ctx.set('Cache-Control', 'no-store');
+    if (form.decision !== 'allow') {
+      return ctx.redirect(redirectWith(req.redirectUri, { error: 'access_denied', error_description: 'The user did not allow access', state: req.state }, issuer));
+    }
+    const grant = await svc('grants').upsert({
+      userId: user.id,
+      clientId: req.client.clientId,
+      clientHost: req.client.clientHost,
+      scope: req.scope,
+      includeHealthConnect: form.include_health_connect === '1',
+    });
+    await svc('clients').touch(req.client.clientId);
+    const code = await svc('oauth').createCode({
+      grantId: grant.id,
+      clientId: req.client.clientId,
+      redirectUri: req.redirectUri,
+      codeChallenge: req.codeChallenge,
+      resource: req.resource,
+      scope: req.offline ? `${req.scope} offline_access` : req.scope,
+    });
+    ctx.redirect(redirectWith(req.redirectUri, { code, state: req.state }, issuer));
+  },
+
+  /** POST /token (form): authorization_code or refresh_token. */
+  async token(ctx: Ctx) {
+    if (limited(ctx, 'token')) return;
+    const form = formOf(ctx);
+    const { resource } = endpoints(pluginConfig(), ctx.origin);
+    try {
+      let answer;
+      if (form.grant_type === 'authorization_code') answer = await svc('oauth').exchangeCode(form, resource);
+      else if (form.grant_type === 'refresh_token') answer = await svc('oauth').refresh(form, resource);
+      else return oauthError(ctx, 400, 'unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+      ctx.set('Cache-Control', 'no-store');
+      ctx.set('Pragma', 'no-cache');
+      ctx.status = 200;
+      ctx.body = answer;
+    } catch (error) {
+      if (error instanceof GrantError) return oauthError(ctx, error.code === 'invalid_client' ? 401 : 400, error.code, error.message);
+      throw error;
+    }
+  },
+
+  /** POST /register (JSON): dynamic registration, restricted. */
+  async register(ctx: Ctx) {
+    if (limited(ctx, 'register')) return;
+    try {
+      ctx.body = await svc('clients').register(ctx.request.body);
+      ctx.set('Cache-Control', 'no-store');
+      ctx.status = 201;
+    } catch (error) {
+      if (error instanceof ClientError) return oauthError(ctx, 400, error.code, error.message);
+      throw error;
+    }
+  },
+
+  /** POST /revoke (form): RFC 7009, always 200. */
+  async revoke(ctx: Ctx) {
+    if (limited(ctx, 'token')) return;
+    await svc('oauth').revoke(formOf(ctx));
+    ctx.status = 200;
+    ctx.body = {};
+  },
+});

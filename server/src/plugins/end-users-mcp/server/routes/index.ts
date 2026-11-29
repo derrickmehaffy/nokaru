@@ -28,6 +28,12 @@ export default {
       { method: 'POST', path: '/mcp', handler: 'mcp.post', config: protectedRoute },
       { method: 'GET', path: '/mcp', handler: 'mcp.notAllowed', config: open },
       { method: 'DELETE', path: '/mcp', handler: 'mcp.notAllowed', config: open },
+      { method: 'GET', path: '/authorize', handler: 'oauth.authorize', config: open },
+      { method: 'POST', path: '/authorize/sign-in', handler: 'oauth.signIn', config: open },
+      { method: 'POST', path: '/authorize/consent', handler: 'oauth.consent', config: open },
+      { method: 'POST', path: '/token', handler: 'oauth.token', config: open },
+      { method: 'POST', path: '/register', handler: 'oauth.register', config: open },
+      { method: 'POST', path: '/revoke', handler: 'oauth.revoke', config: open },
     ],
   },
 };

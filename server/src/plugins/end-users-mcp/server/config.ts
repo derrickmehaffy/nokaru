@@ -21,8 +21,20 @@ export interface McpPluginConfig {
   scope: string;
   /** The name Claude shows for the resource (PRM `resource_name`). */
   resourceName: string;
+  /** HTTPS redirect hosts a registered (DCR) client may use, besides loopback. */
+  allowedRedirectHosts: string[];
   /** End-users roles that may connect an app and use its tokens (a Pending user may not). */
   allowedRoles: string[];
+  /** Seconds an authorization code lives. */
+  codeTtl: number;
+  /** Days an unused registered (DCR) client is kept. */
+  dcrExpiryDays: number;
+  /** Client ID metadata document fetching. */
+  cimd: { timeoutMs: number; maxBytes: number; minCacheSeconds: number; maxCacheSeconds: number };
+  /** What the consent screen says will be readable. TODO-OWNER: wording. */
+  readableData: string[];
+  /** The label of the optional, unchecked-by-default extra share (Health Connect). TODO-OWNER: wording. */
+  optionalShareLabel: string;
 }
 
 export const PLUGIN_PATH = '/api/end-users-mcp';
@@ -42,7 +54,14 @@ export const defaultConfig: McpPluginConfig = {
   oauthRateLimitPerMinute: 30,
   scope: 'nokaru.read',
   resourceName: 'Nokaru',
+  allowedRedirectHosts: ['claude.ai', 'claude.com'],
   allowedRoles: ['Member'],
+  codeTtl: 120,
+  dcrExpiryDays: 30,
+  cimd: { timeoutMs: 2000, maxBytes: 5 * 1024, minCacheSeconds: 5 * 60, maxCacheSeconds: 24 * 60 * 60 },
+  // TODO-OWNER: the consent wording
+  readableData: ['Your meals, with their calories and protein', 'Your workouts and gym sessions', 'Your weight log', 'Your daily targets'],
+  optionalShareLabel: 'Also share Health Connect data (steps, and weights read from Health Connect)',
 };
 
 const positive = (value: unknown, name: string) => {
@@ -70,7 +89,12 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.rateLimit?.perMinute, 'rateLimit.perMinute');
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
-  if (!Array.isArray(config.allowedRoles) || config.allowedRoles.some((r) => typeof r !== 'string' || !r)) throw new Error('end-users-mcp: allowedRoles must be a list of role names');
+  for (const [name, list] of [['allowedRedirectHosts', config.allowedRedirectHosts], ['allowedRoles', config.allowedRoles]] as const) {
+    if (!Array.isArray(list) || list.some((h) => typeof h !== 'string' || !h)) throw new Error(`end-users-mcp: ${name} must be a list of names`);
+  }
+  positive(config.codeTtl, 'codeTtl');
+  positive(config.dcrExpiryDays, 'dcrExpiryDays');
+  for (const key of ['timeoutMs', 'maxBytes', 'minCacheSeconds', 'maxCacheSeconds'] as const) positive(config.cimd?.[key], `cimd.${key}`);
   if (typeof config.scope !== 'string' || !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
 }
 
