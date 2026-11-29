@@ -126,17 +126,47 @@ describe('gymId (phase 2 G4, additive)', () => {
     expect(nulled.status).toBe(201);
   });
 
-  it('a dangling id (a deleted gym, or one never synced) is stored as sent, never an error', async () => {
-    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: 'not-synced-yet-123' } });
-    expect(res.status).toBe(201);
-    expect(res.body.data.gymId).toBe('not-synced-yet-123');
+  const newGym = async (token: string) =>
+    (await request().post('/api/gyms').set(as(token)).send({ data: { clientId: uuid(), name: 'A gym' } })).body.data.documentId as string;
+  const refused = (res: { status: number; body: { error?: { details?: { code?: string } } } }) => {
+    expect(res.status).toBe(400);
+    expect(res.body.error?.details?.code).toBe('gym_not_found');
+  };
+
+  it('another user’s gym, an unknown id, or a clientId-shaped string is 400 gym_not_found', async () => {
+    const bobsGym = await newGym(B.token);
+    for (const gymId of [bobsGym, 'not-synced-yet-123', uuid()]) {
+      refused(await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId } }));
+    }
+    const created = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    refused(await request().put(`${PATH}/${created.body.data.documentId}`).set(as(A.token)).send({ data: { gymId: bobsGym } }));
   });
 
-  it('a PUT can set or clear it', async () => {
-    const created = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+  it('the user’s own gym after it was deleted is still accepted (an offline session must never be lost)', async () => {
+    const mine = await newGym(A.token);
+    await request().put(`/api/gyms/${mine}`).set(as(A.token)).send({ data: { deletedAt: new Date().toISOString() } });
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: mine } });
+    expect(res.status).toBe(201);
+  });
+
+  it('a PUT can set it to an own gym, clear it, and resend the value it already has even if that gym is gone', async () => {
+    const mine = await newGym(A.token);
+    const created = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: mine } });
     const id = created.body.data.documentId as string;
-    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: 'abc' } })).body.data.gymId).toBe('abc');
+    // The gym purged for good (90-day tombstone purge): an edit that resends the same gymId still works
+    await getStrapi().db.query('api::gym.gym').delete({ where: { documentId: mine } });
+    const edit = await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: mine, notes: 'Felt good' } });
+    expect(edit.status).toBe(200);
     expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: null } })).body.data.gymId).toBeNull();
+    const other = await newGym(A.token);
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: other } })).body.data.gymId).toBe(other);
+  });
+
+  it('the phase 1 APK path (no gymId at all) is unaffected', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    expect(res.status).toBe(201);
+    const id = res.body.data.documentId as string;
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { notes: 'Edited' } })).status).toBe(200);
   });
 
   it('over 64 characters is 400', async () => {

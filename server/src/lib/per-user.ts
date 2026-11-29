@@ -27,5 +27,6 @@ export const perUserRouteConfig = (uid: PerUserUid) => {
   ];
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');
   if (uid === 'api::gym.gym') middlewares.push('global::gym-rules');
+  if (uid === 'api::workout-session.workout-session') middlewares.push('global::session-gym');
   return { create: { middlewares }, update: { middlewares } };
 };
