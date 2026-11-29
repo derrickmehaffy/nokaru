@@ -12,6 +12,8 @@ const swap = z.looseObject({
   reason: z.string(),
   cues: z.array(z.string()).min(1),
   commonMistake: z.string(),
+  /** Optional image to show later; none bundled yet (placeholders only, by owner decision). */
+  imageId: z.string().min(1).optional(),
 });
 
 export const strengthExercise = z.looseObject({
@@ -31,6 +33,8 @@ export const strengthExercise = z.looseObject({
   cues: z.array(z.string()).min(1),
   commonMistake: z.string(),
   swaps: z.array(swap),
+  /** Optional image to show later; none bundled yet. */
+  imageId: z.string().min(1).optional(),
 });
 
 const cardio = z.looseObject({

@@ -459,6 +459,17 @@ describe('swap sheet', () => {
     expect(screen.getByText('1 min · 1 sets')).toBeTruthy();
   });
 
+  it('lists every library swap for the machine (no equipment filter)', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('swap-open-shoulder-press'));
+    for (const id of ['machine', 'db-shoulder-press', 'high-incline-db-press', 'standing-db-press', 'band-overhead-press']) {
+      expect(screen.getByTestId(`swap-shoulder-press-${id}`)).toBeTruthy();
+    }
+    await fireEvent.press(screen.getByTestId('swap-open-lat-pulldown'));
+    expect(screen.getByTestId('swap-lat-pulldown-db-pullover')).toBeTruthy();
+    expect(screen.getByTestId('swap-lat-pulldown-band-pulldown')).toBeTruthy();
+  });
+
   it('switching back to the machine restores the machine history', async () => {
     const db = createDb('memory');
     seed(db, 1, 95);

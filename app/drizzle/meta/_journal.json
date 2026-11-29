@@ -8,6 +8,13 @@
       "when": 1795923282279,
       "tag": "0000_sour_terrax",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795934237652,
+      "tag": "0001_workout_sessions",
+      "breakpoints": true
     }
   ]
 }

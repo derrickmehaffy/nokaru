@@ -237,6 +237,17 @@
             "Pull the handle to your lower ribs, elbows close to your body."
           ],
           "commonMistake": "Rocking back and forth to move the weight."
+        },
+        {
+          "id": "band-row",
+          "name": "Band seated row",
+          "equipment": "resistance band",
+          "reason": "Travel or home with bands",
+          "cues": [
+            "Sit tall, legs straight, band looped around your feet.",
+            "Pull your elbows back past your ribs, then return slowly."
+          ],
+          "commonMistake": "Leaning back to make it easier."
         }
       ],
       "evidence": "Equipment type made no consistent difference to results (ACSM 2026, 01 [14])."
@@ -298,6 +309,28 @@
             "Pull your elbow down to your side, then let your arm rise fully."
           ],
           "commonMistake": "Rotating your body instead of pulling with your back."
+        },
+        {
+          "id": "db-pullover",
+          "name": "Dumbbell pullover",
+          "equipment": "one dumbbell + any bench",
+          "reason": "No pulldown or cable (hotel, home)",
+          "cues": [
+            "Lie on the bench holding one dumbbell over your chest with both hands.",
+            "Lower it behind your head with slightly bent elbows until you feel a stretch, then pull it back over your chest."
+          ],
+          "commonMistake": "Bending your elbows a lot, which turns it into a triceps move."
+        },
+        {
+          "id": "band-pulldown",
+          "name": "Band pulldown",
+          "equipment": "resistance band anchored high (door anchor)",
+          "reason": "Travel or home with bands",
+          "cues": [
+            "Anchor the band high and kneel facing it.",
+            "Pull your elbows down to your sides, then let your arms rise slowly."
+          ],
+          "commonMistake": "Pulling with your arms only; lead with your elbows."
         }
       ],
       "evidence": "Similar strength gains across equipment types (01 [14][23])."
@@ -357,6 +390,17 @@
             "Stop when you feel a stretch behind your thighs, keeping your back flat, then stand."
           ],
           "commonMistake": "Rounding your back to reach lower."
+        },
+        {
+          "id": "glute-bridge",
+          "name": "Glute bridge",
+          "equipment": "floor",
+          "reason": "No machine and no dumbbells",
+          "cues": [
+            "Lie on your back, knees bent, feet flat and hip-width.",
+            "Push through your heels to lift your hips until your body is straight from knees to shoulders, pause, then lower."
+          ],
+          "commonMistake": "Arching your lower back at the top instead of squeezing your glutes."
         }
       ],
       "evidence": "Machines vs free weights: similar results; pick what's free (01 [23])."
@@ -418,6 +462,28 @@
             "Bench at about 60°; press up from your upper chest."
           ],
           "commonMistake": "Letting the dumbbells drift too far forward."
+        },
+        {
+          "id": "standing-db-press",
+          "name": "Standing dumbbell shoulder press",
+          "equipment": "dumbbells",
+          "reason": "Only a flat bench, or no bench",
+          "cues": [
+            "Stand tall, feet hip-width, dumbbells at shoulder height.",
+            "Brace your stomach and press up without leaning back, then lower to your shoulders."
+          ],
+          "commonMistake": "Leaning back or arching to push the weight up."
+        },
+        {
+          "id": "band-overhead-press",
+          "name": "Band overhead press",
+          "equipment": "resistance band",
+          "reason": "Travel or home with bands",
+          "cues": [
+            "Stand on the band, handles at shoulder height.",
+            "Press straight up, then lower slowly."
+          ],
+          "commonMistake": "Locking your knees or arching your back."
         }
       ],
       "evidence": "The spec keeps this at 2 sets; similar results across equipment (01 [14])."
