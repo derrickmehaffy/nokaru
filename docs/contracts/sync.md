@@ -4,7 +4,7 @@ Status: **confirmed** by `server/tests/api/ownership.test.ts`, `sync.test.ts` an
 `validation.test.ts` and `performance.test.ts`. Roadmap §3.4 is the source; this file records the exact server behaviour.
 Owner: Server session. Changes go through the PM.
 
-Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`
+Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions` and `gyms`
 ([`gym.md`](gym.md)) (all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
@@ -21,7 +21,7 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 | Delete (tombstone) | `PUT /api/<type>/:documentId` with `{ "data": { "deletedAt": "<iso>" } }` | **200**; there is no `DELETE` (it answers 403) |
 
 - **Validation.** `data` is checked against the shared zod schemas in `@nokaru/shared`:
-  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput`, `DayOffInput` and `WorkoutSessionInput`. Updates use their
+  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput`, `DayOffInput`, `WorkoutSessionInput` and `GymInput`. Updates use their
   `.partial()`, plus `deletedAt` (ISO or `null`). Strings are trimmed, and unknown keys are dropped.
   A mismatch is **400**:
   ```json

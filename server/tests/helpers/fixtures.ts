@@ -70,4 +70,17 @@ export const TYPES: TypeCase[] = [
     }),
     update: { endedAt: '2026-11-29T18:05:00.000Z' },
   },
+  {
+    name: 'gym',
+    path: '/api/gyms',
+    input: () => ({
+      clientId: uuid(),
+      name: 'Downtown Gym',
+      location: 'Downtown',
+      hours: { mon: [{ open: '05:00', close: '23:00' }] },
+      equipment: { dumbbells: { maxLb: 50 }, bench: { adjustable: false }, bike: {} },
+      preset: 'hotel',
+    }),
+    update: { name: 'Downtown Gym (new floor)' },
+  },
 ];
