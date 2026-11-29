@@ -6,8 +6,8 @@
  * password wasn't verified, not that the role changed, so the global /api/me
  * refetch and the 401 sign-out never run for it.
  *
- *  - 204: the server revoked every session and deleted everything. With sync
- *    held: wipe every local table and the outbox, the account's kv keys and the
+ *  - Sync is held from before the request until the outcome is applied.
+ *  - 204: the server revoked every session and deleted everything. Wipe every local table and the outbox, the account's kv keys and the
  *    token (the server switch's helper), then sign out locally with the notice.
  *    `server.url` is kept.
  *  - 403 password_not_verified, 429, 400, offline, a server error: nothing
@@ -42,8 +42,9 @@ export type DeleteOutcome =
 export const DELETE_MESSAGES: Record<Exclude<DeleteOutcome, 'deleted' | 'signedOut' | 'invalid'>, string> = {
   notVerified: "Your password couldn't be verified.",
   tooMany: 'Too many tries. Please wait a few minutes and try again.',
-  offline: "Can't reach the server. Your account hasn't been deleted.",
-  server: "Something went wrong on the server. Your account hasn't been deleted.",
+  // No claim either way: the request may have reached the server before the connection failed.
+  offline: "Can't reach the server. Try again in a moment.",
+  server: "Can't reach the server. Try again in a moment.",
 };
 export const DELETE_FIELD_ERROR = `Enter your current password (${DELETE_PASSWORD_MAX} characters or fewer).`;
 
@@ -60,38 +61,43 @@ function outcomeOf(e: unknown): DeleteOutcome {
   return 'server';
 }
 
-/** Wipes this device's copy of the deleted account and signs out with the notice. */
+/** Wipes this device's copy of the deleted account and signs out with the notice. Sync is held. */
 async function forgetDeletedAccount(db: Db): Promise<void> {
-  await withSyncStopped(async () => {
-    try {
-      wipeLocal(db);
-    } catch (e) {
-      // The account is gone on the server either way; the cross-account guard
-      // still protects whatever is left at the next sign-in.
-      console.warn('deleteAccount: could not wipe local data', e);
-    }
-    await clearLocalSession('accountDeleted');
-  });
+  try {
+    wipeLocal(db);
+  } catch (e) {
+    // The account is gone on the server either way; the cross-account guard
+    // still protects whatever is left at the next sign-in.
+    console.warn('deleteAccount: could not wipe local data', e);
+  }
+  await clearLocalSession('accountDeleted');
 }
 
+/**
+ * Sync is held for the whole call: no flush or pull runs while the DELETE is in
+ * flight (so none can send ops or hit a late 401 that would overwrite the
+ * "accountDeleted" notice), and it resumes on any outcome but 204.
+ */
 export async function deleteAccount(db: Db, password: string): Promise<DeleteOutcome> {
   if (!password || password.length > DELETE_PASSWORD_MAX) return 'invalid';
   if (!(await readToken())) {
     await clearLocalSession();
     return 'signedOut';
   }
-  let outcome: DeleteOutcome;
-  try {
-    await apiFetch('/api/me', {
-      method: 'DELETE',
-      body: JSON.stringify({ password }),
-      handleAuthErrors: false,
-    });
-    outcome = 'deleted';
-  } catch (e) {
-    outcome = outcomeOf(e);
-  }
-  if (outcome === 'deleted') await forgetDeletedAccount(db);
-  else if (outcome === 'signedOut') await expireSession();
-  return outcome;
+  return withSyncStopped(async () => {
+    let outcome: DeleteOutcome;
+    try {
+      await apiFetch('/api/me', {
+        method: 'DELETE',
+        body: JSON.stringify({ password }),
+        handleAuthErrors: false,
+      });
+      outcome = 'deleted';
+    } catch (e) {
+      outcome = outcomeOf(e);
+    }
+    if (outcome === 'deleted') await forgetDeletedAccount(db);
+    else if (outcome === 'signedOut') await expireSession();
+    return outcome;
+  });
 }

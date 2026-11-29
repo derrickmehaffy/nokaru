@@ -25,7 +25,7 @@ export function isPublicSettingsRoute(segments: readonly string[]): boolean {
   return group === 'settings' && (page === 'about' || page === 'licences' || page === 'developer');
 }
 
-/** Settings › Delete account: Members reach it from Settings, Pending users from the Pending screen. */
+/** Settings › Delete account: Members reach it from Settings; Pending users and Members still in setup by a link. */
 export function isDeleteAccountRoute(segments: readonly string[]): boolean {
   const [group, page] = segments;
   return group === 'settings' && page === 'delete-account';
@@ -40,7 +40,7 @@ export function redirectFor(status: AuthStatus, segments: readonly string[]): Hr
   // A reset link works whatever state the device is in.
   if (inAuth && page === 'reset') return null;
   if ((status === 'signedOut' || status === 'pending') && isPublicSettingsRoute(segments)) return null;
-  if (status === 'pending' && isDeleteAccountRoute(segments)) return null;
+  if ((status === 'pending' || status === 'needsSetup') && isDeleteAccountRoute(segments)) return null;
   switch (status) {
     case 'signedOut':
       return inAuth && page !== 'pending' ? null : '/login';

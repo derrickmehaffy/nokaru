@@ -10,6 +10,7 @@ import Login from '@/app/(auth)/login';
 import Pending from '@/app/(auth)/pending';
 import DeleteAccountRoute from '@/app/settings/delete-account';
 import SettingsIndex from '@/app/settings/index';
+import Setup1 from '@/app/setup/1';
 import { apiFetch, ApiError, AUTH_TOKEN_KEY, onForbidden, onUnauthorized } from '@/api/client';
 import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
@@ -17,6 +18,7 @@ import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
 import { userTables } from '@/data/localTables';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '@/data/schema';
+import { syncAll } from '@/data/sync';
 import { PROFILE_CACHE_KEY } from '@/features/settings/serverSwitch';
 import { SERVER_URL_KEY, setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
@@ -63,6 +65,7 @@ const SERVER = 'http://localhost:1337';
 type Handler = (body: unknown) => Response | Promise<Response>;
 let handlers: Record<string, Handler>;
 let role: 'Pending' | 'Member';
+let hasProfile: boolean;
 const calls: { method: string; path: string; rawBody: string | undefined; auth: string | null }[] = [];
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -76,7 +79,7 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {
   calls.push({ method, path: url.pathname, rawBody, auth: new Headers(init.headers).get('authorization') });
   const h = handlers[`${method} ${url.pathname}`];
   if (h) return h(rawBody ? JSON.parse(rawBody) : undefined);
-  if (method === 'GET' && url.pathname === '/api/me') return json(200, { user: SAM, role, profile: role === 'Member' ? PROFILE : null });
+  if (method === 'GET' && url.pathname === '/api/me') return json(200, { user: SAM, role, profile: role === 'Member' && hasProfile ? PROFILE : null });
   return json(404, {});
 });
 
@@ -96,6 +99,7 @@ const routes = {
   '(auth)/pending': Pending,
   'settings/index': SettingsIndex,
   'settings/delete-account': DeleteAccountRoute,
+  'setup/1': Setup1,
   '(tabs)/index': () => <Text>Today screen</Text>,
 };
 
@@ -141,6 +145,7 @@ beforeEach(() => {
   for (const k of [ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, START_SEEDED_KEY]) Storage.removeItemSync(k);
   setServerUrl(SERVER);
   role = 'Member';
+  hasProfile = true;
   handlers = {};
   calls.length = 0;
   fetchMock.mockClear();
@@ -258,7 +263,8 @@ describe('Delete account', () => {
     await openFlowAndType();
     const before = tablesWithRows();
     await confirm();
-    expect(await screen.findByText("Can't reach the server. Your account hasn't been deleted.")).toBeOnTheScreen();
+    expect(await screen.findByText("Can't reach the server. Try again in a moment.")).toBeOnTheScreen();
+    expect(screen.queryByText(/deleted/)).toBeNull();
     expect(tablesWithRows()).toEqual(before);
     expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
@@ -301,6 +307,67 @@ describe('Delete account', () => {
     } finally {
       spies.forEach((s) => s.mockRestore());
     }
+  });
+
+  it('a server error makes no claim about the account either', async () => {
+    handlers['DELETE /api/me'] = () => strapiError(500, 'Internal Server Error');
+    await openFlowAndType();
+    await confirm();
+    expect(await screen.findByText("Can't reach the server. Try again in a moment.")).toBeOnTheScreen();
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it('sync is held while the DELETE is in flight and resumes after a non-204', async () => {
+    seedEverything(mockDb); // one pending outbox op
+    const syncApi = jest.fn(async () => {
+      throw new ApiError('offline');
+    });
+    const runSync = () => syncAll(mockDb, syncApi as never).catch(() => undefined);
+    handlers['DELETE /api/me'] = async () => {
+      // A flush triggered mid-request (a write, a timer, the app coming back) sends nothing.
+      await runSync();
+      expect(syncApi).not.toHaveBeenCalled();
+      return strapiError(403, 'Your password could not be verified', 'password_not_verified');
+    };
+    await openFlowAndType();
+    await confirm();
+    await screen.findByText("Your password couldn't be verified.");
+    expect(deleteCalls()).toHaveLength(1);
+    expect(syncApi).not.toHaveBeenCalled();
+    // Released: the next pass runs again.
+    await runSync();
+    expect(syncApi).toHaveBeenCalled();
+  });
+
+  it('a 204 never lets a sync pass run in between, so the notice stays', async () => {
+    seedEverything(mockDb);
+    const syncApi = jest.fn(async () => {
+      throw new ApiError('unauthorized', { status: 401 });
+    });
+    handlers['DELETE /api/me'] = async () => {
+      void syncAll(mockDb, syncApi as never).catch(() => undefined);
+      return new Response(null, { status: 204 });
+    };
+    await openFlowAndType();
+    await confirm();
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(syncApi).not.toHaveBeenCalled();
+    expect(useAuth.getState().notice).toBe('accountDeleted');
+    expect(useSession.getState().expired).toBe(false);
+    expect(await screen.findByText('Your account has been deleted.')).toBeOnTheScreen();
+  });
+
+  it('a Member still in setup reaches the flow from setup step 1', async () => {
+    hasProfile = false;
+    handlers['DELETE /api/me'] = () => new Response(null, { status: 204 });
+    await renderRouter(routes, { initialUrl: '/setup/1' });
+    await waitFor(() => expect(useAuth.getState().status).toBe('needsSetup'));
+    await fireEvent.press(await screen.findByRole('link', { name: 'Delete account' }));
+    await waitFor(() => expect(screen).toHavePathname('/settings/delete-account'));
+    await fireEvent.changeText(screen.getByLabelText('Password'), PASSWORD);
+    await confirm();
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(await screen.findByText('Your account has been deleted.')).toBeOnTheScreen();
   });
 
   it('a Pending user reaches the flow from the Pending screen and can delete', async () => {
