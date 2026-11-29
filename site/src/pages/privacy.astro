@@ -20,7 +20,7 @@ const updated = '2026-11-29';
       <h2 id="short">The short version</h2>
       <ul>
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
-        <li>To estimate a meal, the server sends the meal's text or photo to Anthropic (Claude). Photo metadata is removed first, and only a small thumbnail of a meal photo is kept.</li>
+        <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
         <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time.</li>
@@ -66,7 +66,7 @@ const updated = '2026-11-29';
     </p>
     <ul>
       <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
-      <li><strong>Photos</strong> (a plate, a nutrition label or a scale display): the server sends the image and any note you added. It does not send your name, email, profile or other entries.</li>
+      <li><strong>Photos</strong> (a plate, a nutrition label or a scale display), <strong>coming soon</strong>: the server already supports them, but the app can't take photos yet. When it can, the server sends the image and any note you added. It does not send your name, email, profile or other entries.</li>
       <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone also shrinks the photo before uploading it.</li>
       <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it, and it is never included in other answers. Label and scale photos keep no image at all.</li>
       <li>Recipes, saved meals and label readings use exact numbers and need no estimate.</li>
@@ -82,7 +82,8 @@ const updated = '2026-11-29';
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts, location or other apps' data. The camera is used only when you take a photo to log.</li>
+      <li>No access to your contacts, location or other apps' data. The app doesn't use the camera yet; when photo logging arrives, it will use it only when you take a photo to log.</li>
+        <li>No push notifications from a server. The only notification is the gym rest timer, scheduled on your phone, and only if you allow notifications.</li>
     </ul>
 
     <h2 id="services">Other services involved</h2>
