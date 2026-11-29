@@ -25,6 +25,7 @@
     "pretypecheck": "npm run build:plugins"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "@better-auth/core": "1.7.14",
     "@better-auth/passkey": "1.7.14",
     "@better-auth/utils": "0.5.1",
