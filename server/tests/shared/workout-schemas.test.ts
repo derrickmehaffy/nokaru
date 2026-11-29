@@ -121,3 +121,13 @@ describe('WorkoutSession (the server answer)', () => {
     ).toBe(true);
   });
 });
+
+describe('gymId', () => {
+  it('is optional and nullable, a documentId when set', () => {
+    expect(WorkoutSessionInput.safeParse({ ...session, gymId: 'abc123' }).success).toBe(true);
+    expect(WorkoutSessionInput.safeParse({ ...session, gymId: null }).success).toBe(true);
+    expect(WorkoutSessionInput.safeParse(session).success).toBe(true);
+    expect(WorkoutSessionInput.safeParse({ ...session, gymId: '' }).success).toBe(false);
+    expect(WorkoutSessionInput.safeParse({ ...session, gymId: 'x'.repeat(65) }).success).toBe(false);
+  });
+});
