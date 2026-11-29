@@ -1,0 +1,120 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { REPO } from '../site';
+---
+
+<Base
+  title="Open source"
+  description="Nokaru is free software under the GNU AGPL-3.0. Read the code, build the app, or host your own Strapi server."
+  path="/open-source/"
+>
+  <article class="prose page">
+    <p class="label">Open source</p>
+    <h1>Built in the open</h1>
+    <p class="lede">
+      Every part of Nokaru, the Android app, the server and this website, is in one public
+      repository. You can read how your data is handled, build the app yourself, or run your own
+      server.
+    </p>
+    <p><a class="button" href={REPO}><Icon name="code" size={20} />github.com/derrickmehaffy/nokaru</a></p>
+
+    <h2 id="licence">Licence</h2>
+    <p>
+      Nokaru is licensed under the
+      <a href={`${REPO}/blob/main/LICENSE`}>GNU Affero General Public License v3.0</a> (AGPL-3.0).
+      You may use, study, change and share it. If you change it and offer it to others, including
+      as a network service such as a hosted server, you must make your changed source available
+      under the same licence.
+    </p>
+    <p class="muted">
+      Vendored third-party code keeps its own licence: see each folder's <code>LICENSE</code> or
+      <code>VENDORED.md</code>. Icons on this site are Material Symbols (Apache-2.0); the Inter and
+      Space Grotesk fonts are under the SIL Open Font License and are served from this site.
+    </p>
+
+    <h2 id="layout">What's in the repository</h2>
+    <dl class="layout">
+      <div><dt><code>app/</code></dt><dd>The Android app (Expo, React Native, TypeScript).</dd></div>
+      <div><dt><code>server/</code></dt><dd>The Strapi 5 server: accounts, sync, the recipe library and meal estimates.</dd></div>
+      <div><dt><code>design/brand/</code></dt><dd>The logo and icon files.</dd></div>
+      <div><dt><code>docs/</code></dt><dd>App and server contracts, and developer setup.</dd></div>
+      <div><dt><code>site/</code></dt><dd>This website (Astro, static).</dd></div>
+    </dl>
+
+    <h2 id="self-host">Host your own server</h2>
+    <p>
+      The server is a standard Strapi 5 project. It runs locally on SQLite for development, and in
+      production on Strapi Cloud or anywhere else that runs Node 24 and Postgres.
+    </p>
+    <ol>
+      <li>Read the <a href={`${REPO}/blob/main/server/README.md`}>server README</a> to run it locally and see every setting.</li>
+      <li>
+        Follow <a href={`${REPO}/blob/main/server/README.md#deploy-to-strapi-cloud`}>Deploy to Strapi Cloud</a>
+        and the <a href={`${REPO}/blob/main/docs/deploy-strapi-cloud.md`}>deploy checklist</a>
+        for environment variables, email and the first deploy.
+        {/* PM: docs/deploy-strapi-cloud.md arrives with PR #15 and 404s until that merges. */}
+      </li>
+      <li>Add an <code>ANTHROPIC_API_KEY</code> if you want meal estimates. Without one, meals still save and you add the numbers yourself.</li>
+      <li>Approve new accounts in the Strapi admin: new sign-ups wait as <em>Pending</em> until you make them a <em>Member</em>.</li>
+      <li>In the app, point it at your server's URL. Public servers must use HTTPS.</li>
+    </ol>
+    {/* PM: the spec puts server switching in the hidden Developer options (Settings › About, tap the version 7 times). Should the site say so, or will there be a visible server setting before release? */}
+
+    <h2 id="contribute">Issues and contributions</h2>
+    <p>
+      Found a bug or have an idea? <a href={`${REPO}/issues`}>Open an issue</a>. Nokaru is a small
+      personal project, so replies may take a while, and some ideas will stay out on purpose to keep
+      it simple.
+    </p>
+  </article>
+</Base>
+
+<style>
+  .page {
+    padding-top: clamp(2.5rem, 6vw, 4rem);
+  }
+
+  .page h2 {
+    margin-top: 2.5rem;
+    font-size: 1.5rem;
+  }
+
+  .lede {
+    font-size: 1.125rem;
+    color: var(--muted);
+  }
+
+  .page ol {
+    padding-left: 1.25rem;
+  }
+
+  .page li + li {
+    margin-top: 0.5rem;
+  }
+
+  .layout {
+    margin: 0;
+  }
+
+  .layout div {
+    display: grid;
+    gap: 0.25rem 1.5rem;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+
+  @media (min-width: 560px) {
+    .layout div {
+      grid-template-columns: 9rem 1fr;
+    }
+  }
+
+  .layout dd {
+    margin: 0;
+  }
+
+  .button {
+    overflow-wrap: anywhere;
+  }
+</style>

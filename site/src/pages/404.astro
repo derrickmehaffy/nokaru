@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Page not found" description="This page doesn't exist." path="/404.html" noindex>
+  <section class="prose missing">
+    <p class="label">404</p>
+    <h1>Nothing here.</h1>
+    <p class="muted">The page you asked for doesn't exist, or it has moved.</p>
+    <p><a class="button" href="/">Back to the home page</a></p>
+  </section>
+</Base>
+
+<style>
+  .missing {
+    padding-block: clamp(4rem, 12vw, 8rem);
+  }
+</style>
