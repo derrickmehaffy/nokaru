@@ -46,6 +46,11 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       }),
     },
   },
+  // Temporary admin-only diagnostics (GET /admin-debug/xff); removed once PROXY_MAX_IPS is set
+  'nokaru-ops': {
+    enabled: true,
+    resolve: './src/plugins/nokaru-ops',
+  },
   upload: {
     config: {
       security: {

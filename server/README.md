@@ -130,6 +130,27 @@ code instead.
   either way it's harmless, because a response that already carries `Content-Encoding` isn't
   encoded twice by standard proxies.
 
+## Client IPs behind Strapi Cloud's proxies
+
+The auth rate limits are per client IP (`ctx.request.ip`). By default no proxy is trusted, so on
+Cloud every request appears to come from Cloud's own proxy.
+
+**To fix it**, set **`PROXY_MAX_IPS`** to the number of proxies in front of the app that append to
+`X-Forwarded-For`. No deploy is needed, only a variable change. Koa then trusts that many trailing
+entries, and never one the client wrote.
+
+**Measure it, don't guess it:**
+1. Send one request with **one** fake entry and an admin token:
+
+   ```bash
+   curl -H "Authorization: Bearer <admin token>" -H "X-Forwarded-For: 203.0.113.7" <PUBLIC_URL>/admin-debug/xff
+   ```
+
+2. Set `PROXY_MAX_IPS` to the answer's `xffEntries - 1`.
+
+The route answers counts only, never addresses. It's temporary (`src/plugins/nokaru-ops`), and comes
+out once the variable is set.
+
 ## Layout
 
 | Path | What |
