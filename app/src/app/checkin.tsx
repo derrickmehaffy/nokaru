@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { Redirect, Stack, useCanGoBack, useRouter, type Href } from 'expo-router';
 
+import { useAuth } from '@/auth/state';
 import { useDb } from '@/data/DbProvider';
 import { CheckInSheet } from '@/features/checkin/CheckInSheet';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
@@ -15,6 +16,9 @@ import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
  * put in its place and the check-in opened over it, as from the banner. Scoped to this route on
  * purpose: a root `unstable_settings.anchor` would also put Today under every other deep link
  * (the email links work signed out).
+ *
+ * Only a member's check-in is re-anchored: signed out, pending or still loading, the route renders
+ * nothing and the auth gate redirects (Today is never put under the sign-in screens).
  */
 export default function CheckInRoute() {
   if (!CHECKIN_UI_ENABLED) return <Redirect href="/" />;
@@ -24,12 +28,13 @@ export default function CheckInRoute() {
 function CheckInModal() {
   const router = useRouter();
   const first = !useCanGoBack();
+  const member = useAuth((s) => s.status) === 'member';
   useEffect(() => {
-    if (!first) return;
+    if (!first || !member) return;
     router.replace('/');
     router.push('/checkin' as Href);
-  }, [first, router]);
-  if (first) return null;
+  }, [first, member, router]);
+  if (first || !member) return null;
   return <CheckInOverToday />;
 }
 

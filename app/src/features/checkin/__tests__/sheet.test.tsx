@@ -15,6 +15,7 @@ import { dateOfTrackingDay, type LossRateResult, type Profile } from '@nokaru/sh
 import { eq } from 'drizzle-orm';
 
 import CheckInRoute from '@/app/checkin';
+import { useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
@@ -294,6 +295,7 @@ beforeEach(() => {
   useLogDraft.getState().reset();
   useNetwork.setState({ online: true });
   useSession.setState({ role: 'Member', expired: false });
+  useAuth.setState({ status: 'member' });
   setDims({ width: 360, fontScale: 1 });
   setServerUrl('http://localhost:1337');
   calls.length = 0;

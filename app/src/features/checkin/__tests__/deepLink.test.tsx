@@ -8,10 +8,11 @@
  * week-4 check-in.
  */
 import { router, Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
 
 import CheckInRoute from '@/app/checkin';
+import { useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
@@ -109,6 +110,7 @@ beforeEach(() => {
   useLogDraft.getState().reset();
   useNetwork.setState({ online: true });
   useSession.setState({ role: 'Member', expired: false });
+  useAuth.setState({ status: 'member' });
   setServerUrl('http://localhost:1337');
   // Nothing here may wait on the network
   globalThis.fetch = jest.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
@@ -136,6 +138,19 @@ describe('opening the check-in', () => {
     expect(screen).toHavePathname('/');
     expect(firstScreenWarnings(warn)).toEqual([]);
   });
+
+  it.each(['signedOut', 'loading', 'pending'] as const)(
+    'not a member (%s): no Today put underneath; the route waits for the auth gate',
+    async (status) => {
+      useAuth.setState({ status });
+      await renderRouter(routes, { initialUrl: '/checkin' });
+      await act(async () => Promise.resolve());
+      expect(screen).toHavePathname('/checkin');
+      expect(screen.queryByTestId('today')).toBeNull();
+      expect(screen.queryByTestId('checkin-sheet')).toBeNull();
+      expect(router.canGoBack()).toBe(false);
+    },
+  );
 
   it('from the banner: the sheet opens over Today as before', async () => {
     const warn = jest.spyOn(console, 'warn');
