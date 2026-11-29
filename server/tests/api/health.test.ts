@@ -70,8 +70,19 @@ describe('email provider by env', () => {
     );
     expect(c).toMatchObject({
       provider: 'nodemailer',
-      providerOptions: { host: 'smtp.example.test', port: 587, secure: false, auth: { user: 'u', pass: 'p' } },
+      providerOptions: {
+        host: 'smtp.example.test',
+        port: 587,
+        secure: false,
+        requireTLS: true,
+        tls: { rejectUnauthorized: true },
+        auth: { user: 'u', pass: 'p' },
+      },
     });
+  });
+
+  it('nodemailer without a host refuses to start', () => {
+    expect(() => emailConfig(env({ NODE_ENV: 'production', EMAIL_PROVIDER: 'nodemailer' }))).toThrow(/EMAIL_SMTP_HOST/);
   });
 
   it('resend is nodemailer over Resend SMTP with the API key', () => {

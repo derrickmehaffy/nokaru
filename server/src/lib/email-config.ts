@@ -25,13 +25,19 @@ export function emailConfig(env: Env) {
   };
 
   if (provider === 'nodemailer') {
+    const host = env('EMAIL_SMTP_HOST');
+    if (!host) throw new Error('EMAIL_PROVIDER=nodemailer needs EMAIL_SMTP_HOST');
     const port = env.int('EMAIL_SMTP_PORT', 587) as number;
+    const secure = env.bool('EMAIL_SMTP_SECURE', port === 465) as boolean;
     return {
       provider: 'nodemailer',
       providerOptions: {
-        host: env('EMAIL_SMTP_HOST'),
+        host,
         port,
-        secure: env.bool('EMAIL_SMTP_SECURE', port === 465),
+        secure,
+        // Without implicit TLS, insist on STARTTLS: credentials and links never go out in clear text
+        requireTLS: !secure,
+        tls: { rejectUnauthorized: true },
         auth: { user: env('EMAIL_SMTP_USER'), pass: env('EMAIL_SMTP_PASS') },
       },
       settings,
