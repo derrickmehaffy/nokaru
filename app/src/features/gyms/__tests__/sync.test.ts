@@ -6,6 +6,7 @@
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { GymInput, MAX_GYMS } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
 
 import { ApiError } from '@/api/client';
 import { setClock } from '@/data/clock';
@@ -28,6 +29,7 @@ import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/
 import { wipeLocal } from '@/features/settings/serverSwitch';
 import { useSession } from '@/state/session';
 import { createGym, deleteGym } from '../data';
+import { FIRST_GYM_ASKED_KEY, firstGymState, markFirstGymPending, shouldAskFirstGym } from '../firstRun';
 // Registers the first-pull promotion with core sync, as the root layout does.
 import '../syncHooks';
 import { gyms } from '../schema';
@@ -416,5 +418,50 @@ describe('the first gyms pull promotes a default (PM ruling)', () => {
     await pull(db, server.api, 'gyms');
     expect(hasPulled(db, 'gyms')).toBe(true);
     expect(gymOps()).toEqual([]);
+  });
+});
+
+describe('the first-run "Where do you train?" ask is settled by the first gyms pull (QA nit, #79)', () => {
+  beforeEach(() => Storage.removeItemSync(FIRST_GYM_ASKED_KEY));
+
+  it('a pending ask whose first pull brings a gym is answered by the pull itself', async () => {
+    markFirstGymPending(db);
+    expect(firstGymState()).toBe('pending');
+    server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    expect(firstGymState()).toBe('done');
+  });
+
+  it('deleting every gym before the next check never brings the step back', async () => {
+    markFirstGymPending(db);
+    server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    for (const g of liveGyms()) deleteGym(db, g.clientId);
+    expect(liveGyms()).toHaveLength(0);
+    expect(shouldAskFirstGym(db)).toBe(false);
+  });
+
+  it('a first pull with no gym leaves it pending, so the step shows', async () => {
+    markFirstGymPending(db);
+    await pull(db, server.api, 'gyms');
+    expect(firstGymState()).toBe('pending');
+    expect(shouldAskFirstGym(db)).toBe(true);
+  });
+
+  it('an ask first raised after the pull, with a gym already here, is settled at once', async () => {
+    server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    markFirstGymPending(db);
+    expect(firstGymState()).toBe('done');
+  });
+
+  it('a later pull never re-arms or settles an answer (only the first pull runs the step)', async () => {
+    await pull(db, server.api, 'gyms'); // first pull: nothing, nothing pending
+    markFirstGymPending(db);
+    server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    // Not the first pull: still pending, and the gate asks only while there's no live gym
+    expect(firstGymState()).toBe('pending');
+    expect(shouldAskFirstGym(db)).toBe(false);
   });
 });

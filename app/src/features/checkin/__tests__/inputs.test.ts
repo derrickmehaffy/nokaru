@@ -443,6 +443,12 @@ describe('workouts', () => {
     expect(a.ifThen.area).toMatchObject({ planActive: true, strengthDone: 1 });
   });
 
+  it('a session with no done working set but some cardio is bonus (PM: intended)', () => {
+    // A working set left undone plus an incline walk: not strength, but a bonus session
+    addSession(day(27), [set(false), set(true, true)], [block('incline_walk', 15)]);
+    expect(assemble(day(29)).stats).toMatchObject({ strength: 1, bonus: 3 });
+  });
+
   it("active minutes sum the week's cardio blocks (information only; HC minutes later)", () => {
     expect(assemble(day(29)).stats.activeMinutes).toBe(65);
   });

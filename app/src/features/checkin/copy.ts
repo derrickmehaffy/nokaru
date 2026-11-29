@@ -17,6 +17,10 @@ export const checkinCopy = {
   'checkin.banner': 'Your week in review is ready',
   'checkin.banner.safety': 'Your week in review · one thing to look at first',
   'checkin.later': 'Later',
+  // added (K5): the sheet's closing action, and the line when an accepted change can't be saved
+  // (PM ruling: the online profile write; the offer stays open)
+  'checkin.done': 'Done',
+  'checkin.saveFailed': "Couldn't save the change. Try again when you're online.",
 
   // Hero and stats
   'checkin.title': 'Week {n}',
@@ -108,6 +112,8 @@ export const checkinCopy = {
   'ifthen.stick.yes.done': 'Keeping it.',
   'ifthen.barrier': 'Want a backup? "If {obstacle} gets in the way, I\'ll {action}."',
   'ifthen.barrier.another': 'Or try a different plan',
+  // added (K5): the barrier version's starting obstacle (editable like the cue, `ifthen.cue.edit`)
+  'ifthen.barrier.obstacle': 'a busy day',
   'ifthen.habit': '"{plan}" has been part of your week for 8 weeks. It\'s yours now.',
   'ifthen.full': "You have 3 plans going. That's plenty for now.",
   'ifthen.remove': 'Remove plan',

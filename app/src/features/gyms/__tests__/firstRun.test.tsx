@@ -15,7 +15,7 @@ import { ReadinessFlow, ReadinessGate } from '@/features/gym/ReadinessGate';
 import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '@/features/gym/readiness';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { createGym, listGyms } from '../data';
-import { FIRST_GYM_ASKED_KEY } from '../firstRun';
+import { FIRST_GYM_ASKED_KEY, settleFirstGymAfterPull } from '../firstRun';
 
 let mockUuid = 0;
 jest.mock('expo-crypto', () => ({
@@ -184,8 +184,11 @@ describe('first-run "Where do you train?"', () => {
     await view.unmount();
     expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('pending');
 
+    // The first pull lands the gym and runs the gyms first-pull step (syncHooks)
     serverGym();
     pulled();
+    settleFirstGymAfterPull(db);
+    expect(Storage.getItemSync(FIRST_GYM_ASKED_KEY)).toBe('1');
     await render(wrap(<ReadinessGate db={db}><GymText /></ReadinessGate>));
     expect(screen.queryByTestId('first-gym')).toBeNull();
     expect(screen.getByTestId('gym-content')).toBeOnTheScreen();

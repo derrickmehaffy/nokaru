@@ -6,9 +6,16 @@
 import { onFirstPull, onRekey } from '@/data/sync';
 import { followGymRekey } from '@/features/gym/gymToday';
 import { promoteDefaultAfterFirstPull } from './data';
+import { settleFirstGymAfterPull } from './firstRun';
 
 /** PM ruling: after the first complete gyms pull, a gym list with no default gets one. */
 onFirstPull('gyms', (tx) => promoteDefaultAfterFirstPull(tx) !== null);
+
+/** QA nit (#79): a pending "Where do you train?" ask is settled by the pull that brings a gym. */
+onFirstPull('gyms', (tx) => {
+  settleFirstGymAfterPull(tx);
+  return false;
+});
 
 /** A gym re-keyed after a foreign 409: the open draft, the trip and the pick follow it. */
 onRekey('gyms', followGymRekey);

@@ -242,7 +242,7 @@ export function ReadinessFlow({
           if (!record) return;
           markStopSignsSeen();
           setReadiness(record);
-          if (db && isCleared(record)) markFirstGymPending();
+          if (db && isCleared(record)) markFirstGymPending(db);
           onDone?.();
         }}
       />

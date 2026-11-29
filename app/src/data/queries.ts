@@ -2,7 +2,7 @@
  * Narrow screen queries (roadmap §3.6): one day, one row, or a capped list, with the
  * columns the screen shows. Never a whole table.
  */
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, between, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from './db';
 import { mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
@@ -58,7 +58,34 @@ export function savedMealChips(db: Db, limit = 6) {
 }
 export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
 
-/** The last `limit` live weigh-ins (date and kg only), oldest first, for the trend chip. */
+/** The trend reads this many days of weigh-ins, ending with its date (Today and the check-in). */
+export const WEIGH_IN_WINDOW_DAYS = 90;
+
+const DAY_MS = 86_400_000;
+const daysBefore = (date: string, days: number): string => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d) - days * DAY_MS).toISOString().slice(0, 10);
+};
+
+/**
+ * The one weigh-in read behind every trend (QA, PR 16): Today's trend chip and the check-in's
+ * hero, rate and "since you started" all call this, so for the same end date they see the same
+ * rows and can never disagree. Date-bounded: the `days` days ending with `endDate` (inclusive),
+ * live rows only, one per date (the later `measuredAt` wins, A1), oldest first.
+ */
+export function weighInWindow(db: Db, endDate: string, days: number = WEIGH_IN_WINDOW_DAYS): { localDate: string; weightKg: number }[] {
+  const rows = db
+    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
+    .from(weightEntries)
+    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, daysBefore(endDate, days - 1), endDate)))
+    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
+    .all();
+  const byDate = new Map<string, number>();
+  for (const r of rows) byDate.set(r.localDate, r.weightKg);
+  return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+}
+
+/** The last `limit` live weigh-ins (date and kg only), oldest first (Progress's chart). */
 export function recentWeights(db: Db, limit = 90) {
   return db
     .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })

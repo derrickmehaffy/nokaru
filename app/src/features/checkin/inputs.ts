@@ -11,10 +11,11 @@
  * Reads are narrow (roadmap §3.6): each table is read for the window's date range only, and the
  * trend for at most {@link TREND_LOOKBACK_DAYS} days before the week's end.
  *
- * What comes from past check-ins arrives through {@link CheckInHistory}, and step data through
- * {@link StepsSource}; neither table exists yet (check_ins is PR 15, daily_steps PR 13).
+ * What comes from past check-ins arrives through {@link CheckInHistory} (the `check_ins` table,
+ * through `checkInHistory` in data.ts), and step data through {@link StepsSource} (null until
+ * daily_steps exists, PR 13).
  */
-import { and, asc, between, isNull } from 'drizzle-orm';
+import { and, between, isNull } from 'drizzle-orm';
 import {
   completeWeeksAt,
   dateOfTrackingDay,
@@ -39,12 +40,13 @@ import {
 } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import * as queries from '@/data/queries';
+import { dayOffs, mealEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { addDays, mondayOf } from './week';
 
 /** The trend (hero and "since you started") reads at most this many days, ending with the week. */
-export const TREND_LOOKBACK_DAYS = 90;
+export const TREND_LOOKBACK_DAYS = queries.WEIGH_IN_WINDOW_DAYS;
 
 /**
  * One past check-in, as the check-in rules need it: the fields of a `check_ins` row (S-CI2) that
@@ -78,7 +80,7 @@ export interface PastCheckIn {
   ifThenEvents: readonly IfThenEventRecord[];
 }
 
-/** Past check-ins: in-memory in tests, the `check_ins` table from PR 15. */
+/** Past check-ins: in-memory in tests, the `check_ins` table in the app (`checkInHistory`, data.ts). */
 export interface CheckInHistory {
   /**
    * Every check-in with a `weekOf` before this one, oldest first. All of them: the if-then plans
@@ -116,6 +118,11 @@ export interface CheckInStats {
   trendChangeKg: number | null;
   /** The trend at the week's end minus the profile start weight; null without weigh-ins. */
   sinceStartKg: number | null;
+  /**
+   * The week in review day by day (Monday first), for the sheet's sparklines: null on a day with
+   * no meal, a day off, or a meal still estimating.
+   */
+  daily: { kcal: (number | null)[]; proteinG: (number | null)[] };
 }
 
 export interface CheckInInputs {
@@ -305,16 +312,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     }),
   });
 
-  // Weigh-ins: the trend lookback (it holds the rate window); one per date, the later entry wins (A1)
-  const weights = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, addDays(statsTo, 1 - TREND_LOOKBACK_DAYS), statsTo)))
-    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  const byDate = new Map<string, number>();
-  for (const w of weights) byDate.set(w.localDate, w.weightKg);
-  const weighIns = [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+  // Weigh-ins: the trend lookback (it holds the rate window), through the one read Today's trend
+  // uses too (`weighInWindow`, QA PR 16): one per date, the later entry wins (A1)
+  const weighIns = queries.weighInWindow(db, statsTo);
   const rateFrom = date(7 * (n - 3) + 1);
   const trend = emaTrend(weighIns);
   const trendAt = (to: string) => {
@@ -337,6 +337,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   for (const s of sessions) {
     const minutes = s.cardio.reduce((sum, b) => sum + b.minutes, 0);
     activeMinutes += minutes;
+    // Strength: a done working set (warm-ups don't count). Anything else with cardio is a bonus
+    // session, including one whose working sets were all left undone: the PM confirmed that's
+    // intended (QA, PR 16).
     if (s.sets.some((x) => x.done && !x.warmup)) strength += 1;
     else if (minutes > 0) bonus += 1;
   }
@@ -417,6 +420,16 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       loggedDays,
       trendChangeKg: current !== null && previous !== null ? r3(current - previous) : null,
       sinceStartKg: current !== null ? r3(current - profile.startWeightKg) : null,
+      daily: {
+        kcal: weekDates(n).map((d) => {
+          const f = days.get(d);
+          return f && f.meals > 0 && !f.dayOff && f.kcalKnown ? Math.round(f.kcal) : null;
+        }),
+        proteinG: weekDates(n).map((d) => {
+          const f = days.get(d);
+          return f && f.meals > 0 && !f.dayOff && f.kcalKnown ? Math.round(f.proteinG) : null;
+        }),
+      },
     },
     ifThen: {
       plans,

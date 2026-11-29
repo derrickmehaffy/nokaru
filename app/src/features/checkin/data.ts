@@ -16,6 +16,7 @@ import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
+import { outbox } from '@/data/schema';
 import { deviceTimeZone } from '@/setup/profile';
 import type { CheckInHistory, PastCheckIn } from './inputs';
 import { checkIns, type CheckInRow } from './schema';
@@ -28,6 +29,14 @@ export type { CheckInRow };
  * null`). `ifThenEvents` is the week's whole list (a PUT replaces it).
  */
 export type CheckInWrite = { weekOf: string; weekNo?: number } & Partial<Omit<CheckInInput, 'clientId' | 'weekOf' | 'weekNo'>>;
+
+export interface SaveOptions {
+  /**
+   * Write the row only, keeping no outbox op (Developer options' sample weeks, devSample.ts):
+   * it is never sent.
+   */
+  localOnly?: boolean;
+}
 
 /** The week's live check-in, if any. */
 export function findCheckIn(db: Db, weekOf: string): CheckInRow | undefined {
@@ -49,7 +58,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * what changed; nothing at all when nothing did). Validated with the shared CheckInInput before
  * anything is written; an invalid write throws ApiError('invalid') and writes nothing.
  */
-export function saveCheckIn(db: Db, write: CheckInWrite): CheckInRow {
+export function saveCheckIn(db: Db, write: CheckInWrite, opts: SaveOptions = {}): CheckInRow {
   const { weekOf, ...rest } = write;
   const fields: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rest)) if (v !== undefined) fields[k] = v;
@@ -71,8 +80,12 @@ export function saveCheckIn(db: Db, write: CheckInWrite): CheckInRow {
   const issues = validateInput('check_ins', body, op.op === 'create' ? 'create' : 'update');
   if (issues && issues.length > 0) refuse(`Invalid check_ins ${op.op}`, issues);
 
-  db.transaction((tx) => enqueueInTx(tx as unknown as Db, op));
-  emitEnqueued();
+  db.transaction((tx) => {
+    enqueueInTx(tx as unknown as Db, op);
+    // Local only (dev sample weeks): the row is written, its ops are not kept
+    if (opts.localOnly) tx.delete(outbox).where(and(eq(outbox.entity, 'check_ins'), eq(outbox.clientId, op.clientId))).run();
+  });
+  if (!opts.localOnly) emitEnqueued();
   return findCheckIn(db, weekOf)!;
 }
 
@@ -80,9 +93,9 @@ export function saveCheckIn(db: Db, write: CheckInWrite): CheckInRow {
  * Completes the week's check-in with its answers (creating it if it was never opened). The first
  * completion's time stands: completing again only saves the answers.
  */
-export function completeCheckIn(db: Db, write: CheckInWrite): CheckInRow {
+export function completeCheckIn(db: Db, write: CheckInWrite, opts: SaveOptions = {}): CheckInRow {
   const completedAt = findCheckIn(db, write.weekOf)?.completedAt ?? nowIso();
-  return saveCheckIn(db, { ...write, completedAt });
+  return saveCheckIn(db, { ...write, completedAt }, opts);
 }
 
 /**
