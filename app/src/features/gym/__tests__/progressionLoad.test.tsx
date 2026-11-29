@@ -100,6 +100,14 @@ describe('hintFor passes the variant\'s load', () => {
     expect(hintFor(last(sets), 'assisted-pullup')).toMatchObject({ type: 'reduceAssist', nextWeight: 35, copyKey: 'hint.reduceAssist' });
   });
 
+  it('QA #76: 5 lb of help × 12/12 → "try it with no help", never "0 lb of help"', async () => {
+    const sets = [set('lat-pulldown', 'assisted-pullup', 5, 12, 1), set('lat-pulldown', 'assisted-pullup', 5, 12, 2)];
+    const hint = hintFor(last(sets), 'assisted-pullup');
+    expect(hint).toMatchObject({ type: 'unassisted', copyKey: 'hint.unassisted' });
+    expect(fmt(hintCopyKey(hint, 'assisted-pullup'))).toBe('Next time: try it with no help');
+    expect(fmt(hintCopyKey(hint, 'assisted-pullup'), { nextWeight: '0 lb' })).not.toMatch(/0 lb of help/);
+  });
+
   it('assisted with no help left: try it unassisted', () => {
     const sets = [set('lat-pulldown', 'assisted-pullup', 0, 12, 1)];
     expect(hintFor(last(sets), 'assisted-pullup')).toMatchObject({ type: 'unassisted', copyKey: 'hint.unassisted' });
