@@ -1,0 +1,182 @@
+[
+  {
+    "description": "Turkey sandwich, chips, Diet Coke",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 500,
+      "max": 760
+    }
+  },
+  {
+    "description": "Protein shake with one scoop of vanilla protein and water",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 100,
+      "max": 200
+    }
+  },
+  {
+    "description": "Greek yogurt protein bowl: cup of Greek yogurt, a scoop of vanilla protein, berries",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 250,
+      "max": 420
+    }
+  },
+  {
+    "description": "Two slices of pepperoni pizza and a Coke",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 700,
+      "max": 1000
+    }
+  },
+  {
+    "description": "Cheeseburger and medium fries",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 850,
+      "max": 1250
+    }
+  },
+  {
+    "description": "Bowl of beef chili with a piece of cornbread",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 550,
+      "max": 900
+    }
+  },
+  {
+    "description": "Steak and eggs: 8 oz sirloin, two fried eggs",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 550,
+      "max": 850
+    }
+  },
+  {
+    "description": "A pint of IPA",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 180,
+      "max": 300
+    }
+  },
+  {
+    "description": "Caesar salad with dressing and croutons",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 300,
+      "max": 550
+    }
+  },
+  {
+    "description": "Fettuccine alfredo",
+    "servings": 1,
+    "restaurantPortion": true,
+    "kcal": {
+      "min": 1000,
+      "max": 1600
+    }
+  },
+  {
+    "description": "Two scrambled eggs and two slices of buttered toast",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 350,
+      "max": 550
+    }
+  },
+  {
+    "description": "Chicken burrito bowl with rice, beans, salsa, cheese and guacamole",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 750,
+      "max": 1150
+    }
+  },
+  {
+    "description": "Banana",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 90,
+      "max": 130
+    }
+  },
+  {
+    "description": "Handful of almonds",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 140,
+      "max": 220
+    }
+  },
+  {
+    "description": "Oatmeal with brown sugar and a banana",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 300,
+      "max": 480
+    }
+  },
+  {
+    "description": "Large latte with whole milk",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 200,
+      "max": 320
+    }
+  },
+  {
+    "description": "Spaghetti and meatballs",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 650,
+      "max": 1050
+    }
+  },
+  {
+    "description": "Ribeye steak, baked potato with butter and sour cream, side salad",
+    "servings": 1,
+    "restaurantPortion": true,
+    "kcal": {
+      "min": 1100,
+      "max": 1700
+    }
+  },
+  {
+    "description": "Sushi: a California roll and a spicy tuna roll",
+    "servings": 1,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 500,
+      "max": 800
+    }
+  },
+  {
+    "description": "Overnight oats with protein powder",
+    "servings": 2,
+    "restaurantPortion": false,
+    "kcal": {
+      "min": 600,
+      "max": 1000
+    }
+  }
+]
