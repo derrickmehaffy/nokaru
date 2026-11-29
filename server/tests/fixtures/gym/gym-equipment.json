@@ -1,0 +1,1005 @@
+{
+ "version": "1.1",
+ "date": "2026-11-29",
+ "changes": "1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
+ "families": {
+  "leg-press": {
+   "name": "Leg press machine",
+   "attrs": {}
+  },
+  "chest-press": {
+   "name": "Seated chest press machine",
+   "attrs": {}
+  },
+  "seated-row": {
+   "name": "Seated row machine",
+   "attrs": {}
+  },
+  "lat-pulldown": {
+   "name": "Lat pulldown machine",
+   "attrs": {}
+  },
+  "leg-curl": {
+   "name": "Leg curl machine",
+   "attrs": {
+    "variants": [
+     "seated",
+     "lying"
+    ]
+   }
+  },
+  "shoulder-press": {
+   "name": "Seated shoulder press machine",
+   "attrs": {}
+  },
+  "assisted-pullup": {
+   "name": "Assisted pull-up / dip machine",
+   "attrs": {}
+  },
+  "cable": {
+   "name": "Cable station (adjustable pulley or functional trainer)",
+   "attrs": {}
+  },
+  "dumbbells": {
+   "name": "Dumbbells (fixed rack or adjustable)",
+   "attrs": {
+    "maxLb": "number"
+   }
+  },
+  "bench": {
+   "name": "Weight bench",
+   "attrs": {
+    "adjustable": "boolean (true = incline/upright settings)"
+   }
+  },
+  "bike": {
+   "name": "Exercise bike (upright or recumbent)",
+   "attrs": {}
+  },
+  "elliptical": {
+   "name": "Elliptical / cross-trainer",
+   "attrs": {}
+  },
+  "treadmill": {
+   "name": "Treadmill",
+   "attrs": {
+    "maxInclinePct": "number"
+   }
+  },
+  "bands": {
+   "name": "Resistance bands (with a door anchor)",
+   "attrs": {}
+  }
+ },
+ "implicit": [
+  "floor",
+  "sturdy-surface (chair, box, counter, wall)"
+ ],
+ "requirements": {
+  "leg-press": [
+   [
+    "leg-press",
+    {}
+   ]
+  ],
+  "goblet-squat": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "box-squat-bw": [],
+  "chest-press": [
+   [
+    "chest-press",
+    {}
+   ]
+  ],
+  "db-bench": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "incline-pushup": [],
+  "seated-row": [
+   [
+    "seated-row",
+    {}
+   ]
+  ],
+  "db-row": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "cable-row": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "lat-pulldown": [
+   [
+    "lat-pulldown",
+    {}
+   ]
+  ],
+  "assisted-pullup": [
+   [
+    "assisted-pullup",
+    {}
+   ]
+  ],
+  "cable-pulldown-1arm": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "seated-leg-curl": [
+   [
+    "leg-curl",
+    {
+     "variant": "seated"
+    }
+   ]
+  ],
+  "lying-leg-curl": [
+   [
+    "leg-curl",
+    {
+     "variant": "lying"
+    }
+   ]
+  ],
+  "db-rdl": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "band-row": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "db-pullover": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "band-pulldown": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "glute-bridge": [],
+  "standing-db-press": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "band-overhead-press": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "shoulder-press": [
+   [
+    "shoulder-press",
+    {}
+   ]
+  ],
+  "db-shoulder-press": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "high-incline-db-press": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ]
+ },
+ "cardioPreference": {
+  "warmup": [
+   "bike",
+   "elliptical",
+   "treadmill",
+   "brisk-walk-or-march"
+  ],
+  "finisher": [
+   "bike",
+   "elliptical",
+   "treadmill",
+   "brisk-walk-or-march"
+  ],
+  "incline-walk": [
+   "treadmill"
+  ]
+ },
+ "labels": {
+  "brisk-walk-or-march": {
+   "copyKey": "cardio.fallback",
+   "text": "Brisk walk, marching or seated marching"
+  }
+ },
+ "presets": {
+  "big-box": {
+   "leg-press": {},
+   "chest-press": {},
+   "seated-row": {},
+   "lat-pulldown": {},
+   "leg-curl": {
+    "variants": [
+     "seated",
+     "lying"
+    ]
+   },
+   "shoulder-press": {},
+   "assisted-pullup": {},
+   "cable": {},
+   "dumbbells": {
+    "maxLb": 100
+   },
+   "bench": {
+    "adjustable": true
+   },
+   "bike": {},
+   "elliptical": {},
+   "treadmill": {
+    "maxInclinePct": 15
+   }
+  },
+  "hotel": {
+   "dumbbells": {
+    "maxLb": 50
+   },
+   "bench": {
+    "adjustable": false
+   },
+   "bike": {},
+   "treadmill": {
+    "maxInclinePct": 12
+   }
+  },
+  "home-dumbbells": {
+   "dumbbells": {
+    "maxLb": 50
+   },
+   "bench": {
+    "adjustable": true
+   }
+  },
+  "bodyweight": {},
+  "bodyweight-bands": {
+   "bands": {}
+  }
+ },
+ "slotCandidates": {
+  "leg-press": [
+   "leg-press",
+   "goblet-squat",
+   "box-squat-bw"
+  ],
+  "chest-press": [
+   "chest-press",
+   "db-bench",
+   "incline-pushup"
+  ],
+  "seated-row": [
+   "seated-row",
+   "db-row",
+   "cable-row",
+   "band-row"
+  ],
+  "lat-pulldown": [
+   "lat-pulldown",
+   "assisted-pullup",
+   "cable-pulldown-1arm",
+   "db-pullover",
+   "band-pulldown"
+  ],
+  "seated-leg-curl": [
+   "seated-leg-curl",
+   "lying-leg-curl",
+   "db-rdl",
+   "glute-bridge"
+  ],
+  "shoulder-press": [
+   "shoulder-press",
+   "db-shoulder-press",
+   "high-incline-db-press",
+   "standing-db-press",
+   "band-overhead-press"
+  ]
+ },
+ "vectors": {
+  "presetSelection": [
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "leg-press"
+    },
+    "expected": {
+     "exercise": "leg-press",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "chest-press"
+    },
+    "expected": {
+     "exercise": "chest-press",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": "seated-row",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "lat-pulldown"
+    },
+    "expected": {
+     "exercise": "lat-pulldown",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "seated-leg-curl",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": "shoulder-press",
+     "status": "main"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "leg-press"
+    },
+    "expected": {
+     "exercise": "goblet-squat",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "chest-press"
+    },
+    "expected": {
+     "exercise": "db-bench",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": "db-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "lat-pulldown"
+    },
+    "expected": {
+     "exercise": "db-pullover",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "db-rdl",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": "standing-db-press",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "leg-press"
+    },
+    "expected": {
+     "exercise": "goblet-squat",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "chest-press"
+    },
+    "expected": {
+     "exercise": "db-bench",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": "db-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "lat-pulldown"
+    },
+    "expected": {
+     "exercise": "db-pullover",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "db-rdl",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": "db-shoulder-press",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "leg-press"
+    },
+    "expected": {
+     "exercise": "box-squat-bw",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "chest-press"
+    },
+    "expected": {
+     "exercise": "incline-pushup",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": null,
+     "status": "skip",
+     "copyKey": "lift.swap.none"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "lat-pulldown"
+    },
+    "expected": {
+     "exercise": null,
+     "status": "skip",
+     "copyKey": "lift.swap.none"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "glute-bridge",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": null,
+     "status": "skip",
+     "copyKey": "lift.swap.none"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "leg-press"
+    },
+    "expected": {
+     "exercise": "box-squat-bw",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "chest-press"
+    },
+    "expected": {
+     "exercise": "incline-pushup",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": "band-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "lat-pulldown"
+    },
+    "expected": {
+     "exercise": "band-pulldown",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "glute-bridge",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": "band-overhead-press",
+     "status": "swap"
+    }
+   }
+  ],
+  "busySwap": [
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-row",
+     "busy": [
+      "seated-row"
+     ]
+    },
+    "expected": {
+     "exercise": "db-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-row",
+     "busy": [
+      "seated-row",
+      "db-row"
+     ]
+    },
+    "expected": {
+     "exercise": "cable-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-row",
+     "busy": [
+      "seated-row",
+      "db-row",
+      "cable-row"
+     ]
+    },
+    "expected": {
+     "exercise": null,
+     "status": "allBusy",
+     "copyKey": "lift.swap.none"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "lat-pulldown",
+     "busy": [
+      "lat-pulldown"
+     ]
+    },
+    "expected": {
+     "exercise": "assisted-pullup",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "shoulder-press",
+     "busy": [
+      "shoulder-press",
+      "db-shoulder-press"
+     ]
+    },
+    "expected": {
+     "exercise": "high-incline-db-press",
+     "status": "swap"
+    }
+   }
+  ],
+  "lastUsed": [
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "seated-row",
+     "lastUsed": "cable-row"
+    },
+    "expected": {
+     "exercise": "cable-row",
+     "status": "lastUsed"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "slot": "seated-row",
+     "lastUsed": "cable-row"
+    },
+    "expected": {
+     "exercise": "db-row",
+     "status": "swap"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "slot": "leg-press",
+     "lastUsed": "goblet-squat"
+    },
+    "expected": {
+     "exercise": "goblet-squat",
+     "status": "lastUsed"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "slot": "chest-press",
+     "lastUsed": "incline-pushup"
+    },
+    "expected": {
+     "exercise": "incline-pushup",
+     "status": "lastUsed"
+    }
+   }
+  ],
+  "partialEquipment": [
+   {
+    "name": "lying curl only",
+    "input": {
+     "equipment": {
+      "leg-curl": {
+       "variants": [
+        "lying"
+       ]
+      },
+      "dumbbells": {
+       "maxLb": 50
+      }
+     },
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "lying-leg-curl",
+     "status": "swap"
+    }
+   },
+   {
+    "name": "flat bench only: no upright DB press",
+    "input": {
+     "equipment": {
+      "dumbbells": {
+       "maxLb": 50
+      },
+      "bench": {
+       "adjustable": false
+      }
+     },
+     "slot": "shoulder-press"
+    },
+    "expected": {
+     "exercise": "standing-db-press",
+     "status": "swap"
+    }
+   },
+   {
+    "name": "cable only, no row machine",
+    "input": {
+     "equipment": {
+      "cable": {}
+     },
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": "cable-row",
+     "status": "swap"
+    }
+   },
+   {
+    "name": "dumbbells, no bench: RDL works, row doesn't",
+    "input": {
+     "equipment": {
+      "dumbbells": {
+       "maxLb": 40
+      }
+     },
+     "slot": "seated-leg-curl"
+    },
+    "expected": {
+     "exercise": "db-rdl",
+     "status": "swap"
+    }
+   },
+   {
+    "name": "dumbbells, no bench: row slot",
+    "input": {
+     "equipment": {
+      "dumbbells": {
+       "maxLb": 40
+      }
+     },
+     "slot": "seated-row"
+    },
+    "expected": {
+     "exercise": null,
+     "status": "skip",
+     "copyKey": "lift.swap.none"
+    }
+   }
+  ],
+  "cardio": [
+   {
+    "input": {
+     "preset": "big-box",
+     "kind": "warmup"
+    },
+    "expected": {
+     "equipment": "bike"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "kind": "finisher"
+    },
+    "expected": {
+     "equipment": "bike"
+    }
+   },
+   {
+    "input": {
+     "preset": "big-box",
+     "kind": "incline-walk"
+    },
+    "expected": {
+     "equipment": "treadmill",
+     "maxInclinePct": 8
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "kind": "warmup"
+    },
+    "expected": {
+     "equipment": "bike"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "kind": "finisher"
+    },
+    "expected": {
+     "equipment": "bike"
+    }
+   },
+   {
+    "input": {
+     "preset": "hotel",
+     "kind": "incline-walk"
+    },
+    "expected": {
+     "equipment": "treadmill",
+     "maxInclinePct": 8
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "kind": "warmup"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "kind": "finisher"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "home-dumbbells",
+     "kind": "incline-walk"
+    },
+    "expected": {
+     "equipment": null,
+     "status": "unavailable"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "kind": "warmup"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "kind": "finisher"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight",
+     "kind": "incline-walk"
+    },
+    "expected": {
+     "equipment": null,
+     "status": "unavailable"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "kind": "warmup"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "kind": "finisher"
+    },
+    "expected": {
+     "equipment": "brisk-walk-or-march"
+    }
+   },
+   {
+    "input": {
+     "preset": "bodyweight-bands",
+     "kind": "incline-walk"
+    },
+    "expected": {
+     "equipment": null,
+     "status": "unavailable"
+    }
+   }
+  ]
+ }
+}
