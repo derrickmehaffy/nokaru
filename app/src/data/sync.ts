@@ -308,16 +308,24 @@ type Clash =
    * A live local rival was removed in favour of the server row (dropped if never sent,
    * else tombstoned with a delete op). `note`: a day-off note to carry over.
    */
-  | { kind: 'serverKept'; note?: string };
+  | { kind: 'serverKept'; note?: string }
+  /**
+   * The local rival is on the server too and has the lower documentId: it is kept on every
+   * device, and the pulled row is stored tombstoned with its delete queued. `carry`: what
+   * the pulled row adds to the rival (a day-off note), sent as one update.
+   */
+  | { kind: 'rivalKept'; rivalClientId: string; carry: Record<string, unknown> };
 
 /**
  * Natural-key clash: the server has no uniqueness on day-offs.localDate or
  * weight-entries.externalId, and "the app merges clashes on its side and keeps the
  * server's row" (docs/contracts/sync.md, Writes). For a live local rival with the
  * same key and a different clientId:
- *  - the server row is always kept;
- *  - day-offs: a non-null rival note that differs is carried over as an update op on
- *    the server row (applyServerRow enqueues it once the row is stored);
+ *  - when both rows are on the server, the one with the lower documentId is kept, the same
+ *    choice on every device (two devices pulling each other's row in crossed order would
+ *    otherwise each delete the row they keep, leaving none); else the server row is kept;
+ *  - day-offs: the losing row's note fills the kept row's empty note (fill-only), sent as
+ *    one update op;
  *  - the rival is removed: if it was never sent (no documentId, no create with
  *    sentAt) its row and ops are dropped; otherwise it is tombstoned locally and its
  *    delete enqueued (appended after its create when that has sentAt), so the server
@@ -337,6 +345,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .get() as (Record<string, unknown> & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
+  // Both rows are on the server: keep the lower documentId, the same choice on every device,
+  // so two devices pulling each other's row in crossed order can't each delete the one they
+  // keep (docs/contracts/sync.md; the clash is otherwise decided by which row is local).
+  if (rival.documentId && rival.documentId < srv.documentId) {
+    return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: carryOver(entity, rival, srv) };
+  }
+
   const rivalOps = db
     .select()
     .from(outbox)
@@ -351,9 +366,19 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
   }
-  const note = rival.note;
-  if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'serverKept', note };
-  return { kind: 'serverKept' };
+  const note = carryOver(entity, srv, rival).note;
+  return typeof note === 'string' ? { kind: 'serverKept', note } : { kind: 'serverKept' };
+}
+
+/**
+ * What the losing row adds to the kept one, the same rule whichever row is local: a day-off's
+ * note fills the kept row's empty note (fill-only, so two devices never flip it back and forth).
+ */
+function carryOver(entity: EntityName, kept: Record<string, unknown>, lost: Record<string, unknown>): Record<string, unknown> {
+  if (entity === 'day_offs' && typeof lost.note === 'string' && lost.note !== '' && (kept.note == null || kept.note === '')) {
+    return { note: lost.note };
+  }
+  return {};
 }
 
 /**
@@ -428,6 +453,22 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
+
+  if (clash.kind === 'rivalKept') {
+    // The pulled row loses: store it already tombstoned (the live natural-key index allows
+    // that) and queue its delete, so the server converges on the rival on every device.
+    const stamp = nowIso();
+    const tomb = { ...fields, deletedAt: stamp };
+    if (!local) db.insert(table).values({ ...tomb, clientId } as never).run();
+    else db.update(table).set(tomb as never).where(eq(table.clientId, clientId)).run();
+    db.insert(outbox)
+      .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp } as never)
+      .run();
+    if (Object.keys(clash.carry).length > 0) {
+      enqueueInTx(db, { entity: entity as PushEntity, clientId: clash.rivalClientId, op: 'update', payload: clash.carry });
+    }
+    return true;
+  }
 
   if (!local) {
     db.insert(table)
