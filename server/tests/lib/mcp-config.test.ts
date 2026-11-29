@@ -56,3 +56,17 @@ describe('end-users-mcp Host/Origin guard with a public URL', () => {
     expect(await run({ host: 'api.example.test', origin: 'http://api.example.test' })).toEqual({ reached: false, status: 403 });
   });
 });
+
+describe('end-users-mcp metadata with a public URL', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const m = require('../../src/plugins/end-users-mcp/server/lib/metadata');
+  const config = { ...defaultConfig, publicUrl: 'https://api.example.test' };
+
+  it('the request origin is ignored: everything comes from the public URL', () => {
+    expect(m.protectedResourceMetadata(config, 'http://evil.example.test').resource).toBe('https://api.example.test/api/end-users-mcp/mcp');
+    expect(m.authorizationServerMetadata(config, 'http://evil.example.test').issuer).toBe('https://api.example.test');
+    expect(m.bearerChallenge(config, 'http://evil.example.test', 'invalid_token')).toBe(
+      'Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/api/end-users-mcp/mcp", scope="nokaru.read", error="invalid_token"'
+    );
+  });
+});

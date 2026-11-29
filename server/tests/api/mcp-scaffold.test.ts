@@ -12,9 +12,9 @@ afterAll(async () => {
 });
 
 describe('end-users-mcp: Host and Origin guard (no publicUrl: local only)', () => {
-  it('a local Host with no Origin reaches the endpoint (501 until M4)', async () => {
+  it('a local Host with no Origin passes the guard (then the bearer gate: 401)', async () => {
     const res = await request().post(MCP).send({});
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(401);
   });
 
   it('a foreign Host is 403 (DNS rebinding)', async () => {
@@ -32,7 +32,7 @@ describe('end-users-mcp: Host and Origin guard (no publicUrl: local only)', () =
 
   it('a local Origin passes', async () => {
     const res = await request().post(MCP).set('Origin', 'http://localhost:6274').send({});
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(401);
   });
 
   it('a malformed Origin is 403', async () => {

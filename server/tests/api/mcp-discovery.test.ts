@@ -1,0 +1,141 @@
+import { randomBytes } from 'node:crypto';
+
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { createUser } from '../helpers/users';
+import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
+
+const MCP = '/api/end-users-mcp/mcp';
+const PRM = `/.well-known/oauth-protected-resource${MCP}`;
+
+// supertest listens on a new port per request; a fixed local Host keeps the derived origin stable
+const origin = 'http://localhost:1337';
+const get = (path: string) => request().get(path).set('Host', 'localhost:1337');
+const post = (path: string) => request().post(path).set('Host', 'localhost:1337');
+let userId: number;
+
+beforeAll(async () => {
+  await setupStrapi();
+  const member = await createUser({ role: 'Member' });
+  const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: member.documentId } });
+  userId = row.id;
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+/** A grant and an access token stored the way M3 will store them. Answers the raw token. */
+const issue = async (over: { kind?: string; resource?: string; scope?: string; expiresAt?: Date; revokedAt?: Date; grantRevoked?: boolean } = {}) => {
+  const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').create({
+    data: { user: userId, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', scope: 'nokaru.read', revokedAt: over.grantRevoked ? new Date() : null },
+  });
+  const raw = randomBytes(32).toString('base64url');
+  await getStrapi().db.query('plugin::end-users-mcp.mcp-token').create({
+    data: {
+      tokenHash: hashToken(raw),
+      kind: over.kind ?? 'access',
+      family: randomBytes(8).toString('hex'),
+      grant: grant.id,
+      clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+      resource: over.resource ?? `${origin}${MCP}`,
+      scope: over.scope ?? 'nokaru.read',
+      expiresAt: over.expiresAt ?? new Date(Date.now() + 3600_000),
+      revokedAt: over.revokedAt ?? null,
+    },
+  });
+  return raw;
+};
+
+const challenge = (error?: string) =>
+  `Bearer resource_metadata="${origin}${PRM}", scope="nokaru.read"${error ? `, error="${error}"` : ''}`;
+
+describe('discovery documents', () => {
+  it('the protected-resource metadata, at the path-suffixed and the root form, is exact', async () => {
+    const expected = {
+      resource: `${origin}${MCP}`,
+      authorization_servers: [origin],
+      scopes_supported: ['nokaru.read'],
+      bearer_methods_supported: ['header'],
+      resource_name: 'Nokaru',
+    };
+    for (const path of [PRM, '/.well-known/oauth-protected-resource']) {
+      const res = await get(path);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/application\/json/);
+      expect(res.body).toEqual(expected);
+    }
+  });
+
+  it('the authorization-server metadata is exact: CIMD with none, S256, iss, offline_access only here', async () => {
+    const res = await get('/.well-known/oauth-authorization-server');
+    expect(res.status).toBe(200);
+    const base = `${origin}/api/end-users-mcp`;
+    expect(res.body).toEqual({
+      issuer: origin,
+      authorization_endpoint: `${base}/authorize`,
+      token_endpoint: `${base}/token`,
+      registration_endpoint: `${base}/register`,
+      revocation_endpoint: `${base}/revoke`,
+      response_types_supported: ['code'],
+      response_modes_supported: ['query'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+      revocation_endpoint_auth_methods_supported: ['none'],
+      scopes_supported: ['nokaru.read', 'offline_access'],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    });
+  });
+
+  it('a foreign Host gets no metadata (403)', async () => {
+    const res = await get('/.well-known/oauth-authorization-server').set('Host', 'evil.example.test');
+    expect(res.status).toBe(403);
+  });
+
+  it('other well-known paths still work (assetlinks)', async () => {
+    const res = await request().get('/.well-known/assetlinks.json');
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('the 401 gate, before the MCP handler', () => {
+  it('no token: 401 with the exact challenge, no error attribute', async () => {
+    const res = await post(MCP).send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toBe(challenge());
+  });
+
+  it.each<[string, () => Promise<string>]>([
+    ['an unknown token', async () => randomBytes(32).toString('base64url')],
+    ['an expired token', () => issue({ expiresAt: new Date(Date.now() - 1000) })],
+    ['a revoked token', () => issue({ revokedAt: new Date() })],
+    ['a refresh token used as access', () => issue({ kind: 'refresh' })],
+    ['a token for another resource (audience)', () => issue({ resource: 'https://other.example.test/mcp' })],
+    ['a token whose grant was revoked', () => issue({ grantRevoked: true })],
+  ])('%s: 401 invalid_token', async (_name, make) => {
+    const raw = await make();
+    const res = await post(MCP).set('Authorization', `Bearer ${raw}`).send({});
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toBe(challenge('invalid_token'));
+  });
+
+  it('a malformed Authorization header: 401 invalid_token', async () => {
+    const res = await post(MCP).set('Authorization', 'Basic abc').send({});
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toBe(challenge('invalid_token'));
+  });
+
+  it('a valid token without the scope: 403 insufficient_scope', async () => {
+    const raw = await issue({ scope: 'other.scope' });
+    const res = await post(MCP).set('Authorization', `Bearer ${raw}`).send({});
+    expect(res.status).toBe(403);
+    expect(res.headers['www-authenticate']).toBe(challenge('insufficient_scope'));
+  });
+
+  it('a valid token passes the gate (501 until M4)', async () => {
+    const raw = await issue();
+    const res = await post(MCP).set('Authorization', `Bearer ${raw}`).send({});
+    expect(res.status).toBe(501);
+  });
+});

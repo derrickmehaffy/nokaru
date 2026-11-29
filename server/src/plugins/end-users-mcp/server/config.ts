@@ -17,9 +17,18 @@ export interface McpPluginConfig {
   rateLimit: { perMinute: number; perDay: number };
   /** Calls per IP to /authorize, /token and /register. */
   oauthRateLimitPerMinute: number;
+  /** The one resource scope a token grants (read-only). */
+  scope: string;
+  /** The name Claude shows for the resource (PRM `resource_name`). */
+  resourceName: string;
 }
 
-export const MCP_PATH = '/api/end-users-mcp/mcp';
+export const PLUGIN_PATH = '/api/end-users-mcp';
+export const MCP_PATH = `${PLUGIN_PATH}/mcp`;
+/** RFC 9728 §3.1: the well-known prefix, then the resource's path. */
+export const PRM_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
+export const PRM_ROOT_PATH = '/.well-known/oauth-protected-resource';
+export const AS_METADATA_PATH = '/.well-known/oauth-authorization-server';
 
 export const defaultConfig: McpPluginConfig = {
   publicUrl: '',
@@ -29,6 +38,8 @@ export const defaultConfig: McpPluginConfig = {
   refreshGraceSeconds: 60,
   rateLimit: { perMinute: 60, perDay: 2000 },
   oauthRateLimitPerMinute: 30,
+  scope: 'nokaru.read',
+  resourceName: 'Nokaru',
 };
 
 const positive = (value: unknown, name: string) => {
@@ -56,6 +67,7 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.rateLimit?.perMinute, 'rateLimit.perMinute');
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
+  if (typeof config.scope !== 'string' || !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
 }
 
 /** The issuer, the protected resource (the MCP URL exactly) and the allowed hosts and origins. */

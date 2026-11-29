@@ -1,0 +1,47 @@
+import { PLUGIN_PATH, PRM_PATH, endpoints, type McpPluginConfig } from '../config';
+
+/** RFC 9728 protected-resource metadata for the MCP endpoint. */
+export function protectedResourceMetadata(config: McpPluginConfig, requestOrigin?: string) {
+  const { issuer, resource } = endpoints(config, requestOrigin);
+  return {
+    resource,
+    authorization_servers: [issuer],
+    scopes_supported: [config.scope],
+    bearer_methods_supported: ['header'],
+    resource_name: config.resourceName,
+  };
+}
+
+/**
+ * RFC 8414 authorization-server metadata. Public clients only (`none`), PKCE S256, client ID
+ * metadata documents first with registration as the fallback, and `iss` on every redirect.
+ * `offline_access` is listed here only (not in the PRM), so Claude asks for a refresh token.
+ */
+export function authorizationServerMetadata(config: McpPluginConfig, requestOrigin?: string) {
+  const { issuer } = endpoints(config, requestOrigin);
+  const base = `${issuer}${PLUGIN_PATH}`;
+  return {
+    issuer,
+    authorization_endpoint: `${base}/authorize`,
+    token_endpoint: `${base}/token`,
+    registration_endpoint: `${base}/register`,
+    revocation_endpoint: `${base}/revoke`,
+    response_types_supported: ['code'],
+    response_modes_supported: ['query'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
+    revocation_endpoint_auth_methods_supported: ['none'],
+    scopes_supported: [config.scope, 'offline_access'],
+    client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
+  };
+}
+
+/** The `WWW-Authenticate` challenge that sends a client to the metadata (RFC 9728 §5.1). */
+export function bearerChallenge(config: McpPluginConfig, requestOrigin: string | undefined, error?: 'invalid_token' | 'insufficient_scope') {
+  const { issuer } = endpoints(config, requestOrigin);
+  const parts = [`resource_metadata="${issuer}${PRM_PATH}"`, `scope="${config.scope}"`];
+  if (error) parts.push(`error="${error}"`);
+  return `Bearer ${parts.join(', ')}`;
+}

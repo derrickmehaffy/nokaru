@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { defaultConfig, type McpPluginConfig } from '../config';
+import { bearerGate } from '../lib/bearer-gate';
 import { hostOriginGuard } from '../lib/guards';
 
 declare const strapi: Core.Strapi;
@@ -13,16 +14,18 @@ export const pluginConfig = (): McpPluginConfig => ({
 
 const guard = hostOriginGuard(pluginConfig);
 const open = { auth: false as const, middlewares: [guard] };
+const gate = bearerGate(pluginConfig, (raw, resource) => strapi.plugin('end-users-mcp').service('tokens').verifyAccess(raw, resource));
+const protectedRoute = { auth: false as const, middlewares: [guard, gate] };
 
 /**
  * Content API routes under /api/end-users-mcp. They carry no Strapi auth: the plugin checks its own
- * tokens. Every route runs the Host/Origin guard first.
+ * tokens. Every route runs the Host/Origin guard first; the MCP endpoint then the bearer gate.
  */
 export default {
   'content-api': {
     type: 'content-api',
     routes: [
-      { method: 'POST', path: '/mcp', handler: 'mcp.post', config: open },
+      { method: 'POST', path: '/mcp', handler: 'mcp.post', config: protectedRoute },
       { method: 'GET', path: '/mcp', handler: 'mcp.notAllowed', config: open },
       { method: 'DELETE', path: '/mcp', handler: 'mcp.notAllowed', config: open },
     ],
