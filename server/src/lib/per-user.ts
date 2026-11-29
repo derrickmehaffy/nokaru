@@ -11,10 +11,15 @@ export type PerUserUid = (typeof PER_USER_UIDS)[number];
 export const isPerUser = (uid: string): uid is PerUserUid => (PER_USER_UIDS as readonly string[]).includes(uid);
 
 /**
- * Route config for the core router of a per-user type: strip what a client never sets, then
- * validate `data` against the shared zod contract.
+ * Route config for the core router of a per-user type: strip what a client never sets, validate
+ * `data` against the shared zod contract, then (meal entries only) estimate the meal
+ * (middlewares/meal-estimate.ts), so the model only ever sees validated input.
  */
 export const perUserRouteConfig = (uid: PerUserUid) => {
-  const middlewares = ['global::strip-owner', { name: 'global::validate-input', config: { uid } }];
+  const middlewares: Array<string | { name: string; config: unknown }> = [
+    'global::strip-owner',
+    { name: 'global::validate-input', config: { uid } },
+  ];
+  if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-estimate');
   return { create: { middlewares }, update: { middlewares } };
 };

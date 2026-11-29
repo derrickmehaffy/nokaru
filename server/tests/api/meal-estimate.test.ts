@@ -159,8 +159,33 @@ it('estimator failure still saves the entry with status failed', async () => {
   useFake({ kind: 'refusal' });
   const refused = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
   expect(refused.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model' });
-  // A refusal still cost tokens, so it is recorded
-  expect(await usageRows().count()).toBe(1);
+  // Both attempts count: the thrown call at the reserved (conservative) cost, the refusal at its real usage
+  const rows = await usageRows().findMany({ orderBy: { id: 'asc' } });
+  expect(rows).toHaveLength(2);
+  expect(Number(rows[0].costUsd)).toBeGreaterThan(0.001);
+  expect(rows[1]).toMatchObject({ inputTokens: 900, outputTokens: 300 });
+});
+
+it('parallel creates cannot exceed the daily limit', async () => {
+  const user = await createUser({ role: 'Member' });
+  const id = (await userRow(user.documentId)).id;
+  for (let i = 0; i < 57; i += 1) {
+    await usageRows().create({ data: { owner: id, localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0, model: 'm' } });
+  }
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => request().post(MEALS).set(as(user.token)).send({ data: meal() }))
+  );
+  const statuses = results.map((r) => r.body.data.estimateStatus);
+  expect(statuses.filter((s) => s === 'done')).toHaveLength(3);
+  expect(statuses.filter((s) => s === 'failed')).toHaveLength(5);
+  expect(await usageRows().count({ where: { owner: { id } } })).toBe(60);
+});
+
+it('servings outside the schema are never sent to the model', async () => {
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal({ servings: 1e9 }) });
+  expect(fake.calls).toHaveLength(0);
+  expect(await usageRows().count()).toBe(0);
+  expect(res.status).toBe(400);
 });
 
 it('a duplicate clientId is a 409 and is not estimated again', async () => {
