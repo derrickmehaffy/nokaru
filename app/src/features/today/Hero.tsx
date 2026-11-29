@@ -1,0 +1,93 @@
+import { StyleSheet, Text, View } from 'react-native';
+
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { caption, display, fonts, label } from '@/theme/type';
+import { groupThousands, HERO_MAX_SCALE, type HeroState } from './logic';
+import { ProteinBar } from './ProteinBar';
+import { SegmentBar } from './SegmentBar';
+
+
+/**
+ * "830 kcal left" / "~200 over" / "Right around your target", the meal-segment bar
+ * and the protein bar. Over target is the plain text colour, never red (spec §4).
+ */
+export function Hero({
+  state,
+  eaten,
+  target,
+  segments,
+  proteinG,
+  proteinTarget,
+}: {
+  state: HeroState | null;
+  eaten: number;
+  target: number | null;
+  segments: number[];
+  proteinG: number;
+  proteinTarget: number | null;
+}) {
+  const { t } = useTheme();
+  let big: string;
+  let unit: string;
+  if (!state || target == null) {
+    big = groupThousands(eaten);
+    unit = 'kcal eaten';
+  } else if (state.kind === 'left') {
+    big = groupThousands(state.n);
+    unit = 'kcal left';
+  } else if (state.kind === 'over') {
+    big = `~${groupThousands(state.n)}`;
+    unit = 'over';
+  } else {
+    big = '';
+    unit = 'Right around your target';
+  }
+  const a11y = big ? `${big} ${unit}` : unit;
+
+  return (
+    <View
+      testID="hero"
+      style={[styles.card, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}
+    >
+      <View style={styles.top}>
+        <View accessible accessibilityLabel={a11y} style={styles.headline}>
+          {big ? (
+            <Text testID="hero-number" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.number, { color: t.text }]}>
+              {big}
+            </Text>
+          ) : null}
+          <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[big ? styles.unit : styles.atText, { color: big ? t.muted : t.text }]}>
+            {unit}
+          </Text>
+        </View>
+        {target != null ? (
+          <Text
+            maxFontSizeMultiplier={HERO_MAX_SCALE}
+            accessibilityLabel={`${groupThousands(eaten)} of ${groupThousands(target)} kcal`}
+            style={[styles.ratio, { color: t.muted }]}
+          >
+            {groupThousands(eaten)} / {groupThousands(target)}
+          </Text>
+        ) : null}
+      </View>
+      <SegmentBar segments={segments} target={target} />
+      {state?.kind === 'over' ? (
+        <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[caption, { color: t.muted }]}>
+          The week is what counts.
+        </Text>
+      ) : null}
+      <ProteinBar proteinG={proteinG} target={proteinTarget} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: radii.lg, borderWidth: 1, padding: 20, gap: 14 },
+  top: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  headline: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, flexShrink: 1 },
+  number: { ...display },
+  unit: { fontFamily: fonts.body500, fontSize: 18, lineHeight: 24 },
+  atText: { fontFamily: fonts.numeral600, fontSize: 26, lineHeight: 32 },
+  ratio: { ...label, fontFamily: fonts.numeral500, fontVariant: ['tabular-nums'], paddingBottom: 6 },
+});

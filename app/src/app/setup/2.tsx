@@ -22,6 +22,7 @@ import {
   UnitsToggle,
   useSetupLayout,
 } from '@/setup/ui';
+import { setProfile } from '@/state/profile';
 import { useSettings } from '@/state/settings';
 import { aboutYouComplete, kgToWeightText, useSetupDraft, weightsComplete } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -74,6 +75,8 @@ export default function SetupGoal() {
     const result = await saveProfile(input);
     if (result.ok) {
       setSaved(true);
+      // Today needs the profile at once (offline too); /api/me refreshes it later.
+      if (result.profile) setProfile(result.profile);
       // Status becomes member at once; the /api/me refresh runs in the background.
       void profileSaved();
       router.replace('/');

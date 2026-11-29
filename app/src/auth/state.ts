@@ -16,6 +16,7 @@ import { create } from 'zustand';
 
 import { ApiError, AUTH_TOKEN_KEY, resetUnauthorized } from '../api/client';
 import { withSyncStopped } from '../data/sync';
+import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import type { AccountGuard } from './accountGuard';
@@ -162,6 +163,8 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     }
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
+    // Today reads targets, timezone and units from the cached profile (offline too).
+    if (me.profile) setProfile(me.profile);
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {
@@ -246,6 +249,7 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   await withSyncStopped(async () => {
     await deleteToken();
     writeCachedMe(null);
+    clearProfile();
     // A half-finished setup belongs to this session only.
     useSetupDraft.getState().reset();
     useSession.getState().setRole(null);

@@ -1,0 +1,238 @@
+import { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
+
+import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
+import { now } from '@/data/clock';
+import { useDb } from '@/data/DbProvider';
+import type { Slot } from '@/data/schema';
+import { syncAll } from '@/data/sync';
+import { deviceTimeZone } from '@/setup/profile';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork, useNetworkWatcher } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { useTheme } from '@/theme/ThemeProvider';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { BannerSlot, pickBanner } from './BannerSlot';
+import { FailedOpsSheet } from './FailedOpsSheet';
+import { Hero } from './Hero';
+import { LogBox } from './LogBox';
+import {
+  copyOf,
+  dailyTargets,
+  dateLabel,
+  deleteMeal,
+  heroState,
+  latestTrendKg,
+  logExactMeal,
+  logTextMeal,
+  nextMilestone,
+  totals,
+  type ExactMeal,
+} from './logic';
+import { MealList } from './MealList';
+import { QuickChips, type QuickChip } from './QuickChips';
+import { StatChips, type Chip } from './StatChips';
+import { UndoToast, useUndoToast } from './UndoToast';
+import { useLocalDate, useTodayData } from './useTodayData';
+
+export function TodayScreen() {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  useNetworkWatcher();
+  const offline = useNetwork((s) => s.online === false);
+  const expired = useSession((s) => s.expired);
+  const profile = useProfile((s) => s.profile);
+  const tz = profile?.timezone ?? deviceTimeZone();
+  const units = profile?.units ?? 'imperial';
+
+  const localDate = useLocalDate(tz);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts } = useTodayData(db, localDate);
+
+  // --- toast + deferred delete -------------------------------------------------
+  const { toast, show: showToast, undo } = useUndoToast();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+
+  const meals = useMemo(() => allMeals.filter((m) => !hidden.has(m.clientId)), [allMeals, hidden]);
+
+  // --- numbers -------------------------------------------------------------------
+  const targets = profile ? dailyTargets(profile, localDate) : null;
+  const sum = totals(meals);
+  const eaten = Math.round(sum.calories);
+  const hero = targets ? heroState(eaten, targets.calories) : null;
+  const segments = meals.map((m) => m.calories ?? 0).filter((n) => n > 0);
+
+  const trendKg = latestTrendKg(weights);
+  const currentKg = trendKg ?? profile?.startWeightKg ?? null;
+  const milestone =
+    profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
+  const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
+  const unit = units === 'imperial' ? 'lb' : 'kg';
+  const chips: Chip[] = [
+    { icon: 'footprint', tint: t.steps, name: 'Steps', value: '—', sub: 'steps' },
+    {
+      icon: 'monitor_weight',
+      tint: t.accent,
+      name: 'Trend weight',
+      value: trendKg != null ? bare(trendKg) : '—',
+      spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
+      sub: `${unit} trend`,
+    },
+    {
+      icon: 'flag',
+      tint: t.gold,
+      name: 'Next milestone',
+      value: milestone != null ? bare(milestone) : '—',
+      spoken: milestone != null ? formatWeight(milestone, units) : '—',
+      sub: milestone != null && currentKg != null ? `${bare(Math.abs(currentKg - milestone))} to go` : 'milestone',
+    },
+  ];
+
+  // --- writes --------------------------------------------------------------------
+
+  const send = (text: string, slot: Slot) => {
+    // The box is already cleared (LogBox); on a local write failure, give the text back.
+    logTextMeal(db, { text, slot, tz, at: now() }).catch((e: unknown) => {
+      console.warn('today: could not log the meal', e);
+      const draft = useLogDraft.getState();
+      if (!draft.text) draft.setText(text);
+    });
+  };
+
+  const quickLog = (meal: ExactMeal) => {
+    logExactMeal(db, meal, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
+      .then((clientId) =>
+        showToast(`Added ${meal.description}`, () => {
+          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+        }),
+      )
+      .catch((e: unknown) => console.warn('today: could not log the quick-log', e));
+  };
+
+  const remove = (clientId: string) => {
+    setHidden((h) => new Set(h).add(clientId));
+    const unhide = () =>
+      setHidden((h) => {
+        const next = new Set(h);
+        next.delete(clientId);
+        return next;
+      });
+    showToast(
+      'Meal deleted',
+      unhide,
+      () => {
+        deleteMeal(db, clientId)
+          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
+          .finally(unhide);
+      },
+    );
+  };
+
+  const quickChips: QuickChip[] = [];
+  if (yesterdayDinner) {
+    quickChips.push({
+      key: 'yesterday',
+      title: "↻ Yesterday's dinner",
+      onPress: () => quickLog(copyOf(yesterdayDinner)),
+    });
+  }
+  for (const s of saved) {
+    quickChips.push({
+      key: s.clientId,
+      title: s.name,
+      onPress: () =>
+        quickLog({
+          description: s.description.trim() || s.name,
+          items: s.items,
+          calories: s.calories,
+          proteinG: s.proteinG,
+          source: 'saved',
+          savedMeal: s.documentId,
+        }),
+    });
+  }
+
+  // --- banner --------------------------------------------------------------------
+  const [sheet, setSheet] = useState(false);
+  const banner = pickBanner({ expired, offline, counts });
+  const bannerEl = (
+    <BannerSlot
+      kind={banner}
+      counts={counts}
+      onReview={() => setSheet(true)}
+      onRetry={() => {
+        syncAll(db, apiFetch, { onForbidden: () => handleForbidden() }).catch((e: unknown) =>
+          console.warn('today: retry failed', e),
+        );
+      }}
+      onSignIn={() => router.replace('/login')}
+    />
+  );
+
+  const heroEl = (
+    <Hero
+      state={hero}
+      eaten={eaten}
+      target={targets?.calories ?? null}
+      segments={segments}
+      proteinG={sum.proteinG}
+      proteinTarget={targets?.proteinG ?? null}
+    />
+  );
+  const logEl = (
+    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} />
+  );
+  const listEl = (
+    <MealList
+      meals={meals}
+      tz={tz}
+      offline={offline}
+      onOpen={(clientId) => router.push(`/meal/${clientId}` as Href)}
+      onDelete={remove}
+    />
+  );
+
+  return (
+    <View testID="today" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title="Today" eyebrow={dateLabel(now(), tz)} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {wide ? (
+          <View testID="today-wide" style={styles.columns}>
+            <View style={styles.left}>
+              {heroEl}
+              <StatChips chips={chips} />
+            </View>
+            <View style={styles.right}>
+              {bannerEl}
+              {logEl}
+              {listEl}
+            </View>
+          </View>
+        ) : (
+          <>
+            {bannerEl}
+            {heroEl}
+            <StatChips chips={chips} />
+            {logEl}
+            {listEl}
+          </>
+        )}
+      </ScrollView>
+      <UndoToast toast={toast} onUndo={undo} />
+      <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
+  columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
+  left: { flex: 1, gap: 12 },
+  right: { flex: 1.25, gap: 12 },
+});

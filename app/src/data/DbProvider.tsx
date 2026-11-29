@@ -30,7 +30,8 @@ export function useDbMigrations(): { ready: boolean; error: Error | undefined } 
   return { ready: success, error };
 }
 
-export function DbProvider({ children }: { children: ReactNode }) {
-  const db = getAppDb();
+/** `db` is for tests (a memory DB); the app always uses getAppDb(). */
+export function DbProvider({ children, db: given }: { children: ReactNode; db?: Db }) {
+  const db = given ?? getAppDb();
   return <DbContext.Provider value={db}>{children}</DbContext.Provider>;
 }

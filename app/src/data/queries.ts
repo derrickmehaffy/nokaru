@@ -1,7 +1,11 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+/**
+ * Narrow screen queries (roadmap §3.6): one day, one row, or a capped list, with the
+ * columns the screen shows. Never a whole table.
+ */
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from './db';
-import { mealEntries } from './schema';
+import { mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
 
 /** Non-tombstoned meals for a local day, oldest first. */
 export function mealsForDay(db: Db, localDate: string) {
@@ -11,4 +15,87 @@ export function mealsForDay(db: Db, localDate: string) {
     .where(and(eq(mealEntries.localDate, localDate), isNull(mealEntries.deletedAt)))
     .orderBy(asc(mealEntries.eatenAt))
     .all();
+}
+export type MealRow = ReturnType<typeof mealsForDay>[number];
+
+/** The latest live meal in `slot` on `localDate`, or undefined (the "↻ Yesterday's dinner" chip). */
+export function lastMealInSlot(db: Db, localDate: string, slot: Slot) {
+  return db
+    .select({
+      clientId: mealEntries.clientId,
+      description: mealEntries.description,
+      items: mealEntries.items,
+      calories: mealEntries.calories,
+      proteinG: mealEntries.proteinG,
+      source: mealEntries.source,
+      savedMeal: mealEntries.savedMeal,
+      recipe: mealEntries.recipe,
+    })
+    .from(mealEntries)
+    .where(and(eq(mealEntries.localDate, localDate), eq(mealEntries.slot, slot), isNull(mealEntries.deletedAt)))
+    .orderBy(desc(mealEntries.eatenAt))
+    .limit(1)
+    .get();
+}
+
+/** Up to `limit` live saved meals, most recently changed first (quick-log chips). */
+export function savedMealChips(db: Db, limit = 6) {
+  return db
+    .select({
+      clientId: savedMeals.clientId,
+      documentId: savedMeals.documentId,
+      name: savedMeals.name,
+      description: savedMeals.description,
+      items: savedMeals.items,
+      calories: savedMeals.calories,
+      proteinG: savedMeals.proteinG,
+    })
+    .from(savedMeals)
+    .where(isNull(savedMeals.deletedAt))
+    .orderBy(desc(savedMeals.updatedAt))
+    .limit(limit)
+    .all();
+}
+export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
+
+/** The last `limit` live weigh-ins (date and kg only), oldest first, for the trend chip. */
+export function recentWeights(db: Db, limit = 90) {
+  return db
+    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
+    .from(weightEntries)
+    .where(isNull(weightEntries.deletedAt))
+    .orderBy(desc(weightEntries.localDate), desc(weightEntries.measuredAt))
+    .limit(limit)
+    .all()
+    .reverse();
+}
+
+export interface OutboxCounts {
+  /** Ops still to send. */
+  pending: number;
+  /** Ops the server refused for good (retry or discard them). */
+  failed: number;
+  /** Pending ops that already failed at least once with a server error (backing off). */
+  retrying: number;
+  /** Pending ops whose last attempt found no connection. */
+  offline: number;
+}
+
+/** The banner's counts, in one aggregate query over the (small) outbox. */
+export function outboxCounts(db: Db): OutboxCounts {
+  const row = db
+    .select({
+      pending: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' then 1 else 0 end), 0)`,
+      failed: sql<number>`coalesce(sum(case when ${outbox.status} = 'failed' then 1 else 0 end), 0)`,
+      retrying: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and ${outbox.attempts} > 0 then 1 else 0 end), 0)`,
+      offline: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and json_extract(${outbox.lastError}, '$.kind') = 'offline' then 1 else 0 end), 0)`,
+    })
+    .from(outbox)
+    .get();
+  return {
+    pending: Number(row?.pending ?? 0),
+    failed: Number(row?.failed ?? 0),
+    retrying: Number(row?.retrying ?? 0),
+    offline: Number(row?.offline ?? 0),
+  };
 }
