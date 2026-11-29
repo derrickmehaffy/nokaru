@@ -20,3 +20,12 @@ describe('createAttemptLimiter', () => {
     expect(limiter.blocked('a', 1)).toBe(false);
   });
 });
+
+describe('consume (check and record in one step)', () => {
+  it('lets exactly max attempts through, however many arrive at once', () => {
+    const limiter = createAttemptLimiter({ max: 5, windowMs: 1000 });
+    const passed = Array.from({ length: 20 }, () => limiter.consume('a', 100)).filter(Boolean);
+    expect(passed).toHaveLength(5);
+    expect(limiter.blocked('a', 100)).toBe(true);
+  });
+});

@@ -110,3 +110,12 @@ it("all of A's sessions are revoked, not just the one used", async () => {
   expect((await del(A.token)).status).toBe(204);
   expect((await request().get('/api/me').set(as(otherToken))).status).toBe(401);
 });
+
+it('concurrent wrong passwords cannot pass the limit (checked and counted before the verify)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) => del(user.token, { password: `wrong-${i}-password` })));
+  const statuses = results.map((r) => r.status);
+  expect(statuses.filter((s) => s === 403)).toHaveLength(5);
+  expect(statuses.filter((s) => s === 429)).toHaveLength(7);
+  expect(await userRow(user.documentId)).not.toBeNull();
+});

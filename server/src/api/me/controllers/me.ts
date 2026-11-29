@@ -69,7 +69,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
         });
       }
-      if (deleteAttempts.blocked(user.documentId)) throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
+      // Counted before the check runs (one synchronous step), forgiven on success: concurrent wrong
+      // passwords can't all pass the limit while the first is still being verified
+      if (!deleteAttempts.consume(user.documentId)) {
+        throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
+      }
 
       const engine = strapi.plugin('end-users').service('engine').get() as Engine;
       const credential = (await strapi.db.query('plugin::end-users.account').findOne({
@@ -77,10 +81,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         select: ['password'],
       })) as { password: string | null } | null;
       const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
-      if (!ok) {
-        deleteAttempts.fail(user.documentId);
-        throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
-      }
+      if (!ok) throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
       deleteAttempts.reset(user.documentId);
 
       await engine.revokeSessions(user.documentId);

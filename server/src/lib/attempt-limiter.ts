@@ -13,6 +13,16 @@ export function createAttemptLimiter({ max, windowMs }: { max: number; windowMs:
       else failures.set(key, kept);
       return kept.length >= max;
     },
+    /**
+     * Checks and records one attempt in a single synchronous step: false when `key` is blocked,
+     * else the attempt counts until `reset` (call it on success). With no await between the check
+     * and the record, concurrent attempts can't all pass the check before any is counted.
+     */
+    consume(key: string, now = Date.now()): boolean {
+      if (this.blocked(key, now)) return false;
+      this.fail(key, now);
+      return true;
+    },
     fail(key: string, now = Date.now()): void {
       failures.set(key, [...recent(key, now), now]);
     },
