@@ -153,7 +153,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     graduated: week.ifThen.graduated,
     safetyWeek,
     counted: counted.length,
-    area: week.ifThen.gaps.find((g) => !counted.some((p) => p.area === g)) ?? null,
+    // The first suggestion is always a gap. Protein's only example uses the gym-session cue, so
+    // with no gym plan it isn't the first suggestion (and no other area stands in for it)
+    area: week.ifThen.gaps.find((g) => !counted.some((p) => p.area === g) && !(g === 'protein' && !week.hasGym)) ?? null,
     gaps: week.ifThen.gaps,
     canSuggest: !safetyWeek && counted.length < CHECKIN_CONSTANTS.maxActivePlans,
     hasSteps: week.hasSteps,

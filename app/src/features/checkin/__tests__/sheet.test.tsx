@@ -328,6 +328,7 @@ describe('the check-in sheet: order and safety', () => {
 
   it('a slow week orders hero and stats, if-then, then the offer', async () => {
     seedWeeks({ kgPerWeek: 0.1, kcal: 1800 });
+    gym(); // the protein suggestion (the gym cue) fills the if-then card
     await openSheet();
     const order = ['card-hero', 'card-stats', 'card-ifthen', 'card-offer'].map(at);
     expect(order.every((i) => i >= 0)).toBe(true);
@@ -955,10 +956,13 @@ describe('the gym-session cue needs a gym (QA)', () => {
     return seen.some((t) => GYM_CUE.test(t));
   };
 
-  it('no strength session ever logged and no gym saved: never offered, Another included', async () => {
-    seedWeeks({ kgPerWeek: 0.5 }); // the protein gap, the gym cue's area
+  it('no strength session ever logged and no gym saved: never offered, and no first suggestion outside the gap', async () => {
+    seedWeeks({ kgPerWeek: 0.5 }); // protein is the only gap, the gym cue's area
     await openSheet();
-    expect(screen.getByRole('button', { name: 'Try it' })).toBeOnTheScreen();
+    // Not the gym cue, and not another area's plan in its place (logging isn't a gap here)
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(screen.queryByText(checkinCopy['ifthen.title'])).toBeNull();
+    expect(screen.queryByText(/^After .*, I'll .*\.$/)).toBeNull();
     expect(await seesGymCue()).toBe(false);
   });
 
@@ -966,6 +970,14 @@ describe('the gym-session cue needs a gym (QA)', () => {
     seedWeeks({ kgPerWeek: 0.5 });
     session(day(10), false, 30);
     await openSheet();
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('protein and logging gaps with no gym: the first suggestion is the logging gap, and Another never brings the gym cue', async () => {
+    seedWeeks({ kgPerWeek: 0.5, logged: 4 }); // under 5 logged days: the logging gap too
+    await openSheet();
+    expect(screen.getByText(checkinCopy['ifthen.example.logging'])).toBeOnTheScreen();
     expect(await seesGymCue()).toBe(false);
   });
 
@@ -1046,6 +1058,7 @@ describe('completing, layout and copy', () => {
 
   it('752: the right pane per CheckInSheet-inner, two columns', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
+    gym();
     setDims({ width: 752, fontScale: 1 });
     await openSheet();
     expect(screen.getByTestId('checkin-pane')).toBeOnTheScreen();
