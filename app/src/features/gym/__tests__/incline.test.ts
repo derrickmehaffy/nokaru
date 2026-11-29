@@ -15,6 +15,9 @@ import type { EquipmentProfileValue } from '@/features/gyms/schema';
 import { clearGymAccountState } from '../accountState';
 import { copy, fmt } from '../copy';
 import { lastWeights, nextSequenceNo, saveSession } from '../data';
+import { clearDraft, createDraft, saveDraft } from '../draft';
+import type { SlotId } from '../library';
+import { createGym } from '@/features/gyms/data';
 import { lastUsedBySlot } from '../lastUsed';
 import {
   answerPain,
@@ -25,6 +28,7 @@ import {
   inclineInputs,
   loadWalk,
   loggedWalks,
+  walkGymNow,
   pendingPainAsk,
   planWalk,
   saveWalk,
@@ -56,6 +60,7 @@ let db: Db;
 beforeEach(() => {
   db = createDb('memory');
   Storage.removeItemSync(WALK_KEY);
+  clearDraft();
   setClock(() => T0);
 });
 afterEach(() => setClock(null));
@@ -86,7 +91,7 @@ function doWalk(n: number, equipment: EquipmentProfileValue, rating: Parameters<
   const plan = planWalk(db, { sequenceNo, equipment, now: at });
   const draft = createWalkDraft({ clientId: uuid(n), sequenceNo, gymClientId: null, plan, now: at });
   const end = at + draft.blocks.reduce((a, b) => a + b.minutes, 0) * MIN;
-  return { draft, plan, row: saveWalk(db, { draft, rating, now: end }) };
+  return { draft, plan, row: saveWalk(db, { draft, rating, now: end })! };
 }
 
 const feedbackRows = () => db.select().from(inclineFeedback).all();
@@ -381,6 +386,47 @@ describe('feedback', () => {
   });
 });
 
+describe('QA #78: too-short walks and the walk\'s gym', () => {
+  it('a walk under 5 minutes walked (End early at 0:00) saves nothing and isn\'t a logged walk', () => {
+    strength(12);
+    const plan = planWalk(db, { sequenceNo: 13, equipment: BODYWEIGHT });
+    const d = createWalkDraft({ clientId: uuid(1), sequenceNo: 13, gymClientId: null, plan, now: T0 });
+    expect(saveWalk(db, { draft: d, rating: null, now: T0 })).toBeNull();
+    expect(saveWalk(db, { draft: d, rating: null, now: T0 + 4 * MIN })).toBeNull();
+    expect(db.select().from(workoutSessions).where(eq(workoutSessions.clientId, uuid(1))).all()).toHaveLength(0);
+    expect(loggedWalks(db).count).toBe(0);
+    // 5 minutes is enough.
+    expect(saveWalk(db, { draft: d, rating: null, now: T0 + 5 * MIN })).not.toBeNull();
+    expect(loggedWalks(db).count).toBe(1);
+  });
+
+  it('a synced 0-minute finisher from another device doesn\'t count as a logged walk', () => {
+    saveSession(db, {
+      clientId: uuid(50),
+      localDate: dayOf(-1),
+      startedAt: new Date(T0 - 86_400_000).toISOString(),
+      endedAt: new Date(T0 - 86_400_000).toISOString(),
+      sequenceNo: 1,
+      sets: [],
+      cardio: [{ kind: 'finisher', minutes: 0, inclinePct: null, speed: null }],
+    });
+    expect(loggedWalks(db).count).toBe(0);
+  });
+
+  it('walkGymNow: an open session\'s gym and frozen equipment win over the default gym', () => {
+    strength(12);
+    const treadmillGym = createGym(db, { name: 'CX big-box', preset: 'big-box' });
+    createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
+    // No session open: the default gym (no treadmill).
+    expect(walkGymNow(db, T0).equipment).toEqual(PRESETS.bodyweight);
+    saveDraft(createDraft({ clientId: uuid(60), sequenceNo: 13, localDate: dayOf(0), now: T0, gym: treadmillGym, lastUsed: {} as Record<SlotId, string | null>, last: {} }));
+    const at = walkGymNow(db, T0);
+    expect(at.gymClientId).toBe(treadmillGym.clientId);
+    expect(inclineCap(at.equipment)).not.toBeNull();
+    expect(planWalk(db, { sequenceNo: 13, equipment: at.equipment }).at.kind).toBe('walk');
+  });
+});
+
 describe('the saved session', () => {
   it('a bonus walk saves a cardio-only session that doesn\'t advance sequenceNo', () => {
     strength(12);
@@ -390,7 +436,7 @@ describe('the saved session', () => {
     expect(row.cardio).toEqual([{ kind: 'incline_walk', minutes: 25, inclinePct: 4, speed: 3.1 }]);
     expect(nextSequenceNo(db)).toBe(13);
     // Saving the same walk again (a kill after the save) keeps one session and one row.
-    const again = saveWalk(db, { draft: loadWalkFromRow(row.clientId), rating: 'easy', now: T0 });
+    const again = saveWalk(db, { draft: loadWalkFromRow(row.clientId), rating: 'easy', now: T0 + 30 * MIN })!;
     expect(again.clientId).toBe(row.clientId);
     expect(db.select().from(workoutSessions).where(eq(workoutSessions.clientId, row.clientId)).all()).toHaveLength(1);
     expect(feedbackRows()).toHaveLength(1);
@@ -406,7 +452,7 @@ describe('the saved session', () => {
     d = { ...d, timer: { ...d.timer, skippedMs: 2 * MIN } };
     const at = T0 + 9 * MIN;
     expect(walkPosition(d, at)).toMatchObject({ walkedMs: 7 * MIN, positionMs: 9 * MIN, blockIndex: 1, done: false });
-    const row = saveWalk(db, { draft: d, rating: 'moderate', now: at });
+    const row = saveWalk(db, { draft: d, rating: 'moderate', now: at })!;
     expect(row.cardio[0]).toMatchObject({ kind: 'incline_walk', minutes: 7 });
   });
 });

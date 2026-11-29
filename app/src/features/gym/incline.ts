@@ -37,7 +37,9 @@ import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { copy, fmt } from './copy';
-import { saveSession } from './data';
+import { nextSequenceNo, saveSession } from './data';
+import { loadDraft } from './draft';
+import { gymForSession } from './gymToday';
 import { inclineFeedback, type InclineFeedbackRow } from './inclineSchema';
 import { FINISHER_MINUTES } from './library';
 import { localToday } from './readiness';
@@ -75,11 +77,26 @@ export function loggedWalks(db: Db): { count: number; firstDate: string | null }
       and(
         isNull(workoutSessions.deletedAt),
         sql`json_array_length(${workoutSessions.sets}) = 0`,
-        sql`exists (select 1 from json_each(${workoutSessions.cardio}) where json_extract(value, '$.kind') in ('incline_walk', 'finisher'))`,
+        sql`exists (select 1 from json_each(${workoutSessions.cardio}) where json_extract(value, '$.kind') in ('incline_walk', 'finisher') and json_extract(value, '$.minutes') >= ${MIN_WALK_SAVE_MIN})`,
       ),
     )
     .get();
   return { count: Number(row?.n ?? 0), firstDate: row?.first ?? null };
+}
+
+/** A walk shorter than this (walked time) is not saved and doesn't count as a logged walk. */
+export const MIN_WALK_SAVE_MIN = 5;
+
+/**
+ * The gym a walk started now is at, one source for Move's chip and card and the walk screen
+ * (QA #78): while a strength session is open, that session's gym and its frozen equipment
+ * (the chip can't change then); otherwise the day's pick, trip or default (gymForSession).
+ */
+export function walkGymNow(db: Db, now: number = clockNow()): { gymClientId: string | null; equipment: EquipmentProfileValue } {
+  const d = loadDraft();
+  if (d !== null && d.sequenceNo >= nextSequenceNo(db)) return { gymClientId: d.gymClientId, equipment: d.equipment };
+  const gym = gymForSession(db, localToday(now));
+  return { gymClientId: gym?.clientId ?? null, equipment: walkEquipment(gym) };
 }
 
 /** The equipment a walk started now would use: the gym's, or big-box with no gym (as a session). */
@@ -451,14 +468,17 @@ export function clearWalk(): void {
 // --- save ----------------------------------------------------------------------------------------
 
 /**
+ * Returns null (saving nothing) when under MIN_WALK_SAVE_MIN minutes were walked.
  * Saves the walk as a cardio-only session (no sets, so it never advances sequenceNo) and, for a
  * treadmill walk, its device-only feedback row. Idempotent per clientId: saving again after a
  * kill between the save and clearing the draft keeps one session and one row. The no-treadmill
  * fallback saves a `finisher` block and no row, so the incline state doesn't move.
  */
-export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | null; now: number }): WorkoutSessionRow {
+export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | null; now: number }): WorkoutSessionRow | null {
   const d = a.draft;
   const minutes = Math.min(90, Math.round(walkPosition(d, a.now).walkedMs / MIN_MS));
+  // Under 5 minutes walked (e.g. "End early" at 0:00): nothing is saved or counted (QA #78).
+  if (minutes < MIN_WALK_SAVE_MIN) return null;
   const peak = d.inclinePct ?? 0;
   const cardio: WorkoutCardio[] =
     d.kind === 'walk'
