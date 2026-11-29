@@ -12,6 +12,7 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 - [ ] Build from a **clean checkout**: `app/.env.local` (or any `app/.env*.local`) must not exist, because Expo's bundler reads it directly. The release build now enforces this and the server URL and dev-flag checks below: it fails before bundling, with a message per problem (`app/plugins/withReleaseGuard.js`).
 - [ ] In the **same shell** that runs both prebuild and Gradle, `export EXPO_PUBLIC_SERVER_URL=https://api.nokaru.app` and `export EXPO_PUBLIC_GIT_SHA=<short sha>`. The JS bundle is built inside `assembleRelease`, so a variable set only for prebuild, or in another terminal, silently goes missing.
 - [ ] **No dev flags:** `NOKARU_ALLOW_DEV_HTTP`, `EXPO_PUBLIC_ALLOW_DEV_HTTP`, `NOKARU_DEV_CLIENT` and `NOKARU_HC_DEV_WRITE` are all unset.
+- [ ] **The Gradle configuration cache stays off** for release builds: no `--configuration-cache`, and no `org.gradle.configuration-cache=true`. The guard only runs when the task graph is built, so the release build enforces this too and refuses to start with the cache on.
 - [ ] `npx expo prebuild -p android --clean`, then `./gradlew assembleRelease`, in that shell.
 - [ ] Signing comes from the owner's `~/.gradle/gradle.properties` (`NOKARU_UPLOAD_*`). Nobody else reads or copies that file, and release builds never fall back to the debug key.
 

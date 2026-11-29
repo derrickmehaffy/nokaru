@@ -23,9 +23,9 @@ describe('withReleaseGuard', () => {
     expect(guard).toContain("n.contains('Release')");
     for (const prefix of ['assemble', 'bundle', 'package', 'createBundle']) expect(guard).toContain(`n.startsWith('${prefix}')`);
     expect(guard).toMatch(/if \(releaseTask != null\) \{/);
-    // Nothing throws outside that branch.
+    // Nothing throws outside that branch (no throw statement; a catch of Throwable is fine).
     const before = guard.slice(0, guard.indexOf('if (releaseTask != null)'));
-    expect(before).not.toContain('throw');
+    expect(before).not.toMatch(/\bthrow\s/);
   });
 
   it('refuses a server URL other than exactly https://api.nokaru.app, saying which', () => {
@@ -99,6 +99,31 @@ describe('withReleaseGuard', () => {
 
   it('notes that whenReady does not run on a configuration-cache hit', () => {
     expect(guard).toContain('whenReady does not run on a configuration-cache hit');
+  });
+
+  it('refuses a release build when the configuration cache is requested, with the clear message', () => {
+    // The start parameter first (public in Gradle 8 and 9), then its Option value, then the property.
+    expect(guard).toContain('def nokaruConfigCacheOn = { ->');
+    expect(guard).toContain('requested = sp.configurationCacheRequested');
+    expect(guard).toContain('def v = sp.configurationCache');
+    expect(guard).toContain("providers.gradleProperty('org.gradle.configuration-cache')");
+    expect(guard).toContain("providers.gradleProperty('org.gradle.unsafe.configuration-cache')");
+    // Inside the release branch, as one more problem in the one exception.
+    const branch = guard.slice(guard.indexOf('if (releaseTask != null) {'));
+    expect(branch).toContain('if (nokaruConfigCacheOn()) {');
+    expect(branch).toContain(
+      'problems << "The configuration cache must stay off for release builds: the guard only runs when the task graph is built."',
+    );
+    expect(guard.match(/throw new GradleException/g)).toHaveLength(1);
+    // Reading the setting never throws by itself (a missing property on another Gradle version is caught).
+    const before = guard.slice(0, guard.indexOf('if (releaseTask != null)'));
+    expect(before).not.toMatch(/\bthrow\s/);
+    expect(before.match(/catch \(Throwable ignored\)/g)).toHaveLength(2);
+  });
+
+  it('explains why a cache hit can never skip the guard', () => {
+    expect(guard).toContain('throws while the task graph is built');
+    expect(guard).toContain('no cache entry is ever stored for a release graph');
   });
 
   it('collects every problem into one GradleException', () => {
