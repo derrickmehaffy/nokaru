@@ -1,8 +1,8 @@
-import path from 'node:path';
-
 import type { Core } from '@strapi/strapi';
 import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
+
+import { emailConfig } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
   'image/*',
@@ -46,20 +46,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
       }),
     },
   },
-  email: {
-    config: {
-      // Development and tests: every email is a JSON file in .tmp/emails (see
-      // providers/email-file). Production providers are chosen by EMAIL_PROVIDER (task E1).
-      provider: '@nokaru/provider-email-file',
-      providerOptions: {
-        dir: env('EMAIL_FILE_DIR', path.join(process.cwd(), '.tmp', 'emails')),
-      },
-      settings: {
-        defaultFrom: env('EMAIL_FROM', 'Nokaru <no-reply@example.test>'),
-        defaultReplyTo: env('EMAIL_REPLY_TO', 'no-reply@example.test'),
-      },
-    },
-  },
+  // EMAIL_PROVIDER: file (dev/test), nodemailer or resend. See src/lib/email-config.ts.
+  email: { config: emailConfig(env) },
   upload: {
     config: {
       security: {

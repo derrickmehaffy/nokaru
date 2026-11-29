@@ -15,6 +15,7 @@ const config: Core.Config.Middlewares = [
   'strapi::public',
   // EU-001: one constant body for every successful sign-up (no account enumeration)
   'global::sign-up-constant-body',
+  'global::well-known',
 ];
 
 export default config;
