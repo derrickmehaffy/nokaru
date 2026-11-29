@@ -28,7 +28,7 @@
           "dark": { "image": "./assets/nokaru-splash-1024.png", "backgroundColor": "#0A0E0D" }
         }
       ],
-      ["expo-build-properties", { "android": { "minSdkVersion": 26 } }]
+      ["expo-build-properties", { "android": { "minSdkVersion": 26, "targetSdkVersion": 37 } }]
     ],
     "experiments": {
       "typedRoutes": true,
