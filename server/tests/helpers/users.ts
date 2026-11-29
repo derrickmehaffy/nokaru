@@ -39,7 +39,10 @@ export async function createUser({
     .post('/api/auth/sign-up/email')
     .send({ name, email, password: TEST_PASSWORD });
   if (signUp.status !== 200) throw new Error(`sign-up failed: ${signUp.status} ${JSON.stringify(signUp.body)}`);
-  const documentId = signUp.body.user.id as string;
+  // The sign-up answer is a constant body (EU-001), so the user is looked up by address
+  const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { email: email.toLowerCase() } });
+  if (!row) throw new Error('sign-up created no user');
+  const documentId = row.documentId as string;
 
   const link = (await latestEmail(email)).links.find((l) => l.includes('/verify-email'));
   if (!link) throw new Error('no verification link');

@@ -102,6 +102,9 @@ it('password reset: request → email link token → reset → old password fail
   await signUp(email);
   await verify(email);
 
+  const oldToken = (await signIn(email)).headers['set-auth-token'];
+  expect((await request().get('/api/auth/get-session').set('Authorization', `Bearer ${oldToken}`)).body?.session).toBeTruthy();
+
   const before = emailCount(email);
   const requested = await request()
     .post('/api/auth/request-password-reset')
@@ -118,6 +121,67 @@ it('password reset: request → email link token → reset → old password fail
   const reset = await request().post('/api/auth/reset-password').send({ token, newPassword });
   expect(reset.status).toBe(200);
 
+  // Every session from before the reset is signed out
+  const stale = await request().get('/api/auth/get-session').set('Authorization', `Bearer ${oldToken}`);
+  expect(stale.status === 401 || (stale.status === 200 && stale.body === null)).toBe(true);
+
   expect((await signIn(email)).status).toBe(401);
   expect((await signIn(email, newPassword)).status).toBe(200);
+});
+
+describe('sign-up never tells whether an address has an account', () => {
+  it('a new address and an existing one get byte-identical 200 bodies, with no token or cookie', async () => {
+    const existing = newAddress();
+    await signUp(existing);
+
+    const fresh = await signUp(newAddress());
+    const again = await signUp(existing, 'another-password-99');
+
+    for (const res of [fresh, again]) {
+      expect(res.status).toBe(200);
+      expect(res.headers['set-auth-token']).toBeUndefined();
+      expect(res.headers['set-cookie']).toBeUndefined();
+    }
+    expect(fresh.text).toBe('{"status":true}');
+    expect(again.text).toBe(fresh.text);
+    expect(again.headers['content-type']).toBe(fresh.headers['content-type']);
+  });
+
+  it('a duplicate sign-up changes nothing: the original password still signs in, the new one does not', async () => {
+    const email = newAddress();
+    await signUp(email);
+    await verify(email);
+    const dup = await signUp(email, 'someone-elses-password-7');
+    expect(dup.status).toBe(200);
+    expect((await signIn(email)).status).toBe(200);
+    expect((await signIn(email, 'someone-elses-password-7')).status).toBe(401);
+  });
+
+  it('sign-up errors pass through unchanged', async () => {
+    const weak = await signUp(newAddress(), 'short');
+    expect(weak.status).toBe(400);
+    expect(weak.body.code).toMatch(/PASSWORD_TOO_(SHORT|WEAK)/);
+    const bad = await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email: 'not-an-email', password: PASSWORD });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('records the timing of new vs existing sign-ups (reported, not asserted)', async () => {
+    const existing = newAddress();
+    await signUp(existing);
+    const time = async (email: string) => {
+      const t = process.hrtime.bigint();
+      await signUp(email);
+      return Number(process.hrtime.bigint() - t) / 1e6;
+    };
+    const fresh: number[] = [];
+    const dup: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      fresh.push(await time(newAddress()));
+      dup.push(await time(existing));
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    console.info(`[timing] sign-up median new ${median(fresh).toFixed(0)} ms, existing ${median(dup).toFixed(0)} ms`);
+    expect(fresh.length).toBe(5);
+  });
 });

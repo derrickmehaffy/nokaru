@@ -1,57 +1,391 @@
-# Feedback on the experimental end-users plugin
+# end-users plugin: downstream issues and workarounds (Nokaru)
 
-Notes from building Nokaru's server on `@strapi/plugin-end-users` at strapi/strapi `898ca17`
-(draft PR strapi/strapi#28503), with every `@strapi/*` package at
-`0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`. Written for the plugin's authors.
-No local patches were needed so far.
+**For the agent that maintains `@strapi/plugin-end-users`.**
 
-## Getting it running
+- **Who wrote this:** the Nokaru server build, a downstream consumer.
+- **Upstream ref:** strapi/strapi `898ca17fdc380f670f306be159b15cd4ef13f123` (PR strapi/strapi#28503). Every `@strapi/*` package is at `0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`, and Better Auth is at 1.7.14.
+- **Downstream repo:** github.com/derrickmehaffy/nokaru, folder `server/`. The plugin is vendored byte-for-byte at `server/src/plugins/end-users/`.
+- **How to use this file:**
+  - Work the entries in priority order, P0 first.
+  - Before changing anything, check each entry against current upstream; it may already be fixed.
+  - Each entry names the Nokaru workaround to delete once the fix lands.
+  - Paths under "Upstream location" are relative to `packages/plugins/end-users/` unless they start with `better-auth/` or `@strapi/`.
 
-- **Not on npm, so it has to be built.** The package's `exports` point at `dist/`, and the build
-  uses the monorepo's `rollup.utils.mjs`, which lives outside the plugin folder. Vendoring the folder
-  is not enough: we reproduced that rollup config in `server/scripts/build-end-users.mjs`. A
-  published experimental tarball (like the core packages have) would remove this step.
-- **Its `package.json` depends on `@strapi/utils: 5.64.0`**, not the experimental build it needs.
-  Installing it with `file:` would nest a stable `@strapi/utils` under the plugin, so we load it with
-  `resolve` and symlink `node_modules/@strapi/plugin-end-users` ourselves so that `config/plugins.ts`
-  can import `@strapi/plugin-end-users/auth`.
-- **Type declarations** are built with the monorepo's shared `tsconfig` package, so a project that
-  vendors the plugin gets no types for `/auth` and `/auth/plugins`. We declared the two functions we
-  use by hand.
-- **Jest.** Better Auth and its peers are ESM-only. Node 24 can `require()` them, but Jest's module
-  registry cannot, and Strapi's config loader then reports `Unknown error` (the real `SyntaxError`
-  comes from another realm, so `instanceof Error` fails in `load-config-file`). Fix on our side:
-  compile those packages with swc in Jest (`transformIgnorePatterns`). A sentence in the README for
-  projects that test with Jest would save time, and so would `load-config-file` keeping the original
-  message when the thrown value is not an `Error` of its realm.
-- **`NODE_ENV=test` needs a real `END_USERS_SECRET`.** Documented, and it works; our harness
-  generates one per run.
+## Summary
 
-## Configuration
+| ID | Title | Kind | Priority | Nokaru workaround | Status |
+|---|---|---|---|---|---|
+| EU-001 | Sign-up answers differ for new and existing addresses (account enumeration) | security | P0 | yes | open |
+| EU-002 | No published package, and the build depends on a file outside the plugin folder | DX | P1 | yes | open |
+| EU-003 | `package.json` pins `@strapi/utils@5.64.0`, not the core build it needs | bug | P1 | yes | open |
+| EU-004 | No type declarations for `/auth` and `/auth/plugins` outside the monorepo | DX | P2 | yes | open |
+| EU-005 | ESM-only Better Auth breaks Jest, and core hides the real error | DX | P2 | yes | open |
+| EU-006 | No local or file email provider for development and tests | missing feature | P2 | yes | open |
+| EU-007 | Sign-in settings can't be set as code | missing feature | P2 | yes | open |
+| EU-008 | Rate limiting is on in tests and breaks integration suites | docs | P3 | yes | open |
+| EU-009 | `user.role` in Better Auth answers is always `"user"`, which is easy to mistake for the Strapi role | DX | P2 | no (documented to clients) | open |
+| EU-010 | A custom-scheme `redirectTo` is refused with 403 `INVALID_REDIRECT_URL` | docs | P2 | yes (clients omit it) | open |
+| EU-011 | Emailed links use `http://0.0.0.0:1337` when `server.url` is unset | DX | P2 | yes | open |
+| EU-012 | `get-session` signed out answers 200 `null`, not 401 | docs | P3 | no (documented to clients) | open |
+| EU-013 | A client-supplied owner is refused, not ignored, on writes | DX | P3 | yes | open |
+| EU-014 | A profile extension must repeat the plugin's `user` attribute | DX | P3 | yes | open |
+| EU-015 | A custom route needs its action granted even with `is-authenticated` | docs | P3 | yes | open |
+| EU-016 | No token gives 403 from the route permission before `is-authenticated` runs | docs | P3 | no (documented to clients) | open |
 
-- **There is no local or file email provider** to read the emails the plugin sends in development
-  and tests. We wrote a tiny one (`server/providers/email-file`, writes JSON files). Something like
-  it shipped with the plugin or `@strapi/email` would make the flows testable out of the box.
-- **"Require email verification", sign-up and default roles are database settings**, refused by
-  `defineAuth()`. That is the right default for admins, but a project that wants them as code has to
-  call `strapi.plugin('end-users').service('settings').set(...)` at bootstrap. We do that on every
-  start (`server/src/bootstrap/auth-settings.ts`, `roles.ts`). A documented "settings as code"
-  option, or a way to lock a setting from config the way other config shows read-only in the admin,
-  would make this explicit.
-- **Rate limiting is on in every environment**, so an integration test suite that signs up many
-  users from 127.0.0.1 hits Better Auth's sign-in limit within a few tests. `rateLimit.enabled:
-  false` in the test environment fixes it; worth a line in the README.
+Entries EU-013 to EU-016 come from Nokaru's server group C (PR #4). Their workaround files land with
+that PR.
 
-## Behaviour worth documenting
+---
 
-- `GET /api/auth/get-session` without a session answers **200 with `null`**, not 401.
-- `user.role` in Better Auth's answers is always `"user"` (from the admin plugin it installs). It is
-  easy to mistake for the Strapi role; a client has to call its own endpoint for that.
-- `request-password-reset` with a custom-scheme `redirectTo` (`myapp://…`) is refused with 403
-  `INVALID_REDIRECT_URL` unless the scheme is in `trustedOrigins`. Native apps will hit this.
-- The emailed links are built from `server.url`; with none set they use `http://0.0.0.0:1337`.
+## EU-001: Sign-up answers differ for new and existing addresses (account enumeration)
 
-## Services we use (task A4)
+- **Upstream location:** `better-auth/dist/api/routes/sign-up.mjs:161`, in `buildGenericDuplicateResponse`:
+  ```js
+  const generatedId = ctx.context.generateId({ model: "user" }) || generateId();
+  ```
+  This is reached when `emailAndPassword.requireEmailVerification` is on and the address is
+  taken. The plugin's documentId generator isn't used here. The synthetic user also lacks the
+  fields the plugin adds.
+- **Observed:** both cases answer 200, but their bodies differ:
+
+  | Field | New address | Existing address |
+  |---|---|---|
+  | `user.id` | 24 characters (a Strapi `documentId`) | 32 characters (Better Auth's `generateId()`) |
+  | `user.role` | `"user"` | `null` |
+
+  The README states that turning on "Require email verification" stops sign-up from showing
+  which accounts exist. Repro:
+  ```bash
+  curl -s -XPOST localhost:1337/api/auth/sign-up/email -H 'content-type: application/json' \
+    -d '{"name":"A","email":"a@example.test","password":"correct-horse-1"}' | jq '.user | {id: (.id|length), role}'
+  # → {"id":24,"role":"user"}; run the same command again → {"id":32,"role":null}
+  ```
+- **Expected:** with verification required, the answers for a new and an existing address can't be
+  told apart: same keys, types and id format (or no user at all), and no token or cookie either way.
+- **Nokaru workaround:** `server/src/middlewares/sign-up-constant-body.ts`, registered in
+  `server/config/middlewares.ts` as `global::sign-up-constant-body`. It replaces every 200 from
+  `POST /api/auth/sign-up/email` with `{"status":true}` and removes `set-auth-token` and
+  `set-cookie`. Errors pass through unchanged. The contract in `docs/contracts/auth-endpoints.md`
+  documents the constant body. Tests are in `server/tests/auth/flows.test.ts` ("sign-up never
+  tells whether an address has an account").
+  **Delete once fixed:** the middleware file and its line in `config/middlewares.ts`. Keep the
+  contract's constant body unless upstream's answer is also constant.
+- **Suggested fix:**
+  1. When the engine is created (`server/src/engine/better-auth/create-engine.ts`), set
+     `emailAndPassword.customSyntheticUser` (a Better Auth option) so the synthetic user is built
+     the way the plugin's real users are serialised. That means a 24-character id from the
+     documentId generator, the same `role` and the same plugin fields.
+  2. Or make `advanced.database.generateId` for `model: "user"` return the plugin's documentId, so
+     `ctx.context.generateId` never falls back.
+  3. Either way, add a response hook on `/sign-up/email` that drops `user` from the answer when
+     verification is required, so nothing about the account is returned.
+  Timing: Nokaru measured a median of ~140 ms for a new address and ~105 ms for an existing one
+  (2026-11-28). The gap is under 100 ms, but it exists, because the new address hashes a password
+  and sends an email. Consider equalising it (for example, hashing a dummy password and queuing
+  the email asynchronously).
+- **Acceptance test:** with verification required, sign up a new address, then sign up the same
+  address again. Assert that both answers have equal status and equal JSON key sets and value types
+  (`typeof` per key, the same `user.id` length), and that neither sends `set-auth-token`. Also
+  assert that the original password still signs in after the duplicate attempt.
+
+## EU-002: No published package, and the build depends on a file outside the plugin folder
+
+- **Upstream location:** `rollup.config.mjs` imports `../../../rollup.utils.mjs` (monorepo root).
+  `package.json` `exports` point at `dist/`, and the npm name `@strapi/plugin-end-users` isn't
+  published (not even as an experimental tag).
+- **Observed:** a vendored copy of the folder can't be built or loaded as is.
+  `npm view @strapi/plugin-end-users` → 404.
+- **Expected:** an experimental tarball published alongside the core packages, or a plugin folder
+  that builds on its own.
+- **Nokaru workaround:**
+  - `server/scripts/build-end-users.mjs` reproduces `rollup.utils.mjs` (swc, json, node-resolve,
+    commonjs, image, html, dynamic-import-vars; CJS and ESM; `preserveModules`). The rollup
+    toolchain is pinned to the monorepo root's versions, in `server/package.json` `dependencies`,
+    because Strapi Cloud's build skips devDependencies.
+  - The script also symlinks `node_modules/@strapi/plugin-end-users` → `src/plugins/end-users` so
+    `config/plugins.ts` can import the public entries. Any `npm install` removes the link; the
+    pre-scripts restore it.
+  - It's run by `prebuild`, `predevelop`, `prestart`, `pretest` and `pretypecheck`.
+  - `npm audit` flags `html-minifier` (high) through `rollup-plugin-html`; it's used at build time
+    only.
+
+  **Delete once fixed:** the script, the rollup dependencies, the pre-scripts and the symlink. Then
+  depend on the published package.
+- **Suggested fix:** publish `@strapi/plugin-end-users@0.0.0-experimental.<sha>` from the same CI job
+  that publishes the core experimental builds. Optionally, inline the rollup base config in the
+  plugin's `rollup.config.mjs`. Consider replacing `rollup-plugin-html` (unmaintained; pulls in
+  `html-minifier`).
+- **Acceptance test:** `npm i @strapi/plugin-end-users@<experimental tag>` into a fresh
+  create-strapi app on the matching core build. `strapi develop` boots, and `GET /api/auth/get-session`
+  answers 200.
+
+## EU-003: `package.json` pins `@strapi/utils@5.64.0`, not the core build it needs
+
+- **Upstream location:** `package.json:114` → `"@strapi/utils": "5.64.0"` in `dependencies`.
+- **Observed:** the plugin relies on core changes that exist only in the experimental build (the
+  Content API permissions, `assertEntry`/`assertWritten`), yet it depends on stable
+  `@strapi/utils`. Installing the folder as a `file:` dependency would nest a stable
+  `@strapi/utils` under the plugin.
+- **Expected:** `@strapi/*` dependencies at `workspace:*` (rewritten to the release version on
+  publish), or declared as peers.
+- **Nokaru workaround:** the plugin is loaded with `resolve: './src/plugins/end-users'` (not as an
+  npm dependency), and a symlink exposes its entry points (EU-002). `server/package.json` installs
+  the plugin's runtime deps, with `@strapi/utils` at the experimental version.
+  **Delete once fixed:** nothing extra beyond EU-002.
+- **Suggested fix:** declare `@strapi/utils` (and any other `@strapi/*`) as a `peerDependency`
+  `^5 || 0.0.0-experimental.*`, or use the monorepo's workspace protocol so publishing pins the
+  matching build.
+- **Acceptance test:** `npm ls @strapi/utils` in an app that installs the plugin shows a single copy.
+
+## EU-004: No type declarations for `/auth` and `/auth/plugins` outside the monorepo
+
+- **Upstream location:** `package.json` `typesVersions` → `dist/server/src/engine/better-auth/public/*.d.ts`.
+  These are built by `build:types` with the monorepo's shared `tsconfig` package.
+- **Observed:** a TypeScript project's `config/plugins.ts` importing `defineAuth` or `emailOTP`
+  fails `tsc` with TS7016 unless the monorepo's tsconfig is available.
+- **Expected:** declarations ship in the package.
+- **Nokaru workaround:** `server/types/end-users.d.ts` hand-declares `defineAuth` and `emailOTP`.
+  **Delete once fixed:** that file.
+- **Suggested fix:** publish `dist/**/*.d.ts` (EU-002), or make `server/tsconfig.build.json`
+  self-contained.
+- **Acceptance test:** `tsc --noEmit` passes in a TS app that imports
+  `@strapi/plugin-end-users/auth` and `/auth/plugins` with no local declarations.
+
+## EU-005: ESM-only Better Auth breaks Jest, and core hides the real error
+
+- **Upstream location:**
+  - The plugin imports `better-auth` (ESM only, `.mjs`).
+  - In core, `@strapi/core/dist/utils/load-config-file.js:26` throws `new Error('Unknown error')`
+    whenever the caught value isn't `instanceof Error`.
+- **Observed:** with Jest (the testing setup Strapi documents), loading the plugin fails because
+  Jest's module registry can't `require()` ESM. The real `SyntaxError` comes from another realm,
+  so core reports `Unknown error`, with no file and no message. Node 24 itself loads it fine.
+- **Expected:** a clear error, and a documented Jest setup.
+- **Nokaru workaround:** `server/jest.config.ts` compiles `better-auth`, `@better-auth/*`,
+  `better-call`, `@better-fetch/*`, `jose`, `nanostores`, `kysely`, `rou3`, `defu`, `uncrypto`,
+  `@noble/*` and `zod` with `@swc/jest` (`transformIgnorePatterns` plus an `.mjs` transform).
+  **Delete once fixed:** only if upstream ships CJS. Otherwise keep it, and document it upstream.
+- **Suggested fix:**
+  1. In `load-config-file`, keep the original message for non-`Error` values
+     (`String(error)` / `error?.message`), and include the file path.
+  2. Add a README section on testing with Jest (the transform above), or note that Vitest works
+     without it.
+- **Acceptance test:** a core unit test where a config file throws a cross-realm error object
+  asserts that the rethrown message contains the original message and the file path.
+
+## EU-006: No local or file email provider for development and tests
+
+- **Upstream location:** none. The plugin sends every email through `@strapi/email` templates
+  (`server/src/engine/better-auth/plugins/strapi-email.ts`), and no provider in the monorepo captures emails
+  locally.
+- **Observed:** verification, reset and email-OTP flows can't be exercised in tests or local
+  development without a real mail server.
+- **Expected:** a provider that writes emails to disk (or keeps them in memory) for
+  `NODE_ENV=development|test`.
+- **Nokaru workaround:** `server/providers/email-file/` (`@nokaru/provider-email-file`, installed
+  as a `file:` dependency). It writes each email to `.tmp/emails/*.json` and refuses to run when
+  `NODE_ENV=production`. `server/tests/helpers/mailbox.ts` reads that folder, and
+  `tests/helpers/global-setup.ts` empties it each run.
+  **Delete once fixed:** the provider folder and its dependency line. Point the mailbox helper at
+  the upstream provider's output.
+- **Suggested fix:** ship `@strapi/provider-email-local` (or a `local` mode in `@strapi/email`) that
+  writes `{to, from, subject, text, html}` as JSON to a configurable folder, and that refuses
+  production.
+- **Acceptance test:** with the local provider configured, sign up. A file for the address appears,
+  containing a `/api/auth/verify-email?token=` link.
+
+## EU-007: Sign-in settings can't be set as code
+
+- **Upstream location:**
+  - `server/src/engine/better-auth/define-auth.ts` refuses `requireEmailVerification`, `disableSignUp` and
+    the password lengths.
+  - `server/src/services/settings.ts` keeps them, and `signUp.defaultRoles`, in the core store.
+- **Observed:** a project that needs "verification required", "open sign-up" and a specific default
+  role can only get them through the admin. Nothing in a fresh database or a new environment sets
+  them.
+- **Expected:** a supported way to declare them in `config/plugins.ts`, shown read-only (locked) in
+  the admin, as other config already is.
+- **Nokaru workaround:**
+  - `server/src/bootstrap/auth-settings.ts` calls `service('settings').set(...)` on every start.
+  - `server/src/bootstrap/roles.ts` creates the Pending and Member roles, syncs their permissions,
+    and sets `signUp.defaultRoles` to Pending.
+
+  **Delete once fixed:** `auth-settings.ts`, and the default-roles part of `roles.ts`. Move both to
+  config.
+- **Suggested fix:** a `settings` key in the plugin config (`{ signUp: {...}, methods: {...} }`)
+  that is merged over the stored document and marks those fields locked in the Sign-in page.
+  Similarly, a `roles` key, or a documented `role.sync(file)` that is idempotent.
+- **Acceptance test:** boot with `settings.signUp.requireEmailVerification: true` in config on an
+  empty database. An unverified sign-in gets 403 `EMAIL_NOT_VERIFIED`, and the admin shows the
+  setting locked.
+
+## EU-008: Rate limiting is on in tests and breaks integration suites
+
+- **Upstream location:** `server/src/config/index.ts` → `rateLimit: { enabled: true }`, in every
+  environment.
+- **Observed:** an integration suite that signs up and signs in several users from 127.0.0.1 hits
+  Better Auth's per-path limits within a few tests. Emails stop arriving, and calls answer 429.
+- **Expected:** either the README says how to turn it off for tests, or `NODE_ENV=test` relaxes it.
+- **Nokaru workaround:** `server/config/plugins.ts` →
+  `rateLimit: { enabled: env.bool('AUTH_RATE_LIMIT_ENABLED', true) }`, and the test harness sets
+  it to `false` (`server/tests/helpers/env.ts`).
+  **Delete once fixed:** nothing, if upstream only documents it.
+- **Suggested fix:** document `rateLimit.enabled: false` for test environments, or default to off
+  under `NODE_ENV=test`.
+- **Acceptance test:** none needed in code if documented. Otherwise, under `NODE_ENV=test`, 20 rapid
+  sign-ins from one address all answer non-429.
+
+## EU-009: `user.role` in Better Auth answers is always `"user"`, which is easy to mistake for the Strapi role
+
+- **Upstream location:** the Better Auth admin plugin, which the plugin installs for every project
+  (`server/src/engine/better-auth/create-engine.ts`). It adds a `role` field to the user.
+- **Observed:** `sign-in` and `get-session` answers carry `user.role: "user"` whatever the user's
+  Strapi roles are.
+- **Expected:** the field doesn't appear in client-facing answers, or it reflects the Strapi
+  roles, or it's documented.
+- **Nokaru workaround:** none in code. `docs/contracts/auth-endpoints.md` tells the app to ignore
+  it and use Nokaru's `GET /api/me` for the role.
+- **Suggested fix:** strip Better Auth's `role` (and `banned`, `banReason`, `banExpires`) from user
+  objects returned on `/api/auth/*`, or map it to the Strapi roles. At minimum, add a README note.
+- **Acceptance test:** a user holding a custom role signs in. Either `user.role` is absent, or it
+  lists that role.
+
+## EU-010: A custom-scheme `redirectTo` is refused with 403 `INVALID_REDIRECT_URL`
+
+- **Upstream location:** `better-auth/dist/api/middlewares/origin-check.mjs:60`, with origins from
+  the plugin's `trustedOrigins`.
+- **Observed:** `POST /api/auth/request-password-reset` with `redirectTo: "myapp://reset"` →
+  403 `INVALID_REDIRECT_URL`. Native apps hit this first.
+- **Expected:** documented, with the way to allow a scheme (`trustedOrigins: ['myapp://']`) and
+  the security trade-off.
+- **Nokaru workaround:** the app omits `redirectTo`. Emailed links open the app as Android App
+  Links (`/.well-known/assetlinks.json` served by Nokaru, landing in PR #6).
+  **Delete once fixed:** nothing.
+- **Suggested fix:** a README section, "Native apps", covering Bearer tokens, `redirectTo` and
+  custom schemes, and App Links / Universal Links for emailed links.
+- **Acceptance test:** docs only.
+
+## EU-011: Emailed links use `http://0.0.0.0:1337` when `server.url` is unset
+
+- **Upstream location:** `server/src/engine/better-auth/server-origin.ts` (`resolveServerOrigin`),
+  which falls back to `host:port`.
+- **Observed:** with Strapi's default `HOST=0.0.0.0`, the verify and reset links are
+  `http://0.0.0.0:1337/api/auth/...`, which can't be followed from another device. Only a boot
+  warning about Secure cookies hints at it.
+- **Expected:** a boot warning naming `server.url` when emails will contain links built from a
+  wildcard host. Or refuse outside development.
+- **Nokaru workaround:** `server/config/server.ts` → `url: env('PUBLIC_URL', '')`, documented in
+  `server/.env.example`.
+  **Delete once fixed:** nothing; the config stays.
+- **Suggested fix:** in `server/src/boot-warnings.ts`, warn when the resolved origin's host is `0.0.0.0` or
+  `::`. Outside development, refuse to start while email verification or reset is enabled.
+- **Acceptance test:** boot with `HOST=0.0.0.0` and no `url`. The warning names `server.url`.
+
+## EU-012: `get-session` signed out answers 200 `null`, not 401
+
+- **Upstream location:** Better Auth `getSession` behaviour, passed through by
+  `server/src/controllers/auth.ts`.
+- **Observed:** `GET /api/auth/get-session` with no session, or an expired or revoked one, → 200
+  with the body `null`.
+- **Expected:** documented. (Changing it would break Better Auth clients, so this is a docs entry.)
+- **Nokaru workaround:** none. The contract documents it, and
+  `server/tests/auth/plugin.test.ts` pins it.
+- **Suggested fix:** a README line under "Things to know".
+- **Acceptance test:** docs only.
+
+## EU-013: A client-supplied owner is refused, not ignored, on writes
+
+- **Upstream location:** `server/src/conditions/is-owner.ts` (`lockedFields`), and the core's
+  write checks that reject locked fields.
+- **Observed:** a sync client that sends back the entity it read (including `owner`) gets a refusal
+  instead of a write. This forces every client to strip the field itself.
+- **Expected:** an option on `is-owner` to drop the owner field from input silently. Refusing is a
+  fine default.
+- **Nokaru workaround (PR #4):** the `server/src/middlewares/strip-owner.ts` route middleware
+  removes `owner` (and Nokaru's server-owned fields) from `data` on per-user create and update.
+  `server/src/middlewares/document/owner.ts` sets the owner from the request user on create.
+  **Delete once fixed:** `owner` from the strip list, and `document/owner.ts`, if `is-owner`'s
+  `stamp` is relied on alone.
+- **Suggested fix:** `is-owner` param `onLockedInput: 'refuse' | 'ignore'` (default `'refuse'`).
+- **Acceptance test:** with `'ignore'`, a create with `owner: <someone else>` returns 201 owned by
+  the caller, and an update with `owner` changes nothing else.
+
+## EU-014: A profile extension must repeat the plugin's `user` attribute
+
+- **Upstream location:** `server/src/content-types/profile/index.ts`. Its doc comment says an
+  extension schema file replaces the attribute list as a whole.
+- **Observed:** `src/extensions/end-users/content-types/profile/schema.json` must copy the `user`
+  relation exactly (`oneToOne`, `required`, `configurable: false`). Leaving it out breaks the
+  profile.
+- **Expected:** project attributes merged with the plugin's own, or a boot error that names the
+  missing `user` attribute.
+- **Nokaru workaround (PR #4):**
+  - `server/src/extensions/end-users/content-types/profile/schema.json` repeats `user` verbatim.
+  - `server/src/lib/profile.ts` treats a profile with the Nokaru fields empty as "not set up",
+    because every user has a profile row from sign-up.
+
+  **Delete once fixed:** the repeated `user` block.
+- **Suggested fix:** in `server/src/register.ts`, merge the stock `user` attribute back into an extended
+  profile schema. Refuse to boot if a project redefines it differently.
+- **Acceptance test:** an extension schema without `user` boots, and a sign-up still creates the
+  profile linked to its user.
+
+## EU-015: A custom route needs its action granted even with `is-authenticated`
+
+- **Upstream location:** README, "Route policies" ("The route still needs its action granted to the
+  roles that call it").
+- **Observed:** a `GET /api/me` route with only `plugin::end-users.is-authenticated` answers 403 to
+  a signed-in user whose roles lack `api::me.me.find`. Projects expect the policy alone to be
+  enough.
+- **Expected:** an example in the README of granting a custom route's action (by role file or
+  service call), and a dev-time warning when a route has end-users policies but no role holds its
+  action.
+- **Nokaru workaround (PR #4):** `server/src/bootstrap/roles.ts` grants `api::me.me.find` to Pending
+  and Member, and `api::me.me.updateProfile` to Member.
+  **Delete once fixed:** nothing; the grants stay.
+- **Suggested fix:** the warning in `server/src/boot-warnings.ts`, plus the README example.
+- **Acceptance test:** boot with a route that has `is-authenticated` and no role holding its action.
+  One warning names the route.
+
+## EU-016: No token gives 403 from the route permission before `is-authenticated` runs
+
+- **Upstream location:** core's Content API authorize step (the Public role), which runs before
+  route policies.
+- **Observed:** with no `Authorization` header, a custom route that Public lacks answers 403
+  `ForbiddenError`. The policy's `AUTHENTICATION_REQUIRED` is never returned there, although the
+  README's policy table suggests it. A bad token answers 401.
+- **Expected:** documented. Or grant every custom route with an end-users policy to Public at the
+  route level, so the policy produces `AUTHENTICATION_REQUIRED`.
+- **Nokaru workaround:** none in code. The app's contract treats 403 with no token as
+  "signed out" (PR #4 notes).
+- **Suggested fix:** a README note in "Route policies".
+- **Acceptance test:** docs only.
+
+---
+
+## Local patches
+
+None. Nothing under `server/src/plugins/end-users/` differs from upstream `898ca17`, and
+`server/patches/end-users/` doesn't exist. A future patch would be committed there as
+`NNN-<slug>.patch` (a diff against `898ca17`) and referenced from its entry.
+
+---
+
+## Appendix A: Behaviour worth documenting
+
+- `GET /api/auth/get-session` without a session answers **200 with `null`**, not 401 (EU-012).
+- `user.role` in Better Auth's answers is always `"user"` (EU-009).
+- A custom-scheme `redirectTo` is refused with 403 `INVALID_REDIRECT_URL` (EU-010).
+- Emailed links are built from `server.url`. With none set they use `http://0.0.0.0:1337` (EU-011).
+- A malformed email on sign-up answers 400 `VALIDATION_ERROR`, not `INVALID_EMAIL`.
+- A password reset signs out every session of the user, including the Bearer token from before.
+- "Is the owner" on a one-way `manyToOne` to `plugin::end-users.user` works as hoped: it scopes
+  `find`/`findOne`/`update`, stamps the owner on create, and gives other users' entries a 404.
+- Not the plugin, but every offline-sync project will need it: Strapi's `unique: true` is a check
+  before the insert, so parallel creates race past it. `column: { unique: true }` adds the
+  database index, and Nokaru maps both failures to 409.
+
+## Appendix B: Services we use
 
 | Need | Service and method |
 |---|---|
@@ -61,5 +395,6 @@ No local patches were needed so far.
 | Roles of a user | `service('role').getForUser(userDocumentId)` |
 | Default role of new users | `service('settings').set({ signUp: { defaultRoles: [roleDocumentId] } })` (Authenticated when empty) |
 | Give a user a role | `service('user').update(userDocumentId, { data: { roles: { set: [{ documentId }] } } })` (core service of `plugin::end-users.user`) |
+| A user's profile | `service('profile').findForUser(userDocumentId)` / `updateForUser(userDocumentId, { data })` |
 
-The role service has no find-by-name; we query `plugin::end-users.role` directly for that.
+The role service has no find-by-name, so Nokaru queries `plugin::end-users.role` directly for that.

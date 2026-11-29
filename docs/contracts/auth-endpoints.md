@@ -59,12 +59,21 @@ Owner: Server session. Changes go through the PM (roadmap §3).
 { "name": "Sam Sample", "email": "sam.sample@example.test", "password": "…" }
 ```
 
-- **200** `{ "token": null, "user": User }` with `emailVerified: false`. **No session is created**
-  and no `set-auth-token` is sent: email verification is required. A verification email is sent.
-- The same 200 comes back when the address already has an account (no account enumeration). The app
-  always shows "Check your email".
-- **400** `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_WEAK` (minimum 8 characters, maximum 128),
-  `INVALID_EMAIL`.
+- **200** with exactly this body, byte for byte, **whether or not the address already has an
+  account** (no account enumeration):
+
+  ```json
+  {"status":true}
+  ```
+
+  No session is created, and no `set-auth-token` or `set-cookie` is sent: email verification is
+  required. A new address gets a verification email; an existing one gets nothing, and its password
+  is unchanged. **The app must never read `user` (or anything else) from a sign-up answer.** It
+  shows "Check your email" on any 200. (The server replaces Better Auth's own body, which differs
+  between the two cases; see EU-001 in `docs/end-users-feedback.md`.)
+- **400** `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_WEAK` (minimum 8 characters, maximum 128), or
+  `VALIDATION_ERROR` (for example a malformed email). Errors pass through as Better Auth sends them.
+- **429** when rate limited.
 - The new account gets the **`Pending`** role (server task A4).
 
 ### Verify email: link → `GET /api/auth/verify-email?token=<jwt>`
