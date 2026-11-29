@@ -33,10 +33,12 @@ describe('CORS allows only known origins', () => {
   });
 });
 
-describe('proxy trust is off by default (PROXY_MAX_IPS unset)', () => {
-  it('Koa trusts no X-Forwarded-For', () => {
+describe('proxy trust defaults to 1 hop (SEC-001)', () => {
+  it('Koa trusts only the last X-Forwarded-For entry when PROXY_MAX_IPS is unset', () => {
     expect(process.env.PROXY_MAX_IPS).toBeUndefined();
-    expect(getStrapi().config.get('server.proxy.koa')).toBeFalsy();
-    expect((getStrapi().server.app as unknown as { proxy: boolean }).proxy).toBe(false);
+    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number; proxyIpHeader: string };
+    expect(app.proxy).toBe(true);
+    expect(app.maxIpsCount).toBe(1);
+    expect(app.proxyIpHeader).toBe('X-Forwarded-For');
   });
 });

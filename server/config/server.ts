@@ -8,7 +8,7 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Server =>
   // The public https address (Strapi Cloud domain). Emailed links (verify, reset) and the
   // assetlinks.json App Links are built from it; unset in local development.
   url: env('PUBLIC_URL', ''),
-  // Unset by default (no proxy trust). PROXY_MAX_IPS=N trusts the last N X-Forwarded-For entries.
+  // Trust the last PROXY_MAX_IPS X-Forwarded-For entries (default 1; "off" for none). SEC-001
   ...(proxyConfig(env('PROXY_MAX_IPS')) ? { proxy: proxyConfig(env('PROXY_MAX_IPS')) } : {}),
   app: {
     keys: env.array('APP_KEYS')!,
