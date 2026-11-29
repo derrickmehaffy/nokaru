@@ -34,6 +34,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      # The shared library runs on the phone's timezone: check it under three
+      - run: npm run test:tz
 
   # Forward-compatibility only, never required: Node 26 is outside engines (24.x), so npm is told
   # not to enforce them here.
