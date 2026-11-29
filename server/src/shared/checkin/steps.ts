@@ -1,0 +1,110 @@
+import { CHECKIN_CONSTANTS as C, roundToStep } from './constants';
+
+/** The fewest days with step data that set a baseline (A18). */
+const MIN_BASELINE_DAYS = 7;
+/** A week with fewer days of step data holds the ramp (A21). */
+const MIN_RAMP_DAYS_PER_WEEK = 4;
+/** The target must have been in place this many full weeks before it rises (A19). */
+const WEEKS_BETWEEN_RAISES = 2;
+/** No raise before this many complete weeks: the baseline weeks (A19). */
+const BASELINE_WEEKS = 2;
+
+export type StepsBaselineResult =
+  | { status: 'ok'; stepsTarget: number; daysWithData: number }
+  | { status: 'notEnoughData'; daysWithData: number };
+
+/**
+ * A18: the starting steps target is the mean of the days with step data in weeks 1–2 (`null` is
+ * no data), rounded to the nearest 100. It needs at least 7 such days. A baseline above the 8,000
+ * cap is kept as it is (the ramp then holds at `atCap`).
+ */
+export function stepsBaseline(input: { dailySteps: Array<number | null> }): StepsBaselineResult {
+  const days = input.dailySteps.filter((s): s is number => s !== null);
+  if (days.length < MIN_BASELINE_DAYS) return { status: 'notEnoughData', daysWithData: days.length };
+  const mean = days.reduce((a, b) => a + b, 0) / days.length;
+  return { status: 'ok', stepsTarget: roundToStep(mean, 100), daysWithData: days.length };
+}
+
+export type StepWeek = { avg: number; daysWithData: number };
+
+export type StepRampInput = {
+  /** The current steps target; `null` before the baseline is set. */
+  stepsTarget: number | null;
+  completeWeeks: number;
+  /** Full weeks the current target has been in place (an undo resets it to 0). */
+  weeksAtCurrentTarget: number;
+  medicationMode: boolean;
+  /** The last 2 complete weeks, oldest first. */
+  lastTwoWeeks: StepWeek[];
+};
+
+export type StepHoldReason =
+  | 'baselineWeeks'
+  | 'tooSoon'
+  | 'notEnoughData'
+  | 'atMinimum'
+  | 'atCap'
+  | 'medicationMode'
+  | 'notMet';
+
+export type StepRampResult =
+  | { action: 'hold'; reason: 'baselineWeeks'; stepsTarget: number | null }
+  | { action: 'hold'; reason: 'tooSoon' | 'notEnoughData' | 'atMinimum'; stepsTarget: number }
+  | { action: 'hold'; reason: 'atCap' | 'medicationMode' | 'notMet'; stepsTarget: number; twoWeekAvg: number }
+  | {
+      action: 'raise';
+      stepsTarget: number;
+      twoWeekAvg: number;
+      /** A19: the raise is automatic, with a visible one-tap undo back to this target. */
+      undo: { copyKey: 'steps.raise.undo'; stepsTarget: number };
+    }
+  | { action: 'offerStepBack'; stepsTarget: number; offerStepsTarget: number; twoWeekAvg: number };
+
+/**
+ * The steps ramp at a check-in, in order:
+ * 0. A19: in the first 2 weeks (or with no target yet) → hold `baselineWeeks`;
+ * 1. A19: the target must have been in place 2 full weeks → else hold `tooSoon`;
+ * 2. A21: a week with fewer than 4 days of data → hold `notEnoughData`;
+ * 3. A20: **each** week's average **more than** 1,500 under the target → `offerStepBack` to
+ *    `max(target − 1,000, 2,000)` (an offer, also in medication mode); at 2,000 → hold `atMinimum`;
+ * 4. the 2-week average, weighted by days with data, at or above the target → `raise` to
+ *    `min(target + 1,000, 8,000)` with an undo (A19); at 8,000 or above → hold `atCap`; in
+ *    medication mode → hold `medicationMode` (A19: never an automatic raise);
+ * 5. otherwise → hold `notMet`.
+ * `twoWeekAvg` is reported rounded to a whole step; comparisons use the raw average.
+ */
+export function stepRamp(input: StepRampInput): StepRampResult {
+  const { stepsTarget: target, lastTwoWeeks: weeks } = input;
+  if (target === null || input.completeWeeks < BASELINE_WEEKS) {
+    return { action: 'hold', reason: 'baselineWeeks', stepsTarget: target };
+  }
+  if (input.weeksAtCurrentTarget < WEEKS_BETWEEN_RAISES) return { action: 'hold', reason: 'tooSoon', stepsTarget: target };
+  if (weeks.some((w) => w.daysWithData < MIN_RAMP_DAYS_PER_WEEK)) {
+    return { action: 'hold', reason: 'notEnoughData', stepsTarget: target };
+  }
+
+  const days = weeks.reduce((s, w) => s + w.daysWithData, 0);
+  const avg = weeks.reduce((s, w) => s + w.avg * w.daysWithData, 0) / days;
+  const twoWeekAvg = Math.round(avg);
+
+  if (weeks.every((w) => target - w.avg > C.stepBackUnder)) {
+    if (target <= C.stepsMin) return { action: 'hold', reason: 'atMinimum', stepsTarget: target };
+    return {
+      action: 'offerStepBack',
+      stepsTarget: target,
+      offerStepsTarget: Math.max(target - C.stepBackDelta, C.stepsMin),
+      twoWeekAvg,
+    };
+  }
+  if (avg >= target) {
+    if (target >= C.stepRampCap) return { action: 'hold', reason: 'atCap', stepsTarget: target, twoWeekAvg };
+    if (input.medicationMode) return { action: 'hold', reason: 'medicationMode', stepsTarget: target, twoWeekAvg };
+    return {
+      action: 'raise',
+      stepsTarget: Math.min(target + C.stepRampDelta, C.stepRampCap),
+      twoWeekAvg,
+      undo: { copyKey: 'steps.raise.undo', stepsTarget: target },
+    };
+  }
+  return { action: 'hold', reason: 'notMet', stepsTarget: target, twoWeekAvg };
+}

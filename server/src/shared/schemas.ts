@@ -207,6 +207,75 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+/** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
+const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
+  schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });
+
+/** A Monday, as `YYYY-MM-DD`. */
+const Monday = LocalDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, { message: 'weekOf must be a Monday' });
+
+const PlanArea = z.enum(['logging', 'protein', 'steps', 'workouts']);
+
+/**
+ * One stored event of the if-then plans, in the shape the shared `ifThenReduce` replays (so the
+ * plan list is rebuilt from the events alone), plus the plan's own words (`cue`, `action`).
+ */
+export const IfThenEventRecord = z.object({
+  week: z.int().min(1).max(520),
+  type: z.enum(['checkIn', 'tryIt', 'stuckYes', 'stuckNo', 'remove']),
+  /** checkIn: a safety message showed that week (no suggestion, A30). */
+  safetyMessage: z.boolean().optional(),
+  /** tryIt */
+  area: PlanArea.optional(),
+  kind: z.enum(['plan', 'barrier']).optional(),
+  /** stuckYes / stuckNo / remove: the plan's id */
+  id: z.int().min(1).max(10_000).optional(),
+  cue: z.string().trim().max(200).optional(),
+  action: z.string().trim().max(200).optional(),
+});
+export type IfThenEventRecord = z.infer<typeof IfThenEventRecord>;
+
+const JsonObject = z.record(z.string().max(64), z.unknown());
+
+/**
+ * A weekly check-in (spec §8.4–8.6, phase 2 S-CI2). The if-then plans are event-sourced: the
+ * events live in `ifThenEvents`, so there is no plan type. One per owner per `weekOf`, merged by
+ * the app (the server keeps no uniqueness, like the other per-user types).
+ */
+export const CheckInInput = z.object({
+  clientId: ClientId,
+  weekOf: Monday,
+  weekNo: z.int().min(1).max(520),
+  stats: BoundedJson(JsonObject, 4000).default({}),
+  /** The safety message keys shown. */
+  safety: z.array(z.string().trim().min(1).max(64)).max(10).default([]),
+  suggestion: Nullable(BoundedJson(JsonObject, 2000)),
+  suggestionResponse: Nullable(z.string().trim().max(32)),
+  ifThenEvents: z.array(IfThenEventRecord).max(50).default([]),
+  adjustmentOffered: Nullable(BoundedJson(JsonObject, 2000)),
+  adjustmentResponse: Nullable(z.enum(['accepted', 'declined', 'later'])),
+  stepsChange: Nullable(
+    z.object({ action: z.string().trim().min(1).max(32), from: z.int().min(0).max(100_000), to: z.int().min(0).max(100_000), undone: z.boolean() })
+  ),
+  completedAt: Nullable(IsoDateTime),
+});
+export type CheckInInput = z.input<typeof CheckInInput>;
+
+export const CheckIn = CheckInInput.extend(Synced);
+export type CheckIn = z.infer<typeof CheckIn>;
+
+/** A day's steps (phase 2). The app keeps one live row per `localDate`. */
+export const DailyStepsInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  steps: z.int().min(0).max(100_000),
+  source: z.enum(['health_connect', 'manual']),
+});
+export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
+
+export const DailySteps = DailyStepsInput.extend(Synced);
+export type DailySteps = z.infer<typeof DailySteps>;
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
@@ -371,6 +440,12 @@ const ProfileBase = z.object({
   theme: z.enum(['dark', 'light', 'system']),
   /** Recipe documentIds */
   favoriteRecipes: z.array(DocumentId).optional(),
+  /**
+   * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
+   * calorie cut and never raises steps on its own. Left out of a write: unchanged.
+   */
+  medicationMode: z.boolean().optional(),
+  medicationStartDate: Nullable(LocalDate),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -422,6 +497,9 @@ export type ProfileWriteInput = ProfileInput;
 
 export const Profile = ProfileFields.extend({
   documentId: DocumentId,
+  // Always sent by the server; optional in the type so app fixtures typed before S-CI3 still compile
+  medicationMode: z.boolean().optional(),
+  medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */

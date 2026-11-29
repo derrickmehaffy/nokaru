@@ -1,0 +1,5712 @@
+{
+ "version": "1.0",
+ "date": "2026-11-29",
+ "sources": [
+  "spec §8.4, §8.5, §8.6, §10",
+  "spec-decision-memo.md items 7–12",
+  "server/src/shared targets.ts, trend.ts, units.ts (main)"
+ ],
+ "sampleUser": {
+  "formulaBasis": "male",
+  "birthDate": "1990-03-10",
+  "heightCm": 178,
+  "startWeightKg": 100,
+  "goalWeightKg": 82,
+  "startDate": "2026-12-07",
+  "calorieTarget": 1830,
+  "proteinG": 145,
+  "proteinDayG": 120,
+  "tdee": 2325
+ },
+ "constants": {
+  "rateWindowWeeks": 3,
+  "minWeighInsPerWeek": 4,
+  "minLoggedDaysPerWeek": 5,
+  "slowPct": 0.25,
+  "fastPct": 1.0,
+  "doctorPct": 1.5,
+  "doctorKg": 1.5,
+  "slowKcalDelta": -150,
+  "slowStepsDelta": 3000,
+  "stepsOfferMax": 15000,
+  "fastKcalDelta": 200,
+  "lowIntakeKcal": 1200,
+  "calorieFloor": {
+   "male": 1500,
+   "female": 1200,
+   "average": 1350
+  },
+  "stepRampDelta": 1000,
+  "stepRampCap": 8000,
+  "stepBackUnder": 1500,
+  "stepBackDelta": 1000,
+  "stepsMin": 2000,
+  "proteinDayShare": 0.85,
+  "maxActivePlans": 3,
+  "habitWeeks": 8,
+  "declineCooldownDays": 14
+ },
+ "lossRate": [
+  {
+   "name": "steady ~0.5 kg/week, daily, week 1 water drop excluded",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 97.271,
+    "slopeKgPerDay": -0.07416,
+    "lossKgPerWeek": 0.519,
+    "lossPctPerWeek": 0.534
+   }
+  },
+  {
+   "name": "too early: day 22 has only 3 complete weeks",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2026-12-28",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     }
+    ]
+   },
+   "expected": {
+    "status": "tooEarly",
+    "completeWeeks": 3
+   }
+  },
+  {
+   "name": "first check-in day weigh-in (heavy Monday) is not in the window",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 101.1
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 99.1
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 98.6
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 98.1
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     },
+     {
+      "localDate": "2027-01-04",
+      "weightKg": 97.6
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 97.386,
+    "slopeKgPerDay": -0.08351,
+    "lossKgPerWeek": 0.585,
+    "lossPctPerWeek": 0.6
+   },
+   "note": "Day 29's weigh-in belongs to the next window (A2)"
+  },
+  {
+   "name": "4 weigh-ins a week (Mon, Wed, Fri, Sun) is enough",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     4,
+     4,
+     4
+    ],
+    "n": 12,
+    "meanKg": 97.41,
+    "slopeKgPerDay": -0.07874,
+    "lossKgPerWeek": 0.551,
+    "lossPctPerWeek": 0.566
+   }
+  },
+  {
+   "name": "a week with 3 weigh-ins is not enough",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "notEnoughData",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     3,
+     7
+    ],
+    "short": [
+     {
+      "week": 3,
+      "weighIns": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "a whole missing week (gap) is not enough",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "notEnoughData",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     0,
+     7,
+     7
+    ],
+    "short": [
+     {
+      "week": 2,
+      "weighIns": 0
+     }
+    ]
+   }
+  },
+  {
+   "name": "duplicate day: later entry wins and counts once",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.9
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     4,
+     4,
+     4
+    ],
+    "n": 12,
+    "meanKg": 97.41,
+    "slopeKgPerDay": -0.07874,
+    "lossKgPerWeek": 0.551,
+    "lossPctPerWeek": 0.566
+   }
+  },
+  {
+   "name": "duplicates don't add days: 5 entries on 3 days in week 2",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 98.0
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 98.1
+     }
+    ]
+   },
+   "expected": {
+    "status": "notEnoughData",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     3,
+     7,
+     7
+    ],
+    "short": [
+     {
+      "week": 2,
+      "weighIns": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "unit mix: lb entries converted with lbToKg (3 dp) before the slope",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "value": 100.3,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-08",
+      "value": 219.3,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-09",
+      "value": 99.457,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-10",
+      "value": 217.5,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-11",
+      "value": 98.914,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-12",
+      "value": 216.9,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-13",
+      "value": 97.971,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-14",
+      "value": 216.7,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-15",
+      "value": 97.729,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-16",
+      "value": 216.0,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-17",
+      "value": 97.386,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-18",
+      "value": 215.9,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-19",
+      "value": 97.643,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-20",
+      "value": 214.9,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-21",
+      "value": 97.8,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-22",
+      "value": 214.4,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-23",
+      "value": 97.457,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-24",
+      "value": 213.6,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-25",
+      "value": 97.414,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-26",
+      "value": 214.2,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-27",
+      "value": 96.971,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-28",
+      "value": 214.5,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-29",
+      "value": 96.729,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2026-12-30",
+      "value": 213.8,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2026-12-31",
+      "value": 96.386,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2027-01-01",
+      "value": 213.7,
+      "unit": "lb"
+     },
+     {
+      "localDate": "2027-01-02",
+      "value": 96.643,
+      "unit": "kg"
+     },
+     {
+      "localDate": "2027-01-03",
+      "value": 212.7,
+      "unit": "lb"
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 97.277,
+    "slopeKgPerDay": -0.074,
+    "lossKgPerWeek": 0.518,
+    "lossPctPerWeek": 0.533
+   }
+  },
+  {
+   "name": "Monday-heavy: +0.8 kg every Monday, daily weigh-ins",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 101.1
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 99.1
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 98.6
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 98.1
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 97.386,
+    "slopeKgPerDay": -0.08351,
+    "lossKgPerWeek": 0.585,
+    "lossPctPerWeek": 0.6
+   },
+   "note": "One Monday per complete week; compare with the steady case"
+  },
+  {
+   "name": "Monday-heavy, weekdays only (Mon–Fri)",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 101.1
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 99.1
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 98.6
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 98.1
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     5,
+     5,
+     5
+    ],
+    "n": 15,
+    "meanKg": 97.517,
+    "slopeKgPerDay": -0.08297,
+    "lossKgPerWeek": 0.581,
+    "lossPctPerWeek": 0.596
+   }
+  },
+  {
+   "name": "gaining ~0.2 kg/week: negative loss",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.579
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.657
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.936
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 99.314
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.893
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 98.571
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 99.0
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 98.529
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 98.857
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 98.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 99.014
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 98.843
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 98.771
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 99.2
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 98.729
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 99.057
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 98.586
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 99.214
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 99.043
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 98.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 99.4
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 98.929
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 99.257
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 98.786
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 99.414
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 99.243
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 99.171
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 98.971,
+    "slopeKgPerDay": 0.02584,
+    "lossKgPerWeek": -0.181,
+    "lossPctPerWeek": -0.183
+   }
+  },
+  {
+   "name": "rolling window at day 36: days 15–35",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-11",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     },
+     {
+      "localDate": "2027-01-04",
+      "weightKg": 96.8
+     },
+     {
+      "localDate": "2027-01-05",
+      "weightKg": 96.229
+     },
+     {
+      "localDate": "2027-01-06",
+      "weightKg": 96.457
+     },
+     {
+      "localDate": "2027-01-07",
+      "weightKg": 95.886
+     },
+     {
+      "localDate": "2027-01-08",
+      "weightKg": 96.414
+     },
+     {
+      "localDate": "2027-01-09",
+      "weightKg": 96.143
+     },
+     {
+      "localDate": "2027-01-10",
+      "weightKg": 95.971
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 15,
+     "toDay": 35,
+     "from": "2026-12-21",
+     "to": "2027-01-10"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 96.771,
+    "slopeKgPerDay": -0.07416,
+    "lossKgPerWeek": 0.519,
+    "lossPctPerWeek": 0.536
+   }
+  },
+  {
+   "name": "start on a Wednesday, check-in Monday day 34: weeks 2–4 = days 8–28",
+   "input": {
+    "startDate": "2026-12-09",
+    "asOf": "2027-01-11",
+    "weighIns": [
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-04",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-05",
+      "weightKg": 96.471
+     },
+     {
+      "localDate": "2027-01-06",
+      "weightKg": 96.8
+     },
+     {
+      "localDate": "2027-01-07",
+      "weightKg": 96.229
+     },
+     {
+      "localDate": "2027-01-08",
+      "weightKg": 96.457
+     },
+     {
+      "localDate": "2027-01-09",
+      "weightKg": 95.886
+     },
+     {
+      "localDate": "2027-01-10",
+      "weightKg": 96.414
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-16",
+     "to": "2027-01-05"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 97.271,
+    "slopeKgPerDay": -0.07416,
+    "lossKgPerWeek": 0.519,
+    "lossPctPerWeek": 0.534
+   }
+  },
+  {
+   "name": "fast: ~1.2 kg/week",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.379
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.257
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.336
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.514
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 97.893
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.371
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 97.6
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 96.929
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.057
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 96.814
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 96.443
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 96.171
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 96.4
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 95.729
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 95.857
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 95.186
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 95.614
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 95.243
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 94.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 95.2
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 94.529
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 94.657
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 93.986
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 94.414
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 94.043
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 93.771
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 95.571,
+    "slopeKgPerDay": -0.17416,
+    "lossKgPerWeek": 1.219,
+    "lossPctPerWeek": 1.276
+   }
+  },
+  {
+   "name": "very fast: ~1.8 kg/week",
+   "input": {
+    "startDate": "2026-12-07",
+    "asOf": "2027-01-04",
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.293
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.086
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.079
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.171
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 97.464
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 96.857
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 97.0
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 96.243
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 96.286
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 95.529
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 95.871
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 95.414
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 95.057
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 95.2
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 94.443
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 94.486
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 93.729
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 94.071
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 93.614
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 93.257
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 93.4
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 92.643
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 92.686
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 91.929
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 92.271
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 91.814
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 91.457
+     }
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "window": {
+     "fromDay": 8,
+     "toDay": 28,
+     "from": "2026-12-14",
+     "to": "2027-01-03"
+    },
+    "weighInsPerWeek": [
+     7,
+     7,
+     7
+    ],
+    "n": 21,
+    "meanKg": 94.114,
+    "slopeKgPerDay": -0.25988,
+    "lossKgPerWeek": 1.819,
+    "lossPctPerWeek": 1.933
+   }
+  }
+ ],
+ "checkIn": [
+  {
+   "name": "on track 0.5%/week: no offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.5,
+     "lossKgPerWeek": 0.49
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "week 3: too early, nothing runs",
+   "input": {
+    "completeWeeks": 3,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "tooEarly",
+     "completeWeeks": 3
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "tooEarly"
+   }
+  },
+  {
+   "name": "not enough weigh-ins",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "notEnoughData"
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "notEnoughData"
+   }
+  },
+  {
+   "name": "slow 0.2%/week: offer −150 or +3,000 steps",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "boundary: exactly 0.25%/week is on track",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.25,
+     "lossKgPerWeek": 0.242
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "gaining (−0.3%/week): same slow offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": -0.3,
+     "lossKgPerWeek": -0.29
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow but only 4 logged days in one week: no offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     4,
+     7
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "notEnoughLogging"
+   }
+  },
+  {
+   "name": "slow, target 1,600 male: kcal clamped to floor 1,500",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1600,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1500,
+       "delta": -100
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, target already at male floor: steps only",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1500,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, female basis 1,250: clamped to 1,200",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "female",
+    "target": 1250,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1200,
+       "delta": -50
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, average basis 1,420: → 1,350",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1420,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1350,
+       "delta": -70
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, average basis at 1,350: steps only",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1350,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, steps target 13,000: steps option capped at 15,000",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 13000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 15000,
+       "delta": 2000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, at floor and steps at 15,000: no option left",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1500,
+    "tdee": 2325,
+    "stepsTarget": 15000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "noOptionLeft"
+   }
+  },
+  {
+   "name": "slow, medication mode: no eat-less option, steps only",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": true,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, accepted change on day 15 (inside the window): wait",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": 15,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "changeTooRecent"
+   }
+  },
+  {
+   "name": "slow, change on day 7 (before the window): offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": 7,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "slow, declined 7 days ago: wait",
+   "input": {
+    "completeWeeks": 5,
+    "asOfDay": 36,
+    "windowFromDay": 15,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": 29
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "declinedRecently"
+   }
+  },
+  {
+   "name": "slow, declined 14 days ago: offer again",
+   "input": {
+    "completeWeeks": 6,
+    "asOfDay": 43,
+    "windowFromDay": 22,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.1,
+     "lossKgPerWeek": 0.097
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": 29
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "boundary: exactly 1.0%/week is not fast",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.0,
+     "lossKgPerWeek": 0.97
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "fast 1.2%/week: eat about 200 more, no adaptive offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.2,
+     "lossKgPerWeek": 1.15
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast",
+      "offer": {
+       "kind": "increaseKcal",
+       "newTarget": 2030
+      }
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "fast near TDEE: +200 capped at TDEE",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 2250,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.2,
+     "lossKgPerWeek": 1.15
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast",
+      "offer": {
+       "kind": "increaseKcal",
+       "newTarget": 2330
+      }
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "fast 1.2%/week, medication mode: prescriber wording, no offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": true,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.2,
+     "lossKgPerWeek": 1.15
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast.med"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "very fast 1.6%/week: fast + doctor",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.6,
+     "lossKgPerWeek": 1.55
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast",
+      "offer": {
+       "kind": "increaseKcal",
+       "newTarget": 2030
+      }
+     },
+     {
+      "key": "safety.doctor"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "heavy user 1.3%/week but 1.6 kg/week: kg threshold triggers doctor",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 2400,
+    "tdee": 3100,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.3,
+     "lossKgPerWeek": 1.6
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast",
+      "offer": {
+       "kind": "increaseKcal",
+       "newTarget": 2600
+      }
+     },
+     {
+      "key": "safety.doctor"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "1.5%/week exactly and 1.4 kg: fast, no doctor",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.5,
+     "lossKgPerWeek": 1.4
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast",
+      "offer": {
+       "kind": "increaseKcal",
+       "newTarget": 2030
+      }
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "very fast, medication mode: prescriber + doctor (prescriber) lines",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": true,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 1.8,
+     "lossKgPerWeek": 1.7
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.fast.med"
+     },
+     {
+      "key": "safety.doctor.med"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "safetyFirst"
+   }
+  },
+  {
+   "name": "low intake this week only: gentle prompt",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1150,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.5,
+     "lossKgPerWeek": 0.49
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.lowWeek"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "low intake 2 weeks: prompt + doctor trigger",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1100,
+    "prev7AvgKcal": 1180,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.5,
+     "lossKgPerWeek": 0.49
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.lowWeek"
+     },
+     {
+      "key": "safety.lowIntake.doctor"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "low intake with fewer than 3 logged days: no average, no prompt",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": null,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.5,
+     "lossKgPerWeek": 0.49
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "onTrack"
+   }
+  },
+  {
+   "name": "low intake in week 2 still shows (safety needs no rate)",
+   "input": {
+    "completeWeeks": 2,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1100,
+    "prev7AvgKcal": null,
+    "rate": {
+     "status": "tooEarly",
+     "completeWeeks": 2
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.lowWeek"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "tooEarly"
+   }
+  }
+ ],
+ "manualTargetClamp": [
+  {
+   "input": {
+    "formulaBasis": "male",
+    "requested": 1450
+   },
+   "expected": {
+    "target": 1500,
+    "clamped": true
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "male",
+    "requested": 1500
+   },
+   "expected": {
+    "target": 1500,
+    "clamped": false
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "female",
+    "requested": 1100
+   },
+   "expected": {
+    "target": 1200,
+    "clamped": true
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "female",
+    "requested": 1234
+   },
+   "expected": {
+    "target": 1230,
+    "clamped": false
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "average",
+    "requested": 1300
+   },
+   "expected": {
+    "target": 1350,
+    "clamped": true
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "average",
+    "requested": 1355
+   },
+   "expected": {
+    "target": 1360,
+    "clamped": false
+   }
+  },
+  {
+   "input": {
+    "formulaBasis": "average",
+    "requested": 1344
+   },
+   "expected": {
+    "target": 1350,
+    "clamped": true
+   }
+  }
+ ],
+ "stepsBaseline": [
+  {
+   "name": "14 days of data",
+   "input": {
+    "dailySteps": [
+     4200,
+     5100,
+     3900,
+     4800,
+     4500,
+     6100,
+     3600,
+     4400,
+     5000,
+     4700,
+     3800,
+     5200,
+     4900,
+     4300
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "stepsTarget": 4600,
+    "daysWithData": 14
+   }
+  },
+  {
+   "name": "gaps: 8 days with data",
+   "input": {
+    "dailySteps": [
+     4200,
+     null,
+     3900,
+     null,
+     4500,
+     6100,
+     null,
+     4400,
+     null,
+     4700,
+     3800,
+     null,
+     4900,
+     null
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "stepsTarget": 4600,
+    "daysWithData": 8
+   }
+  },
+  {
+   "name": "only 6 days with data",
+   "input": {
+    "dailySteps": [
+     4200,
+     null,
+     null,
+     null,
+     4500,
+     6100,
+     null,
+     null,
+     null,
+     4700,
+     3800,
+     null,
+     4900,
+     null
+    ]
+   },
+   "expected": {
+    "status": "notEnoughData",
+    "daysWithData": 6
+   }
+  },
+  {
+   "name": "high baseline 9,240",
+   "input": {
+    "dailySteps": [
+     9000,
+     9500,
+     9100,
+     9300,
+     9400,
+     9200,
+     9180,
+     9300,
+     9250,
+     9200,
+     9300,
+     9100,
+     9400,
+     9130
+    ]
+   },
+   "expected": {
+    "status": "ok",
+    "stepsTarget": 9200,
+    "daysWithData": 14
+   }
+  }
+ ],
+ "stepRamp": [
+  {
+   "name": "met: 2-week average ≥ target → +1,000",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 4800,
+      "daysWithData": 7
+     },
+     {
+      "avg": 4700,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "raise",
+    "stepsTarget": 5600,
+    "twoWeekAvg": 4750,
+    "undo": {
+     "copyKey": "steps.raise.undo",
+     "stepsTarget": 4600
+    }
+   }
+  },
+  {
+   "name": "met exactly",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 4600,
+      "daysWithData": 7
+     },
+     {
+      "avg": 4600,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "raise",
+    "stepsTarget": 5600,
+    "twoWeekAvg": 4600,
+    "undo": {
+     "copyKey": "steps.raise.undo",
+     "stepsTarget": 4600
+    }
+   }
+  },
+  {
+   "name": "one good week, one short: 2-week average decides",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 5400,
+      "daysWithData": 7
+     },
+     {
+      "avg": 4000,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "raise",
+    "stepsTarget": 5600,
+    "twoWeekAvg": 4700,
+    "undo": {
+     "copyKey": "steps.raise.undo",
+     "stepsTarget": 4600
+    }
+   }
+  },
+  {
+   "name": "not met: hold",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 4300,
+      "daysWithData": 7
+     },
+     {
+      "avg": 4500,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "notMet",
+    "stepsTarget": 4600,
+    "twoWeekAvg": 4400
+   }
+  },
+  {
+   "name": "raise capped at 8,000",
+   "input": {
+    "stepsTarget": 7600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 7900,
+      "daysWithData": 7
+     },
+     {
+      "avg": 8100,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "raise",
+    "stepsTarget": 8000,
+    "twoWeekAvg": 8000,
+    "undo": {
+     "copyKey": "steps.raise.undo",
+     "stepsTarget": 7600
+    }
+   }
+  },
+  {
+   "name": "at the cap: hold",
+   "input": {
+    "stepsTarget": 8000,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 9000,
+      "daysWithData": 7
+     },
+     {
+      "avg": 8800,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "atCap",
+    "stepsTarget": 8000,
+    "twoWeekAvg": 8900
+   }
+  },
+  {
+   "name": "baseline above cap: hold",
+   "input": {
+    "stepsTarget": 9200,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 9400,
+      "daysWithData": 7
+     },
+     {
+      "avg": 9300,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "atCap",
+    "stepsTarget": 9200,
+    "twoWeekAvg": 9350
+   }
+  },
+  {
+   "name": "just raised last week: too soon",
+   "input": {
+    "stepsTarget": 5600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 1,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 5000,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5900,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "tooSoon",
+    "stepsTarget": 5600
+   }
+  },
+  {
+   "name": "more than 1,500 under for 2 weeks: offer step back",
+   "input": {
+    "stepsTarget": 6600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 4900,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5000,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "offerStepBack",
+    "stepsTarget": 6600,
+    "offerStepsTarget": 5600,
+    "twoWeekAvg": 4950
+   }
+  },
+  {
+   "name": "exactly 1,500 under: not a step back",
+   "input": {
+    "stepsTarget": 6600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 5100,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5100,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "notMet",
+    "stepsTarget": 6600,
+    "twoWeekAvg": 5100
+   }
+  },
+  {
+   "name": "1,500+ under one week only: hold",
+   "input": {
+    "stepsTarget": 6600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 4800,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5800,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "notMet",
+    "stepsTarget": 6600,
+    "twoWeekAvg": 5300
+   }
+  },
+  {
+   "name": "step back never below 2,000",
+   "input": {
+    "stepsTarget": 2500,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 800,
+      "daysWithData": 7
+     },
+     {
+      "avg": 900,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "offerStepBack",
+    "stepsTarget": 2500,
+    "offerStepsTarget": 2000,
+    "twoWeekAvg": 850
+   }
+  },
+  {
+   "name": "at 2,000 and far under: hold at minimum",
+   "input": {
+    "stepsTarget": 2000,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 300,
+      "daysWithData": 7
+     },
+     {
+      "avg": 400,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "atMinimum",
+    "stepsTarget": 2000
+   }
+  },
+  {
+   "name": "a week with 3 days of data: hold",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 5200,
+      "daysWithData": 3
+     },
+     {
+      "avg": 5100,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "notEnoughData",
+    "stepsTarget": 4600
+   }
+  },
+  {
+   "name": "first 2 weeks (baseline): never raise",
+   "input": {
+    "stepsTarget": null,
+    "completeWeeks": 1,
+    "weeksAtCurrentTarget": 0,
+    "medicationMode": false,
+    "lastTwoWeeks": [
+     {
+      "avg": 5200,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5100,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "baselineWeeks",
+    "stepsTarget": null
+   }
+  },
+  {
+   "name": "medication mode: met, but no automatic raise",
+   "input": {
+    "stepsTarget": 4600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": true,
+    "lastTwoWeeks": [
+     {
+      "avg": 4800,
+      "daysWithData": 7
+     },
+     {
+      "avg": 4700,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "hold",
+    "reason": "medicationMode",
+    "stepsTarget": 4600,
+    "twoWeekAvg": 4750
+   }
+  },
+  {
+   "name": "medication mode: step back is still offered",
+   "input": {
+    "stepsTarget": 6600,
+    "completeWeeks": 6,
+    "weeksAtCurrentTarget": 2,
+    "medicationMode": true,
+    "lastTwoWeeks": [
+     {
+      "avg": 4900,
+      "daysWithData": 7
+     },
+     {
+      "avg": 5000,
+      "daysWithData": 7
+     }
+    ]
+   },
+   "expected": {
+    "action": "offerStepBack",
+    "stepsTarget": 6600,
+    "offerStepsTarget": 5600,
+    "twoWeekAvg": 4950
+   }
+  }
+ ],
+ "proteinDayThreshold": [
+  {
+   "input": {
+    "proteinG": 145
+   },
+   "expected": {
+    "proteinDayG": 120
+   }
+  },
+  {
+   "input": {
+    "proteinG": 150
+   },
+   "expected": {
+    "proteinDayG": 125
+   }
+  },
+  {
+   "input": {
+    "proteinG": 100
+   },
+   "expected": {
+    "proteinDayG": 85
+   }
+  },
+  {
+   "input": {
+    "proteinG": 120
+   },
+   "expected": {
+    "proteinDayG": 100
+   }
+  },
+  {
+   "input": {
+    "proteinG": 135
+   },
+   "expected": {
+    "proteinDayG": 110
+   }
+  },
+  {
+   "input": {
+    "proteinG": 85
+   },
+   "expected": {
+    "proteinDayG": 70
+   }
+  },
+  {
+   "input": {
+    "proteinG": 160
+   },
+   "expected": {
+    "proteinDayG": 135
+   }
+  },
+  {
+   "input": {
+    "proteinG": 200
+   },
+   "expected": {
+    "proteinDayG": 170
+   }
+  }
+ ],
+ "proteinDays": [
+  {
+   "name": "sample week: 120 counts, 119 doesn't; unlogged and day off excluded",
+   "input": {
+    "proteinG": 145,
+    "days": [
+     {
+      "proteinG": 120
+     },
+     {
+      "proteinG": 119
+     },
+     {
+      "proteinG": 145
+     },
+     {
+      "proteinG": 0,
+      "logged": false
+     },
+     {
+      "proteinG": 60,
+      "dayOff": true
+     },
+     {
+      "proteinG": 125
+     },
+     {
+      "proteinG": 118.5
+     }
+    ]
+   },
+   "expected": {
+    "proteinDayG": 120,
+    "reached": 3,
+    "of": 5
+   }
+  },
+  {
+   "name": "target 150 → 125 g",
+   "input": {
+    "proteinG": 150,
+    "days": [
+     {
+      "proteinG": 127.5
+     },
+     {
+      "proteinG": 125
+     },
+     {
+      "proteinG": 124.9
+     }
+    ]
+   },
+   "expected": {
+    "proteinDayG": 125,
+    "reached": 2,
+    "of": 3
+   }
+  }
+ ],
+ "milestones": [
+  {
+   "name": "start: nothing filled",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     99.972
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 0,
+    "nextLb": 220,
+    "partial": 0.134,
+    "bestSoFarLb": 220.4,
+    "currentLb": 220.4,
+    "showBestMarker": false,
+    "fivePercentReached": false
+   }
+  },
+  {
+   "name": "first step 220 (just under start)",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     99.7
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 1,
+    "nextLb": 215,
+    "partial": 0.04,
+    "bestSoFarLb": 219.8,
+    "currentLb": 219.8,
+    "showBestMarker": false,
+    "fivePercentReached": false
+   }
+  },
+  {
+   "name": "down to 213: 2 filled, 40% toward 210",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     98.883,
+     97.749,
+     97.069,
+     96.615
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 2,
+    "nextLb": 210,
+    "partial": 0.4,
+    "bestSoFarLb": 213.0,
+    "currentLb": 213.0,
+    "showBestMarker": false,
+    "fivePercentReached": false
+   }
+  },
+  {
+   "name": "drifts back up to 217: still 2 filled, best marker shows",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     98.883,
+     97.749,
+     97.069,
+     96.615,
+     97.522,
+     98.43
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 2,
+    "nextLb": 210,
+    "partial": 0.0,
+    "bestSoFarLb": 213.0,
+    "currentLb": 217.0,
+    "showBestMarker": true,
+    "fivePercentReached": false
+   }
+  },
+  {
+   "name": "back to 213.3: under 0.5 lb from best, no marker",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     96.615,
+     97.069,
+     96.751
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 2,
+    "nextLb": 210,
+    "partial": 0.34,
+    "bestSoFarLb": 213.0,
+    "currentLb": 213.3,
+    "showBestMarker": false,
+    "fivePercentReached": false
+   }
+  },
+  {
+   "name": "new low 209: 3 filled; −5% (209.4 lb) reached",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     96.615,
+     98.43,
+     95.708,
+     94.801
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 3,
+    "nextLb": 205,
+    "partial": 0.2,
+    "bestSoFarLb": 209.0,
+    "currentLb": 209.0,
+    "showBestMarker": false,
+    "fivePercentReached": true
+   }
+  },
+  {
+   "name": "goal reached",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "trendKg": [
+     100.017,
+     90.718,
+     86.183,
+     82.1,
+     81.964
+    ]
+   },
+   "expected": {
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 9,
+    "nextLb": null,
+    "partial": 1.0,
+    "bestSoFarLb": 180.7,
+    "currentLb": 180.7,
+    "showBestMarker": false,
+    "fivePercentReached": true
+   }
+  },
+  {
+   "name": "from raw weigh-ins via emaTrend (shared), 28 days",
+   "input": {
+    "startWeightKg": 100,
+    "goalWeightKg": 82,
+    "weighIns": [
+     {
+      "localDate": "2026-12-07",
+      "weightKg": 100.3
+     },
+     {
+      "localDate": "2026-12-08",
+      "weightKg": 99.479
+     },
+     {
+      "localDate": "2026-12-09",
+      "weightKg": 99.457
+     },
+     {
+      "localDate": "2026-12-10",
+      "weightKg": 98.636
+     },
+     {
+      "localDate": "2026-12-11",
+      "weightKg": 98.914
+     },
+     {
+      "localDate": "2026-12-12",
+      "weightKg": 98.393
+     },
+     {
+      "localDate": "2026-12-13",
+      "weightKg": 97.971
+     },
+     {
+      "localDate": "2026-12-14",
+      "weightKg": 98.3
+     },
+     {
+      "localDate": "2026-12-15",
+      "weightKg": 97.729
+     },
+     {
+      "localDate": "2026-12-16",
+      "weightKg": 97.957
+     },
+     {
+      "localDate": "2026-12-17",
+      "weightKg": 97.386
+     },
+     {
+      "localDate": "2026-12-18",
+      "weightKg": 97.914
+     },
+     {
+      "localDate": "2026-12-19",
+      "weightKg": 97.643
+     },
+     {
+      "localDate": "2026-12-20",
+      "weightKg": 97.471
+     },
+     {
+      "localDate": "2026-12-21",
+      "weightKg": 97.8
+     },
+     {
+      "localDate": "2026-12-22",
+      "weightKg": 97.229
+     },
+     {
+      "localDate": "2026-12-23",
+      "weightKg": 97.457
+     },
+     {
+      "localDate": "2026-12-24",
+      "weightKg": 96.886
+     },
+     {
+      "localDate": "2026-12-25",
+      "weightKg": 97.414
+     },
+     {
+      "localDate": "2026-12-26",
+      "weightKg": 97.143
+     },
+     {
+      "localDate": "2026-12-27",
+      "weightKg": 96.971
+     },
+     {
+      "localDate": "2026-12-28",
+      "weightKg": 97.3
+     },
+     {
+      "localDate": "2026-12-29",
+      "weightKg": 96.729
+     },
+     {
+      "localDate": "2026-12-30",
+      "weightKg": 96.957
+     },
+     {
+      "localDate": "2026-12-31",
+      "weightKg": 96.386
+     },
+     {
+      "localDate": "2027-01-01",
+      "weightKg": 96.914
+     },
+     {
+      "localDate": "2027-01-02",
+      "weightKg": 96.643
+     },
+     {
+      "localDate": "2027-01-03",
+      "weightKg": 96.471
+     }
+    ]
+   },
+   "expected": {
+    "trendKgLast": 97.257,
+    "stepsLb": [
+     220,
+     215,
+     210,
+     205,
+     200,
+     195,
+     190,
+     185,
+     180.78
+    ],
+    "filled": 2,
+    "nextLb": 210,
+    "partial": 0.117,
+    "bestSoFarLb": 214.4,
+    "currentLb": 214.4,
+    "showBestMarker": false,
+    "fivePercentReached": false
+   }
+  }
+ ],
+ "ifThen": [
+  {
+   "name": "try, stick, graduate after 8 weeks",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": []
+    },
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "protein"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "stuckYes",
+      "id": 1
+     },
+     "result": {
+      "habitFromWeek": 10
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 9,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 10,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": true,
+      "graduated": [
+       1
+      ]
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "habit",
+       "createdWeek": 1,
+       "stuckWeek": 2,
+       "habitWeek": 10
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "three active blocks a 4th suggestion",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "protein"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "stuckYes",
+      "id": 1
+     },
+     "result": {
+      "habitFromWeek": 10
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "tryIt",
+      "area": "steps"
+     },
+     "result": {
+      "created": 2
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       2
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "stuckYes",
+      "id": 2
+     },
+     "result": {
+      "habitFromWeek": 11
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "tryIt",
+      "area": "workouts"
+     },
+     "result": {
+      "created": 3
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 4,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       3
+      ],
+      "canSuggest": false,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 4,
+      "type": "tryIt",
+      "area": "logging"
+     },
+     "result": {
+      "error": "maxActive"
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "didn't stick → barrier version takes the slot",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "steps"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "stuckNo",
+      "id": 1
+     },
+     "result": {
+      "offerBarrierFor": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "steps",
+       "kind": "plan",
+       "status": "dropped",
+       "createdWeek": 1,
+       "droppedReason": "didntStick"
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "tryIt",
+      "area": "steps",
+      "kind": "barrier"
+     },
+     "result": {
+      "created": 2
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "steps",
+       "kind": "plan",
+       "status": "dropped",
+       "createdWeek": 1,
+       "droppedReason": "didntStick"
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "barrier",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       2
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "steps",
+       "kind": "plan",
+       "status": "dropped",
+       "createdWeek": 1,
+       "droppedReason": "didntStick"
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "barrier",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "graduating frees a slot",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "protein"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "stuckYes",
+      "id": 1
+     },
+     "result": {
+      "habitFromWeek": 10
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "tryIt",
+      "area": "steps"
+     },
+     "result": {
+      "created": 2
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       2
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 2
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "stuckYes",
+      "id": 2
+     },
+     "result": {
+      "habitFromWeek": 11
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "tryIt",
+      "area": "workouts"
+     },
+     "result": {
+      "created": 3
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 4,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       3
+      ],
+      "canSuggest": false,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 3
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 4,
+      "type": "stuckYes",
+      "id": 3
+     },
+     "result": {
+      "habitFromWeek": 12
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 3,
+       "stuckWeek": 4
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 9,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": false,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 1,
+       "stuckWeek": 2
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 3,
+       "stuckWeek": 4
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 10,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": true,
+      "graduated": [
+       1
+      ]
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "habit",
+       "createdWeek": 1,
+       "stuckWeek": 2,
+       "habitWeek": 10
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 2,
+       "stuckWeek": 3
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "active",
+       "createdWeek": 3,
+       "stuckWeek": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "unanswered 'did it stick?' is asked twice, then dropped quietly",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "protein"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 4,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "dropped",
+       "createdWeek": 1,
+       "droppedReason": "unanswered"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a safety message skips the suggestion that week",
+   "steps": [
+    {
+     "event": {
+      "week": 5,
+      "type": "checkIn",
+      "safetyMessage": true
+     },
+     "result": {
+      "askDidItStick": [],
+      "canSuggest": false,
+      "graduated": []
+     },
+     "plans": []
+    }
+   ]
+  },
+  {
+   "name": "removing an active plan frees its slot",
+   "steps": [
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "protein"
+     },
+     "result": {
+      "created": 1
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "steps"
+     },
+     "result": {
+      "created": 2
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 1,
+      "type": "tryIt",
+      "area": "workouts"
+     },
+     "result": {
+      "created": 3
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1,
+       2,
+       3
+      ],
+      "canSuggest": false,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 2,
+      "type": "remove",
+      "id": 2
+     },
+     "result": {},
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "removed",
+       "createdWeek": 1
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    },
+    {
+     "event": {
+      "week": 3,
+      "type": "checkIn"
+     },
+     "result": {
+      "askDidItStick": [
+       1,
+       3
+      ],
+      "canSuggest": true,
+      "graduated": []
+     },
+     "plans": [
+      {
+       "id": 1,
+       "area": "protein",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      },
+      {
+       "id": 2,
+       "area": "steps",
+       "kind": "plan",
+       "status": "removed",
+       "createdWeek": 1
+      },
+      {
+       "id": 3,
+       "area": "workouts",
+       "kind": "plan",
+       "status": "pending",
+       "createdWeek": 1
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "suggestionArea": [
+  {
+   "name": "logging first",
+   "input": {
+    "loggedDays": 4,
+    "proteinDays": 2,
+    "stepsAvg": 4000,
+    "stepsTarget": 6000,
+    "planActive": true,
+    "strengthDone": 1,
+    "activeAreas": []
+   },
+   "expected": {
+    "area": "logging",
+    "gaps": [
+     "logging",
+     "protein",
+     "steps",
+     "workouts"
+    ]
+   }
+  },
+  {
+   "name": "logging covered by an active plan → protein",
+   "input": {
+    "loggedDays": 4,
+    "proteinDays": 2,
+    "stepsAvg": 4000,
+    "stepsTarget": 6000,
+    "planActive": true,
+    "strengthDone": 1,
+    "activeAreas": [
+     "logging"
+    ]
+   },
+   "expected": {
+    "area": "protein",
+    "gaps": [
+     "logging",
+     "protein",
+     "steps",
+     "workouts"
+    ]
+   }
+  },
+  {
+   "name": "only steps short",
+   "input": {
+    "loggedDays": 7,
+    "proteinDays": 5,
+    "stepsAvg": 5200,
+    "stepsTarget": 6000,
+    "planActive": true,
+    "strengthDone": 3,
+    "activeAreas": []
+   },
+   "expected": {
+    "area": "steps",
+    "gaps": [
+     "steps"
+    ]
+   }
+  },
+  {
+   "name": "baseline weeks: no steps gap",
+   "input": {
+    "loggedDays": 7,
+    "proteinDays": 5,
+    "stepsAvg": 3000,
+    "stepsTarget": null,
+    "planActive": true,
+    "strengthDone": 2,
+    "activeAreas": []
+   },
+   "expected": {
+    "area": "workouts",
+    "gaps": [
+     "workouts"
+    ]
+   }
+  },
+  {
+   "name": "no gaps: no suggestion",
+   "input": {
+    "loggedDays": 6,
+    "proteinDays": 4,
+    "stepsAvg": 6500,
+    "stepsTarget": 6000,
+    "planActive": true,
+    "strengthDone": 3,
+    "activeAreas": []
+   },
+   "expected": {
+    "area": null,
+    "gaps": []
+   }
+  }
+ ]
+}

@@ -6,6 +6,8 @@ export const PER_USER_UIDS = [
   'api::day-off.day-off',
   'api::workout-session.workout-session',
   'api::gym.gym',
+  'api::check-in.check-in',
+  'api::daily-step.daily-step',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];

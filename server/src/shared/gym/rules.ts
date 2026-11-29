@@ -166,20 +166,25 @@ export type InclineStep =
 /**
  * The next structured incline walk. Locked before week 5; one change a week; a hard or painful
  * walk undoes the last change; an easy or moderate one alternates +5 min and +1% peak, starting
- * with duration (A11), within 45 min and 8% (A12).
+ * with duration (A11), within 45 min and 8% (A12), and within the treadmill's own maximum when
+ * `cap` is given.
  */
 export function inclineStep({
   state,
   lastSession,
   planWeek,
   changedThisWeek,
+  cap,
 }: {
   state: InclineState;
   lastSession: { rating: WalkRating; painOverADay: boolean } | null;
   planWeek: number;
   changedThisWeek: boolean;
+  /** The treadmill's highest incline (`inclineCap(equipment)`); the plan's 8% when left out. */
+  cap?: number | null;
 }): InclineStep {
   const { durationMin, peakInclinePct, lastChange } = state;
+  const maxIncline = Math.min(MAX_INCLINE_PCT, cap ?? MAX_INCLINE_PCT);
   if (planWeek < INCLINE_START_WEEK) return { action: 'locked', durationMin, peakInclinePct };
   if (!lastSession || changedThisWeek) return { action: 'hold', durationMin, peakInclinePct, lastChange };
 
@@ -190,12 +195,12 @@ export function inclineStep({
   }
 
   const durationCapped = durationMin >= MAX_WALK_MIN;
-  const inclineCapped = peakInclinePct >= MAX_INCLINE_PCT;
+  const inclineCapped = peakInclinePct >= maxIncline;
   if (durationCapped && inclineCapped) return { action: 'maxed', durationMin, peakInclinePct, lastChange };
 
   const preferred: InclineChange = lastChange === 'duration' ? 'incline' : 'duration';
   const change: InclineChange = preferred === 'duration' ? (durationCapped ? 'incline' : 'duration') : inclineCapped ? 'duration' : 'incline';
   return change === 'duration'
     ? { action: 'progress', durationMin: Math.min(MAX_WALK_MIN, durationMin + STEP_MIN), peakInclinePct, lastChange: 'duration' }
-    : { action: 'progress', durationMin, peakInclinePct: Math.min(MAX_INCLINE_PCT, peakInclinePct + STEP_PCT), lastChange: 'incline' };
+    : { action: 'progress', durationMin, peakInclinePct: Math.min(maxIncline, peakInclinePct + STEP_PCT), lastChange: 'incline' };
 }
