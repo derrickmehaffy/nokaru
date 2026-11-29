@@ -16,6 +16,7 @@
 | RC-003 | The memory provider's dynamic `import('quick-lru')` breaks Jest | DX | P3 | yes | open |
 | RC-004 | A test run doesn't exit after `strapi.destroy()` once the plugin is loaded | DX | P3 | no | not reproducible |
 | RC-005 | `@strapi/sdk-plugin` is a peer dependency, so npm installs a build tool into every app | DX | P3 | no | open |
+| RC-006 | The settings page's Purge button does nothing on a second press (5.1.0) | bug | P3 | no | fixed on main (#253), not released |
 
 ---
 
@@ -93,10 +94,39 @@ reproduce it on 5.1.0 either.
 
 ---
 
-## Not checked yet
+## RC-006: The settings page's Purge button does nothing on a second press (5.1.0)
 
-- The plugin's admin settings page and purge buttons at runtime. `strapi build` bundles them
-  (exit 0), but opening them needs an admin account, which hasn't been done here.
+- **Upstream location:** admin, Settings → REST Cache → Cached content types → **Purge**. Fixed on
+  `main` by #253 ("let the purge button be used twice"), which isn't in 5.1.0.
+- **Observed** (2026-11-29, local admin check on 5.1.0, memory provider):
+  1. Open Settings → REST Cache with the recipe cache warm.
+  2. **Purge**, then confirm: it works. "Cache purged successfully" shows, the counts drop to 0,
+     and the next `GET /api/recipes` is `X-Cache: MISS`.
+  3. Warm the cache again (`MISS`, then `HIT`) without reloading the page.
+  4. **Purge** a second time: no confirmation dialog opens and nothing is purged. The next
+     request is still `X-Cache: HIT`, and the counts still show 0 (stale).
+  5. Reloading the page makes the button work again.
+- **Expected:** every press opens the confirmation and purges.
+- **Nokaru workaround:** none needed. Reload the page before purging again. Recipe edits purge the
+  cache through the Document Service anyway.
+- **Suggested fix:** already on `main` (#253). Release it in 5.1.1 (RC-001).
+- **Acceptance test:** an admin e2e test that purges twice on one page load and asserts that the
+  second purge empties the cache.
+
+## Admin check (2026-11-29, 5.1.0, local test admin)
+
+- **Works:**
+  - **Settings → REST Cache renders.** It shows cached entries, stored ETags, cached content types
+    (1), and the memory provider with its 1 h default. The strategy shows ETag support,
+    X-Cache headers, Document Service invalidation and clear-related-cache enabled, with no key
+    prefix. `api::recipe.recipe` is listed with its routes, `/api/recipes` and `/api/recipes/:id`.
+  - **Purge from the settings page** works the first time: entries and ETags go from 2/2 to 0/0,
+    and the next request is a `MISS`.
+  - **Purge from the recipe edit view** ("…" menu → "Purge REST Cache" → Confirm) works: the next
+    request for that entry is a `MISS`.
+- **Fails:** the second press on the settings page (RC-006).
+- **Bundle:** the admin builds with the plugin's React admin under the `overrides` entry (RC-002),
+  with no errors.
 
 ## Appendix: how Nokaru uses it
 
