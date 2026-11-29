@@ -42,8 +42,24 @@ it('GET /.well-known/assetlinks.json → 200 with package_name dev.rioku.nokaru 
   ]);
 });
 
+it('HEAD on assetlinks.json answers 200 with no body', async () => {
+  const res = await request().head('/.well-known/assetlinks.json');
+  expect(res.status).toBe(200);
+  expect(res.headers['content-type']).toMatch(/application\/json/);
+  expect(res.text ?? '').toBe('');
+});
+
 it('assetlinks.json is served at the root, not under /api', async () => {
   expect((await request().get('/api/.well-known/assetlinks.json')).status).toBe(404);
+});
+
+describe('App Links boot warning', () => {
+  it('warns in production when no certificate fingerprint is set', async () => {
+    const { appLinksWarning } = await import('../../src/lib/boot-warnings');
+    expect(appLinksWarning({ NODE_ENV: 'production', ANDROID_CERT_SHA256: ' ' } as NodeJS.ProcessEnv)).toMatch(/ANDROID_CERT_SHA256 is empty/);
+    expect(appLinksWarning({ NODE_ENV: 'production', ANDROID_CERT_SHA256: 'AA:BB' } as NodeJS.ProcessEnv)).toBeNull();
+    expect(appLinksWarning({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toBeNull();
+  });
 });
 
 describe('email provider by env', () => {
@@ -81,8 +97,14 @@ describe('email provider by env', () => {
     });
   });
 
+  it('nodemailer without a user or password refuses to start', () => {
+    const base = { NODE_ENV: 'production', EMAIL_PROVIDER: 'nodemailer', EMAIL_SMTP_HOST: 'smtp.example.test' };
+    expect(() => emailConfig(env({ ...base, EMAIL_SMTP_PASS: 'p' }))).toThrow(/EMAIL_SMTP_USER and EMAIL_SMTP_PASS/);
+    expect(() => emailConfig(env({ ...base, EMAIL_SMTP_USER: 'u' }))).toThrow(/EMAIL_SMTP_USER and EMAIL_SMTP_PASS/);
+  });
+
   it('nodemailer without a host refuses to start', () => {
-    expect(() => emailConfig(env({ NODE_ENV: 'production', EMAIL_PROVIDER: 'nodemailer' }))).toThrow(/EMAIL_SMTP_HOST/);
+    expect(() => emailConfig(env({ NODE_ENV: 'production', EMAIL_PROVIDER: 'nodemailer', EMAIL_SMTP_USER: 'u', EMAIL_SMTP_PASS: 'p' }))).toThrow(/EMAIL_SMTP_HOST/);
   });
 
   it('resend is nodemailer over Resend SMTP with the API key', () => {

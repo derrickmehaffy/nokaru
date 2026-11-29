@@ -27,6 +27,9 @@ export function emailConfig(env: Env) {
   if (provider === 'nodemailer') {
     const host = env('EMAIL_SMTP_HOST');
     if (!host) throw new Error('EMAIL_PROVIDER=nodemailer needs EMAIL_SMTP_HOST');
+    if (!env('EMAIL_SMTP_USER') || !env('EMAIL_SMTP_PASS')) {
+      throw new Error('EMAIL_PROVIDER=nodemailer needs EMAIL_SMTP_USER and EMAIL_SMTP_PASS');
+    }
     const port = env.int('EMAIL_SMTP_PORT', 587) as number;
     const secure = env.bool('EMAIL_SMTP_SECURE', port === 465) as boolean;
     return {

@@ -71,11 +71,23 @@ code instead.
   - `PUBLIC_URL` (the project's https URL);
   - email: `EMAIL_PROVIDER=resend` with `RESEND_API_KEY`, or `EMAIL_PROVIDER=nodemailer` with
     `EMAIL_SMTP_*`, plus `EMAIL_FROM` (production refuses to start without a real provider);
-  - estimation: `ANTHROPIC_API_KEY`, optionally `AI_MODEL_TEXT` and `AI_MONTHLY_BUDGET_USD`;
+  - estimation: `ANTHROPIC_API_KEY`, optionally `AI_MODEL_TEXT` (default `claude-sonnet-5-5`),
+    `AI_EFFORT_TEXT` (default `low`) and `AI_MONTHLY_BUDGET_USD` (default 20; at the default model
+    an estimate costs about $0.004);
   - App Links: `ANDROID_APP_ID` and `ANDROID_CERT_SHA256` (release and debug fingerprints).
 - **One instance** on the first deploy, so the plugin's migrations run once.
 - After the deploy, check `GET <PUBLIC_URL>/api/health` and
   `GET <PUBLIC_URL>/.well-known/assetlinks.json`.
+
+## Performance
+
+- Pulls are keyset-paged: `start=0`, `limit` ≤ 200, no total count, with a compound
+  `(updatedAt, documentId)` cursor. Indexes and limits are in
+  [`docs/contracts/sync.md`](../docs/contracts/sync.md#performance).
+- **Compression:** `strapi::compression` (gzip/br) compresses responses over 1 KB when the
+  client sends `Accept-Encoding`. Whether Strapi Cloud's proxy also compresses isn't documented;
+  either way it's harmless, because a response that already carries `Content-Encoding` isn't
+  encoded twice by standard proxies.
 
 ## Layout
 
