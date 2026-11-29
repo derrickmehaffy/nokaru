@@ -17,6 +17,7 @@ import { create } from 'zustand';
 import { ApiError, AUTH_TOKEN_KEY, resetUnauthorized } from '../api/client';
 import { withSyncStopped } from '../data/sync';
 import { useSession } from '../state/session';
+import { useSetupDraft } from '../state/setupDraft';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -206,6 +207,19 @@ export async function afterSignIn(): Promise<AuthStatus> {
   return refreshAuth();
 }
 
+/**
+ * Setup saved the profile: the cached /api/me now says there is one and the
+ * status is member (the gate routes to the tabs, even if the refresh below
+ * can't reach the server). Then /api/me is re-fetched in a fresh generation.
+ */
+export function profileSaved(): Promise<AuthStatus> {
+  const cached = readCachedMe();
+  writeCachedMe({ role: cached?.role ?? 'Member', hasProfile: true });
+  newGeneration();
+  setStatus('member');
+  return refreshAuth();
+}
+
 /** The user chose to discard the previous account's unsynced ops: wipe, then continue as this account. */
 export async function discardOtherAccountData(): Promise<AuthStatus> {
   const pendingSwitch = useAuth.getState().accountSwitch;
@@ -232,6 +246,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   await withSyncStopped(async () => {
     await deleteToken();
     writeCachedMe(null);
+    // A half-finished setup belongs to this session only.
+    useSetupDraft.getState().reset();
     useSession.getState().setRole(null);
     useAuth.setState({ status: 'signedOut', notice, offline: false, accountSwitch: null });
   });
