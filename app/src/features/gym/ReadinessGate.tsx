@@ -1,12 +1,17 @@
 /**
  * Quick readiness check (our own questions; see readiness.ts). Runs once
  * before the first gym session, and again only on re-check. The full
- * stop-signs list is shown once, as the last step of this flow.
+ * stop-signs list is shown once, as the last step of this flow. On the gate
+ * (which has the database), a first check that opens the plan is followed by the
+ * optional "Where do you train?" step (features/gyms/FirstGymStep).
  */
 import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { Db } from '@/data/db';
+import { FirstGymStep } from '@/features/gyms/FirstGymStep';
+import { shouldAskFirstGym } from '@/features/gyms/firstRun';
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, headline, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
@@ -33,7 +38,8 @@ export const LEARN_MORE_URL: string = READINESS.learnMore;
 type Step =
   | { kind: 'questions' }
   | { kind: 'result'; result: ReadinessResult }
-  | { kind: 'stops'; record: Readiness };
+  | { kind: 'stops'; record: Readiness }
+  | { kind: 'firstGym' };
 
 function Shell({ children }: { children: ReactNode }) {
   const { t } = useTheme();
@@ -113,17 +119,22 @@ function YesNo({
 
 /**
  * The readiness questions, result and one-time stop signs. `confirm` starts at
- * the stop-signs step for a held user who now says they've checked.
+ * the stop-signs step for a held user who now says they've checked. With `db`, a check
+ * that ends with the plan open is followed once per account by "Where do you train?"
+ * (FirstGymStep, plan J1), unless the account already has a gym.
  */
 export function ReadinessFlow({
   onDone,
   confirm,
   onExit,
+  db,
 }: {
   onDone?: () => void;
   confirm?: Readiness;
   /** Shows a Back button on the questions screen. */
   onExit?: () => void;
+  /** Offers the first-run gym step (it creates the gym here). */
+  db?: Db;
 }) {
   const { t } = useTheme();
   const [step, setStep] = useState<Step>(() =>
@@ -215,7 +226,12 @@ export function ReadinessFlow({
     );
   }
 
+  if (step.kind === 'firstGym' && db) {
+    return <FirstGymStep db={db} onDone={() => onDone?.()} />;
+  }
+
   // Shown once: the full stop-signs list, as the last step of the check.
+  const record = step.kind === 'stops' ? step.record : null;
   return (
     <Shell>
       <Card>
@@ -226,9 +242,11 @@ export function ReadinessFlow({
         primary
         label={copy['ready.continue']}
         onPress={() => {
+          if (!record) return;
           markStopSignsSeen();
-          setReadiness(step.record);
-          onDone?.();
+          setReadiness(record);
+          if (db && isCleared(record) && shouldAskFirstGym(db)) setStep({ kind: 'firstGym' });
+          else onDone?.();
         }}
       />
     </Shell>
@@ -252,7 +270,7 @@ export function WalkingCard() {
  * Renders children once the user may start the gym plan; otherwise the check
  * or the held screen. `onExit` adds a Back to the host on those screens.
  */
-export function ReadinessGate({ children, onExit }: { children: ReactNode; onExit?: () => void }) {
+export function ReadinessGate({ children, onExit, db }: { children: ReactNode; onExit?: () => void; db?: Db }) {
   const readiness = useReadiness();
   // Once the flow starts it stays up until it finishes, even though a
   // doctor-first result is stored part-way through.
@@ -264,6 +282,7 @@ export function ReadinessGate({ children, onExit }: { children: ReactNode; onExi
         confirm={flow === 'confirm' && readiness ? readiness : undefined}
         onDone={() => setFlow('off')}
         onExit={onExit}
+        db={db}
       />
     );
   }

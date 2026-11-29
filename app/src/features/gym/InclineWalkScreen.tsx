@@ -79,7 +79,7 @@ export interface InclineWalkScreenProps {
 
 export function InclineWalkScreen({ db, onDone, keepAwake = true }: InclineWalkScreenProps) {
   return (
-    <ReadinessGate onExit={onDone}>
+    <ReadinessGate onExit={onDone} db={db}>
       <Walk db={db} onDone={onDone} keepAwake={keepAwake} />
     </ReadinessGate>
   );
