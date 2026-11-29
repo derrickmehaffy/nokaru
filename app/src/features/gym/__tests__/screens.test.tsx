@@ -12,6 +12,7 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
+import { setImageSourcesForTests } from '../images';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
@@ -481,6 +482,24 @@ describe('swap sheet', () => {
     expect(legSets.every((x) => x.swapId === 'goblet-squat')).toBe(true);
     // Summary counts working sets only (the warm-up set isn't counted).
     expect(screen.getByText('1 min · 1 set')).toBeTruthy();
+  });
+
+  it('each machine card shows a decorative exercise image that follows the swap', async () => {
+    const goblet = { uri: 'file:///fixtures/goblet-squat.png' };
+    setImageSourcesForTests({ 'goblet-squat': goblet });
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      const hidden = { includeHiddenElements: true } as const;
+      for (const id of ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']) {
+        expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
+      }
+      expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
+    } finally {
+      setImageSourcesForTests(null);
+    }
   });
 
   it('lists every library swap for the machine (no equipment filter)', async () => {
