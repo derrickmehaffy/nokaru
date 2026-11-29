@@ -1,0 +1,8 @@
+{
+  "name": "@nokaru/provider-email-file",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Development email provider for Strapi: writes each email as a JSON file instead of sending it.",
+  "license": "AGPL-3.0-only",
+  "main": "index.js"
+}

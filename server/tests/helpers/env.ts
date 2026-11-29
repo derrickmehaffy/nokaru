@@ -25,6 +25,7 @@ export const applyTestEnv = (): void => {
     STRAPI_TELEMETRY_DISABLED: 'true',
     BROWSER: 'false',
     LOG_LEVEL: 'warn',
+    AUTH_RATE_LIMIT_ENABLED: 'false',
   };
   for (const [key, value] of Object.entries(defaults)) {
     if (process.env[key] === undefined) process.env[key] = value;
