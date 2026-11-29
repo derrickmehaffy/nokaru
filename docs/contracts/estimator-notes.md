@@ -1,7 +1,7 @@
 # Phase 1b estimator notes
 
 Status, 2026-11-29: phase 1 ships **prompt v2** on **Claude Sonnet 5.5 at low effort** (the
-defaults of `AI_MODEL_TEXT` and `AI_EFFORT_TEXT`). Derrick accepted it for phase 1 although it
+defaults of `AI_MODEL_TEXT` and `AI_EFFORT_TEXT`). The owner accepted it for phase 1 although it
 doesn't meet the full accuracy bar. This page records where it stands, so phase 1b starts from
 the known gaps. The estimator code and the golden set land with server PR #5
 (`server/src/services/estimator/`, `server/tests/golden/golden-set-v2.json`,
