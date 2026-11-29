@@ -1,0 +1,202 @@
+---
+import Base from '../layouts/Base.astro';
+import { REPO } from '../site';
+
+const updated = '2026-11-28';
+---
+
+<Base
+  title="Privacy policy"
+  description="What Nokaru stores, where it lives, what goes to Anthropic for estimates, and how to delete it. No ads, no trackers, no analytics."
+  path="/privacy/"
+>
+  <article class="prose policy">
+    <p class="label">Privacy</p>
+    <h1>Privacy policy</h1>
+    <p class="muted">Last updated <time datetime={updated}>28 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    <!-- PM: this policy follows the design spec, docs/contracts/ and server/README.md on main as of 2026-11-28. Health Connect sync, the Claude connector (MCP) and the in-app updater are specified but not merged yet; recheck those sections as each one ships. -->
+
+    <section class="short" aria-labelledby="short">
+      <h2 id="short">The short version</h2>
+      <ul>
+        <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
+        <li>To estimate a meal, the server sends the meal's text or photo to Anthropic (Claude). Photo metadata is removed first, and only a small thumbnail of a meal photo is kept.</li>
+        <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
+        <li>Health Connect data goes only to your phone and your server.</li>
+        <li>You can delete entries in the app, and ask for your whole account to be deleted.</li>
+      </ul>
+    </section>
+
+    <h2 id="who">Who this covers</h2>
+    <p>
+      This policy covers the Nokaru Android app, this website (<code>nokaru.app</code>), and the
+      default Nokaru server at <code>api.nokaru.app</code>, which the author runs on Strapi Cloud.
+      Nokaru is a personal, open-source project, not a company.
+    </p>
+    <p>
+      The app can be pointed at any Nokaru server. If you use one that someone else runs, including
+      one you host yourself, that server's operator holds your data and decides how it is kept. The
+      app behaves the same way either way.
+    </p>
+
+    <h2 id="stored">What the app stores, and where</h2>
+    <p>Everything below is stored on the server you use, and is visible only to your account.</p>
+    <ul>
+      <li><strong>Account:</strong> your name and email address, your password (stored hashed, never in plain text), signed-in sessions, and, if you turn it on, your two-factor secret and backup codes.</li>
+      <li><strong>Profile:</strong> height, birth date, sex, activity level, start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. These are used to work out your targets.</li>
+      <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites. For a meal photo, a 512 px thumbnail (see below).</li>
+      <li><strong>Body and activity:</strong> weigh-ins, workouts and the sets you log, steps per day, other activity sessions, days off, and weekly check-ins.</li>
+      <li><strong>Estimate usage:</strong> for each estimate, the date, the model used and the number of tokens and cost. This enforces the daily limit and the monthly budget. It holds no meal content.</li>
+    </ul>
+    <p>
+      <strong>On your phone</strong>, the app keeps a local copy of your own entries, and a queue of
+      changes waiting to sync, so it works without a connection. Uninstalling the app removes it.
+    </p>
+    <p>
+      The shared recipe library and gym plan are public and contain no personal data.
+    </p>
+
+    <h2 id="claude">Meal estimates and Anthropic</h2>
+    <p>
+      When you log a meal without numbers, the Nokaru server asks Claude, a model made by
+      <a href="https://www.anthropic.com/">Anthropic</a>, to estimate calories and protein. The app
+      never talks to Anthropic directly.
+    </p>
+    <ul>
+      <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
+      <li><strong>Photos</strong> (a plate, a nutrition label or a scale display): the server sends the image and any note you added. It does not send your name, email, profile or other entries.</li>
+      <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone also shrinks the photo before uploading it.</li>
+      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it, and it is never included in other answers or given to the Claude connector. Label and scale photos keep no image at all.</li>
+      <li>Recipes, saved meals and label readings use exact numbers and need no estimate.</li>
+    </ul>
+    <p>
+      Anthropic processes these requests under its
+      <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> and
+      <a href="https://www.anthropic.com/legal/privacy">privacy policy</a>.
+      <!-- PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. -->
+    </p>
+
+    <h2 id="health-connect">Health Connect</h2>
+    <p>
+      Health Connect is Android's on-device health store. Nokaru reads from it only with the
+      permissions you grant, one data type at a time, and works without it if you say no.
+    </p>
+    <ul>
+      <li><strong>Reads:</strong> steps per day, exercise sessions, calories burned during those sessions (shown only, never used to change your targets), and weight.</li>
+      <li><strong>Writes</strong>, each with its own switch in Settings: your workouts as exercise sessions (on by default), and weight and meals (off by default). Nokaru never writes heart rate or calories burned.</li>
+      <li>What Nokaru reads is stored on your phone and synced to your server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising.</li>
+      <li>You can revoke any permission in Android's Health Connect settings at any time. Data already synced stays on your server until you delete it.</li>
+    </ul>
+
+    <h2 id="connector">The Claude connector (MCP)</h2>
+    <p>
+      If you choose to, you can connect Claude to your Nokaru account so it can read your entries
+      and answer questions about them. It is off until you connect it.
+    </p>
+    <ul>
+      <li>You sign in and approve the connection on your server's own consent page. Each grant belongs to one account and is <strong>read-only</strong>: Claude can't add, change or delete anything.</li>
+      <li>Access tokens are stored only as hashes and expire. Meal photo thumbnails are never shared through the connector.</li>
+      <li>Disconnect it at any time in Settings › Connections. The grant is revoked straight away.</li>
+      <li>What Claude reads through the connector is handled under the terms of your own Claude account with Anthropic.</li>
+    </ul>
+
+    <h2 id="not-collected">What Nokaru doesn't do</h2>
+    <ul>
+      <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
+      <li>No selling or sharing of your data with anyone.</li>
+      <li>No access to your contacts, location or other apps' data. The camera is used only when you take a photo to log.</li>
+      <li>Diagnostic logs leave your phone only if you tap <em>Share logs</em> yourself. They contain event names, timings and errors, never tokens or health values.</li>
+    </ul>
+
+    <h2 id="services">Other services involved</h2>
+    <ul>
+      <li><strong>Strapi Cloud</strong> hosts the default server and its database. Account emails (verification, password reset, sign-in codes) are sent through Strapi Cloud's built-in email sender.</li>
+      <li><strong>GitHub</strong> hosts the app's releases and this website. When the app checks for updates, it asks GitHub's public releases API; Obtainium does the same if you use it. GitHub sees your IP address for these requests, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
+      <li><strong>Anthropic</strong>, for meal estimates, as described above.</li>
+    </ul>
+
+    <h2 id="website">This website</h2>
+    <p>
+      This site is a set of static pages served by GitHub Pages. It sets no cookies, runs no
+      analytics and loads no third-party scripts or fonts. GitHub may keep standard server logs,
+      including IP addresses, to run and secure the service.
+    </p>
+
+    <h2 id="deletion">Deleting your data</h2>
+    <ul>
+      <li><strong>An entry:</strong> delete it in the app (with undo). It is hidden everywhere straight away, and a meal's photo thumbnail is removed. <!-- PM: deletes are tombstones (deletedAt) that stay as rows so other devices learn about the delete; the spec and contracts don't say when, or whether, tombstoned rows are purged. Please confirm the retention, or add a purge job, before this sentence promises more. --></li>
+      <li><strong>Saved meals</strong> can be deleted in Settings.</li>
+      <li><strong>The Claude connector:</strong> disconnect it in Settings › Connections.</li>
+      <li><strong>Health Connect:</strong> revoke Nokaru's permissions in Android's Health Connect settings.</li>
+      <li>
+        <strong>Your whole account:</strong> there is no in-app button for this yet. On the default
+        server, ask the author by opening an issue on the <a href={`${REPO}/issues`}>GitHub repository</a>
+        that says only that you want your account deleted (don't post your email address there), and
+        the author will get in touch to confirm. Deleting the account removes your sign-in, sessions
+        and profile, and your entries with them.
+        <!-- PM: two things to confirm. (1) A private contact for deletion requests: a public issue is a weak channel; a privacy@nokaru.app address would be better once email on the domain exists. (2) The vendored end-users plugin's cascade-user-delete removes the user's auth rows (sessions, accounts, two-factor) and profile; I couldn't confirm that the per-user Nokaru types (meal-entry, weight-entry, etc., which relate via `owner`) and meal-photo thumbnails are deleted with the user rather than left orphaned. Until that's checked, the operator should delete them explicitly. -->
+      </li>
+      <li>On a server you host yourself, you can delete anything directly in the Strapi admin.</li>
+    </ul>
+
+    <h2 id="age">Age</h2>
+    <p>
+      Nokaru is for adults. The app asks for your birth date to calculate targets, and accepts ages
+      from 18.
+    </p>
+
+    <h2 id="changes">Changes</h2>
+    <p>
+      If this policy changes, the date at the top changes too, and every edit is visible in the
+      public Git history. Changes that matter, such as a new service that receives your data, will
+      be noted in the app's release notes.
+    </p>
+
+    <h2 id="contact">Contact</h2>
+    <p>
+      Questions about privacy: open an issue on the <a href={`${REPO}/issues`}>GitHub repository</a>.
+      Please don't include personal or health details in a public issue.
+    </p>
+  </article>
+</Base>
+
+<style>
+  .policy {
+    padding-top: clamp(2.5rem, 6vw, 4rem);
+  }
+
+  .policy h2 {
+    margin-top: 2.5rem;
+    font-size: 1.5rem;
+    scroll-margin-top: 1rem;
+  }
+
+  .policy ul {
+    padding-left: 1.25rem;
+  }
+
+  .policy li + li {
+    margin-top: 0.5rem;
+  }
+
+  .policy li::marker {
+    color: var(--accent);
+  }
+
+  .short {
+    background: var(--surface);
+    border-radius: var(--r-lg);
+    padding: 1.5rem;
+    margin-top: 2rem;
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+
+  .short h2 {
+    margin-top: 0;
+    font-size: 1.25rem;
+  }
+
+  .short ul {
+    margin: 0;
+  }
+</style>

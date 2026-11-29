@@ -1,0 +1,194 @@
+/* "Instrument" tokens from the design spec §15. Dark is the default; light follows the system. */
+:root {
+  color-scheme: dark light;
+  --bg: #0a0e0d;
+  --surface: #131917;
+  --surface2: #1b2320;
+  --surface-hi: #22302a;
+  --border: #2c3833;
+  --track: #2a3531;
+  --text: #edf2ef;
+  --muted: #9daba4;
+  --accent: #4ce0be;
+  --on-accent: #03201a;
+  --steps: #7da7ff;
+  --accent-line: rgb(76 224 190 / 40%);
+
+  --font-head: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-lg: 24px;
+  --measure: 68ch;
+  --wide: 1080px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f3f5f1;
+    --surface: #ffffff;
+    --surface2: #ebefea;
+    --surface-hi: #e2ebe5;
+    --border: #cfd6d0;
+    --track: #dce3dd;
+    --text: #131816;
+    --muted: #4f5954;
+    --accent: #0a7563;
+    --on-accent: #ffffff;
+    --steps: #2950c4;
+    --accent-line: rgb(10 117 99 / 40%);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-head);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.25rem, 1.6rem + 3vw, 3.5rem);
+}
+
+h2 {
+  font-size: clamp(1.5rem, 1.25rem + 1.2vw, 2rem);
+}
+
+h3 {
+  font-size: 1.125rem;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--surface2);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.icon {
+  flex: none;
+  vertical-align: middle;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 10;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0.5rem 1rem;
+  border-radius: var(--r-sm);
+}
+
+.skip:focus {
+  top: 1rem;
+}
+
+.wrap {
+  width: min(100% - 2.5rem, var(--wide));
+  margin-inline: auto;
+}
+
+.prose {
+  width: min(100% - 2.5rem, var(--measure));
+  margin-inline: auto;
+}
+
+.label {
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button:hover {
+  text-decoration: none;
+  filter: brightness(1.06);
+}
+
+.button.secondary {
+  background: var(--surface2);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .button {
+    transition: filter 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
