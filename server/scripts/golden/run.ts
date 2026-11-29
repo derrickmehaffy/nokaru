@@ -104,12 +104,15 @@ async function main(): Promise<void> {
   const model = arg('model') ?? process.env.AI_MODEL_TEXT ?? DEFAULT_TEXT_MODEL;
   const effort = arg('effort') ? effortFrom(arg('effort')) : DEFAULT_TEXT_EFFORT;
   const runs = Number(arg('runs') ?? 3);
+  // Hold-out cases may run fewer times (--holdout-runs); with one run their CV is n/a
+  const holdoutRuns = Number(arg('holdout-runs') ?? runs);
+  const runsFor = (c: Case) => (c.holdout ? holdoutRuns : runs);
   const cap = Number(arg('max-cost') ?? process.env.GOLDEN_MAX_COST_USD ?? 0.25);
   const file = path.join(__dirname, '..', '..', 'tests', 'golden', 'golden-set-v2.json');
   const { cases } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: Case[] };
-  const totalCalls = cases.length * runs;
+  const totalCalls = cases.reduce((n, c) => n + runsFor(c), 0);
   const estimator = createAnthropicEstimator({ apiKey, model, effort });
-  console.log(`model ${model} | effort ${effort} | ${cases.length} cases x ${runs} runs = ${totalCalls} calls | cap $${cap}`);
+  console.log(`model ${model} | effort ${effort} | ${cases.length} cases, ${runs} runs (hold-out ${holdoutRuns}) = ${totalCalls} calls | cap $${cap}`);
 
   let spent = 0;
   let calls = 0;
@@ -120,7 +123,7 @@ async function main(): Promise<void> {
     const kcals: number[] = [];
     const proteins: number[] = [];
     let failedRuns = 0;
-    for (let r = 0; r < runs; r += 1) {
+    for (let r = 0; r < runsFor(c); r += 1) {
       const res = await estimator.estimate(c);
       calls += 1;
       if (res.usage) {
@@ -149,13 +152,13 @@ async function main(): Promise<void> {
       medianProtein: Math.round(p * 10) / 10,
       err: kcals.length ? (100 * (k - c.reference.kcal)) / c.reference.kcal : NaN,
       proteinErr: proteins.length && c.reference.proteinG > 0 ? (100 * (p - c.reference.proteinG)) / c.reference.proteinG : 0,
-      cv: cv(kcals),
+      cv: kcals.length > 1 ? cv(kcals) : NaN,
       inRange: kcals.length > 0 && k >= c.kcal.min && k <= c.kcal.max,
       failedRuns,
     };
     scored.push(row);
     console.log(
-      `${c.id.padEnd(6)} ${c.holdout ? 'H' : ' '} ${row.inRange ? 'PASS' : 'FAIL'} kcal ${k} (ref ${c.reference.kcal}, ${row.err >= 0 ? '+' : ''}${row.err.toFixed(0)}%) [${c.kcal.min}-${c.kcal.max}] runs ${kcals.join('/')} cv ${row.cv.toFixed(0)}% | ${c.description.slice(0, 60)}`
+      `${c.id.padEnd(6)} ${c.holdout ? 'H' : ' '} ${row.inRange ? 'PASS' : 'FAIL'} kcal ${k} (ref ${c.reference.kcal}, ${row.err >= 0 ? '+' : ''}${row.err.toFixed(0)}%) [${c.kcal.min}-${c.kcal.max}] runs ${kcals.join('/')} cv ${Number.isNaN(row.cv) ? 'n/a' : row.cv.toFixed(0) + '%'} | ${c.description.slice(0, 60)}`
     );
   }
 
@@ -173,7 +176,7 @@ async function main(): Promise<void> {
     holdoutGap: holdout.kcalMape - tuning.kcalMape <= BAR.holdoutGap,
     unstable: all.unstable <= BAR.unstable,
   };
-  const result = { model, effort, runs, calls, input, output, spentUsd: spent, tuning, holdout, all, checks, passes: Object.values(checks).every(Boolean) };
+  const result = { model, effort, runs, holdoutRuns, calls, input, output, spentUsd: spent, tuning, holdout, all, checks, passes: Object.values(checks).every(Boolean) };
   console.log(JSON.stringify(result, null, 2));
   const out = path.join(process.cwd(), '.tmp');
   fs.mkdirSync(out, { recursive: true });
