@@ -1,0 +1,369 @@
+/**
+ * Settings › My gyms, the list (brief §1.2). One row per live gym: the name, the
+ * equipment summary and a ★ on the default (said in words to screen readers too).
+ * Long-press a row, or its overflow button, for Make default and Delete. Add gym is the
+ * last row on the cover screen and a FAB in the list pane on the inner screen; at 20
+ * live gyms it is disabled with gyms.limit.
+ *
+ * The caller places the parts: `frame` gets the list, the FAB (inner screen only) and
+ * the overlay (menus, dialogs, the toast), which covers the whole screen.
+ */
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button } from '@/auth/ui/kit';
+import { useDb } from '@/data/DbProvider';
+import { Row } from '@/features/settings/ui';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { Icon } from '@/ui/Icon';
+import { useIsWide } from '@/ui/layout';
+import { gfmt, gymsCopy } from './copy';
+import { deleteGym, effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
+import type { GymRow } from './schema';
+import { presetSummary } from './summary';
+
+export const GYMS_PATH = '/settings/gyms';
+// Add a gym is its own route (task D3); typed as a plain Href until that route exists.
+export const ADD_GYM_PATH = '/settings/gyms/add' as Href;
+
+export interface GymsListParts {
+  list: ReactNode;
+  /** The Add FAB, inner screen only. */
+  fab: ReactNode | null;
+  overlay: ReactNode;
+}
+
+type Anchor = { x: number; y: number } | undefined;
+type ToastState = { message: string; action?: { label: string; run: () => void } } | null;
+
+const anchorOf = (e?: GestureResponderEvent): Anchor =>
+  e?.nativeEvent && typeof e.nativeEvent.pageX === 'number' ? { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY } : undefined;
+
+export function GymsList({
+  frame,
+  selected = null,
+}: {
+  frame: (parts: GymsListParts) => ReactElement;
+  /** The gym shown in the detail pane: its clientId, or 'first' for the top row. */
+  selected?: string | 'first' | null;
+}) {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const wide = useIsWide();
+  const list = useGyms(db);
+  const def = effectiveDefault(list);
+  const atLimit = list.length >= MAX_GYMS;
+  const selectedId = selected === 'first' ? (list[0]?.clientId ?? null) : selected;
+
+  const [menu, setMenu] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
+  const [confirm, setConfirm] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [toast, setToast] = useState<ToastState>(null);
+
+  const open = (g: GymRow) => {
+    const href = `${GYMS_PATH}/${g.clientId}` as const;
+    if (wide) router.replace(href);
+    else router.push(href);
+  };
+  const add = () => {
+    if (!atLimit) router.push(ADD_GYM_PATH);
+  };
+  const makeDefault = (g: GymRow) => {
+    setMenu(null);
+    setPicking(false);
+    setDefaultGym(db, g.clientId);
+    setToast({ message: gfmt('gyms.default.set', { gym: g.name }) });
+  };
+  const remove = (g: GymRow) => {
+    setConfirm(null);
+    const { promoted } = deleteGym(db, g.clientId);
+    if (wide && selectedId === g.clientId) router.replace(GYMS_PATH);
+    if (promoted) {
+      // "{gym} is now your default · Change": the message, then its action.
+      const [message, action] = gfmt('gyms.default.moved', { gym: promoted.name }).split(' · ');
+      setToast({ message, action: { label: action, run: () => setPicking(true) } });
+    } else {
+      setToast(null);
+    }
+  };
+
+  const rows =
+    list.length === 0 ? (
+      <View style={styles.empty}>
+        <Text style={[body, { color: t.text }]}>{gymsCopy['gyms.empty']}</Text>
+        <Button title={gymsCopy['gyms.empty.cta']} icon="add" onPress={add} />
+      </View>
+    ) : (
+      <View style={{ gap: 10 }}>
+        <View testID="gyms-card" style={[styles.card, { backgroundColor: t.surface }]}>
+          {list.map((g, i) => (
+            <GymListRow
+              key={g.clientId}
+              gym={g}
+              isDefault={def?.clientId === g.clientId}
+              selected={wide && selectedId === g.clientId}
+              last={wide && i === list.length - 1}
+              onOpen={() => open(g)}
+              onMenu={(anchor) => setMenu({ gym: g, anchor })}
+            />
+          ))}
+          {wide ? null : (
+            <Row
+              icon="add"
+              title={gymsCopy['gyms.add.row']}
+              sub={atLimit ? gymsCopy['gyms.limit'] : undefined}
+              disabled={atLimit}
+              chevron={false}
+              onPress={add}
+              last
+            />
+          )}
+        </View>
+        {wide && atLimit ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{gymsCopy['gyms.limit']}</Text> : null}
+      </View>
+    );
+
+  const fab = wide && list.length > 0 ? <AddFab disabled={atLimit} onPress={add} /> : null;
+
+  const menuGym = menu?.gym;
+  const overlay = (
+    <>
+      <AdaptiveSheet
+        open={!!menu}
+        onClose={() => setMenu(null)}
+        cover="bottom"
+        inner="anchored"
+        anchor={menu?.anchor}
+        title={menuGym?.name ?? ''}
+        testID="gym-menu"
+      >
+        {menuGym ? (
+          <View style={[styles.card, { backgroundColor: t.surface2 }]}>
+            {def?.clientId === menuGym.clientId ? null : (
+              <Row icon="star" title={gymsCopy['gyms.makeDefault']} chevron={false} onPress={() => makeDefault(menuGym)} />
+            )}
+            <Row
+              icon="delete"
+              title={gymsCopy['gyms.delete.yes']}
+              chevron={false}
+              onPress={() => {
+                setMenu(null);
+                setConfirm({ gym: menuGym, anchor: menu?.anchor });
+              }}
+              last
+            />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
+      <AdaptiveSheet
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        cover="bottom"
+        inner="anchored"
+        anchor={confirm?.anchor}
+        title={confirm ? gfmt('gyms.delete.confirm', { gym: confirm.gym.name }) : ''}
+        testID="gym-delete"
+      >
+        {confirm ? (
+          <>
+            <Button variant="secondary" icon="delete" title={gymsCopy['gyms.delete.yes']} onPress={() => remove(confirm.gym)} />
+            <Button variant="plain" title={gymsCopy['gyms.delete.no']} onPress={() => setConfirm(null)} />
+          </>
+        ) : null}
+      </AdaptiveSheet>
+      <AdaptiveSheet
+        open={picking}
+        onClose={() => setPicking(false)}
+        cover="bottom"
+        inner="side"
+        title={gymsCopy['gyms.default.pick']}
+        testID="gym-pick-default"
+      >
+        <View style={[styles.card, { backgroundColor: t.surface2 }]}>
+          {list.map((g, i) => (
+            <Row
+              key={g.clientId}
+              icon={def?.clientId === g.clientId ? 'star' : 'radio_button_unchecked'}
+              title={g.name}
+              sub={def?.clientId === g.clientId ? `${presetSummary(g)} · ${gymsCopy['gyms.row.default']}` : presetSummary(g)}
+              chevron={false}
+              onPress={() => makeDefault(g)}
+              last={i === list.length - 1}
+            />
+          ))}
+        </View>
+      </AdaptiveSheet>
+      <GymsToast state={toast} onHide={() => setToast(null)} />
+    </>
+  );
+
+  return frame({ list: rows, fab, overlay });
+}
+
+function GymListRow({
+  gym,
+  isDefault,
+  selected,
+  last,
+  onOpen,
+  onMenu,
+}: {
+  gym: GymRow;
+  isDefault: boolean;
+  selected: boolean;
+  last: boolean;
+  onOpen: () => void;
+  onMenu: (anchor: Anchor) => void;
+}) {
+  const { t } = useTheme();
+  const summary = presetSummary(gym);
+  return (
+    <Pressable
+      testID={`gym-row-${gym.clientId}`}
+      accessibilityRole="button"
+      accessibilityLabel={[gym.name, isDefault ? gymsCopy['gyms.row.default'] : null, summary].filter(Boolean).join(', ')}
+      accessibilityState={{ selected }}
+      onPress={onOpen}
+      onLongPress={(e) => onMenu(anchorOf(e))}
+      style={({ pressed }) => [
+        styles.row,
+        !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+        selected && { backgroundColor: t.surfaceHi, borderLeftWidth: 3, borderLeftColor: t.accent },
+        { opacity: pressed ? 0.85 : 1 },
+      ]}
+    >
+      <View style={styles.rowText}>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+          {isDefault ? (
+            <Text testID="gym-default-star" style={{ color: t.gold }}>
+              {'★'}
+            </Text>
+          ) : null}
+          {isDefault ? ' ' : null}
+          <Text>{gym.name}</Text>
+        </Text>
+        <Text style={[label, { color: t.muted }]}>{summary}</Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gfmt('gyms.row.more', { gym: gym.name })}
+        onPress={(e) => onMenu(anchorOf(e))}
+        hitSlop={4}
+        style={styles.more}
+      >
+        <Icon name="more_vert" color={t.muted} />
+      </Pressable>
+    </Pressable>
+  );
+}
+
+function AddFab({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  // Clear of the system bars (the app draws edge to edge).
+  const insets = useSafeAreaInsets();
+  return (
+    <Pressable
+      testID="gyms-fab"
+      accessibilityRole="button"
+      accessibilityLabel={gymsCopy['gyms.add.row']}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.fab,
+        { bottom: insets.bottom + 24 },
+        { backgroundColor: disabled ? t.surface2 : t.accent, opacity: pressed ? 0.85 : 1 },
+      ]}
+    >
+      <Icon name="add" color={disabled ? t.muted : t.onAccent} />
+      <Text style={[label, { color: disabled ? t.muted : t.onAccent, fontFamily: fonts.body600 }]}>
+        {gymsCopy['gyms.add.row']}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A quiet toast at the bottom, with an optional action; hides itself after a few seconds. */
+function GymsToast({ state, onHide }: { state: ToastState; onHide: () => void }) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  useToastTimer(state, onHide);
+  if (!state) return null;
+  return (
+    <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 }]}>
+      <View
+        testID="toast"
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert"
+        style={[styles.toast, { backgroundColor: t.surfaceHi }]}
+      >
+        <Text style={[label, { color: t.text, flexShrink: 1 }]}>{state.message}</Text>
+        {state.action ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={state.action.label}
+            onPress={() => {
+              const run = state.action!.run;
+              onHide();
+              run();
+            }}
+            style={styles.toastAction}
+          >
+            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{state.action.label}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+
+function useToastTimer(state: ToastState, onHide: () => void) {
+  const hide = useRef(onHide);
+  useEffect(() => {
+    hide.current = onHide;
+  }, [onHide]);
+  useEffect(() => {
+    if (!state) return;
+    // Longer with an action, so there is time to reach it.
+    const timer = setTimeout(() => hide.current(), state.action ? 6000 : 2500);
+    return () => clearTimeout(timer);
+  }, [state]);
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: radii.lg, overflow: 'hidden' },
+  empty: { gap: 16, padding: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 18, paddingRight: 6, paddingVertical: 10, minHeight: 64 },
+  rowText: { flex: 1, gap: 2 },
+  more: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.full },
+  fab: {
+    position: 'absolute',
+    right: 16,
+    minHeight: 56,
+    paddingHorizontal: 18,
+    borderRadius: radii.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    elevation: 4,
+  },
+  toastWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: radii.full,
+    paddingLeft: 18,
+    paddingRight: 8,
+    minHeight: 48,
+    maxWidth: 480,
+  },
+  toastAction: { minHeight: 48, minWidth: 48, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+});

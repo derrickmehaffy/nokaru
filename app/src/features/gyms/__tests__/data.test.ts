@@ -40,6 +40,8 @@ beforeEach(() => {
   ids = 0;
   setIdSource(() => UUID(++ids));
   db = createDb('memory');
+  // Most tests run after the first gyms pull; the auto-default tests below clear it.
+  markPulled();
 });
 
 afterEach(() => {
@@ -48,6 +50,9 @@ afterEach(() => {
 });
 
 const tick = (ms = 1000) => (clockMs += ms);
+function markPulled() {
+  db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T12:00:00.000Z' }).run();
+}
 const row = (clientId: string) => db.select().from(gyms).where(eq(gyms.clientId, clientId)).get()!;
 const opsFor = (clientId: string) => listOps(db).filter((o) => o.clientId === clientId);
 const gym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {}) => {
@@ -86,6 +91,24 @@ describe('gym data API', () => {
     expect(c.isDefault).toBe(true);
     expect(row(a.clientId).isDefault).toBe(false);
     expect(effectiveDefault(listGyms(db))?.clientId).toBe(c.clientId);
+  });
+
+  it('before the first gyms pull the first local gym is not made the default on its own', () => {
+    // The server may already hold a default this device hasn't pulled yet: an automatic
+    // isDefault: true would take it over. An explicit choice still counts.
+    db.delete(syncState).run();
+    const a = gym('Northside Fitness');
+    expect(a.isDefault).toBe(false);
+    expect(opsFor(a.clientId)[0].payload).toMatchObject({ isDefault: false });
+    const b = gym('Garage', { isDefault: true });
+    expect(b.isDefault).toBe(true);
+    expect(opsFor(b.clientId)[0].payload).toMatchObject({ isDefault: true });
+  });
+
+  it('after the first gyms pull the first live gym is the default again', () => {
+    db.delete(syncState).run();
+    markPulled();
+    expect(gym('Northside Fitness').isDefault).toBe(true);
   });
 
   it('createGym writes the row and one create op in one transaction', () => {
@@ -279,13 +302,14 @@ describe('gym data API', () => {
   });
 
   it('gymRefLabel: null is none; a local clientId or documentId is the name; missing before the first gyms pull is none; missing after it is removed', () => {
+    db.delete(syncState).run();
     const a = gym('Northside');
     synced(a, 'doc-a');
     expect(gymRefLabel(db, null)).toEqual({ kind: 'none' });
     expect(gymRefLabel(db, a.clientId)).toEqual({ kind: 'live', name: 'Northside' });
     expect(gymRefLabel(db, 'doc-a')).toEqual({ kind: 'live', name: 'Northside' });
     expect(gymRefLabel(db, 'doc-elsewhere')).toEqual({ kind: 'none' });
-    db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T12:00:00.000Z' }).run();
+    markPulled();
     expect(gymRefLabel(db, 'doc-elsewhere')).toEqual({ kind: 'removed' });
   });
 

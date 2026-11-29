@@ -104,7 +104,8 @@ const liveCount = (db: Db) => db.select({ c: gyms.clientId }).from(gyms).where(i
 
 /**
  * A new gym: the row and its create op in one transaction. The first live gym is the
- * default; a later one only when asked. `equipment` is the given profile, else the
+ * default once the device has completed a gyms pull; before that (the server may hold
+ * a default this device hasn't seen yet) and for any later gym, only when asked. `equipment` is the given profile, else the
  * preset's, else `{}` (never null: the column is NOT NULL). Past MAX_GYMS live gyms it
  * throws GymLimitError and writes nothing.
  */
@@ -115,7 +116,7 @@ export function createGym(
   const count = liveCount(db);
   if (count >= MAX_GYMS) throw new GymLimitError();
   const clientId = newClientId();
-  const isDefault = count === 0 || f.isDefault === true;
+  const isDefault = (count === 0 && hasPulled(db, 'gyms')) || f.isDefault === true;
   const profile = f.equipment ?? (f.preset ? PRESETS[f.preset] : undefined) ?? {};
   const equipment = JSON.parse(JSON.stringify(profile)) as EquipmentProfileValue;
   const payload = { name: f.name, preset: f.preset, equipment, isDefault };

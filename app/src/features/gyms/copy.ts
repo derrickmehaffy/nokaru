@@ -44,6 +44,15 @@ export const gymsCopy = {
   'gyms.deleted.label': 'A gym you removed',
   'gyms.none.label': 'No gym set',
   'gyms.saveFailed': "Couldn't save that. Check the highlighted field and try again.",
+  // added (D2): a gym with no preset; the Add row and FAB; the row menu and its words for
+  // screen readers; the delete dialog's other button; the picker behind "· Change"
+  // (gyms.default.moved is split at " · " into the toast and its action).
+  'gyms.summary.customNoPreset': 'Custom',
+  'gyms.add.row': 'Add a gym',
+  'gyms.row.default': 'default',
+  'gyms.row.more': 'More options for {gym}',
+  'gyms.delete.no': 'Cancel',
+  'gyms.default.pick': 'Choose your default gym',
 
   // §4.2 Hours
   'hours.title': 'Hours',
