@@ -28,6 +28,7 @@ const GYMS: Record<string, string> = {
   'gyms.summary.custom': 'Custom (from {preset})',
   'gyms.preview.title': "What you'll do here",
   'gyms.preview.lifts': '{n} of 6 lifts on their usual machine',
+  'gyms.preview.lifts.none': 'No lifts on their usual machine here',
   'gyms.location.placeholder': 'e.g. Downtown, next to the grocery store',
   'gyms.notes.help': "Don't store door codes or membership numbers here.",
   'gyms.checkIn.label': 'How you check in',
