@@ -48,7 +48,7 @@ Steps marked **(both)** should be checked on the cover screen *and* the inner sc
 |---|---|---|---|
 | 4.1 | Type a meal (e.g. "two scrambled eggs and buttered toast") and log it | It appears at once (estimating state), then within a few seconds shows items and totals; totals = the sum of the items | The UI waits on the network before showing the row; totals ≠ sum of items; a raw error |
 | 4.2 | Open the meal and edit an item's calories | The new total shows immediately and survives a relaunch | The edit is lost, or the row reverts after sync |
-| 4.3 | Delete the meal | It disappears from Today, and doesn't come back after a relaunch or a pull | It reappears (the tombstone didn't sync) |
+| 4.3 | Long-press the meal and delete it. **Wait until the 5-second Undo window closes**, then kill the app and relaunch | It disappears from Today, and stays gone after the relaunch and a pull | It reappears after the Undo window had closed (the tombstone didn't sync). A kill *inside* the 5 s window brings the meal back: that's expected, not a failure |
 | 4.4 | Check the copy around food | No exclamation marks, no good/bad food words, over target never red | Any of those |
 
 ## 5. Weight
