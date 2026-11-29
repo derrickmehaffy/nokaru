@@ -8,5 +8,6 @@ const dateFmt = new Intl.DateTimeFormat('en-US', {
 
 // Placeholder: the real Today (log box, totals, meals) arrives in group D.
 export default function Today() {
+  // Formatted per render so the date is right after midnight / a long background.
   return <PlaceholderScreen title="Today" eyebrow={dateFmt.format(new Date())} />;
 }

@@ -37,4 +37,11 @@ export const type = {
   },
 } satisfies Record<string, TextStyle>;
 
+// Nav labels: Caption size, always Inter SemiBold (no fontWeight, so no synthetic bold).
+export const navLabel = {
+  fontFamily: fonts.body600,
+  fontSize: 12,
+  lineHeight: 16,
+} satisfies TextStyle;
+
 export const { displayXL, display, hero, headline, title, body, label, caption, sectionLabel } = type;

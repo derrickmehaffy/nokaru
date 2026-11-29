@@ -3,9 +3,8 @@ import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
-import { radii } from '@/theme/tokens';
-import { caption } from '@/theme/type';
-import { Icon } from '@/ui/Icon';
+import { navLabel } from '@/theme/type';
+import { NavPill } from '@/ui/NavPill';
 import { NAV_ITEMS, activeNavName } from '@/ui/navItems';
 
 /** Cover-screen bottom bar: 80dp, surface background, filled icon in a pill. */
@@ -36,11 +35,9 @@ export function BottomTabs() {
             onPress={() => router.navigate(item.href)}
             style={styles.item}
           >
-            <View style={[styles.pill, selected && { backgroundColor: t.surfaceHi }]}>
-              <Icon name={item.icon} filled={selected} color={color} />
-            </View>
+            <NavPill icon={item.icon} selected={selected} width={64} />
             <Text
-              style={[caption, { color }, selected && styles.labelActive]}
+              style={[navLabel, { color }]}
               maxFontSizeMultiplier={1.3}
               numberOfLines={1}
             >
@@ -56,12 +53,4 @@ export function BottomTabs() {
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center' },
   item: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  pill: {
-    width: 64,
-    height: 32,
-    borderRadius: radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  labelActive: { fontWeight: '600' },
 });

@@ -40,6 +40,7 @@
           }
         }
       ],
+      ["expo-navigation-bar", { "enforceContrast": false }],
       "expo-sqlite",
       "expo-font"
     ],

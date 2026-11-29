@@ -4,8 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { caption } from '@/theme/type';
+import { navLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { NavPill } from '@/ui/NavPill';
 import { NAV_ITEMS, activeNavName } from '@/ui/navItems';
 
 export const RAIL_WIDTH = 88;
@@ -38,7 +39,7 @@ export function NavRail() {
         <View style={[styles.fab, { backgroundColor: t.accent }]}>
           <Icon name="add" size={28} color={t.onAccent} />
         </View>
-        <Text style={[caption, styles.fabLabel, { color: t.muted }]} maxFontSizeMultiplier={1.3}>
+        <Text style={[navLabel, { color: t.muted }]} maxFontSizeMultiplier={1.3}>
           Log food
         </Text>
       </Pressable>
@@ -56,11 +57,9 @@ export function NavRail() {
               onPress={() => router.navigate(item.href)}
               style={styles.item}
             >
-              <View style={[styles.pill, selected && { backgroundColor: t.surfaceHi }]}>
-                <Icon name={item.icon} filled={selected} color={color} />
-              </View>
+              <NavPill icon={item.icon} selected={selected} width={56} />
               <Text
-                style={[caption, styles.label, { color }, selected && styles.labelActive]}
+                style={[navLabel, styles.label, { color }]}
                 maxFontSizeMultiplier={1.3}
                 numberOfLines={1}
               >
@@ -90,22 +89,13 @@ const styles = StyleSheet.create({
   fab: {
     width: 56,
     height: 56,
-    borderRadius: radii.lg,
+    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fabLabel: { fontWeight: '600' },
   items: { marginTop: 32, gap: 12, alignSelf: 'stretch' },
   item: { alignItems: 'center', minHeight: 56, justifyContent: 'center', gap: 4 },
-  pill: {
-    width: 56,
-    height: 32,
-    borderRadius: radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   label: { textAlign: 'center' },
-  labelActive: { fontWeight: '600' },
   spacer: { flex: 1 },
   avatar: {
     width: 48,

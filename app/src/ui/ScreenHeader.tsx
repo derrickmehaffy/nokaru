@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { caption, headline } from '@/theme/type';
+import { caption, fonts, headline } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 
@@ -33,7 +33,7 @@ export function ScreenHeader({ title, eyebrow, back }: Props) {
         ) : null}
         <Text
           accessibilityRole="header"
-          style={[headline, { color: t.text }]}
+          style={[styles.title, { color: t.text }]}
           maxFontSizeMultiplier={1.6}
         >
           {title}
@@ -71,6 +71,8 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     gap: 12,
   },
+  // The mockup header is Space Grotesk 700 (the headline token is 600).
+  title: { ...headline, fontFamily: fonts.numeral700 },
   titles: { flexShrink: 1 },
   eyebrow: { ...caption, fontSize: 13, lineHeight: 18 },
   avatar: {

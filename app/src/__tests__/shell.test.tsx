@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
-import { renderRouter, screen, fireEvent, act } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
+import { renderRouter, screen, fireEvent, act, within } from 'expo-router/testing-library';
 
 import TabsLayout from '@/app/(tabs)/_layout';
 import Today from '@/app/(tabs)/index';
@@ -95,5 +96,65 @@ describe('navigation shell', () => {
     await act(async () => setWidth(752));
     expect(screen.queryByTestId('nav-rail')).not.toBeNull();
     expect(screen.getByRole('tab', { name: 'Progress' })).toBeSelected();
+  });
+
+  describe.each([
+    ['bottom tabs', 360],
+    ['rail', 752],
+  ])('%s styling', (_name, width) => {
+    it('pill keeps radius 999 and a background in both states, after a tap too', async () => {
+      setWidth(width);
+      await renderRouter(routes);
+      const check = () => {
+        const pills = screen.getAllByTestId('nav-pill');
+        expect(pills).toHaveLength(4);
+        for (const pill of pills) {
+          const style = StyleSheet.flatten(pill.props.style);
+          expect(style.borderRadius).toBe(999);
+          expect(style.backgroundColor).toEqual(expect.any(String));
+          expect(pill.props.collapsable).toBe(false);
+        }
+        return pills.map((p) => StyleSheet.flatten(p.props.style).backgroundColor);
+      };
+      const before = check();
+      expect(before.filter((c) => c === 'transparent')).toHaveLength(3);
+      await fireEvent.press(screen.getByRole('tab', { name: 'Move' }));
+      const after = check();
+      expect(after[1]).not.toBe('transparent');
+      expect(after.filter((c) => c === 'transparent')).toHaveLength(3);
+    });
+
+    it('labels use Inter SemiBold with no fontWeight', async () => {
+      setWidth(width);
+      await renderRouter(routes);
+      const items = ['Today', 'Move', 'Progress', 'Recipes'].map((name) =>
+        screen.getByRole('tab', { name }),
+      );
+      if (width >= 600) items.push(screen.getByRole('button', { name: 'Log food' }));
+      for (const item of items) {
+        const style = StyleSheet.flatten(within(item).getByText(/\S/).props.style);
+        expect(style.fontFamily).toBe('Inter_600SemiBold');
+        expect(style.fontWeight).toBeUndefined();
+      }
+    });
+  });
+
+  it('FAB radius is 14', async () => {
+    setWidth(752);
+    await renderRouter(routes);
+    const fab = screen.getByRole('button', { name: 'Log food' }).children[0];
+    expect(StyleSheet.flatten((fab as unknown as { props: { style: object } }).props.style)).toMatchObject({
+      width: 56,
+      height: 56,
+      borderRadius: 14,
+    });
+  });
+
+  it('header title is Space Grotesk 700', async () => {
+    setWidth(360);
+    await renderRouter(routes);
+    const style = StyleSheet.flatten(screen.getByRole('header').props.style);
+    expect(style.fontFamily).toBe('SpaceGrotesk_700Bold');
+    expect(style.fontSize).toBe(26);
   });
 });

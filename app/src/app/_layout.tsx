@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
   SpaceGrotesk_500Medium,
@@ -16,14 +15,15 @@ import {
 
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+import { SystemBars } from '@/ui/SystemBars';
 
 void SplashScreen.preventAutoHideAsync();
 
 function ThemedStack() {
-  const { t, scheme } = useTheme();
+  const { t } = useTheme();
   return (
     <>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <SystemBars />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }} />
     </>
   );
