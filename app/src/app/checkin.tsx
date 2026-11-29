@@ -1,5 +1,5 @@
-import { useCallback } from 'react';
-import { Redirect, Stack, useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { Redirect, Stack, useCanGoBack, useRouter } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { CheckInSheet } from '@/features/checkin/CheckInSheet';
@@ -9,6 +9,12 @@ import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
  * The weekly check-in (opened from the Monday banner on Today): a modal route over Today, a
  * full-height sheet on the cover and a dialog over the right side at 752 dp (CheckInSheet).
  * With the check-in UI off (flags.ts) the route only leads back to Today.
+ *
+ * It is never the first screen of the stack: a first-screen `transparentModal` is rendered as a
+ * card (expo-router warns). Opened directly (a deep link, or the app's first screen), Today is
+ * put in its place and the check-in opened over it, as from the banner. Scoped to this route on
+ * purpose: a root `unstable_settings.anchor` would also put Today under every other deep link
+ * (the email links work signed out).
  */
 export default function CheckInRoute() {
   if (!CHECKIN_UI_ENABLED) return <Redirect href="/" />;
@@ -16,6 +22,18 @@ export default function CheckInRoute() {
 }
 
 function CheckInModal() {
+  const router = useRouter();
+  const first = !useCanGoBack();
+  useEffect(() => {
+    if (!first) return;
+    router.replace('/');
+    router.push('/checkin');
+  }, [first, router]);
+  if (first) return null;
+  return <CheckInOverToday />;
+}
+
+function CheckInOverToday() {
   const db = useDb();
   const router = useRouter();
   // Later and Done both lead back to Today; Later records nothing
