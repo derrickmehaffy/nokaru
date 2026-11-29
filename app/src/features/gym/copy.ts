@@ -105,12 +105,21 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
-  // Progression by load (shared #75): assisted machines take help off; bodyweight and band moves
-  // never get a weight.
-  'hint.reduceAssist': 'Next time: try one step less help ({nextWeight})',
+  // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
+  'hint.reduceAssist': 'Next time: {nextWeight} of help',
   'hint.unassisted': 'Next time: try it with no help',
+  'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
+  'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
+  'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // Bodyweight and band: no weight is ever suggested.
   'hint.repsTo12': 'Next time: aim for 12 on every set',
-  'hint.harder': 'Next time: try a harder version',
+  'hint.harder': 'Next time: make it a little harder',
+  'harder.box-squat-bw': 'Next time: a lower seat, or pause at the bottom',
+  'harder.incline-pushup': 'Next time: hands on a lower surface',
+  'harder.glute-bridge': 'Next time: hold 3 seconds at the top',
+  'harder.band-row': 'Next time: a stronger band, or sit further back',
+  'harder.band-pulldown': 'Next time: a stronger band, or kneel further back',
+  'harder.band-overhead-press': 'Next time: a stronger band, or feet wider on it',
 
   // Phase 2 brief §4.4: which gym today
   'session.gym.chip': 'At {gym}',

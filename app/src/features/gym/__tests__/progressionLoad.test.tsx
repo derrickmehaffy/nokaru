@@ -17,7 +17,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { lastWeights, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
-import { GymDayScreen, hintFor } from '../GymDayScreen';
+import { GymDayScreen, hintCopyKey, hintFor } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
@@ -119,11 +119,52 @@ describe('hintFor passes the variant\'s load', () => {
     expect('nextWeight' in hint).toBe(false);
   });
 
-  it('the four new copy keys read calmly and fill', () => {
-    expect(fmt('hint.reduceAssist', { nextWeight: '35 lb' })).toBe('Next time: try one step less help (35 lb)');
+  it('the copy deck wording ("By load") fills', () => {
+    expect(fmt('hint.reduceAssist', { nextWeight: '35 lb' })).toBe('Next time: 35 lb of help');
     expect(copy['hint.unassisted']).toBe('Next time: try it with no help');
     expect(copy['hint.repsTo12']).toBe('Next time: aim for 12 on every set');
-    expect(copy['hint.harder']).toBe('Next time: try a harder version');
+    expect(copy['hint.harder']).toBe('Next time: make it a little harder');
+    expect(fmt('hint.backOff.assist', { prevWeight: '50 lb' })).toBe('Next time: back to 50 lb of help. Build up again from there.');
+  });
+});
+
+describe('hintCopyKey: assisted says help, harder is per exercise', () => {
+  it('assisted, some sets under 12: "same help", or "no help again" at 0 (never "stay at 60 lb")', () => {
+    const at60 = [set('lat-pulldown', 'assisted-pullup', 60, 10, 1)];
+    const at0 = [set('lat-pulldown', 'assisted-pullup', 0, 9, 1)];
+    const h60 = hintFor(last(at60), 'assisted-pullup');
+    const h0 = hintFor(last(at0), 'assisted-pullup');
+    expect(h60.copyKey).toBe('hint.holdWeight');
+    expect(hintCopyKey(h60, 'assisted-pullup')).toBe('hint.holdWeight.assist');
+    expect(hintCopyKey(h0, 'assisted-pullup')).toBe('hint.holdWeight.assistZero');
+    expect(copy['hint.holdWeight.assist']).toBe('Next time: same help, aim for 12 on every set');
+    expect(copy['hint.holdWeight.assistZero']).toBe('Next time: no help again, aim for 12 on every set');
+  });
+
+  it('assisted back-off after help was cut: "back to {prevWeight} of help"', () => {
+    const sets = [set('lat-pulldown', 'assisted-pullup', 30, 6, 1)];
+    const h = hintFor({ ...last(sets), previousTop: { weight: 40, unit: 'lb' } }, 'assisted-pullup');
+    expect(h).toMatchObject({ type: 'backOff', nextWeight: 40, copyKey: 'hint.backOff' });
+    expect(hintCopyKey(h, 'assisted-pullup')).toBe('hint.backOff.assist');
+  });
+
+  it('external hold and back-off keep their keys', () => {
+    const h = hintFor(last([set('leg-press', null, 90, 10, 1)]), 'leg-press');
+    expect(hintCopyKey(h, 'leg-press')).toBe('hint.holdWeight');
+  });
+
+  it('harder uses the exercise\'s own step, else the generic line', () => {
+    const h = { type: 'harder', copyKey: 'hint.harder' } as const;
+    expect(hintCopyKey(h, 'glute-bridge')).toBe('harder.glute-bridge');
+    expect(copy['harder.band-row']).toBe('Next time: a stronger band, or sit further back');
+    expect(hintCopyKey(h, 'some-future-move')).toBe('hint.harder');
+  });
+
+  it('every bodyweight and band move in the library has its own harder line', () => {
+    for (const id of ['box-squat-bw', 'incline-pushup', 'glute-bridge', 'band-row', 'band-pulldown', 'band-overhead-press']) {
+      expect(['bodyweight', 'band']).toContain(exerciseLoad(id));
+      expect(`harder.${id}` in copy).toBe(true);
+    }
   });
 });
 
@@ -144,7 +185,7 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
     await openDay();
     expect(screen.getByTestId('warmup-note-seated-row')).toHaveTextContent(copy['lift.warmup.easy']);
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup.easy']);
-    expect(screen.getByTestId('hint-seated-row')).toHaveTextContent('Next time: try a harder version');
+    expect(screen.getByTestId('hint-seated-row')).toHaveTextContent('Next time: a stronger band, or sit further back');
     // The cards never say it; the warm-up card's own line gets the same rule in PR 9 (#73),
     // which already names the session's picks there.
     expect(screen.queryByText(copy['lift.warmup'])).toBeNull();

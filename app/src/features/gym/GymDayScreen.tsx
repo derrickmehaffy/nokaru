@@ -37,7 +37,7 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
-import { copy, fmt, liftWord, plural } from './copy';
+import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   changeGym,
@@ -882,6 +882,25 @@ export function hintFor(last: LastWeight | undefined, variantId?: string): Progr
   });
 }
 
+/**
+ * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
+ * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
+ * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
+ * has one, else the generic line.
+ */
+export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  if (assisted && hint.copyKey === 'hint.holdWeight') {
+    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
+  }
+  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
+  if (hint.copyKey === 'hint.harder') {
+    const own = `harder.${variantId}`;
+    if (own in copy) return own as CopyKey;
+  }
+  return hint.copyKey as CopyKey;
+}
+
 function MachineCard({
   index,
   week,
@@ -970,7 +989,7 @@ function MachineCard({
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
           <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hint.copyKey, {
+            {fmt(hintCopyKey(hint, variantId), {
               nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
               prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
             })}
