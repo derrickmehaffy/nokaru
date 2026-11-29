@@ -76,6 +76,7 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const { meal, reestimating } = useMeal(db, clientId);
+  const insets = useSafeAreaInsets();
   const dayMeals = useLive(
     () => (wide && meal ? mealsForDay(db, meal.localDate) : []),
     [db, wide, meal?.localDate],
@@ -121,7 +122,7 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
               />
             </ScrollView>
           </View>
-          <View style={[styles.right, { backgroundColor: t.surface }]}>{editor}</View>
+          <View style={[styles.right, { backgroundColor: t.surface, marginTop: insets.top + 12 }]}>{editor}</View>
         </View>
       ) : (
         <>
@@ -245,13 +246,13 @@ function MealEditor({
             ) : null}
           </View>
 
+          <View style={styles.itemRow}>
+            <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
+            <Text style={[caption, styles.colHead, { color: t.muted }]}>kcal</Text>
+            <Text style={[caption, styles.colHead, { color: t.muted }]}>protein g</Text>
+          </View>
           {hasItems ? (
             <>
-              <View style={styles.itemRow}>
-                <Text style={[caption, { color: t.muted, flex: 1 }]}>Item</Text>
-                <Text style={[caption, styles.colHead, { color: t.muted }]}>kcal</Text>
-                <Text style={[caption, styles.colHead, { color: t.muted }]}>protein g</Text>
-              </View>
               {draft.items.map((it, i) => {
                 const name = it.name.trim() || `Item ${i + 1}`;
                 return (
@@ -424,7 +425,7 @@ function ToggleRow({
 const styles = StyleSheet.create({
   columns: { flex: 1, flexDirection: 'row', gap: 16, paddingRight: 16, paddingBottom: 16 },
   left: { flex: 1 },
-  right: { flex: 1.25, borderRadius: radii.lg, marginTop: 16, overflow: 'hidden' },
+  right: { flex: 1.25, borderRadius: radii.lg, overflow: 'hidden' },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
   box: { borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12 },
   slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
