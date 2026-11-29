@@ -46,7 +46,7 @@ export default function SignUp() {
           Create account
         </Title>
       </View>
-      {error && error !== 'invalidInput' && error !== 'weakPassword' ? (
+      {error && error !== 'invalidInput' && error !== 'weakPassword' && error !== 'passwordTooLong' ? (
         <ErrorBanner kind={error} onRetry={() => void submit()} />
       ) : null}
       <View style={{ gap: 18 }}>
@@ -70,7 +70,7 @@ export default function SignUp() {
           autoComplete="new-password"
           textContentType="newPassword"
           active={password.length > 0}
-          error={error === 'weakPassword' ? AUTH_MESSAGES.weakPassword : null}
+          error={error === 'weakPassword' || error === 'passwordTooLong' ? AUTH_MESSAGES[error] : null}
         />
         <Checklist items={rules} />
         <Button title="Create account" disabled={!ready} busy={busy} onPress={() => void submit()} />

@@ -144,6 +144,8 @@ export async function apiFetch<T = unknown>(
       headers,
       // Honoured by fetch implementations that support it; see redirect check below.
       redirect: 'manual',
+      // Never send cookies (OkHttp keeps a cookie jar); auth is the Bearer header only.
+      credentials: 'omit',
       signal: controller.signal,
     });
   } catch {

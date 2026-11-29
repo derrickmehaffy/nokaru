@@ -179,6 +179,8 @@ export function Field({ label: text, password, active, error, ...input }: FieldP
       >
         <TextInput
           accessibilityLabel={text}
+          // TalkBack reads the error with the field (RN has no aria-describedby on Android).
+          accessibilityHint={error ?? input.accessibilityHint}
           placeholderTextColor={t.muted}
           secureTextEntry={password && !shown}
           autoCapitalize={password ? 'none' : input.autoCapitalize}
@@ -364,6 +366,7 @@ export function Note({ icon, children }: { icon: string; children: string }) {
 export interface ChecklistItem {
   label: string;
   met: boolean;
+  hiddenWhenMet?: boolean;
 }
 
 /** Live password policy. Each row: icon + text + "Met"/"Not yet", so it never relies on colour. */
@@ -371,7 +374,7 @@ export function Checklist({ items }: { items: ChecklistItem[] }) {
   const { t } = useTheme();
   return (
     <View style={[styles.checklist, { backgroundColor: t.surface }]}>
-      {items.map((item) => (
+      {items.filter((item) => !(item.hiddenWhenMet && item.met)).map((item) => (
         <View
           key={item.label}
           accessible

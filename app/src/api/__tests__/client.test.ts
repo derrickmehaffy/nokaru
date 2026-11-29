@@ -66,6 +66,12 @@ describe('apiFetch', () => {
     off();
   });
 
+  it("sends credentials: 'omit' so no cookie jar is ever used", async () => {
+    fetchMock.mockResolvedValue(res(200, {}));
+    await apiFetch('/api/me');
+    expect(fetchMock.mock.calls[0][1].credentials).toBe('omit');
+  });
+
   it('401 deletes auth.token before onUnauthorized fires', async () => {
     getToken.mockResolvedValue('tok123');
     let deletedBeforeEmit = false;

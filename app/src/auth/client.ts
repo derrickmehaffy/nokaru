@@ -4,6 +4,9 @@
  * Shapes and codes follow docs/contracts/auth-endpoints.md.
  *
  * Every function throws AuthError on failure; screens branch on `kind`.
+ * The Bearer token is sent only to /sign-out (the only session-bound route
+ * the app calls here); sign-in, sign-up, verification, codes and reset go
+ * without it.
  * React Native notes:
  *  - No cookies: the token comes from the `set-auth-token` response header and
  *    is stored as is; `credentials: 'omit'`.
@@ -36,6 +39,7 @@ export type AuthErrorKind =
   | 'tooManyAttempts'
   | 'invalidToken'
   | 'weakPassword'
+  | 'passwordTooLong'
   | 'invalidInput'
   | 'server';
 
@@ -58,8 +62,12 @@ interface FetchError {
   code?: string;
 }
 
-/** Contract error codes → kinds. Branch on `code`, never on `message`. */
-export function toAuthError(err: FetchError): AuthError {
+/**
+ * Contract error codes → kinds. Branch on `code`, never on `message`.
+ * For sign-in routes, any other 401/403 is "could not sign in" (the contract
+ * says to treat unknown sign-in codes that way).
+ */
+export function toAuthError(err: FetchError, { signIn = false }: { signIn?: boolean } = {}): AuthError {
   const { status, code } = err;
   const opts = { status, code };
   if (status === 429) return new AuthError('rateLimited', opts);
@@ -78,12 +86,13 @@ export function toAuthError(err: FetchError): AuthError {
       return new AuthError('tooManyAttempts', opts);
     case 'INVALID_TOKEN':
       return new AuthError('invalidToken', opts);
-    case 'PASSWORD_TOO_SHORT':
     case 'PASSWORD_TOO_LONG':
+      return new AuthError('passwordTooLong', opts);
+    case 'PASSWORD_TOO_SHORT':
     case 'PASSWORD_TOO_WEAK':
       return new AuthError('weakPassword', opts);
   }
-  if (status === 401) return new AuthError('invalidCredentials', opts);
+  if (status === 401 || (signIn && status === 403)) return new AuthError('invalidCredentials', opts);
   if (status === 400) return new AuthError('invalidInput', opts);
   return new AuthError('server', opts);
 }
@@ -129,7 +138,6 @@ function makeClient(base: string) {
     fetchOptions: {
       credentials: 'omit',
       customFetchImpl: guardedFetch,
-      auth: { type: 'Bearer', token: async () => (await SecureStore.getItemAsync(AUTH_TOKEN_KEY)) ?? undefined },
       onSuccess: async (ctx) => {
         // The header is the usable token; the body's `token` is the stored form (refused).
         const token = ctx.response.headers.get('set-auth-token');
@@ -152,24 +160,42 @@ function authClient(): Client {
 
 type FetchResult<T> = { data: T | null; error: (FetchError & { message?: string }) | null };
 
-async function call<T>(fn: (c: Client) => Promise<FetchResult<T>>): Promise<T | null> {
+/** A network failure or abort that escaped guardedFetch (which already maps its own). */
+function isNetworkError(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  return e.name === 'AbortError' || (e instanceof TypeError && /network|fetch/i.test(e.message));
+}
+
+async function call<T>(
+  fn: (c: Client) => Promise<FetchResult<T>>,
+  opts: { signIn?: boolean } = {},
+): Promise<T | null> {
   let res: FetchResult<T>;
   try {
     res = await fn(authClient());
   } catch (e) {
     if (e instanceof AuthError) throw e;
-    throw new AuthError('offline');
+    if (isNetworkError(e)) throw new AuthError('offline');
+    console.warn('auth: unexpected client error', e);
+    throw e;
   }
-  if (res.error) throw toAuthError(res.error);
+  if (res.error) throw toAuthError(res.error, opts);
   return res.data;
 }
 
-const post = <T>(path: string, body: Record<string, unknown>) =>
-  call<T>((c) => c.$fetch(path, { method: 'POST', body }) as Promise<FetchResult<T>>);
+/** The Bearer token goes only to routes that act on the current session (sign-out). */
+const bearer = { type: 'Bearer' as const, token: async () => (await SecureStore.getItemAsync(AUTH_TOKEN_KEY)) ?? undefined };
+
+const post = <T>(path: string, body: Record<string, unknown>, opts: { withToken?: boolean; signIn?: boolean } = {}) =>
+  call<T>(
+    (c) =>
+      c.$fetch(path, { method: 'POST', body, ...(opts.withToken ? { auth: bearer } : {}) }) as Promise<FetchResult<T>>,
+    { signIn: opts.signIn },
+  );
 
 /** Email + password. On success the token is stored and status follows /api/me. */
 export async function signIn(email: string, password: string): Promise<AuthStatus> {
-  await call((c) => c.signIn.email({ email: email.trim(), password }));
+  await call((c) => c.signIn.email({ email: email.trim(), password }), { signIn: true });
   return afterSignIn();
 }
 
@@ -189,7 +215,7 @@ export async function resendVerification(email: string): Promise<void> {
 /** Best-effort server sign-out, then forget the token and role. Outbox ops are kept (E3 discards). */
 export async function signOut(): Promise<void> {
   try {
-    await post('/sign-out', {});
+    await post('/sign-out', {}, { withToken: true });
   } catch {
     // Offline or already invalid: signing out locally is what matters.
   }
@@ -202,7 +228,7 @@ export async function requestCode(email: string): Promise<void> {
 }
 
 export async function signInWithCode(email: string, otp: string): Promise<AuthStatus> {
-  await post('/sign-in/email-otp', { email: email.trim(), otp });
+  await post('/sign-in/email-otp', { email: email.trim(), otp }, { signIn: true });
   return afterSignIn();
 }
 

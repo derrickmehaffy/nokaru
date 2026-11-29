@@ -15,7 +15,11 @@ import SignUp from '@/app/(auth)/sign-up';
 import Setup1 from '@/app/setup/1';
 import { apiFetch } from '@/api/client';
 import { AuthGate } from '@/auth/gate';
-import { useAuth } from '@/auth/state';
+import { createAccountGuard, USER_ID_KEY, type AccountGuard } from '@/auth/accountGuard';
+import { toAuthError } from '@/auth/client';
+import { clearLocalSession, useAuth } from '@/auth/state';
+import { createDb, type Db } from '@/data/db';
+import { outbox, syncState, weightEntries } from '@/data/schema';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -66,10 +70,12 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {
 const me = (role: 'Pending' | 'Member', profile: unknown = PROFILE) =>
   json(200, { user: SAM, role, profile });
 
+let testGuard: AccountGuard | undefined;
+
 function Root() {
   return (
     <ThemeProvider>
-      <AuthGate>
+      <AuthGate accountGuard={testGuard}>
         <Stack screenOptions={{ headerShown: false }} />
       </AuthGate>
     </ThemeProvider>
@@ -103,6 +109,8 @@ beforeEach(() => {
   secure.setItemAsync.mockClear();
   secure.deleteItemAsync.mockClear();
   Storage.removeItemSync('auth.me');
+  Storage.removeItemSync(USER_ID_KEY);
+  testGuard = undefined;
   calls.length = 0;
   handlers = {};
   fetchMock.mockClear();
@@ -375,4 +383,177 @@ describe('auth', () => {
       newPassword: 'quiet lantern orbit',
     });
   });
+
+  it('a stale /api/me answer after sign-out does not overwrite the signed-out state', async () => {
+    secure.__store.set('auth.token', TOKEN);
+    let answer!: (r: Response) => void;
+    handlers['GET /api/me'] = () => new Promise<Response>((res) => (answer = res));
+
+    await renderRouter(routes, { initialUrl: '/' });
+    await waitFor(() => expect(callsTo('/api/me')).toHaveLength(1));
+    await act(async () => {
+      await clearLocalSession();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+
+    await act(async () => answer(me('Member')));
+    expect(useAuth.getState().status).toBe('signedOut');
+    expect(useSession.getState().role).toBeNull();
+    expect(screen).toHavePathname('/login');
+    expect(screen.queryByText('Today screen')).toBeNull();
+  });
+
+  it('covers the stale route (and hides it from TalkBack) until the status is known', async () => {
+    secure.__store.set('auth.token', TOKEN);
+    let answer!: (r: Response) => void;
+    handlers['GET /api/me'] = () => new Promise<Response>((res) => (answer = res));
+
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(screen.getByTestId('auth-gate-cover')).toBeOnTheScreen();
+    expect(screen.getByTestId('auth-gate-content', { includeHiddenElements: true }).props.importantForAccessibility).toBe('no-hide-descendants');
+
+    await act(async () => answer(me('Member')));
+    await waitFor(() => expect(screen.queryByTestId('auth-gate-cover')).toBeNull());
+    expect(screen.getByTestId('auth-gate-content', { includeHiddenElements: true }).props.importantForAccessibility).toBe('auto');
+    expect(screen.getByText('Today screen')).toBeOnTheScreen();
+  });
+
+  it('an unknown 403 code on sign-in shows the neutral error', async () => {
+    handlers['POST /api/auth/sign-in/email'] = () => json(403, { code: 'SOMETHING_NEW', message: 'x' });
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signInAs();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't sign you in/i);
+    expect(toAuthError({ status: 403, code: 'SOMETHING_NEW' }).kind).toBe('server');
+    expect(toAuthError({ status: 403, code: 'SOMETHING_NEW' }, { signIn: true }).kind).toBe('invalidCredentials');
+    expect(toAuthError({ status: 400, code: 'PASSWORD_TOO_LONG' }).kind).toBe('passwordTooLong');
+  });
+
+  it('sign-in sends no Bearer token; sign-out does, then forgets it', async () => {
+    handlers['POST /api/auth/sign-in/email'] = () => json(200, { user: {} }, { 'set-auth-token': TOKEN });
+    handlers['GET /api/me'] = () => me('Pending');
+    handlers['POST /api/auth/sign-out'] = () => json(200, { success: true });
+
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    // A leftover token must not ride along on sign-in.
+    secure.__store.set('auth.token', 'stale-token');
+    await signInAs();
+    await waitFor(() => expect(screen).toHavePathname('/pending'));
+    expect(callsTo('/api/auth/sign-in/email')[0].auth).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(callsTo('/api/auth/sign-out')[0].auth).toBe(`Bearer ${TOKEN}`);
+    expect(secure.__store.has('auth.token')).toBe(false);
+  });
+
+  it('a password over 128 characters fails the checklist; the field error is read with the field', async () => {
+    handlers['POST /api/auth/sign-up/email'] = () => json(400, { code: 'VALIDATION_ERROR', message: 'x' });
+    await renderRouter(routes, { initialUrl: '/sign-up' });
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Sam Example');
+    await fireEvent.changeText(screen.getByLabelText('Email'), SAM.email);
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'q'.repeat(64) + 'w'.repeat(65));
+    expect(screen.getByLabelText('128 characters or fewer: not met')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'quiet lantern orbit');
+    expect(screen.queryByLabelText(/128 characters or fewer/)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(screen.getByLabelText('Email').props.accessibilityHint).toBe('Check the email address.'));
+  });
 });
+
+describe('cross-account outbox guard', () => {
+  let db: Db;
+  const NOW = '2026-11-28T12:00:00.000Z';
+
+  function seed({ ops }: { ops: number }) {
+    db.insert(weightEntries)
+      .values({ clientId: 'w1', updatedAt: NOW, measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' })
+      .run();
+    db.insert(syncState).values({ entity: 'weight_entries', cursorUpdatedAt: NOW, cursorDocumentId: 'd1' }).run();
+    for (let i = 0; i < ops; i++) {
+      db.insert(outbox)
+        .values({ entity: 'weight_entries', clientId: `w${i + 1}`, op: 'create', payload: {}, createdAt: NOW })
+        .run();
+    }
+  }
+  const rows = () => ({
+    weights: db.select().from(weightEntries).all().length,
+    ops: db.select().from(outbox).all().length,
+    cursors: db.select().from(syncState).all().length,
+  });
+
+  beforeEach(() => {
+    db = createDb('memory');
+    testGuard = createAccountGuard(db);
+    handlers['POST /api/auth/sign-in/email'] = () => json(200, { user: {} }, { 'set-auth-token': TOKEN });
+    handlers['GET /api/me'] = () => me('Member');
+    handlers['POST /api/auth/sign-out'] = () => json(200, { success: true });
+  });
+
+  it('first sign-in on the device records the account and keeps local data', async () => {
+    seed({ ops: 1 });
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signInAs();
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe(SAM.documentId);
+    expect(rows()).toEqual({ weights: 1, ops: 1, cursors: 1 });
+  });
+
+  it('another account with an empty outbox: local data and sync_state are wiped silently', async () => {
+    Storage.setItemSync(USER_ID_KEY, 'previous-account');
+    seed({ ops: 0 });
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signInAs();
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(rows()).toEqual({ weights: 0, ops: 0, cursors: 0 });
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe(SAM.documentId);
+    expect(useSession.getState().role).toBe('Member');
+  });
+
+  it('another account with pending ops: Discard wipes everything and continues', async () => {
+    Storage.setItemSync(USER_ID_KEY, 'previous-account');
+    seed({ ops: 2 });
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signInAs();
+
+    expect(
+      await screen.findByText("2 entries from another account haven't synced. Discard them to continue?"),
+    ).toBeOnTheScreen();
+    // Sync stays off: no Member role, no Member status, nothing sent.
+    expect(useAuth.getState().status).toBe('accountSwitch');
+    expect(useSession.getState().role).toBeNull();
+    expect(rows().ops).toBe(2);
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe('previous-account');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(rows()).toEqual({ weights: 0, ops: 0, cursors: 0 });
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe(SAM.documentId);
+    expect(useSession.getState().role).toBe('Member');
+  });
+
+  it('another account with pending ops: Cancel signs out and keeps them', async () => {
+    Storage.setItemSync(USER_ID_KEY, 'previous-account');
+    seed({ ops: 1 });
+    await renderRouter(routes, { initialUrl: '/login' });
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signInAs();
+
+    expect(
+      await screen.findByText("1 entry from another account hasn't synced. Discard it to continue?"),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel and sign out' }));
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    expect(screen).toHavePathname('/login');
+    expect(secure.__store.has('auth.token')).toBe(false);
+    expect(rows()).toEqual({ weights: 1, ops: 1, cursors: 1 });
+    expect(Storage.getItemSync(USER_ID_KEY)).toBe('previous-account');
+  });
+});
+

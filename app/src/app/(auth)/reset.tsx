@@ -70,7 +70,7 @@ export default function Reset() {
         <Banner icon="link_off" action={<TextLink title="Ask for a new link" onPress={toForgot} align="flex-start" />}>
           {AUTH_MESSAGES.invalidToken}
         </Banner>
-      ) : error && error !== 'weakPassword' ? (
+      ) : error && error !== 'weakPassword' && error !== 'passwordTooLong' ? (
         <ErrorBanner kind={error} onRetry={() => void submit()} />
       ) : null}
       <Field
@@ -80,7 +80,7 @@ export default function Reset() {
         onChangeText={setPassword}
         autoComplete="new-password"
         textContentType="newPassword"
-        error={error === 'weakPassword' ? AUTH_MESSAGES.weakPassword : null}
+        error={error === 'weakPassword' || error === 'passwordTooLong' ? AUTH_MESSAGES[error] : null}
       />
       <Field
         label="Confirm password"

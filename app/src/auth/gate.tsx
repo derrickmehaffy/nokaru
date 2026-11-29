@@ -4,7 +4,9 @@ import { useRootNavigationState, useRouter, useSegments, type Href } from 'expo-
 
 import { onForbidden, onUnauthorized } from '../api/client';
 import { useTheme } from '../theme/ThemeProvider';
-import { expireSession, handleForbidden, refreshAuth, useAuth, type AuthStatus } from './state';
+import type { AccountGuard } from './accountGuard';
+import { expireSession, handleForbidden, refreshAuth, setAccountGuard, useAuth, type AuthStatus } from './state';
+import { AccountSwitchSheet } from './ui/AccountSwitchSheet';
 import { Unreachable } from './ui/Unreachable';
 
 /** Where `status` must be, or null if the current route is already right. */
@@ -31,8 +33,10 @@ export function redirectFor(status: AuthStatus, segments: readonly string[]): Hr
  * Routes by auth status (see state.ts) and wires the API client's 401/403
  * hooks: 401 → forget the token and sign in again ("Session expired");
  * 403 with a token → re-fetch /api/me, never sign out.
+ * `accountGuard` (DB-backed in the app) runs on every /api/me answer before
+ * the session counts as signed in; see accountGuard.ts.
  */
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({ children, accountGuard }: { children: ReactNode; accountGuard?: AccountGuard }) {
   const { t } = useTheme();
   const status = useAuth((s) => s.status);
   const segments = useSegments();
@@ -40,31 +44,42 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const navReady = useRootNavigationState()?.key != null;
 
   useEffect(() => {
+    setAccountGuard(accountGuard ?? null);
     const offUnauthorized = onUnauthorized(() => void expireSession());
     const offForbidden = onForbidden(() => handleForbidden());
     void refreshAuth();
     return () => {
       offUnauthorized();
       offForbidden();
+      setAccountGuard(null);
     };
-  }, []);
+  }, [accountGuard]);
 
   const target = redirectFor(status, segments);
   useEffect(() => {
     if (navReady && target) router.replace(target);
   }, [navReady, target, router]);
 
+  let overlay = null;
+  if (status === 'unreachable') overlay = <Unreachable />;
+  else if (status === 'accountSwitch') overlay = <AccountSwitchSheet />;
+  else if (status === 'loading' || target) {
+    // Cover the stale route until the redirect lands (no flash of tabs).
+    overlay = <View style={{ flex: 1, backgroundColor: t.bg }} testID="auth-gate-cover" />;
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {children}
-      {status === 'unreachable' ? (
-        <View style={StyleSheet.absoluteFill}>
-          <Unreachable />
-        </View>
-      ) : status === 'loading' || target ? (
-        // Cover the stale route until the redirect lands (no flash of tabs).
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: t.bg }]} testID="auth-gate-cover" />
-      ) : null}
+      {/* While covered, the route underneath is hidden from TalkBack too. */}
+      <View
+        testID="auth-gate-content"
+        style={{ flex: 1 }}
+        importantForAccessibility={overlay ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={overlay != null}
+      >
+        {children}
+      </View>
+      {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
     </View>
   );
 }

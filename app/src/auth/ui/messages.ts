@@ -14,6 +14,7 @@ export const AUTH_MESSAGES: Record<AuthErrorKind, string> = {
   tooManyAttempts: 'Too many tries with this code. Send a new one.',
   invalidToken: 'This link has expired or was already used. Ask for a new one.',
   weakPassword: 'Choose a stronger password.',
+  passwordTooLong: 'Use 128 characters or fewer.',
   invalidInput: 'Check the email address.',
   server: 'Something went wrong on the server. Try again in a moment.',
 };
