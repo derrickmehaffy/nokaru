@@ -25,7 +25,7 @@ import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
-import { lastWeights, nextSequenceNo, saveSession, type LastWeight } from './data';
+import { lastWeights, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight } from './data';
 import {
   clearDraft,
   createDraft,
@@ -166,7 +166,11 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
-  const last = useMemo(() => lastWeights(db), [db]);
+  // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
+  // React Compiler can't memoize it on `db` alone).
+  const sessionsVersion = useSessionsVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+  const last = useMemo(() => lastWeights(db), [db, sessionsVersion]);
   const draftRef = useRef(draft);
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
