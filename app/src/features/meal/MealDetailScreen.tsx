@@ -1,0 +1,470 @@
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { and, eq, isNull } from 'drizzle-orm';
+
+import { Button } from '@/auth/ui/kit';
+import type { Db } from '@/data/db';
+import { useDb } from '@/data/DbProvider';
+import { useLive } from '@/data/live';
+import { mealsForDay, type MealRow } from '@/data/queries';
+import { mealEntries, outbox, type Slot } from '@/data/schema';
+import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { MealList } from '@/features/today/MealList';
+import { usePendingDelete } from '@/features/today/pendingDelete';
+import { deviceTimeZone } from '@/setup/profile';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import {
+  buildUpdate,
+  detailStatus,
+  draftFrom,
+  draftTotals,
+  gramsInput,
+  kcalInput,
+  parseDraft,
+  saveAsQuickLog,
+  saveMealEdit,
+  setRestaurantPortion,
+  type ItemDraft,
+  type MealDraft,
+} from './logic';
+
+/** Number cells: 64 dp wide (task D2), 48 dp tall. */
+const CELL = 64;
+/** Number cells scale less than body text so 4 digits still fit at 200% font. */
+const CELL_MAX_SCALE = 1.3;
+
+function useMeal(db: Db, clientId: string) {
+  const meal = useLive(
+    () =>
+      db
+        .select()
+        .from(mealEntries)
+        .where(and(eq(mealEntries.clientId, clientId), isNull(mealEntries.deletedAt)))
+        .get(),
+    [db, clientId],
+    ['meal_entries'],
+  );
+  // A restaurant-portion change still on its way: the server re-estimates on receipt.
+  const reestimating = useLive(
+    () =>
+      db
+        .select({ payload: outbox.payload })
+        .from(outbox)
+        .where(and(eq(outbox.entity, 'meal_entries'), eq(outbox.clientId, clientId)))
+        .all()
+        .some((o) => o.payload?.restaurantPortion === true),
+    [db, clientId],
+    ['outbox'],
+  );
+  return { meal, reestimating };
+}
+
+/** Route `/meal/[clientId]`: review and edit one meal (task D2). */
+export function MealDetailScreen({ clientId }: { clientId: string }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
+  const { meal, reestimating } = useMeal(db, clientId);
+  const dayMeals = useLive(
+    () => (wide && meal ? mealsForDay(db, meal.localDate) : []),
+    [db, wide, meal?.localDate],
+    ['meal_entries'],
+  );
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const remove = (id: string) => {
+    // Today runs the deferred delete with Undo (the same flow as its long-press).
+    usePendingDelete.getState().request(id);
+    leave();
+  };
+
+  if (!meal) {
+    return (
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <ScreenHeader title="Meal" back />
+        <Text style={[body, { color: t.muted, padding: 20 }]}>This meal was deleted.</Text>
+      </View>
+    );
+  }
+
+  // Keyed by clientId: opening another meal (inner list) starts a fresh draft.
+  const editor = (
+    <MealEditor key={meal.clientId} db={db} meal={meal} reestimating={reestimating} onDone={leave} onDelete={() => remove(meal.clientId)} />
+  );
+
+  return (
+    <View testID="meal-detail" style={{ flex: 1, backgroundColor: t.bg }}>
+      {wide ? (
+        <View testID="meal-detail-wide" style={styles.columns}>
+          <View style={styles.left}>
+            <ScreenHeader title="Meals" eyebrow={dateLabel(Date.parse(meal.eatenAt), tz)} back />
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
+              <MealList
+                title="This day's meals"
+                meals={dayMeals}
+                tz={tz}
+                offline={false}
+                selected={meal.clientId}
+                onOpen={(id) => id !== meal.clientId && router.replace(`/meal/${id}` as Href)}
+                onDelete={remove}
+              />
+            </ScrollView>
+          </View>
+          <View style={[styles.right, { backgroundColor: t.surface }]}>{editor}</View>
+        </View>
+      ) : (
+        <>
+          <ScreenHeader title={`${SLOT_LABEL[meal.slot]} · ${timeLabel(meal.eatenAt, tz)}`} back />
+          {editor}
+        </>
+      )}
+    </View>
+  );
+}
+
+function MealEditor({
+  db,
+  meal,
+  reestimating,
+  onDone,
+  onDelete,
+}: {
+  db: Db;
+  meal: MealRow;
+  reestimating: boolean;
+  onDone: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const offline = useNetwork((s) => s.online === false);
+  // null = untouched: show the row as it is now (an estimate arriving by sync shows at once).
+  const [edit, setEdit] = useState<MealDraft | null>(null);
+  const [quickLog, setQuickLog] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const draft = edit ?? draftFrom(meal);
+  const change = (patch: Partial<MealDraft>) => {
+    setError(null);
+    setEdit({ ...draft, ...patch });
+  };
+  const changeItem = (i: number, patch: Partial<ItemDraft>) =>
+    change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+
+  const status = detailStatus(meal, { offline, reestimating });
+  const total = draftTotals(draft);
+  const hasItems = draft.items.length > 0;
+
+  const toggleRestaurant = () => {
+    const next = !meal.restaurantPortion;
+    // A re-estimate replaces the items: drop unsaved number edits rather than mix them in.
+    if (next) setEdit(null);
+    setRestaurantPortion(db, meal.clientId, next).catch((e: unknown) => {
+      console.warn('meal: could not change restaurant portion', e);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+
+  const save = async () => {
+    const parsed = parseDraft(draft);
+    if (!parsed.ok) {
+      setError(parsed.message);
+      return;
+    }
+    if (quickLog && parsed.calories == null) {
+      setError('Add the numbers first to save it as a quick-log.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const update = buildUpdate(meal, draft, parsed);
+      // One update for every edit on this screen.
+      if (Object.keys(update).length > 0) await saveMealEdit(db, meal.clientId, update);
+      if (quickLog && parsed.calories != null) {
+        await saveAsQuickLog(db, {
+          description: meal.description,
+          items: parsed.items,
+          calories: parsed.calories,
+          proteinG: parsed.proteinG ?? 0,
+        });
+      }
+      onDone();
+    } catch (e) {
+      console.warn('meal: could not save', e);
+      setError("Couldn't save that. Check the numbers.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        <Text style={[sectionLabel, { color: t.muted }]}>What you ate</Text>
+        <View style={[styles.box, { backgroundColor: t.surface2 }]}>
+          <Text style={[body, { color: t.text }]}>{meal.description}</Text>
+        </View>
+
+        <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
+          {SLOTS.map((s: Slot) => {
+            const on = s === draft.slot;
+            return (
+              <Pressable
+                key={s}
+                accessibilityRole="radio"
+                accessibilityLabel={SLOT_LABEL[s]}
+                accessibilityState={{ checked: on }}
+                onPress={() => change({ slot: s })}
+                style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+              >
+                {on ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+                <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{SLOT_LABEL[s]}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.card, { backgroundColor: t.surface }]}>
+          <View style={styles.cardHead}>
+            <Icon name="auto_awesome" size={18} color={t.accent} />
+            <Text style={[sectionLabel, { color: t.muted, flex: 1 }]}>{meal.source === 'ai' ? 'Estimate' : 'Numbers'}</Text>
+            {status ? (
+              <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
+                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {hasItems ? (
+            <>
+              <View style={styles.itemRow}>
+                <Text style={[caption, { color: t.muted, flex: 1 }]}>Item</Text>
+                <Text style={[caption, styles.colHead, { color: t.muted }]}>kcal</Text>
+                <Text style={[caption, styles.colHead, { color: t.muted }]}>protein g</Text>
+              </View>
+              {draft.items.map((it, i) => {
+                const name = it.name.trim() || `Item ${i + 1}`;
+                return (
+                  <View key={i} style={styles.itemRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <TextInput
+                        accessibilityLabel={`Item ${i + 1} name`}
+                        value={it.name}
+                        placeholder="Item"
+                        placeholderTextColor={t.muted}
+                        maxLength={200}
+                        onChangeText={(v) => changeItem(i, { name: v })}
+                        style={[styles.nameInput, { color: t.text }]}
+                      />
+                      <TextInput
+                        accessibilityLabel={`${name}, portion`}
+                        value={it.portion}
+                        placeholder="Portion"
+                        placeholderTextColor={t.muted}
+                        maxLength={200}
+                        onChangeText={(v) => changeItem(i, { portion: v })}
+                        style={[styles.portionInput, { color: t.muted }]}
+                      />
+                    </View>
+                    <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v) })} integer />
+                    <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v) })} />
+                  </View>
+                );
+              })}
+            </>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add item"
+            onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
+            style={styles.addItem}
+          >
+            <Icon name="add" size={20} color={t.accent} />
+            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
+          </Pressable>
+
+          <View style={[styles.totalRow, { borderTopColor: t.border }]}>
+            <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
+            {hasItems ? (
+              <>
+                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
+                  {total.calories != null ? groupThousands(total.calories) : '—'}
+                </Text>
+                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
+                  {total.proteinG != null ? String(total.proteinG) : '—'}
+                </Text>
+              </>
+            ) : (
+              <>
+                <NumberCell label="Calories" value={draft.calories} onChange={(v) => change({ calories: kcalInput(v) })} integer />
+                <NumberCell label="Protein in grams" value={draft.proteinG} onChange={(v) => change({ proteinG: gramsInput(v) })} />
+              </>
+            )}
+          </View>
+          <Text style={[caption, { color: t.muted }]}>Tap a number to change it</Text>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: t.surface, paddingVertical: 4 }]}>
+          {meal.source === 'ai' ? (
+            <ToggleRow
+              role="switch"
+              title="Restaurant portion"
+              sub="On for restaurant and takeout meals. They're usually bigger than home portions."
+              on={meal.restaurantPortion}
+              onPress={toggleRestaurant}
+            />
+          ) : null}
+          <ToggleRow
+            role="checkbox"
+            title="Save as quick-log"
+            sub="Shows as a chip on Today"
+            on={quickLog}
+            onPress={() => setQuickLog((q) => !q)}
+          />
+        </View>
+
+        {meal.notes ? (
+          <View style={{ gap: 4 }}>
+            <Text style={[sectionLabel, { color: t.muted }]}>What we assumed</Text>
+            <Text style={[label, { color: t.muted }]}>{meal.notes}</Text>
+          </View>
+        ) : null}
+
+        {error ? (
+          <View style={styles.error} accessibilityLiveRegion="polite">
+            <Icon name="error" size={16} color={t.text} />
+            <Text style={[caption, { color: t.text, flex: 1 }]}>{error}</Text>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View testID="meal-footer" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete meal" onPress={onDelete} style={styles.delete}>
+          <Icon name="delete" size={20} color={t.muted} />
+          <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Delete</Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Button title="Save" busy={busy} onPress={() => void save()} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function NumberCell({
+  label: a11y,
+  value,
+  onChange,
+  integer,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  integer?: boolean;
+}) {
+  const { t } = useTheme();
+  return (
+    <TextInput
+      accessibilityLabel={a11y}
+      value={value}
+      onChangeText={onChange}
+      keyboardType={integer ? 'number-pad' : 'decimal-pad'}
+      inputMode={integer ? 'numeric' : 'decimal'}
+      placeholder="0"
+      placeholderTextColor={t.muted}
+      selectTextOnFocus
+      maxFontSizeMultiplier={CELL_MAX_SCALE}
+      style={[styles.cell, { backgroundColor: t.surface2, color: t.text }]}
+    />
+  );
+}
+
+function ToggleRow({
+  role,
+  title,
+  sub,
+  on,
+  onPress,
+}: {
+  role: 'switch' | 'checkbox';
+  title: string;
+  sub: string;
+  on: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole={role}
+      accessibilityLabel={`${title}. ${sub}`}
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={styles.toggle}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text }]}>{title}</Text>
+        <Text style={[caption, { color: t.muted }]}>{sub}</Text>
+      </View>
+      <Icon name={on ? 'check_box' : 'check_box_outline_blank'} filled={on} color={on ? t.accent : t.muted} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  columns: { flex: 1, flexDirection: 'row', gap: 16, paddingRight: 16, paddingBottom: 16 },
+  left: { flex: 1 },
+  right: { flex: 1.25, borderRadius: radii.lg, marginTop: 16, overflow: 'hidden' },
+  content: { padding: 16, gap: 12, paddingBottom: 24 },
+  box: { borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12 },
+  slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  slot: {
+    minHeight: 48,
+    borderRadius: radii.full,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  card: { borderRadius: radii.lg, padding: 16, gap: 8 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  badge: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  colHead: { width: CELL, textAlign: 'right' },
+  nameInput: { ...body, paddingVertical: 2, paddingHorizontal: 0, minHeight: 32 },
+  portionInput: { ...caption, paddingVertical: 0, paddingHorizontal: 0, minHeight: 24 },
+  cell: {
+    width: CELL,
+    minHeight: 48,
+    borderRadius: radii.sm,
+    paddingHorizontal: 8,
+    textAlign: 'right',
+    fontFamily: fonts.numeral700,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
+  totalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 },
+  error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
+});

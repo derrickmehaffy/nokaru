@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
@@ -35,6 +35,7 @@ import {
   type ExactMeal,
 } from './logic';
 import { MealList } from './MealList';
+import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
@@ -133,6 +134,18 @@ export function TodayScreen() {
       },
     );
   };
+
+  // A Delete from the meal detail: run it here, with the same Undo.
+  const removeRef = useRef(remove);
+  useEffect(() => {
+    removeRef.current = remove;
+  });
+  const pendingDelete = usePendingDelete((s) => s.clientId);
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const id = usePendingDelete.getState().take();
+    if (id) removeRef.current(id);
+  }, [pendingDelete]);
 
   const quickChips: QuickChip[] = [];
   if (yesterdayDinner) {
