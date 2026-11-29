@@ -47,13 +47,16 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   weight_entries: 'weight-entries',
   saved_meals: 'saved-meals',
   day_offs: 'day-offs',
+  gyms: 'gyms',
   workout_sessions: 'workout-sessions',
 };
+/** Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands. */
 export const PULL_ENTITIES: readonly EntityName[] = [
   'meal_entries',
   'weight_entries',
   'saved_meals',
   'day_offs',
+  'gyms',
   'workout_sessions',
 ];
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
@@ -792,7 +795,8 @@ function emitPulled(entity: EntityName): void {
 /**
  * Keyset pagination: every request is start=0 of the cursor-filtered remainder.
  * Each page's upserts and the cursor advance (to its last row) commit in one
- * transaction. Stops on a page with fewer than 200 rows.
+ * transaction. Stops on a page with fewer than 200 rows, and that page also records
+ * `pulledAt` (hasPulled, syncMarks.ts).
  * Throws on failure (after setting session.expired on 401 / calling onForbidden on 403).
  */
 export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {}): Promise<void> {
@@ -821,11 +825,15 @@ async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, r
       let any = false;
       for (const row of rows) any = applyServerRow(tx as unknown as Db, entity, row) || any;
       const last = rows.at(-1);
-      if (last) {
-        const cursor = { cursorUpdatedAt: last.updatedAt, cursorDocumentId: last.documentId };
+      // The short last page (an empty one too) completes the pull: mark it (syncMarks.ts).
+      const marks = {
+        ...(last ? { cursorUpdatedAt: last.updatedAt, cursorDocumentId: last.documentId } : {}),
+        ...(rows.length < PULL_PAGE_SIZE ? { pulledAt: nowIso() } : {}),
+      };
+      if (Object.keys(marks).length > 0) {
         tx.insert(syncState)
-          .values({ entity, ...cursor })
-          .onConflictDoUpdate({ target: syncState.entity, set: cursor })
+          .values({ entity, ...marks })
+          .onConflictDoUpdate({ target: syncState.entity, set: marks })
           .run();
       }
       return any;

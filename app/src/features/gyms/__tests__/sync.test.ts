@@ -1,0 +1,282 @@
+/**
+ * gyms sync (docs/contracts/gym.md, `gyms`): a per-user type like every other, with the
+ * contract's rules checked before enqueue (strict keys, cost needs a currency, equipment
+ * from a newer server kept), the server's (one default, at most 20 live) round-tripped,
+ * and `pulledAt` marking the first complete pull.
+ */
+import { and, eq, isNull } from 'drizzle-orm';
+import { GymInput, MAX_GYMS } from '@nokaru/shared';
+
+import { ApiError } from '@/api/client';
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { enqueue, ENTITY_TABLES, listOps, PUSH_ENTITIES } from '@/data/outbox';
+import { outbox, syncState } from '@/data/schema';
+import { hasPulled } from '@/data/syncMarks';
+import {
+  type Api,
+  ENTITY_FIELDS,
+  ENTITY_PATHS,
+  flush,
+  pull,
+  PULL_ENTITIES,
+  PULL_PAGE_SIZE,
+  resetSyncRuntime,
+  syncAll,
+} from '@/data/sync';
+import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/fakeServer';
+import { wipeLocal } from '@/features/settings/serverSwitch';
+import { useSession } from '@/state/session';
+import { gyms } from '../schema';
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
+
+const T0 = Date.parse('2026-11-29T12:00:00.000Z');
+const UUID = (n: number) => `d0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** A gym as the app would create it. */
+const gym = (over: Record<string, unknown> = {}) => ({
+  name: 'Northside Fitness',
+  preset: 'big-box',
+  equipment: { 'leg-press': {}, dumbbells: { maxLb: 50 } },
+  isDefault: false,
+  ...over,
+});
+/** A gym as another device would have POSTed it. */
+const serverGym = (n: number, over: Record<string, unknown> = {}) => ({ clientId: UUID(n), ...gym(over) });
+
+let db: Db;
+let server: FakeServer;
+
+beforeEach(() => {
+  setClock(() => T0);
+  resetSyncRuntime();
+  useSession.setState({ role: 'Member', expired: false });
+  db = createDb('memory');
+  server = createFakeServer();
+});
+
+afterEach(() => {
+  setClock(null);
+  expect(server.violations).toEqual([]);
+});
+
+const localGyms = () => db.select().from(gyms).all();
+const liveGyms = () => db.select().from(gyms).where(isNull(gyms.deletedAt)).all();
+const gets = (path: string) => server.requests.filter((r) => r.method === 'GET' && r.path === path);
+const create = (n: number, over: Record<string, unknown> = {}) =>
+  enqueue(db, { entity: 'gyms', clientId: UUID(n), op: 'create', payload: gym(over) });
+
+describe('gyms sync wiring', () => {
+  it('is a synced entity at gyms, pushed and pulled', () => {
+    expect(ENTITY_PATHS.gyms).toBe('gyms');
+    expect(PUSH_ENTITIES).toContain('gyms');
+    expect(ENTITY_TABLES.gyms).toBe(gyms);
+  });
+
+  it('ENTITY_FIELDS.gyms is exactly the GymInput keys plus documentId, updatedAt and deletedAt', () => {
+    expect([...ENTITY_FIELDS.gyms].sort()).toEqual(
+      [...Object.keys(GymInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort(),
+    );
+  });
+
+  it('pull requests /api/gyms with keyset params and fields[], never populate', async () => {
+    const seeded = server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    await pull(db, server.api, 'gyms');
+    const [first, second] = gets('/api/gyms');
+    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.map((f, i) => [`fields[${i}]`, f]));
+    expect(first.query).toEqual({
+      'sort[0]': 'updatedAt:asc',
+      'sort[1]': 'documentId:asc',
+      'pagination[start]': '0',
+      'pagination[limit]': String(PULL_PAGE_SIZE),
+      'pagination[withCount]': 'false',
+      ...fields,
+    });
+    expect(second.query).toEqual({
+      'filters[$or][0][updatedAt][$gt]': seeded.updatedAt,
+      'filters[$or][1][$and][0][updatedAt][$eq]': seeded.updatedAt,
+      'filters[$or][1][$and][1][documentId][$gt]': seeded.documentId,
+      ...first.query,
+    });
+    for (const r of server.requests) expect(Object.keys(r.query).some((k) => k.startsWith('populate'))).toBe(false);
+  });
+
+  it('gyms are pulled before workout_sessions', async () => {
+    expect(PULL_ENTITIES.indexOf('gyms')).toBeGreaterThanOrEqual(0);
+    expect(PULL_ENTITIES.indexOf('gyms')).toBeLessThan(PULL_ENTITIES.indexOf('workout_sessions'));
+    await syncAll(db, server.api);
+    const order = server.requests.filter((r) => r.method === 'GET').map((r) => r.path);
+    expect(order.indexOf('/api/gyms')).toBeLessThan(order.indexOf('/api/workout-sessions'));
+  });
+});
+
+describe('gyms pull', () => {
+  it('pull stores hours and equipment JSON as sent, including an unknown equipment family', async () => {
+    const hours = { mon: [{ open: '06:00', close: '12:00' }, { open: '14:00', close: '22:00' }], sun: [] };
+    const equipment = { 'leg-curl': { variants: ['seated'] }, treadmill: { maxInclinePct: 15 }, 'rowing-machine': { damper: 5 } };
+    const seeded = server.seed('gyms', serverGym(1, { hours, equipment, monthlyCost: 24.99, currency: 'USD', checkIn: 'key-fob' }));
+    await pull(db, server.api, 'gyms');
+    const [row] = localGyms();
+    expect(row).toMatchObject({
+      clientId: UUID(1),
+      documentId: seeded.documentId,
+      hours,
+      equipment,
+      monthlyCost: 24.99,
+      currency: 'USD',
+      checkIn: 'key-fob',
+      preset: 'big-box',
+      isDefault: false,
+    });
+  });
+
+  it('pull after a remote default change leaves exactly one local default', async () => {
+    server.seed('gyms', serverGym(1, { name: 'Home', isDefault: true }));
+    const b = server.seed('gyms', serverGym(2, { name: 'Office' }));
+    await pull(db, server.api, 'gyms');
+    expect(liveGyms().filter((g) => g.isDefault).map((g) => g.name)).toEqual(['Home']);
+
+    // Another device makes Office the default: the server clears Home in the same write.
+    server.edit('gyms', b.documentId, { isDefault: true });
+    await pull(db, server.api, 'gyms');
+    expect(liveGyms().filter((g) => g.isDefault).map((g) => g.name)).toEqual(['Office']);
+  });
+
+  it('pulledAt is set for gyms after the first complete pull, even with zero rows', async () => {
+    expect(hasPulled(db, 'gyms')).toBe(false);
+    await pull(db, server.api, 'gyms');
+    expect(hasPulled(db, 'gyms')).toBe(true);
+    expect(localGyms()).toEqual([]);
+    // Every entity gets it the same way.
+    await syncAll(db, server.api);
+    for (const e of PULL_ENTITIES) expect([e, hasPulled(db, e)]).toEqual([e, true]);
+  });
+
+  it('pulledAt is not set when the pull fails mid-way', async () => {
+    for (let n = 1; n <= PULL_PAGE_SIZE + 1; n++) server.seed('gyms', serverGym(n, { deletedAt: '2026-11-01T00:00:00.000Z' }));
+    let getsSeen = 0;
+    const flaky: Api = (path, init) => {
+      if ((init?.method ?? 'GET') === 'GET' && ++getsSeen === 2) return Promise.reject(new ApiError('server', { status: 500 }));
+      return server.api(path, init);
+    };
+    await expect(pull(db, flaky, 'gyms')).rejects.toBeInstanceOf(ApiError);
+    expect(localGyms()).toHaveLength(PULL_PAGE_SIZE); // the first page committed
+    expect(hasPulled(db, 'gyms')).toBe(false);
+    await pull(db, server.api, 'gyms');
+    expect(hasPulled(db, 'gyms')).toBe(true);
+  });
+
+  it('two live gyms with the same name both stay (no natural key)', async () => {
+    server.seed('gyms', serverGym(1, { name: 'Northside Fitness' }));
+    await create(2, { name: 'Northside Fitness' });
+    await pull(db, server.api, 'gyms');
+    await flush(db, server.api);
+    expect(liveGyms().map((g) => g.clientId).sort()).toEqual([UUID(1), UUID(2)]);
+    expect(server.liveRows('gyms')).toHaveLength(2);
+    expect(listOps(db)).toEqual([]);
+  });
+});
+
+describe('gyms push', () => {
+  it('a gym created offline then edited coalesces into one POST', async () => {
+    server.offline = true;
+    await create(1);
+    expect((await flush(db, server.api)).stoppedBy).toBe('offline');
+    await enqueue(db, { entity: 'gyms', clientId: UUID(1), op: 'update', payload: { name: 'Northside 24h', notes: 'Parking at the back' } });
+    server.offline = false;
+    server.clearRequests();
+
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(server.requests.map((r) => r.method)).toEqual(['POST']);
+    expect(server.requests[0].path).toBe('/api/gyms');
+    expect(server.requests[0].body?.data).toEqual({ clientId: UUID(1), ...gym({ name: 'Northside 24h', notes: 'Parking at the back' }) });
+    const [srv] = server.liveRows('gyms');
+    expect(localGyms()[0]).toMatchObject({ name: 'Northside 24h', documentId: srv.documentId });
+  });
+
+  it('409 on a gym create resolves by clientId like every per-user type', async () => {
+    await create(1);
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    server.clearRequests();
+
+    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
+    expect(server.requests.map((r) => [r.method, r.path])).toEqual([
+      ['POST', '/api/gyms'],
+      ['GET', '/api/gyms'],
+    ]);
+    expect(server.requests[1].query['filters[clientId][$eq]']).toBe(UUID(1));
+    expect(server.rows('gyms')).toHaveLength(1);
+    expect(localGyms()[0].documentId).toBe(server.rows('gyms')[0].documentId);
+  });
+
+  it('enqueue refuses a gym with monthlyCost and no currency, writing nothing', async () => {
+    await expect(create(1, { monthlyCost: 30 })).rejects.toMatchObject({
+      kind: 'invalid',
+      issues: [expect.objectContaining({ path: ['currency'] })],
+    });
+    expect(localGyms()).toEqual([]);
+    expect(db.select().from(outbox).all()).toEqual([]);
+
+    // An update carrying a cost needs the currency in the same write.
+    await create(1);
+    await expect(
+      enqueue(db, { entity: 'gyms', clientId: UUID(1), op: 'update', payload: { monthlyCost: 30 } }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+    expect(localGyms()[0].monthlyCost).toBeNull();
+    await enqueue(db, { entity: 'gyms', clientId: UUID(1), op: 'update', payload: { monthlyCost: 30, currency: 'EUR' } });
+    expect(localGyms()[0]).toMatchObject({ monthlyCost: 30, currency: 'EUR' });
+  });
+
+  it('enqueue refuses an unknown top-level gym key (strict)', async () => {
+    await expect(create(1, { doorCode: '1234' })).rejects.toMatchObject({ kind: 'invalid' });
+    expect(localGyms()).toEqual([]);
+    await create(1);
+    await expect(
+      enqueue(db, { entity: 'gyms', clientId: UUID(1), op: 'update', payload: { membershipNumber: 'A1' } }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+    expect(listOps(db)).toHaveLength(1);
+  });
+
+  it('enqueue accepts an equipment profile carrying a family the app doesn\'t know', async () => {
+    const equipment = { bench: { adjustable: true }, 'rowing-machine': { damper: 5 } };
+    await create(1, { equipment });
+    expect(localGyms()[0].equipment).toEqual(equipment);
+    // A known family is still checked.
+    await expect(create(2, { equipment: { dumbbells: { maxLb: 500 } } })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(create(3, { equipment: { bench: { incline: true } } })).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  it('too_many_gyms 400 fails the op with issues and keeps the local row', async () => {
+    for (let n = 1; n <= MAX_GYMS; n++) server.seed('gyms', serverGym(100 + n, { name: `Gym ${n}` }));
+    // A tombstoned gym doesn't count: the 20 live ones do.
+    server.seed('gyms', serverGym(200, { deletedAt: '2026-11-01T00:00:00.000Z' }));
+    await create(1);
+    expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1 });
+    const [op] = listOps(db);
+    expect(op).toMatchObject({ entity: 'gyms', clientId: UUID(1), status: 'failed' });
+    expect(op.issues).toEqual([expect.objectContaining({ path: ['clientId'] })]);
+    expect(JSON.parse(op.lastError ?? '{}')).toMatchObject({ kind: 'invalid', status: 400 });
+    expect(localGyms().map((g) => g.clientId)).toEqual([UUID(1)]);
+    expect(server.liveRows('gyms')).toHaveLength(MAX_GYMS);
+  });
+
+  it('server switch wipe empties gyms', async () => {
+    server.seed('gyms', serverGym(1));
+    await pull(db, server.api, 'gyms');
+    await create(2);
+    expect(localGyms()).toHaveLength(2);
+    wipeLocal(db);
+    expect(localGyms()).toEqual([]);
+    expect(db.select().from(outbox).where(and(eq(outbox.entity, 'gyms'))).all()).toEqual([]);
+    expect(db.select().from(syncState).all()).toEqual([]);
+    expect(hasPulled(db, 'gyms')).toBe(false);
+  });
+});

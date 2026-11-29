@@ -15,6 +15,7 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   weight_entries: 'Weight',
   saved_meals: 'Saved meal',
   day_offs: 'Day off',
+  gyms: 'Gym',
   workout_sessions: 'Gym session',
 };
 
