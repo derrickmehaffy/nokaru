@@ -13,6 +13,7 @@ import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { targetSummary } from './appInfo';
 import { RestAlertsRow } from './RestAlertsRow';
@@ -159,9 +160,9 @@ export function SettingsHome() {
           icon="fitness_center"
           title={gymsCopy['gyms.title']}
           onPress={() => router.push('/settings/gyms')}
-          last={!exactAlarmSupported()}
         />
-        {exactAlarmSupported() ? <RestAlertsRow last /> : null}
+        {exactAlarmSupported() ? <RestAlertsRow /> : null}
+        <CheckInReminderRow />
       </Section>
 
       <View style={{ gap: 8 }}>

@@ -1,5 +1,5 @@
 {
- "version": "1.0",
+ "version": "1.1",
  "date": "2026-11-29",
  "sources": [
   "spec §8.4, §8.5, §8.6, §10",
@@ -3530,6 +3530,102 @@
     "stepsTarget": 9200,
     "daysWithData": 14
    }
+  },
+  {
+   "name": "rolling: week 2 check-in, only 6 days with data",
+   "input": {
+    "completeWeeks": 2,
+    "dailySteps": [
+     4200,
+     null,
+     null,
+     null,
+     4500,
+     6100,
+     null,
+     null,
+     null,
+     4700,
+     3800,
+     null,
+     4900,
+     null
+    ]
+   },
+   "note": "window days 1–14",
+   "expected": {
+    "status": "notEnoughData",
+    "daysWithData": 6
+   }
+  },
+  {
+   "name": "rolling: next week sets it from weeks 2–3, not 1–2",
+   "input": {
+    "completeWeeks": 3,
+    "dailySteps": [
+     4200,
+     null,
+     null,
+     null,
+     4500,
+     6100,
+     null,
+     null,
+     null,
+     4700,
+     3800,
+     null,
+     4900,
+     null,
+     5000,
+     5200,
+     4800,
+     null,
+     5100,
+     4600,
+     5300
+    ]
+   },
+   "note": "window days 8–21; week 1 is dropped (with it the mean would be 4,850 → 4,900)",
+   "expected": {
+    "status": "ok",
+    "stepsTarget": 4800,
+    "daysWithData": 9
+   }
+  },
+  {
+   "name": "rolling: still short when week 3 has no step data",
+   "input": {
+    "completeWeeks": 3,
+    "dailySteps": [
+     4200,
+     null,
+     null,
+     null,
+     4500,
+     6100,
+     null,
+     null,
+     null,
+     4700,
+     3800,
+     null,
+     4900,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "note": "window days 8–21 has 3 days; the check-in shows steps.baseline.short again",
+   "expected": {
+    "status": "notEnoughData",
+    "daysWithData": 3
+   }
   }
  ],
  "stepRamp": [
@@ -5707,6 +5803,23 @@
     "area": null,
     "gaps": []
    }
+  }
+ ],
+ "changelog": [
+  {
+   "version": "1.1",
+   "date": "2026-11-29",
+   "changes": [
+    "A18: the baseline uses a rolling window, the last 2 complete weeks (days 7(n−2)+1 to 7n, n = completeWeeks); identical to weeks 1–2 at the week-2 check-in, so the 4 original stepsBaseline cases are unchanged (completeWeeks defaults to 2)",
+    "stepsBaseline: 3 new cases for the short → next-week path"
+   ]
+  },
+  {
+   "version": "1.0",
+   "date": "2026-11-29",
+   "changes": [
+    "first version"
+   ]
   }
  ]
 }
