@@ -5,13 +5,13 @@
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
-import { dateOfTrackingDay, lbToKg, lossRate, type IfThenEventRecord, type Profile } from '@nokaru/shared';
+import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { workoutSessions, type WorkoutCardio, type WorkoutSet } from '@/features/gym/schema';
-import { assembleInputs, targetHistory, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
-import { isCheckInDue, trackingDay } from '../week';
+import { assembleInputs, decisionInput, targetHistory, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
+import { isCheckInDue, mondayOf, trackingDay } from '../week';
 
 const START = '2026-12-07';
 const day = (n: number, start = START) => dateOfTrackingDay(start, n);
@@ -148,6 +148,19 @@ describe('the tracking week', () => {
     expect(due('2026-11-30')).toMatchObject({ due: false, completeWeeks: 0 });
   });
 
+  it('mondayOf and the due window across the US (2027-03-14) and NZ (2027-04-04) clock changes', () => {
+    expect(mondayOf('2027-03-14')).toBe('2027-03-08'); // US DST starts (a Sunday)
+    expect(mondayOf('2027-03-15')).toBe('2027-03-15');
+    expect(mondayOf('2027-04-04')).toBe('2027-03-29'); // NZ DST ends (a Sunday)
+    expect(mondayOf('2027-04-05')).toBe('2027-04-05');
+    const due = (today: string, last: string | null) => isCheckInDue({ today, startDate: START, lastCompletedWeekOf: last });
+    expect(due('2027-03-14', null)).toEqual({ due: true, weekOf: '2027-03-08', weekNo: 13, completeWeeks: 13 });
+    expect(due('2027-03-14', '2027-03-08')).toMatchObject({ due: false });
+    expect(due('2027-03-15', '2027-03-08')).toEqual({ due: true, weekOf: '2027-03-15', weekNo: 14, completeWeeks: 14 });
+    expect(due('2027-04-04', '2027-03-29')).toMatchObject({ due: false, weekOf: '2027-03-29', weekNo: 16 });
+    expect(due('2027-04-05', '2027-03-29')).toEqual({ due: true, weekOf: '2027-04-05', weekNo: 17, completeWeeks: 17 });
+  });
+
   it('weekOf is the Monday across month and year ends', () => {
     expect(isCheckInDue({ today: '2027-01-03', startDate: START, lastCompletedWeekOf: null }).weekOf).toBe('2026-12-28');
     expect(isCheckInDue({ today: '2027-03-01', startDate: START, lastCompletedWeekOf: null }).weekOf).toBe('2027-03-01');
@@ -266,6 +279,42 @@ describe('logging', () => {
   });
 });
 
+describe('protein days with estimating meals', () => {
+  it("leaves out a day whose total isn't known yet, unless its known protein already reaches the protein day", () => {
+    addMeal(day(22), 900, 80);
+    addMeal(day(22), null, 90); // estimating: its protein isn't counted, and 80 < 120: left out
+    addMeal(day(23), 900, 125);
+    addMeal(day(23), null, 0); // estimating, but 125 already reaches 120: counted, reached
+    addMeal(day(24), 1800, 100); // known: counted, not reached
+    const a = assemble(day(29));
+    expect(a.stats.proteinDays).toEqual({ reached: 1, of: 2 });
+    expect(a.stats.loggedDays).toBe(3); // still logged days
+  });
+});
+
+describe('the decision input', () => {
+  it('decisionInput passes the exact rate: one that rounds to 0.250 % but is under 0.25 % is slow', () => {
+    // a straight line over the window, mean 100 kg; find a slope whose stored (3 dp) weights give
+    // an exact rate just under 0.25 % that the display rounding shows as 0.25
+    const stored = (k: number) => Array.from({ length: 21 }, (_, i) => Math.round((100 - k * (i - 10)) * 1000) / 1000);
+    const asIns = (ws: number[]) => ({ startDate: START, asOf: day(29), weighIns: ws.map((w, i) => ({ localDate: day(8 + i), weightKg: w })) });
+    let found: number[] | null = null;
+    for (let i = 0; i < 2000 && !found; i++) {
+      const ws = stored(0.0356 + i * 0.0000005);
+      const exact = lossRateExact(asIns(ws));
+      const shown = lossRate(asIns(ws));
+      if (exact.status === 'ok' && exact.lossPctPerWeek < 0.25 && shown.status === 'ok' && shown.lossPctPerWeek === 0.25) found = ws;
+    }
+    expect(found).not.toBeNull();
+    (found as number[]).forEach((w, i) => addWeight(day(8 + i), w));
+    for (let n = 8; n <= 28; n++) addMeal(day(n), 1800, 120);
+    const a = assemble(day(29));
+    expect(checkInDecision(decisionInput(a)).offer?.key).toBe('offer.slow');
+    // the rounded rate would have read on track
+    expect(checkInDecision({ ...a.decision, rate: lossRate(a.lossRate) }).noOfferReason).toBe('onTrack');
+  });
+});
+
 describe('from past check-ins (the history interface)', () => {
   it('lastTargetChangeDay comes from the latest accepted offer, applied raise or accepted step-back', () => {
     const h = (list: PastCheckIn[]) => assemble(day(57), { history: history(list) }).decision.lastTargetChangeDay;
@@ -283,6 +332,8 @@ describe('from past check-ins (the history interface)', () => {
     expect(h([past(4, { adjustmentResponse: 'accepted' }), past(6, { stepsChange: { action: 'raise', from: 5000, to: 6000, undone: true } })])).toBe(29);
     // a check-in opened but not completed: its Monday
     expect(h([past(5, { adjustmentResponse: 'accepted', completedOn: null })])).toBe(36);
+    // an accepted fast +200 that was undone is stored as null: no target change
+    expect(h([past(5, { adjustmentResponse: null, completedOn: day(38) })])).toBeNull();
     // this week's own record isn't history
     expect(h([past(8, { adjustmentResponse: 'accepted' })])).toBeNull();
   });
@@ -290,8 +341,26 @@ describe('from past check-ins (the history interface)', () => {
   it('lastDeclineDay comes from the latest declined offer; Later records nothing', () => {
     const h = (list: PastCheckIn[]) => assemble(day(57), { history: history(list) }).decision.lastDeclineDay;
     expect(h([past(5, { adjustmentResponse: 'later' })])).toBeNull();
-    expect(h([past(5, { adjustmentResponse: 'declined', completedOn: day(38) }), past(6, { adjustmentResponse: 'later' })])).toBe(38);
+    // the check-in's Monday, whatever day it was answered
+    expect(h([past(5, { adjustmentResponse: 'declined', completedOn: day(38) }), past(6, { adjustmentResponse: 'later' })])).toBe(36);
     expect(h([past(4, { adjustmentResponse: 'declined' }), past(6, { adjustmentResponse: 'declined' })])).toBe(43);
+  });
+
+  it('declined on a Thursday at week 4, the offer is back at week 6 (asOfDay 43)', () => {
+    // a slow rate with full logging, so only the cooldown could hold the offer back
+    for (let n = 1; n <= 42; n++) {
+      addWeight(day(n), 100);
+      addMeal(day(n), 1800, 120);
+    }
+    const thursday = day(32); // week 4's check-in (Monday day 29), answered on day 32
+    const list = [past(4, { adjustmentResponse: 'declined', completedOn: thursday })];
+    const a = assemble(day(43), { history: history(list) });
+    expect(a.decision).toMatchObject({ asOfDay: 43, lastDeclineDay: 29 });
+    const d = checkInDecision(decisionInput(a));
+    expect(d.noOfferReason).toBeNull();
+    expect(d.offer?.key).toBe('offer.slow');
+    // and at week 5 it's still held back
+    expect(checkInDecision(decisionInput(assemble(day(36), { history: history(list) }))).noOfferReason).toBe('declinedRecently');
   });
 
   it('weeksAtCurrentTarget resets on a raise, an undo or an accepted step-back', () => {
@@ -346,6 +415,15 @@ describe('from past check-ins (the history interface)', () => {
     });
     expect(a.ifThen.plans).toEqual([]);
   });
+
+  it('an event type this app does not know leaves the plans unchanged', () => {
+    const tried = [{ week: 4, type: 'tryIt', area: 'protein' }] as IfThenEventRecord[];
+    const before = assemble(day(57), { history: history([past(4, { ifThenEvents: tried })]) }).ifThen.plans;
+    const future = { week: 4, type: 'future', id: 1 } as unknown as IfThenEventRecord;
+    const after = assemble(day(57), { history: history([past(4, { ifThenEvents: [...tried, future] })]) }).ifThen.plans;
+    expect(before).toHaveLength(1);
+    expect(after).toEqual(before);
+  });
 });
 
 describe('workouts', () => {
@@ -390,11 +468,9 @@ describe('steps', () => {
         return [...days].filter(([d]) => d >= from && d <= to).map(([localDate, steps]) => ({ localDate, steps }));
       },
     };
-    // week 3 check-in, no target yet: the baseline from weeks 1–2
+    // week 3 check-in, no target yet: the baseline from the last 2 complete weeks (days 8–21)
     const a = assemble(day(22), { steps: source });
-    expect(a.steps.baseline).toEqual({
-      dailySteps: Array.from({ length: 14 }, (_, i) => (days.has(day(i + 1)) ? 4000 + (i + 1) * 100 : null)),
-    });
+    expect(a.steps.baseline).toEqual({ dailySteps: Array.from({ length: 14 }, (_, i) => days.get(day(8 + i)) ?? null) });
     expect(a.steps.ramp).toBeNull();
     expect(a.stats.avgSteps).toBe(6000);
     expect(a.decision.stepsTarget).toBeNull();
@@ -415,7 +491,75 @@ describe('steps', () => {
     });
     expect(b.decision.stepsTarget).toBe(5000);
     expect(b.ifThen.area).toMatchObject({ stepsAvg: 6000, stepsTarget: 5000 });
-    for (const [from, to] of calls) expect(to <= day(21) && from >= day(1)).toBe(true);
+    for (const [from, to] of calls) expect(to <= day(21) && from >= day(8)).toBe(true);
+  });
+
+  /**
+   * The 3 rolling `stepsBaseline` cases of checkin-vectors.json v1.1 (docs/research/library, outside
+   * this repo, so inlined; the server fixture is still v1.0). Their `dailySteps` are days 1…7n; the
+   * shared `stepsBaseline` (v1.0) takes no `completeWeeks`, so the rolling window is the app's
+   * selection (inputs.ts) and only the 14 window days reach it.
+   */
+  const ROLLING_V1_1 = [
+    {
+      name: 'rolling: week 2 check-in, only 6 days with data',
+      completeWeeks: 2,
+      dailySteps: [4200, null, null, null, 4500, 6100, null, null, null, 4700, 3800, null, 4900, null],
+      expected: { status: 'notEnoughData', daysWithData: 6 },
+    },
+    {
+      name: 'rolling: next week sets it from weeks 2–3, not 1–2',
+      completeWeeks: 3,
+      dailySteps: [4200, null, null, null, 4500, 6100, null, null, null, 4700, 3800, null, 4900, null, 5000, 5200, 4800, null, 5100, 4600, 5300],
+      expected: { status: 'ok', stepsTarget: 4800, daysWithData: 9 },
+    },
+    {
+      name: 'rolling: still short when week 3 has no step data',
+      completeWeeks: 3,
+      dailySteps: [4200, null, null, null, 4500, 6100, null, null, null, 4700, 3800, null, 4900, null, null, null, null, null, null, null, null],
+      expected: { status: 'notEnoughData', daysWithData: 3 },
+    },
+  ];
+  it.each(ROLLING_V1_1.map((c) => [c.name, c] as const))('stepsBaseline v1.1 through the window selection: %s', (_n, c) => {
+    const source: StepsSource = {
+      daysBetween: (from, to) =>
+        c.dailySteps.flatMap((steps, i) => {
+          const localDate = day(i + 1);
+          return steps !== null && localDate >= from && localDate <= to ? [{ localDate, steps }] : [];
+        }),
+    };
+    const a = assemble(day(7 * c.completeWeeks + 1), { steps: source });
+    expect(a.week.completeWeeks).toBe(c.completeWeeks);
+    expect(stepsBaseline(a.steps.baseline as { dailySteps: (number | null)[] })).toEqual(c.expected);
+  });
+
+  it('a short baseline at week 2 (steps.baseline.short) is set at week 3 from days 8–21', () => {
+    const days = new Map<string, number>();
+    for (const n of [2, 5, 9, 11]) days.set(day(n), 3000); // weeks 1–2: 4 days only
+    for (let n = 15; n <= 21; n++) days.set(day(n), 5000 + n * 10); // week 3: all 7
+    const calls: [string, string][] = [];
+    const source: StepsSource = {
+      daysBetween: (from, to) => {
+        calls.push([from, to]);
+        return [...days].filter(([d]) => d >= from && d <= to).map(([localDate, steps]) => ({ localDate, steps }));
+      },
+    };
+    const week2 = assemble(day(15), { steps: source });
+    expect(week2.steps.baseline?.dailySteps).toHaveLength(14);
+    expect(stepsBaseline(week2.steps.baseline as { dailySteps: (number | null)[] })).toEqual({ status: 'notEnoughData', daysWithData: 4 });
+
+    const week3 = assemble(day(22), { steps: source });
+    expect(week3.steps.baseline).toEqual({ dailySteps: Array.from({ length: 14 }, (_, i) => days.get(day(8 + i)) ?? null) });
+    const mean = (3000 * 2 + [15, 16, 17, 18, 19, 20, 21].reduce((s, n) => s + 5000 + n * 10, 0)) / 9;
+    expect(stepsBaseline(week3.steps.baseline as { dailySteps: (number | null)[] })).toEqual({
+      status: 'ok',
+      stepsTarget: Math.round(mean / 100) * 100,
+      daysWithData: 9,
+    });
+    expect(calls).toEqual([
+      [day(1), day(14)],
+      [day(8), day(21)],
+    ]);
   });
 });
 

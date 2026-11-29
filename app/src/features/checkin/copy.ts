@@ -61,8 +61,10 @@ export const checkinCopy = {
   'offer.accept': 'Accept',
   'offer.decline': 'No thanks',
   'offer.later': 'Ask me next week',
-  'offer.accepted.kcal': 'Target is now {n} kcal. Nokaru checks again in 3 weeks.',
-  'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 3 weeks.',
+  // Deliberate deck deviation (PM, 2026-11-29): "4 weeks", matching shared A14 (the window must
+  // start after the change); the deck still says 3 until research updates it.
+  'offer.accepted.kcal': 'Target is now {n} kcal. Nokaru checks again in 4 weeks.',
+  'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 4 weeks.',
   'offer.declined': 'No change. Nokaru will check again in 2 weeks.',
   'offer.onTrack': 'Your pace is in the steady range. No change needed.',
 

@@ -17,12 +17,15 @@ import {
   stepRamp,
   stepsBaseline,
   suggestionArea,
+  type CheckInDecision,
   type IfThenEvent,
   type IfThenPlan,
+  type SafetyMessage,
+  type StepRampResult,
 } from '@nokaru/shared';
 
 import rawVectors from '../../../../../server/tests/fixtures/checkin/checkin-vectors.json';
-import { checkinCopy } from '../copy';
+import { checkinCopy, type CheckinCopyKey } from '../copy';
 
 type Case<I> = { name?: string; input: I; expected: unknown };
 type IfThenCase = { name: string; steps: { event: IfThenEvent; result: unknown; plans: IfThenPlan[] }[] };
@@ -133,4 +136,18 @@ it('every message and copy key a vector returns exists in the check-in copy', ()
   );
   const missing = [...keys].filter((k) => !(k in checkinCopy) || !checkinCopy[k as keyof typeof checkinCopy]);
   expect(missing).toEqual([]);
+});
+
+// Compile time: every key type the shared rules can return is a check-in copy key (tsc fails here
+// when shared adds a key the copy lacks).
+type IsCopyKey<K> = [K] extends [CheckinCopyKey] ? true : false;
+type SharedKeys = [
+  IsCopyKey<SafetyMessage['key']>,
+  IsCopyKey<NonNullable<CheckInDecision['offer']>['key']>,
+  IsCopyKey<Extract<StepRampResult, { action: 'raise' }>['undo']['copyKey']>,
+];
+
+it('every shared key type is a check-in copy key (compile-time)', () => {
+  const allCopyKeys: SharedKeys = [true, true, true];
+  expect(allCopyKeys).toEqual([true, true, true]);
 });

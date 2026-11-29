@@ -20,6 +20,8 @@ import {
   dateOfTrackingDay,
   emaTrend,
   ifThenReduce,
+  lossRateExact,
+  proteinDayFor,
   proteinDays,
   trackingDay,
   type CheckInDecisionInput,
@@ -53,10 +55,15 @@ export interface PastCheckIn {
   weekNo: number;
   /**
    * The device-local date it was completed (`completedAt` in the device's zone), or null when it
-   * was opened but not completed. A change made in it dates from here, or from `weekOf` if null.
+   * was opened but not completed. An accepted change dates from here, or from `weekOf` if null;
+   * a decline always dates from `weekOf` (the 14-day cooldown counts from the check-in's Monday).
    */
   completedOn: string | null;
-  /** The answer to the target offer (the adaptive offer or the fast-loss +200). Later is no state (A14). */
+  /**
+   * The answer to the target offer (the adaptive offer or the fast-loss +200). Later is no state
+   * (A14). An accepted fast +200 that was then undone is stored as `null`: the target is back where
+   * it was, so it isn't a target change.
+   */
   adjustmentResponse: 'accepted' | 'declined' | 'later' | null;
   /**
    * Set whenever the steps target changed in that check-in: `action` 'baseline' (first target),
@@ -147,8 +154,13 @@ function toEvent(r: IfThenEventRecord): IfThenEvent | null {
     case 'tryIt':
       if (!r.area) return null;
       return r.kind ? { week: r.week, type: 'tryIt', area: r.area, kind: r.kind } : { week: r.week, type: 'tryIt', area: r.area };
-    default:
+    case 'stuckYes':
+    case 'stuckNo':
+    case 'remove':
       return r.id === undefined ? null : { week: r.week, type: r.type, id: r.id };
+    default:
+      // a type this app doesn't know (a newer app wrote it): skipped, the plans are unchanged
+      return null;
   }
 }
 
@@ -177,7 +189,8 @@ export function replayPlans(past: readonly PastCheckIn[]): PlanWithWords[] {
  * The target history at check-in `weekNo`:
  * - `lastTargetChangeDay`: the tracking day of the latest accepted offer, applied (not undone)
  *   raise or accepted step-back (A14);
- * - `lastDeclineDay`: of the latest declined offer; Later records nothing (A14);
+ * - `lastDeclineDay`: the latest declined offer's Monday (`weekOf`, whatever day it was answered),
+ *   so the 14-day cooldown ends in time for the check-in 2 weeks later; Later records nothing (A14);
  * - `weeksAtCurrentTarget`: weeks since the steps target last changed (a baseline, raise, undo,
  *   step-back or accepted steps offer), or since the start when it never has (A19).
  */
@@ -192,10 +205,11 @@ export function targetHistory(
   const latest = (a: number | null, b: number) => (a === null || b > a ? b : a);
   for (const c of past) {
     const dayOf = trackingDay(startDate, c.completedOn ?? c.weekOf);
+    const mondayDay = trackingDay(startDate, c.weekOf);
     const s = c.stepsChange;
     const applied = s !== null && !s.undone && (s.action === 'raise' || s.action === 'stepBack');
     if (c.adjustmentResponse === 'accepted' || applied) lastTargetChangeDay = latest(lastTargetChangeDay, dayOf);
-    if (c.adjustmentResponse === 'declined') lastDeclineDay = latest(lastDeclineDay, dayOf);
+    if (c.adjustmentResponse === 'declined') lastDeclineDay = latest(lastDeclineDay, mondayDay);
     if (s !== null) lastStepsWeek = latest(lastStepsWeek, c.weekNo);
   }
   return { lastTargetChangeDay, lastDeclineDay, weeksAtCurrentTarget: weekNo - (lastStepsWeek ?? 0) };
@@ -204,6 +218,7 @@ export function targetHistory(
 interface DayFacts {
   meals: number;
   kcal: number;
+  /** Protein of the meals with calories (an estimating meal's protein isn't known either). */
   /** Every meal has calories (none still estimating or failed). */
   kcalKnown: boolean;
   proteinG: number;
@@ -249,8 +264,10 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     const f = factsOf(m.localDate);
     f.meals += 1;
     if (m.calories === null) f.kcalKnown = false;
-    else f.kcal += m.calories;
-    f.proteinG += m.proteinG ?? 0;
+    else {
+      f.kcal += m.calories;
+      f.proteinG += m.proteinG ?? 0;
+    }
   }
   const offs = db
     .select({ localDate: dayOffs.localDate })
@@ -273,11 +290,15 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   };
   const loggedDaysPerWeek = Array.from({ length: windowWeeks }, (_, i) => loggedIn(firstWindowWeek + i));
   const last7AvgKcal = avgKcal(n);
+  // A22, with estimating meals: a day whose total isn't known yet is left out of both numbers,
+  // unless its known protein already reaches the protein day
+  const proteinDayG = proteinDayFor(targets.proteinG);
   const protein = proteinDays({
     proteinG: targets.proteinG,
     days: weekDates(n).map((d) => {
       const f = days.get(d);
-      return { proteinG: f?.proteinG ?? 0, logged: !!f && f.meals > 0, dayOff: f?.dayOff ?? false };
+      const counted = !!f && f.meals > 0 && (f.kcalKnown || f.proteinG >= proteinDayG);
+      return { proteinG: f?.proteinG ?? 0, logged: counted, dayOff: f?.dayOff ?? false };
     }),
   });
 
@@ -326,7 +347,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   const th = targetHistory(past, start, n);
   if (a.steps) {
     const wantBaseline = stepsTarget === null && n >= 2;
-    const stepsFrom = wantBaseline ? 1 : 7 * Math.max(0, n - 2) + 1;
+    const stepsFrom = 7 * Math.max(0, n - 2) + 1;
     const stepsBy = new Map(a.steps.daysBetween(date(stepsFrom), statsTo).map((s) => [s.localDate, s.steps] as const));
     const stepWeek = (w: number): StepWeek => {
       const have = weekDates(w)
@@ -336,7 +357,13 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     };
     const thisWeek = stepWeek(n);
     avgSteps = thisWeek.daysWithData ? Math.round(thisWeek.avg) : null;
-    if (wantBaseline) baseline = { dailySteps: Array.from({ length: 14 }, (_, i) => stepsBy.get(date(i + 1)) ?? null) };
+    // A18, rolling (PM ruling 2026-11-29, vectors v1.1): the last 2 complete weeks, so a short
+    // baseline (`steps.baseline.short`) is set a week later and the read stays narrow. This only
+    // picks the days read; the rule is shared `stepsBaseline`.
+    // TODO(after the shared rolling-baseline PR is on main): pass `completeWeeks: n` to shared
+    // `stepsBaseline` (with `dailySteps` laid out as it then expects) instead of this 14-day slice.
+    // Until then the slice gives the v1.1 results through v1.0's `stepsBaseline` (inputs.test.ts).
+    if (wantBaseline) baseline = { dailySteps: Array.from({ length: 14 }, (_, i) => stepsBy.get(date(stepsFrom + i)) ?? null) };
     if (stepsTarget !== null) {
       ramp = {
         stepsTarget,
@@ -400,4 +427,13 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       },
     },
   };
+}
+
+/**
+ * The full `checkInDecision` input: the assembled facts plus the **exact** rate
+ * (`lossRateExact`). Thresholds compare unrounded values (A5); the rounded `lossRate` is for
+ * display only, and 0.2496 % rounds to 0.250 % (on track) while it is slow.
+ */
+export function decisionInput(inputs: CheckInInputs): CheckInDecisionInput {
+  return { ...inputs.decision, rate: lossRateExact(inputs.lossRate) };
 }
