@@ -132,6 +132,7 @@ code instead.
 | `src/middlewares/` | `strip-owner`, `meal-estimate`, `well-known` (route/global) and `document/` (owner, clientId → 409) |
 | `src/services/estimator/` | The Claude estimator: prompt, client, prices |
 | `src/shared/` | Pure TS shared with the app: targets, trend, units, dates, zod schemas |
+| `src/lib/` | Server helpers; `image.ts` checks and re-encodes uploaded photos (JPEG/PNG only, no metadata kept) |
 | `src/plugins/end-users/` | Vendored plugin, never edited |
 | `providers/email-file/` | The development email provider |
 | `data/recipes.json` | The seed recipe library |
