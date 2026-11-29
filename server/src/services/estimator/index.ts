@@ -83,7 +83,6 @@ export const effortFrom = (value: string | undefined): Effort =>
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Scales a model item by servings and checks it against the shared MealItem schema. */
 /**
  * Hard caps on what the model may return, checked before anything is stored. Output that breaks
  * one is not trimmed or partly kept: the estimate fails (`model_output_invalid`), so an injected
@@ -91,10 +90,39 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
  */
 export const OUTPUT_CAPS = { items: MAX_ITEMS, itemKcal: 5000, itemProteinG: 500, nameChars: 200, portionChars: 200, notesChars: 2000 };
 
-const withinCaps = (output: ModelEstimate): boolean =>
-  output.items.length <= OUTPUT_CAPS.items &&
-  output.notes.length <= OUTPUT_CAPS.notesChars &&
-  output.items.every(
+/** The tokens a response used, over every attempt (`usage.iterations`) when the API lists them. */
+export const usageOf = (response: {
+  model?: string;
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    iterations?: Array<{ type: string; model?: string | null; input_tokens?: number; output_tokens?: number }> | null;
+  };
+}): NonNullable<EstimateResult['usage']> => {
+  const iterations = (response.usage.iterations ?? []).filter((e) => typeof e.input_tokens === 'number');
+  const fallback = iterations.some((e) => e.type === 'fallback_message');
+  // The top-level usage is the served attempt only; the iterations are every attempt
+  const attempts = iterations.map((e) => ({ model: e.model ?? null, inputTokens: e.input_tokens ?? 0, outputTokens: e.output_tokens ?? 0 }));
+  return attempts.length
+    ? {
+        inputTokens: attempts.reduce((s, a) => s + a.inputTokens, 0),
+        outputTokens: attempts.reduce((s, a) => s + a.outputTokens, 0),
+        attempts,
+        ...(fallback ? { fallback: true, servedBy: response.model } : {}),
+      }
+    : { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+};
+
+/** The class and HTTP status of a failed call: all `onError` is ever told (never the request or the key). */
+export const errorInfo = (error: unknown): { name: string; status?: number } => {
+  const e = error as { name?: string; constructor?: { name?: string }; status?: number };
+  return { name: e?.constructor?.name ?? e?.name ?? 'Error', status: typeof e?.status === 'number' ? e.status : undefined };
+};
+
+/** Whether model items meet {@link OUTPUT_CAPS}. */
+export const itemsWithinCaps = (items: ModelEstimate['items']): boolean =>
+  items.length <= OUTPUT_CAPS.items &&
+  items.every(
     (i) =>
       i.name.trim().length >= 1 &&
       i.name.length <= OUTPUT_CAPS.nameChars &&
@@ -107,6 +135,9 @@ const withinCaps = (output: ModelEstimate): boolean =>
       i.proteinG <= OUTPUT_CAPS.itemProteinG
   );
 
+const withinCaps = (output: ModelEstimate): boolean => output.notes.length <= OUTPUT_CAPS.notesChars && itemsWithinCaps(output.items);
+
+/** Scales a model item by servings and checks it against the shared MealItem schema. */
 const toItem = (item: ModelEstimate['items'][number], servings: number): MealItem | null => {
   const parsed = MealItem.safeParse({
     name: item.name.trim(),
@@ -144,23 +175,11 @@ export function createEstimator(deps: {
           output_config: { effort: deps.effort ?? 'low', format },
         });
       } catch (error) {
-        const e = error as { name?: string; constructor?: { name?: string }; status?: number };
-        deps.onError?.({ name: e?.constructor?.name ?? e?.name ?? 'Error', status: typeof e?.status === 'number' ? e.status : undefined });
+        deps.onError?.(errorInfo(error));
         return { status: 'failed', items: [], error: 'model' };
       }
 
-      const iterations = (response.usage.iterations ?? []).filter((e) => typeof e.input_tokens === 'number');
-      const fallback = iterations.some((e) => e.type === 'fallback_message');
-      // The top-level usage is the served attempt only; the iterations are every attempt
-      const attempts = iterations.map((e) => ({ model: e.model ?? null, inputTokens: e.input_tokens ?? 0, outputTokens: e.output_tokens ?? 0 }));
-      const usage = attempts.length
-        ? {
-            inputTokens: attempts.reduce((s, a) => s + a.inputTokens, 0),
-            outputTokens: attempts.reduce((s, a) => s + a.outputTokens, 0),
-            attempts,
-            ...(fallback ? { fallback: true, servedBy: response.model } : {}),
-          }
-        : { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+      const usage = usageOf(response);
       const output = response.stop_reason === 'refusal' ? null : response.parsed_output;
       const checked = output ? ModelEstimate.safeParse(output) : null;
       if (!checked?.success) return { status: 'failed', items: [], error: 'model', usage };

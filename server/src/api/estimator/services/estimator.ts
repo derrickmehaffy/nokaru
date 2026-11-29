@@ -1,11 +1,12 @@
 import type { Core } from '@strapi/strapi';
 
 import type { Estimator } from '../../../services/estimator';
+import type { PhotoEstimator } from '../../../services/estimator/photo';
 
 /**
  * `strapi.service('api::estimator.estimator')`: holds the meal estimator the meal-entry middleware
- * calls. Bootstrap installs the real Claude client (or an unconfigured one without a key); tests
- * swap in a fake with `use()`.
+ * calls, and the photo estimator the photo endpoints call. Bootstrap installs the real Claude
+ * clients (or unconfigured ones without a key); tests swap in fakes with `use()` and `usePhoto()`.
  */
 const unconfigured: Estimator = {
   async estimate() {
@@ -13,12 +14,23 @@ const unconfigured: Estimator = {
   },
 };
 
+const unconfiguredPhoto: PhotoEstimator = {
+  async estimate() {
+    return { status: 'failed', error: 'model' };
+  },
+};
+
 export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {
   let current: Estimator = unconfigured;
+  let photo: PhotoEstimator = unconfiguredPhoto;
   return {
     get: (): Estimator => current,
     use(estimator: Estimator) {
       current = estimator;
+    },
+    getPhoto: (): PhotoEstimator => photo,
+    usePhoto(estimator: PhotoEstimator) {
+      photo = estimator;
     },
   };
 };
