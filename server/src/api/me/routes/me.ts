@@ -7,6 +7,13 @@ export default {
       config: { policies: ['plugin::end-users.is-authenticated'] },
     },
     {
+      // Self-deletion: Pending users too (docs/contracts/auth-endpoints.md, "Deleting an account")
+      method: 'DELETE',
+      path: '/me',
+      handler: 'me.deleteAccount',
+      config: { policies: ['plugin::end-users.is-authenticated'] },
+    },
+    {
       method: 'PUT',
       path: '/me/profile',
       handler: 'me.updateProfile',

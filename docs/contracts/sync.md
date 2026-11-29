@@ -103,6 +103,11 @@ GET /api/<type>
   must drop its local copy of the per-user types and pull everything again from offset 0.
   `needsFullResync(lastPullAt)` in `@nokaru/shared` answers this. The server sends no flag: the rule
   is the signal.
+  - **The outbox is kept, never dropped.** First flush it: send every pending create, update and
+    tombstone, with the usual 409 handling. Then drop **only the synced copy** (rows the server
+    already returned) and re-pull. Unsent local changes are never discarded by a re-pull.
+  - If a flushed update or tombstone answers 404 (the row was purged meanwhile), drop that outbox
+    item: there is nothing left to change.
 - **Account deletion:** deleting an end user (the admin, the plugin's user service, or a future
   self-delete) deletes everything they own in the same transaction:
   - every per-user row, tombstones included, and their meal thumbnails;

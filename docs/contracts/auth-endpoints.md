@@ -185,13 +185,48 @@ On the server's host (`PUBLIC_URL`), served by `/.well-known/assetlinks.json` (s
 
 ## Deleting an account
 
-- **Self-deletion is not exposed.** Better Auth's `delete-user` is disabled (`POST
-  /api/auth/delete-user` is not a route), so today only the owner, in the admin, can delete an
-  account. That runs the full cleanup (`sync.md`, "Tombstones and deleted accounts").
-- **Proposed** (not built): `DELETE /api/me` (Member or Pending) that requires the current password
-  in the body (a fresh check, not just a valid token). It deletes the end user through the plugin's
-  user service, so the same cleanup runs in one transaction, then answers 204. The app signs out
-  locally. It's rate limited like sign-in.
+`DELETE /api/me` (signed in, **Pending or Member**) deletes the caller's account.
+
+- **Body:** `{ "password": "<current password>" }`, bare or in `{ data }`. **The current password is
+  always required**, even right after sign-in.
+- **The check:** the password is verified by the end-users engine (Better Auth's own verifier)
+  against the account's sign-in credential. The server never compares hashes itself.
+- **Answers:**
+
+  | Status | When |
+  |---|---|
+  | **204** | deleted. The app signs out locally and forgets the token |
+  | 400 | the password is missing, empty or over 256 characters |
+  | **403** | `Your password could not be verified` (`password_not_verified`), the same message whatever the reason. Nothing is deleted |
+  | **429** | after 5 wrong passwords for the account in 15 minutes (`too_many_attempts`) |
+  | 401 / 403 | no valid token (signed out, or a retry after a successful delete: the token is gone) |
+
+- **What it does, in order:**
+  1. it revokes **every** session of the user, on every device;
+  2. it deletes the user through the plugin's user service, which runs the full cleanup in one
+     transaction (`sync.md`, "Tombstones and deleted accounts"): every meal, weight, saved meal,
+     day off, workout and meal photo; the AI usage rows are kept but anonymised; the plugin deletes
+     the profile, sign-in methods and sessions.
+- **Better Auth's own `POST /api/auth/delete-user` stays disabled.** With no password, it deletes
+  any session younger than a day, so a stolen token alone could delete an account. `DELETE
+  /api/me` always asks for the password.
+- **An account without a password** (a social sign-in only, not offered yet) can't use this
+  endpoint; that will need a re-authentication flow when social sign-in arrives.
+
+### Privacy page notes (for the site)
+
+Statements that are true of the server today:
+- "You can delete your account at any time in the app (Settings → Delete account). We ask for your
+  password to confirm."
+- "Deleting your account permanently deletes your profile, your sign-in details, and everything
+  you logged: meals, meal photos, weights, saved meals, days off and workouts. It happens at once,
+  and it can't be undone."
+- "We keep an anonymous record of the cost of AI estimates for our monthly budget. It no longer
+  says who made them."
+- "Entries you delete in the app are removed from our servers for good after 90 days."
+
+Don't promise backups are purged at once. That depends on the hosting provider's backup policy,
+which isn't documented here.
 
 ## Not in phase 1
 
