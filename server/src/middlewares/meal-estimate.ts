@@ -64,10 +64,14 @@ const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: '
   });
 };
 
-/** This calendar month's (UTC) spend over all users: one SUM on the indexed `month` column. */
+/**
+ * This calendar month's (UTC) spend over all users: one SUM on the indexed `month` column. A row
+ * without `month` (none are written, but a hand-made one could exist) counts too: the budget
+ * fails closed.
+ */
 export const monthSpentUsd = async (strapi: Core.Strapi): Promise<number> => {
   const { tableName } = strapi.db.metadata.get(USAGE);
-  const row = (await strapi.db.connection(tableName).where('month', utcMonth()).sum({ total: 'cost_usd' }).first()) as
+  const row = (await strapi.db.connection(tableName).where((q) => q.where('month', utcMonth()).orWhereNull('month')).sum({ total: 'cost_usd' }).first()) as
     | { total: number | string | null }
     | undefined;
   return Number(row?.total ?? 0);

@@ -257,6 +257,10 @@ it('the monthly spend is one SUM over this month only', async () => {
   await usageRows().create({ data: { owner: id, month: thisMonth(), localDate: todayUtc(), inputTokens: 1, outputTokens: 1, costUsd: 0.5, model: 'm' } });
   await usageRows().create({ data: { owner: id, month: '2020-01', localDate: '2020-01-15', inputTokens: 1, outputTokens: 1, costUsd: 99, model: 'm' } });
   expect(await monthSpentUsd(getStrapi())).toBeCloseTo(0.75, 6);
+  // A row with no month counts (fail closed)
+  const { tableName } = getStrapi().db.metadata.get('api::ai-usage.ai-usage');
+  await getStrapi().db.connection(tableName).insert({ month: null, local_date: '2020-01-01', input_tokens: 0, output_tokens: 0, cost_usd: 1, model: 'm' });
+  expect(await monthSpentUsd(getStrapi())).toBeCloseTo(1.75, 6);
 });
 
 it('a duplicate clientId is a 409 and is not estimated again', async () => {
