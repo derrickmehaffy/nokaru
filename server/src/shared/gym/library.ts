@@ -321,7 +321,7 @@ export const EXERCISE_LIBRARY = {
           "id": "assisted-pullup",
           "name": "Assisted pull-up machine",
           "equipment": "assisted pull-up/dip machine",
-          "load": "external",
+          "load": "assisted",
           "reason": "Pulldown busy",
           "cues": [
             "More counterweight makes it easier.",
@@ -687,7 +687,17 @@ export const EXERCISE_LIBRARY = {
 
 export type ExerciseLibrary = typeof EXERCISE_LIBRARY;
 
-/** How an exercise is loaded: a weight you pick, your own body, or a resistance band. */
-export type ExerciseLoad = 'external' | 'bodyweight' | 'band';
+/**
+ * How an exercise is loaded: a weight you pick (`external`), your own body, a resistance band, or
+ * your body with counterweight help (`assisted`: more weight on the stack makes it easier).
+ */
+export type ExerciseLoad = 'external' | 'bodyweight' | 'band' | 'assisted';
 
-export const EXERCISE_LOADS: readonly ExerciseLoad[] = ['external', 'bodyweight', 'band'];
+export const EXERCISE_LOADS: readonly ExerciseLoad[] = ['external', 'bodyweight', 'band', 'assisted'];
+
+const LOAD_BY_ID: ReadonlyMap<string, ExerciseLoad> = new Map(
+  EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e) => [e.id, e.load] as const),
+);
+
+/** The load of a main exercise or swap; `external` for an id the library doesn't have. */
+export const exerciseLoad = (id: string): ExerciseLoad => LOAD_BY_ID.get(id) ?? 'external';

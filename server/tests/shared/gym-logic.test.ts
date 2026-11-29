@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   EXERCISE_LIBRARY,
   EXERCISE_LOADS,
+  exerciseLoad,
   type ExerciseLoad,
   inclineStep,
   progressionHint,
@@ -124,9 +125,14 @@ describe('the bundled exercise library (single source, D6)', () => {
       ['leg-press', 'external'],
       ['goblet-squat', 'external'],
       ['cable-row', 'external'],
-      ['assisted-pullup', 'external'],
+      ['assisted-pullup', 'assisted'],
     ])('%s → %s', (id, load) => {
       expect(loadOf(id)).toBe(load);
+      expect(exerciseLoad(id)).toBe(load);
+    });
+
+    it('an id the library does not have is external (the "about half weight" default)', () => {
+      expect(exerciseLoad('not-in-library')).toBe('external');
     });
   });
 

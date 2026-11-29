@@ -6,11 +6,12 @@
  *
  * The output is the research file plus one derived field, `load`, on every main exercise and swap:
  * - `band`: it needs resistance bands;
+ * - `assisted`: it needs a counterweight-assisted machine (the weight is assistance: more is easier);
  * - `bodyweight`: it needs nothing beyond the floor, a bench or a chair (the body is the load);
  * - `external`: anything else (a machine, a cable, dumbbells).
- * It is derived from what each exercise needs in tests/fixtures/gym/gym-equipment.json, then checked
- * against HAND_CHECKED; an exercise with no requirements entry stops the run, so a new one is
- * classified by a person, never by default.
+ * It is derived from the equipment families each exercise needs in tests/fixtures/gym/gym-equipment.json.
+ * An exercise with no requirements entry stops the run, so a new one is classified by a person,
+ * never by default.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,21 +33,17 @@ const { requirements } = JSON.parse(fs.readFileSync(path.join(appDir, EQUIPMENT)
 /** Families that carry no load of their own: the body is the load. */
 const NO_LOAD = new Set(['bench']);
 
-/**
- * Hand-checked where the rule could mislead. `assisted-pullup`: the weight stack is assistance (more
- * weight is easier), but a weight is still chosen and logged on a stack, so it stays `external`.
- */
-const HAND_CHECKED = { 'assisted-pullup': 'external' };
+/** Counterweight-assisted machine families: the weight on the stack is help, not load. */
+const ASSISTED = new Set(['assisted-pullup']);
 
 const loadOf = (id) => {
   const needs = requirements[id];
   if (!needs) throw new Error(`gym-equipment.json has no requirements for ${id}: classify it by hand`);
   const families = needs.map(([family]) => family);
-  const derived = families.includes('bands') ? 'band' : families.every((f) => NO_LOAD.has(f)) ? 'bodyweight' : 'external';
-  if (id in HAND_CHECKED && HAND_CHECKED[id] !== derived) {
-    throw new Error(`${id}: derived ${derived}, hand-checked ${HAND_CHECKED[id]}`);
-  }
-  return derived;
+  if (families.includes('bands')) return 'band';
+  if (families.some((f) => ASSISTED.has(f))) return 'assisted';
+  if (families.every((f) => NO_LOAD.has(f))) return 'bodyweight';
+  return 'external';
 };
 
 const withLoad = (entry) => {
@@ -75,12 +72,22 @@ export const EXERCISE_LIBRARY = ${JSON.stringify(library, null, 2)} as const;
 
 export type ExerciseLibrary = typeof EXERCISE_LIBRARY;
 
-/** How an exercise is loaded: a weight you pick, your own body, or a resistance band. */
-export type ExerciseLoad = 'external' | 'bodyweight' | 'band';
+/**
+ * How an exercise is loaded: a weight you pick (\`external\`), your own body, a resistance band, or
+ * your body with counterweight help (\`assisted\`: more weight on the stack makes it easier).
+ */
+export type ExerciseLoad = 'external' | 'bodyweight' | 'band' | 'assisted';
 
-export const EXERCISE_LOADS: readonly ExerciseLoad[] = ['external', 'bodyweight', 'band'];
+export const EXERCISE_LOADS: readonly ExerciseLoad[] = ['external', 'bodyweight', 'band', 'assisted'];
+
+const LOAD_BY_ID: ReadonlyMap<string, ExerciseLoad> = new Map(
+  EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e) => [e.id, e.load] as const),
+);
+
+/** The load of a main exercise or swap; \`external\` for an id the library doesn't have. */
+export const exerciseLoad = (id: string): ExerciseLoad => LOAD_BY_ID.get(id) ?? 'external';
 `;
 fs.writeFileSync(outPath, out);
 const all = library.exercises.flatMap((e) => [e, ...e.swaps]);
 const count = (l) => all.filter((e) => e.load === l).length;
-console.log(`[exercise-library] ${all.length} exercises: ${count('external')} external, ${count('bodyweight')} bodyweight, ${count('band')} band`);
+console.log(`[exercise-library] ${all.length} exercises: ${['external', 'bodyweight', 'band', 'assisted'].map((l) => `${count(l)} ${l}`).join(', ')}`);
