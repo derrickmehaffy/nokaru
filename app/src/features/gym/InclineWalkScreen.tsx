@@ -26,7 +26,7 @@ import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, displayXL, fonts, headline, label, title } from '@/theme/type';
-import { cardioFor, cardioLine } from './cardio';
+import { cardioFor, finisherCard } from './cardio';
 import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
 import { gymForSession } from './gymToday';
@@ -265,7 +265,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     const block = draft.blocks[pos.blockIndex];
     const next = draft.blocks[pos.blockIndex + 1];
     const paused = draft.timer.pausedAt !== null;
-    const finisherTitle = cardioLine('finisher', cardioFor({ equipment }).finisher);
+    const finisher = finisherCard(cardioFor({ equipment }).finisher);
     const numbers = (
       <View testID="walk-top" style={{ gap: 12, flex: wide ? 1 : undefined, justifyContent: 'center' }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
@@ -276,7 +276,14 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             {fmt('cardio.progress', { elapsed: formatClock(pos.positionMs), total: formatClock(pos.totalMs) })}
           </Text>
         </View>
-        {draft.kind === 'finisher' ? <Text style={[title, { color: t.text }]}>{finisherTitle}</Text> : null}
+        {draft.kind === 'finisher' ? (
+          <View style={{ gap: 4 }}>
+            <Text style={[title, { color: t.text }]}>{finisher.title}</Text>
+            {finisher.lines.map((l) => (
+              <Muted key={l}>{l}</Muted>
+            ))}
+          </View>
+        ) : null}
         {block.inclinePct !== null && block.speed !== null ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 48, rowGap: 8 }}>
             <Big testID="walk-incline" value={`${block.inclinePct} %`} unit={copy['cardio.unit.incline']} />
@@ -362,7 +369,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
       </Card>
     );
   } else if (plan.at.kind === 'unavailable') {
-    const finisher = cardioFor({ equipment }).finisher;
+    const finisher = finisherCard(cardioFor({ equipment }).finisher);
     const fallback = createWalkDraft({ clientId: 'preview', sequenceNo, gymClientId: null, plan, now: 0 });
     content = (
       <>
@@ -370,11 +377,14 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
           {copy['cardio.incline.unavailable']}
         </Text>
         <Card active>
-          <Text accessibilityRole="header" style={[title, { color: t.text }]}>
-            {cardioLine('finisher', finisher)}
+          <Text testID="walk-finisher-title" accessibilityRole="header" style={[title, { color: t.text }]}>
+            {finisher.title}
           </Text>
-          <Text style={[body, { color: t.muted }]}>{copy['cardio.talk.easy']}</Text>
-          <Text style={[body, { color: t.muted }]}>{copy['cardio.talk.moderate']}</Text>
+          {finisher.lines.map((l) => (
+            <Text key={l} style={[body, { color: t.muted }]}>
+              {l}
+            </Text>
+          ))}
           <GymButton
             testID="walk-start"
             primary

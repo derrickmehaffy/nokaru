@@ -336,6 +336,8 @@ describe('the walk screen', () => {
     createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
     await openWalk();
     expect(screen.getByTestId('walk-unavailable')).toHaveTextContent(copy['cardio.incline.unavailable']);
+    expect(screen.getByTestId('walk-finisher-title')).toHaveTextContent('Finisher · 10:00');
+    expect(screen.getByText('Brisk walk, marching or seated marching')).toBeTruthy();
     expect(screen.queryByTestId('walk-plan')).toBeNull();
     expect(screen.getByTestId('walk-start')).toHaveTextContent('Start 10:00');
     await fireEvent.press(screen.getByTestId('walk-start'));

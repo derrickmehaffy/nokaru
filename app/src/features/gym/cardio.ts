@@ -5,7 +5,8 @@
  * from before this) read their own snapshot the same way.
  *
  * A machine fills `{machine}` into the deck's lines. With no cardio machine the line uses
- * the shared label (`cardio.fallback`) and names no machine at all.
+ * the shared label (`cardio.fallback`) and names no machine at all; the finisher's title is
+ * then just "Finisher · 10:00", with the label as the card's first line (finisherCard).
  */
 import { selectCardio, type CardioSelection } from '@nokaru/shared';
 
@@ -45,6 +46,17 @@ export function cardioLine(kind: CardioCardKind, s: CardioSelection): string {
   const key = s.equipment !== null ? MACHINE_KEYS[s.equipment] : undefined;
   if (key) return fmt(LINE[kind].machine, { machine: copy[key] });
   return fmt(LINE[kind].move, { move: midSentence(copy['cardio.fallback']) });
+}
+
+/**
+ * The finisher card's title and lines. At a machine: "Finisher · easy {machine} · 10:00" and
+ * the two talk-test lines. With no machine (PM decision, PR 10): the short "Finisher · 10:00",
+ * then the shared label (`cardio.fallback`) word for word, then the talk-test lines.
+ */
+export function finisherCard(s: CardioSelection): { title: string; lines: string[] } {
+  const talk = [copy['cardio.talk.easy'], copy['cardio.talk.moderate']];
+  const machine = s.equipment !== null && MACHINE_KEYS[s.equipment] !== undefined;
+  return { title: cardioLine('finisher', s), lines: machine ? talk : [copy['cardio.fallback'], ...talk] };
 }
 
 /**

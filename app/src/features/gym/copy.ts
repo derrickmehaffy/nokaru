@@ -143,8 +143,9 @@ export const copy = {
   // Cardio
   // Phase 2 brief §3.5 / plan I1: {machine} is cardio.machine.*.
   'cardio.finisher': 'Finisher · easy {machine} · 10:00',
-  // added (I1): the finisher at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
-  'cardio.finisher.move': 'Finisher · {move} · 10:00',
+  // added (I1; shortened by PM decision for PR 10): the finisher at a gym with no cardio
+  // machine. The card's first line is then cardio.fallback, word for word (cardio.ts).
+  'cardio.finisher.move': 'Finisher · 10:00',
   'cardio.machine.bike': 'bike',
   'cardio.machine.elliptical': 'elliptical',
   'cardio.machine.treadmill': 'treadmill',
