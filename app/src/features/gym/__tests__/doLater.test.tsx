@@ -11,7 +11,7 @@ import { SLOTS } from '@nokaru/shared';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { listSessions } from '../data';
-import { createDraft, doLater, DRAFT_KEY, loadDraft, slotOrder, upgradeDraft, type GymDraft } from '../draft';
+import { createDraft, doLater, DRAFT_KEY, loadDraft, nextLabelAfter, slotName, slotOrder, upgradeDraft, type GymDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import type { SlotId } from '../library';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -109,5 +109,40 @@ describe('Do later', () => {
     expect(leg[0]).toBe(0);
     // Program order in the payload, as before: the plan's order is the record, not the day's.
     expect(row.sets.map((s) => s.exerciseId)[0]).toBe('leg-press');
+  });
+
+  it('"Next:" names the next slot with an undone set, passing over slots already done', () => {
+    // Program order; the seated row was done first, out of order.
+    let d = finishSlot(draft(), 'seated-row');
+    d = finishSlot(d, 'chest-press');
+    expect(nextLabelAfter(d, 'chest-press', 1)).toBe(slotName(d, 'lat-pulldown'));
+    // Everything after is done: the earlier slot still to do comes next, not a finished one.
+    for (const s of ['lat-pulldown', 'seated-leg-curl', 'shoulder-press'] as SlotId[]) d = finishSlot(d, s);
+    expect(nextLabelAfter(d, 'chest-press', 1)).toBe(slotName(d, 'leg-press'));
+    // Nothing left at all: the finisher.
+    d = finishSlot(d, 'leg-press');
+    expect(nextLabelAfter(d, 'chest-press', 1)).toBe('Finisher');
+  });
+
+  it('during a rest after Do later, "Next:" skips a slot whose sets are all done', async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
+    expect(cardOrder()).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
+    const tickAll = async (slot: SlotId) => {
+      const n = loadDraft()!.exercises[slot].sets.length;
+      for (let i = 0; i < n; i++) await fireEvent.press(screen.getByTestId(`toggle-${slot}-${i}`));
+    };
+    // The seated row first, then the chest press: the rest after the last chest set.
+    await tickAll('seated-row');
+    await tickAll('chest-press');
+    const d = loadDraft()!;
+    expect(within(screen.getByTestId('rest-panel')).getByText(new RegExp(`Next: ${slotName(d, 'lat-pulldown')}`))).toBeOnTheScreen();
+    expect(within(screen.getByTestId('rest-panel')).queryByText(new RegExp(`Next: ${slotName(d, 'seated-row')}`))).toBeNull();
+    // With only the deferred slot left after the shoulder press, it is named, never a done one.
+    await tickAll('lat-pulldown');
+    await tickAll('seated-leg-curl');
+    await tickAll('shoulder-press');
+    expect(within(screen.getByTestId('rest-panel')).getByText(new RegExp(`Next: ${slotName(d, 'leg-press')}`))).toBeOnTheScreen();
   });
 });

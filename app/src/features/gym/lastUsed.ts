@@ -41,7 +41,8 @@ export function lastUsedBySlot(db: Db, gym: GymKey | null): Record<SlotId, strin
   const rows = db
     .select({ sets: workoutSessions.sets })
     .from(workoutSessions)
-    .where(and(isNull(workoutSessions.deletedAt), atGym))
+    // Sessions with sets only: bonus walks say nothing about a slot (lastUsedAt still counts them).
+    .where(and(isNull(workoutSessions.deletedAt), sql`json_array_length(${workoutSessions.sets}) > 0`, atGym))
     .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(LOOKBACK)
     .all();

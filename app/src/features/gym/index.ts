@@ -1,5 +1,6 @@
 /** Public API of the gym slice (for Track 1's Move tab and sync wiring). */
 export { GymDayScreen, type GymDayScreenProps } from './GymDayScreen';
+export { InclineWalkScreen, type InclineWalkScreenProps } from './InclineWalkScreen';
 export { MoveSummary } from './MoveSummary';
 export { ReadinessGate, ReadinessFlow } from './ReadinessGate';
 export {
