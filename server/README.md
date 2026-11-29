@@ -86,6 +86,10 @@ code instead.
 
 ## Deploy to Strapi Cloud
 
+Step-by-step checklist (secrets, variables, first admin, approving yourself, checks):
+[`docs/deploy-strapi-cloud.md`](../docs/deploy-strapi-cloud.md). In short:
+
+
 - **Project:** connect the GitHub repo, **base directory `server/`**, Node 24, top tier.
 - **Build:** Cloud runs `npm install` and `npm run build`. `prebuild` builds the vendored plugin,
   so its rollup toolchain is in `dependencies`, not `devDependencies`.
