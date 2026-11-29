@@ -197,3 +197,17 @@ describe('ledger pricing from usage.iterations', () => {
     expect(callCostUsd(sonnet, r.usage!)).toBeCloseTo((900 * 2 + 150 * 10) / 1e6 + (1050 * 4 + 300 * 20) / 1e6, 10);
   });
 });
+
+describe('a call the API refused before running the model', () => {
+  it.each([400, 401, 403, 404])('HTTP %i reports zero usage (nothing billed)', async (status) => {
+    const fake = fakeAnthropic({ kind: 'throw', error: Object.assign(new Error('refused'), { status }) });
+    const r = await createEstimator({ client: fake.client, model: 'm' }).estimate(input);
+    expect(r).toEqual({ status: 'failed', items: [], error: 'model', usage: { inputTokens: 0, outputTokens: 0 } });
+  });
+
+  it.each([429, 500, 529])('HTTP %i reports no usage (billing unknown)', async (status) => {
+    const fake = fakeAnthropic({ kind: 'throw', error: Object.assign(new Error('busy'), { status }) });
+    const r = await createEstimator({ client: fake.client, model: 'm' }).estimate(input);
+    expect(r).toEqual({ status: 'failed', items: [], error: 'model' });
+  });
+});

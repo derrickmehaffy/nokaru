@@ -119,6 +119,17 @@ export const errorInfo = (error: unknown): { name: string; status?: number } => 
   return { name: e?.constructor?.name ?? e?.name ?? 'Error', status: typeof e?.status === 'number' ? e.status : undefined };
 };
 
+/**
+ * Statuses with which the API refuses a request before any model runs (bad request, bad key, no
+ * permission, unknown model), so nothing is billed. Any other failure (429, 5xx, a timeout) may or
+ * may not have been billed, and keeps the ledger's conservative reservation.
+ */
+const NOT_BILLED_STATUSES = new Set([400, 401, 403, 404]);
+
+/** Zero usage for a call the API refused before running the model; undefined when billing is unknown. */
+export const unbilledUsage = (info: { status?: number }): { inputTokens: 0; outputTokens: 0 } | undefined =>
+  info.status !== undefined && NOT_BILLED_STATUSES.has(info.status) ? { inputTokens: 0, outputTokens: 0 } : undefined;
+
 /** Whether model items meet {@link OUTPUT_CAPS}. */
 export const itemsWithinCaps = (items: ModelEstimate['items']): boolean =>
   items.length <= OUTPUT_CAPS.items &&
@@ -175,8 +186,10 @@ export function createEstimator(deps: {
           output_config: { effort: deps.effort ?? 'low', format },
         });
       } catch (error) {
-        deps.onError?.(errorInfo(error));
-        return { status: 'failed', items: [], error: 'model' };
+        const info = errorInfo(error);
+        deps.onError?.(info);
+        const usage = unbilledUsage(info);
+        return { status: 'failed', items: [], error: 'model', ...(usage ? { usage } : {}) };
       }
 
       const usage = usageOf(response);

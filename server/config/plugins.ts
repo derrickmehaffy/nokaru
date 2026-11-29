@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
-import { emailConfig } from '../src/lib/email-config';
+import { emailConfigForLoad } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
   'image/*',
@@ -62,7 +62,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
  */
 const config = (params: Core.Config.Shared.ConfigParams): Core.Config.Plugin => {
   const plugins = base(params);
-  const email = emailConfig(params.env);
+  // Never throws: `strapi build` loads this too. register() refuses a bad setup at start.
+  const email = emailConfigForLoad(params.env);
   if (email) plugins.email = { config: email };
   return plugins;
 };

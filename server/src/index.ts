@@ -4,6 +4,7 @@ import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
+import { assertEmailConfig } from './lib/email-config';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
@@ -19,6 +20,9 @@ import {
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
+    // Production refuses to start without a real email provider (the config itself tolerates it,
+    // so that `strapi build` needs no runtime variables)
+    assertEmailConfig();
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);

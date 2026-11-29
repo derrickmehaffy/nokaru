@@ -100,8 +100,9 @@ const exclusive = async <T>(key: number, run: () => Promise<T>): Promise<T> => {
  *
  * Limits, checked before any model call: 60 estimates per owner per UTC day, and the month's total
  * cost (all users) under AI_MONTHLY_BUDGET_USD. Every attempt first reserves a ledger row at a
- * conservative cost, which is then corrected to the real usage; a call that throws keeps the
- * reserved cost. Input that the schema would refuse is never sent to the model.
+ * conservative cost, which is then corrected to the real usage. A call the API refused before running
+ * the model (400, 401, 403, 404) is corrected to zero; any other call that throws keeps the reserved
+ * cost, since it may have been billed. Input that the schema would refuse is never sent to the model.
  */
 export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
   return async (ctx: Ctx, next: () => Promise<void>) => {
@@ -200,7 +201,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
 
     const result = await estimator.estimate(estimateInput);
 
-    // With no usage the call never reached the model (or threw): keep the reserved cost
+    // With no usage the call threw and may have been billed: keep the reserved cost. A refusal before
+    // the model ran (400, 401, 403, 404) reports zero usage, which releases the reservation.
     if (result.usage) {
       await usage.update({
         where: { id: reservation.id },

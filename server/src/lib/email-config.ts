@@ -22,6 +22,33 @@ export function emailConfig(env: Env): ReturnType<typeof configured> | null {
   return configured(env);
 }
 
+/**
+ * The same, for config/plugins.ts, which also runs during `strapi build`: a build needs no
+ * runtime variables (Cloud may build without them), so an invalid email setup configures no email
+ * provider here instead of failing the build. The server start still refuses it:
+ * {@link assertEmailConfig} runs in `register()`.
+ */
+export function emailConfigForLoad(env: Env): ReturnType<typeof configured> | null {
+  try {
+    return configured(env);
+  } catch {
+    return null;
+  }
+}
+
+/** Throws the email setup's error at server start (src/index.ts register). */
+export function assertEmailConfig(vars: Record<string, string | undefined> = process.env): void {
+  configured(envFrom(vars));
+}
+
+/** A Strapi-style `env()` over a plain object of variables. */
+export function envFrom(vars: Record<string, string | undefined>): Env {
+  const get = ((key: string, fallback?: string) => vars[key] ?? fallback) as Env;
+  get.int = (key, fallback) => (vars[key] === undefined || vars[key] === '' ? fallback : Number.parseInt(vars[key] as string, 10));
+  get.bool = (key, fallback) => (vars[key] === undefined || vars[key] === '' ? fallback : vars[key] === 'true');
+  return get;
+}
+
 function configured(env: Env) {
   const production = env('NODE_ENV') === 'production';
   const provider = (env('EMAIL_PROVIDER') ?? (production ? '' : 'file')).toLowerCase();

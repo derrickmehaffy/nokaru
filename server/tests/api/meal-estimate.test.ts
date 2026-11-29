@@ -195,6 +195,40 @@ it('estimator failure still saves the entry with status failed', async () => {
   expect(rows[1]).toMatchObject({ inputTokens: 900, outputTokens: 300 });
 });
 
+describe('a call the API rejected before running the model is not charged', () => {
+  const apiError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+  it.each([400, 401, 403, 404])('HTTP %i: the reservation is released (cost 0), the meal saved failed/model', async (status) => {
+    useFake({ kind: 'throw', error: apiError(status) });
+    const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ estimateStatus: 'failed', estimateError: 'model' });
+    const rows = await usageRows().findMany({});
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+    expect(Number(rows[0].costUsd)).toBe(0);
+  });
+
+  it.each([
+    ['HTTP 429', apiError(429)],
+    ['HTTP 500', apiError(500)],
+    ['HTTP 529', apiError(529)],
+    ['no status (timeout, network)', new Error('socket hang up')],
+  ])('%s: billing is unknown, so the reserved cost is kept', async (_label, error) => {
+    useFake({ kind: 'throw', error });
+    await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+    const rows = await usageRows().findMany({});
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].costUsd)).toBeGreaterThan(0.001);
+  });
+
+  it('a released reservation still counts toward the daily limit (one attempt)', async () => {
+    useFake({ kind: 'throw', error: apiError(401) });
+    await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+    expect(await usageRows().count({ where: { localDate: todayUtc() } })).toBe(1);
+  });
+});
+
 it('parallel creates cannot exceed the daily limit', async () => {
   const user = await createUser({ role: 'Member' });
   const id = (await userRow(user.documentId)).id;

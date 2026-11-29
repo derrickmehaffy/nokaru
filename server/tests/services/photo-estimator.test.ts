@@ -6,7 +6,7 @@ import { createPhotoEstimator, type ModelPhotoEstimate, type PhotoClientLike, ty
 import { PHOTO_SYSTEM_PROMPT, photoUserPrompt } from '../../src/services/estimator/photo-prompt';
 import { CAMERA_MARKER, GPS_MARKER, jpegWithGps, solidJpeg } from '../helpers/images';
 
-type Reply = { kind: 'ok'; output: ModelPhotoEstimate } | { kind: 'refusal' } | { kind: 'unparsed' } | { kind: 'throw' };
+type Reply = { kind: 'ok'; output: ModelPhotoEstimate } | { kind: 'refusal' } | { kind: 'unparsed' } | { kind: 'throw'; status?: number };
 
 const fakePhotoClient = (...replies: Reply[]) => {
   const calls: PhotoParseParams[] = [];
@@ -17,7 +17,7 @@ const fakePhotoClient = (...replies: Reply[]) => {
         calls.push(params);
         const reply = queue.length > 1 ? queue.shift()! : queue[0];
         const usage = { input_tokens: 2600, output_tokens: 250 };
-        if (reply.kind === 'throw') throw Object.assign(new Error('boom'), { status: 529 });
+        if (reply.kind === 'throw') throw Object.assign(new Error('boom'), { status: reply.status ?? 529 });
         if (reply.kind === 'refusal') return { stop_reason: 'refusal', parsed_output: null, usage };
         if (reply.kind === 'unparsed') return { stop_reason: 'max_tokens', parsed_output: null, usage };
         return { stop_reason: 'end_turn', parsed_output: reply.output, usage };
@@ -160,6 +160,13 @@ const textOf = (call: PhotoParseParams): string =>
     .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
     .map((b) => b.text)
     .join('\n');
+
+describe('a photo call the API refused before running the model', () => {
+  it('HTTP 401 reports zero usage, so the ledger reservation is released', async () => {
+    const { result } = await estimate({ kind: 'throw', status: 401 });
+    expect(result).toEqual({ status: 'failed', error: 'model', usage: { inputTokens: 0, outputTokens: 0 } });
+  });
+});
 
 describe('the request', () => {
   it('sends the model, effort, structured output and the photo system prompt', async () => {
