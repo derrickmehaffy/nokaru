@@ -718,19 +718,39 @@ function warnGymIdMismatch(e: unknown, what: string): void {
 }
 
 /**
- * Server #65: a session push whose gymId names no gym the caller owns is 400
- * `gym_not_found`. The workout must never be dropped: the op is resent at once with
- * gymId null, without counting an attempt. Only once: a resent op has gymId null, so a
- * second gym_not_found fails it the usual way. The local gymClientId is left as it is;
- * backfill only runs when a gym's own create lands, never for a gym the server refused.
+ * Server #65 (server/src/middlewares/session-gym.ts): a session push whose gymId names
+ * no gym the caller owns is a 400 ValidationError with `error.details.code`
+ * 'gym_not_found'. That contract field is the only thing matched.
+ */
+function isGymNotFound(e: ApiError): boolean {
+  const code = (e.body as { error?: { details?: { code?: unknown } } } | undefined)?.error?.details?.code;
+  return e.status === 400 && code === 'gym_not_found';
+}
+
+/**
+ * On gym_not_found the workout must never be dropped: the op runs again at once, with
+ * no attempt counted. The outbox row is re-read in a transaction, since it may have
+ * changed while the request was in flight:
+ *  - still the same op with the gymId that was refused: its current payload (with any
+ *    edit merged meanwhile) gets gymId null;
+ *  - anything else (an update that became a delete, a new gymId, gone): it is left as
+ *    it is and simply runs again.
+ * Only once per refused gymId: the resent op has gymId null, so a second gym_not_found
+ * fails it the usual way. The local gymClientId is left as it is; backfill only runs
+ * when a gym's own create lands, never for a gym the server refused.
  */
 function retryWithoutGym(db: Db, o: OpRow, e: ApiError): boolean {
-  if (o.entity !== 'workout_sessions' || o.op === 'delete' || e.status !== 400) return false;
-  if (o.payload?.gymId == null || !mentions(e, 'gym_not_found')) return false;
-  db.update(outbox)
-    .set({ payload: { ...o.payload, gymId: null } })
-    .where(eq(outbox.id, o.id))
-    .run();
+  if (o.entity !== 'workout_sessions' || o.op === 'delete' || !isGymNotFound(e)) return false;
+  const refused = o.payload?.gymId;
+  if (refused == null) return false;
+  db.transaction((tx) => {
+    const cur = tx.select().from(outbox).where(eq(outbox.id, o.id)).get();
+    if (!cur || cur.op !== o.op || cur.payload?.gymId !== refused) return;
+    tx.update(outbox)
+      .set({ payload: { ...cur.payload, gymId: null } })
+      .where(eq(outbox.id, o.id))
+      .run();
+  });
   return true;
 }
 

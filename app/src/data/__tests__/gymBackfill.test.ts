@@ -204,6 +204,27 @@ describe('backfill once the gym create succeeds', () => {
     expect(localSession(s.clientId)).toMatchObject({ gymId: mine[0].documentId, gymClientId: mine[0].clientId });
   });
 
+  it('a gym pull gives the landed gym its documentId before the 409 is resolved: backfill runs once', async () => {
+    const { g, s, gymOp } = await sessionSentWithoutItsGym();
+    retryFailedOp(db, gymOp.id);
+    // The gym's POST lands, but the response is lost.
+    server.crashNextWrite();
+    await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
+    resetSyncRuntime();
+    server.clearRequests();
+    // A pull brings the gym's documentId first.
+    await pull(db, server.api, 'gyms');
+    const doc = serverGymDoc(g.clientId)!;
+    expect(doc).toBeTruthy();
+    // Then the flush resolves the create's 409 and sends the session.
+    await flush(db, server.api);
+    await flush(db, server.api);
+    expect(sessionPuts().map((r) => r.body!.data)).toEqual([{ gymId: doc }]);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: doc });
+    expect(localSession(s.clientId).gymId).toBe(doc);
+    expect(listOps(db)).toEqual([]);
+  });
+
   it('a gym deleted before its create succeeded is not backfilled', async () => {
     const { g, s, gymOp } = await sessionSentWithoutItsGym();
     // The retried create lands on the server but its response is lost; then the gym is deleted.
@@ -289,10 +310,9 @@ describe('400 gym_not_found on a session push', () => {
 
   it('a second gym_not_found on the retry does not loop: normal failure', async () => {
     const t = train('yyyyyyyyyyyyyyyyyyyyyyyy');
-    const notFound = [{ path: ['gymId'], message: 'Unknown gym', code: 'gym_not_found' }];
-    // A server that answers gym_not_found even for gymId null: one retry, then the usual failure.
-    server.failNextWrite('invalid', 400, notFound);
-    server.failNextWrite('invalid', 400, notFound);
+    // A server that answers gym_not_found (error.details.code) even for gymId null: one retry, then the usual failure.
+    server.failNextWriteGymNotFound();
+    server.failNextWriteGymNotFound();
     await flush(db, server.api);
     expect(sessionPosts().map((r) => r.body!.data.gymId)).toEqual(['yyyyyyyyyyyyyyyyyyyyyyyy', null]);
     const failed = listFailedOps(db);
@@ -301,6 +321,52 @@ describe('400 gym_not_found on a session push', () => {
     // Nothing more is sent for it until a retry.
     await flush(db, server.api);
     expect(sessionPosts()).toHaveLength(2);
+  });
+
+  it('only error.details.code matches: gym_not_found in an issue or message alone is a normal 400', async () => {
+    const s = train('xxxxxxxxxxxxxxxxxxxxxxxx');
+    server.failNextWrite('invalid', 400, [{ path: ['gymId'], message: 'gym_not_found', code: 'gym_not_found' }]);
+    await flush(db, server.api);
+    expect(listFailedOps(db).map((o) => o.clientId)).toEqual([s.clientId]);
+    expect(sessionPosts()).toHaveLength(1);
+  });
+
+  /** An api that runs `during` (once) while the next session write is on the wire. */
+  function apiWithEditDuringSend(during: () => Promise<void>): typeof server.api {
+    let pending: (() => Promise<void>) | null = during;
+    return (async (path: string, init?: RequestInit) => {
+      if (pending && init?.method && init.method !== 'GET' && path.startsWith('/api/workout-sessions')) {
+        const f = pending;
+        pending = null;
+        await f();
+      }
+      return server.api(path, init);
+    }) as typeof server.api;
+  }
+
+  it('a notes edit merged while the refused POST was in flight is still sent', async () => {
+    const s = train('zzzzzzzzzzzzzzzzzzzzzzzz');
+    const api = apiWithEditDuringSend(() =>
+      enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'update', payload: { notes: 'late note' } }),
+    );
+    await flush(db, api);
+    await flush(db, server.api);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: null, notes: 'late note' });
+    expect(listOps(db)).toEqual([]);
+    expect(listFailedOps(db)).toEqual([]);
+  });
+
+  it('a delete queued while the refused PUT was in flight is still sent', async () => {
+    const s = train(null);
+    await flush(db, server.api);
+    await enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'update', payload: { gymId: 'zzzzzzzzzzzzzzzzzzzzzzzz' } });
+    const api = apiWithEditDuringSend(() => enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'delete' }));
+    await flush(db, api);
+    await flush(db, server.api);
+    expect(serverSession(s.clientId)!.deletedAt).toBeTruthy();
+    expect(sessionPuts().at(-1)!.body!.data).toEqual({ deletedAt: expect.any(String) });
+    expect(listOps(db)).toEqual([]);
+    expect(listFailedOps(db)).toEqual([]);
   });
 
   it('other 400s still fail the op as before', async () => {

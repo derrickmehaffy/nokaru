@@ -140,7 +140,7 @@ export function createFakeServer() {
   let frozen: string | null = null;
   let pendingFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
   let crashWrite = false;
-  const pendingWriteFailures: { kind: ApiErrorKind; status?: number; issues?: unknown[] }[] = [];
+  const pendingWriteFailures: ({ kind: ApiErrorKind; status?: number; issues?: unknown[] } | ApiError)[] = [];
 
   const table = (type: string) => {
     let t = tables.get(type);
@@ -298,6 +298,7 @@ export function createFakeServer() {
     }
     if (pendingWriteFailures.length > 0 && method !== 'GET') {
       const f = pendingWriteFailures.shift()!;
+      if (f instanceof ApiError) throw f;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
     const result = handle(method, path, query, body);
@@ -322,6 +323,10 @@ export function createFakeServer() {
     /** The next POST/PUT throws this ApiError without being applied (GETs pass). Calls queue up. */
     failNextWrite(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
       pendingWriteFailures.push({ kind, status, issues });
+    },
+    /** The next POST/PUT gets the server's 400 `gym_not_found` (details.code), not applied. Queues with failNextWrite. */
+    failNextWriteGymNotFound() {
+      pendingWriteFailures.push(validationError('Unknown gym', 'gym_not_found', 'gymId'));
     },
     crashNextWrite() {
       crashWrite = true;
