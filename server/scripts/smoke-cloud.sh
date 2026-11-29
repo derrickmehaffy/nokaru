@@ -57,7 +57,10 @@ req() {
   rm -f "$TMP/headers.raw"
   echo "$status"
 }
-header() { grep -i "^$1:" "$TMP/headers" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
+# An absent header is an empty value, not an error: under `set -euo pipefail` a grep that matches
+# nothing used to end the whole script silently at the first absent header (the CORS check, once
+# the server stopped reflecting foreign origins). Keep the `|| true`.
+header() { { grep -i "^$1:" "$TMP/headers" || true; } | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 # Better Auth rate-limits sign-in and sign-up per address (on in production): a 429 means "run
 # again in a minute", not a broken server.
 limited() { warn "$1 → 429 (rate limited: Better Auth's limit is working; re-run in a minute to check this)"; }
