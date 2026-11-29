@@ -75,10 +75,8 @@ export const copy = {
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
   // Phase 2 brief §4.4 (D11): the text changed from "Machine busy? Swap".
   'lift.swap': 'Busy or not here? Swap',
-  'lift.swap.list': 'Same muscles, different equipment',
   // added
   'lift.swap.instead': 'Instead of {machine}',
-  'lift.swap.machine': '{machine} (the machine)',
   'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
   // Phase 2 brief §4.4: the swap sheet's reasons and the skipped row.
   'lift.swap.reason.busy': 'Busy right now',
@@ -88,6 +86,8 @@ export const copy = {
   'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
   'lift.swap.skip': 'Skip',
   'lift.swap.wait': 'Wait',
+  // added (H1): Not at this gym, when the exercise needs two families (a dumbbell and a bench).
+  'lift.swap.notHere.which': "Which one isn't here?",
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',

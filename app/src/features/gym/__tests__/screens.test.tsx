@@ -505,15 +505,20 @@ describe('swap sheet', () => {
     }
   });
 
-  it('lists every library swap for the machine (no equipment filter)', async () => {
+  it('lists the swaps this gym can do', async () => {
+    // No gym: the big-box plan, which has no resistance bands.
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
     await fireEvent.press(screen.getByTestId('swap-open-shoulder-press'));
-    for (const id of ['machine', 'db-shoulder-press', 'high-incline-db-press', 'standing-db-press', 'band-overhead-press']) {
+    for (const id of ['db-shoulder-press', 'high-incline-db-press', 'standing-db-press']) {
       expect(screen.getByTestId(`swap-shoulder-press-${id}`)).toBeTruthy();
     }
+    // The current exercise isn't offered, and neither is what the gym can't do.
+    expect(screen.queryByTestId('swap-shoulder-press-machine')).toBeNull();
+    expect(screen.queryByTestId('swap-shoulder-press-band-overhead-press')).toBeNull();
+    await fireEvent.press(screen.getByTestId('swap-close'));
     await fireEvent.press(screen.getByTestId('swap-open-lat-pulldown'));
     expect(screen.getByTestId('swap-lat-pulldown-db-pullover')).toBeTruthy();
-    expect(screen.getByTestId('swap-lat-pulldown-band-pulldown')).toBeTruthy();
+    expect(screen.queryByTestId('swap-lat-pulldown-band-pulldown')).toBeNull();
   });
 
   it('switching back to the machine restores the machine history', async () => {
