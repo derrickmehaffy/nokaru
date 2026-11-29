@@ -53,14 +53,16 @@ export function matchRedirect(registered: string[], requested: unknown): boolean
 }
 
 /**
- * The scope a client asked for, checked against what the server grants: the resource scope and,
- * optionally, `offline_access`. An absent scope means the resource scope. `null` when it asks for
- * anything else.
+ * The scope a client asked for, checked against what the server grants: its resource scopes
+ * (`scopes`, the base one first) and, optionally, `offline_access`. The base scope is always
+ * granted; an absent scope means just the base one. `null` when it asks for anything unknown.
  */
-export function parseScope(requested: unknown, resourceScope: string): { scope: string; offline: boolean } | null {
-  if (requested === undefined || requested === null || requested === '') return { scope: resourceScope, offline: false };
+export function parseScope(requested: unknown, scopes: string[]): { scope: string; offline: boolean } | null {
+  const base = scopes[0];
+  if (requested === undefined || requested === null || requested === '') return { scope: base, offline: false };
   if (typeof requested !== 'string' || requested.length > 256) return null;
   const parts = requested.split(' ').filter(Boolean);
-  if (parts.some((p) => p !== resourceScope && p !== 'offline_access')) return null;
-  return { scope: resourceScope, offline: parts.includes('offline_access') };
+  if (parts.some((p) => p !== 'offline_access' && !scopes.includes(p))) return null;
+  const granted = scopes.filter((s) => s === base || parts.includes(s));
+  return { scope: granted.join(' '), offline: parts.includes('offline_access') };
 }

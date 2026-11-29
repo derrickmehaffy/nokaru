@@ -42,7 +42,7 @@ beforeAll(async () => {
     if (key === 'alice') alice = { id: row.id };
     else bob = { id: row.id };
   }
-  getStrapi().plugin('end-users-mcp').service('registry').registerTool({ name: 'retest_ping', title: 'Ping', description: 'test', annotations: { readOnlyHint: true }, handler: async () => ({ pong: true }) });
+  getStrapi().plugin('end-users-mcp').service('registry').registerTool({ name: 'retest_ping', title: 'Ping', description: 'test', scope: 'nokaru.read', annotations: { readOnlyHint: true }, handler: async () => ({ pong: true }) });
   getStrapi().plugin('end-users-mcp').service('clients').transport = {
     lookup: async () => [{ address: '160.79.104.10', family: 4 }],
     get: async (url: URL) => {
@@ -134,4 +134,21 @@ describe('SEC-033: standing and addresses', () => {
     // A mapped public address is the public address
     expect(isPublicAddress('::ffff:8.8.8.8')).toBe(true);
   });
+});
+
+describe('SEC-034: the body rules hold on every path spelling that reaches the endpoint', () => {
+  it.each(['/api/end-users-mcp/mcp', '/API/End-Users-MCP/MCP', '/api/end-users-mcp/mcp/', '/api/end-users-mcp/mcp//', '/api//end-users-mcp/mcp', '/api/end-users-mcp/%6Dcp', '/api/end-users-mcp/mc%70', '/api/end-users-mcp/./mcp', '/api/end-users-mcp/mcp?x=1', '/api/end-users-mcp/mcp;x', '/api/end-users-mcp/mcp.json'])(
+    '%s: a big body and a text/plain batch never run a tool',
+    async (path) => {
+      const raw = await issue(alice.id);
+      const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'retest_ping', arguments: { pad: 'x'.repeat(200_000) }, _meta: META } });
+      const batch = JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'retest_ping', arguments: {} } }]);
+      const send = (body: string, type: string) =>
+        request().post(path).set('Host', HOST).set('Authorization', `Bearer ${raw}`).set('Accept', 'application/json, text/event-stream').set('Content-Type', type).set('MCP-Protocol-Version', '2026-07-28').send(body);
+      const before = await audits();
+      expect((await send(big, 'application/json')).status).not.toBe(200);
+      expect((await send(batch, 'text/plain')).status).not.toBe(200);
+      expect(await audits()).toBe(before);
+    }
+  );
 });

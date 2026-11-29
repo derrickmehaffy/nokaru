@@ -59,17 +59,18 @@ beforeAll(async () => {
   registry.registerTool({
     name: 'test_weights',
     title: 'Test: my weights',
+    scope: 'nokaru.read',
     description: 'Test tool: the caller’s weight entries, two per page.',
     inputSchema: z.object({ cursor: z.string().optional() }),
     annotations: { readOnlyHint: true },
-    handler: async (args: { cursor?: string }, ctx: { grant: { userId: number; includeHealthConnect: boolean }; cursor(p: unknown): string; position(c: unknown): unknown }) => {
+    handler: async (args: { cursor?: string }, ctx: { read: { list(uid: string, o: Record<string, unknown>): Promise<{ rows: Array<Record<string, unknown>>; next: unknown }> }; cursor(p: unknown): string; position(c: unknown): unknown }) => {
       const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
-      const page = await listOwned(getStrapi(), 'api::weight-entry.weight-entry', ctx.grant, { fields: ['weightKg', 'localDate'], orderBy: 'localDate', limit: 2, after });
+      const page = await ctx.read.list('api::weight-entry.weight-entry', { fields: ['weightKg', 'localDate'], orderBy: 'localDate', limit: 2, after });
       return { entries: page.rows.map((r) => ({ date: r.localDate, weightKg: Number(r.weightKg) })), nextCursor: page.next ? ctx.cursor(page.next) : null };
     },
   });
-  registry.registerTool({ name: 'test_fail', title: 'Test: fails', description: 'Always fails.', annotations: { readOnlyHint: true }, handler: async () => { throw new Error('boom'); } });
-  registry.registerTool({ name: 'test_big', title: 'Test: too big', description: 'Too large.', annotations: { readOnlyHint: true }, handler: async () => ({ text: 'x'.repeat(100_001) }) });
+  registry.registerTool({ name: 'test_fail', title: 'Test: fails', scope: 'nokaru.read', description: 'Always fails.', annotations: { readOnlyHint: true }, handler: async () => { throw new Error('boom'); } });
+  registry.registerTool({ name: 'test_big', title: 'Test: too big', scope: 'nokaru.read', description: 'Too large.', annotations: { readOnlyHint: true }, handler: async () => ({ text: 'x'.repeat(100_001) }) });
 
   for (const [user, kg] of [[alice, [80, 79.5, 79, 78.4]], [bob, [90]]] as const) {
     for (const [i, weightKg] of kg.entries()) {
@@ -128,7 +129,7 @@ describe('both protocol eras', () => {
 
 describe('the registry', () => {
   const registry = () => getStrapi().plugin('end-users-mcp').service('registry');
-  const base = { name: 'test_bad', title: 'Bad', description: 'd', annotations: { readOnlyHint: true }, handler: async () => ({}) };
+  const base = { name: 'test_bad', title: 'Bad', description: 'd', scope: 'nokaru.read', annotations: { readOnlyHint: true }, handler: async () => ({}) };
 
   it('refuses a tool without readOnlyHint, without a title, destructive, or with a bad name', () => {
     expect(() => registry().registerTool({ ...base, annotations: {} })).toThrow(/readOnlyHint/);
@@ -136,6 +137,46 @@ describe('the registry', () => {
     expect(() => registry().registerTool({ ...base, annotations: { readOnlyHint: true, destructiveHint: true } })).toThrow(/destructive/);
     expect(() => registry().registerTool({ ...base, name: 'x'.repeat(65) })).toThrow(/name/);
     expect(() => registry().registerTool({ ...base, name: 'Bad-Name' })).toThrow(/name/);
+    expect(() => registry().registerTool({ ...base, scope: undefined })).toThrow(/scope/);
+    expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/scope/);
+  });
+
+  it('each tool declares its scope; a grant sees only the tools its scopes cover (a write scope is config only)', async () => {
+    getStrapi().config.set('plugin::end-users-mcp.extraScopes', ['nokaru.write']);
+    try {
+      registry().registerTool({ ...base, name: 'test_write_only', scope: 'nokaru.write' });
+      const raw = await issue(alice.id);
+      const list = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' }));
+      const names = list.result.tools.map((t: { name: string }) => t.name);
+      expect(names).toContain('test_weights');
+      expect(names).not.toContain('test_write_only');
+      const meta = await request().get('/.well-known/oauth-protected-resource').set('Host', HOST);
+      expect(meta.body.scopes_supported).toEqual(['nokaru.read', 'nokaru.write']);
+    } finally {
+      registry().unregisterTool('test_write_only');
+      getStrapi().config.set('plugin::end-users-mcp.extraScopes', []);
+    }
+  });
+
+  it('SEC-034: a handler’s context holds only the grant, grant-bound readers and cursors; no strapi or db', async () => {
+    let seen: Record<string, unknown> | undefined;
+    registry().registerTool({ ...base, name: 'test_context', handler: async (_args: unknown, ctx: Record<string, unknown>) => ((seen = ctx), {}) });
+    try {
+      await modernCall(await issue(alice.id), 'test_context');
+      const ctx = seen as Record<string, unknown>;
+      expect(Object.keys(ctx).sort()).toEqual(['cursor', 'grant', 'position', 'read']);
+      expect(Object.isFrozen(ctx)).toBe(true);
+      const read = ctx.read as Record<string, unknown>;
+      expect(Object.keys(read).sort()).toEqual(['get', 'list', 'listAll', 'profile']);
+      expect(Object.isFrozen(read)).toBe(true);
+      expect(Object.values(read).every((v) => typeof v === 'function')).toBe(true);
+      // Nothing reachable in the context is strapi or a query handle
+      const reachable = [ctx, read, ctx.grant];
+      for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+    } finally {
+      registry().unregisterTool('test_context');
+    }
   });
 
   it('the text twin always equals the structured content', async () => {

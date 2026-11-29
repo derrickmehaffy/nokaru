@@ -2,10 +2,10 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
-import { PLUGIN_PATH, endpoints } from '../config';
+import { PLUGIN_PATH, allScopes, endpoints } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
-import { consentPage, errorPage, pendingPage, signInPage, type Hidden, type Page } from '../lib/page';
+import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 import type { ResolvedClient } from '../services/clients';
@@ -51,8 +51,9 @@ function limited(ctx: Ctx, route: string): boolean {
 }
 
 /**
- * SEC-022 / SEC-033: per address and email, per email alone (one account tried from many
- * addresses), and per address alone at 4× (many accounts tried from one address).
+ * SEC-022 / SEC-033: per address and email; per email alone at 4× (one account tried from many
+ * addresses, high enough that it can't lock its owner out); per address alone at 4× (many
+ * accounts tried from one address).
  */
 function signInLimited(ctx: Ctx, email: string): boolean {
   const max = pluginConfig().signInRateLimitPerMinute;
@@ -64,7 +65,9 @@ function signInLimited(ctx: Ctx, email: string): boolean {
     }
     return found;
   };
-  const verdicts = [limiter('sign-in', max).consume(`${ctx.ip}|${email}`), limiter('sign-in-email', max).consume(email), limiter('sign-in-ip', max * 4).consume(ctx.ip)];
+  // The email-only key is 4× the pair's: at the pair's own level anyone who knows an address could
+  // keep its owner from connecting apps (the account's own lockout still applies on top)
+  const verdicts = [limiter('sign-in', max).consume(`${ctx.ip}|${email}`), limiter('sign-in-email', max * 4).consume(email), limiter('sign-in-ip', max * 4).consume(ctx.ip)];
   const refused = verdicts.find((v) => !v.ok) as { ok: false; retryAfter: number } | undefined;
   if (!refused) return false;
   const verdict = refused;
@@ -146,8 +149,8 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
   if (input.response_type !== 'code') return fail('unsupported_response_type', 'response_type must be code');
   if (input.code_challenge_method !== 'S256' || !isPkceValue(input.code_challenge)) return fail('invalid_request', 'PKCE with S256 is required');
   if (input.resource !== resource) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
-  const scope = parseScope(input.scope, config.scope);
-  if (!scope) return fail('invalid_scope', `only ${config.scope} and offline_access can be granted`);
+  const scope = parseScope(input.scope, allScopes(config));
+  if (!scope) return fail('invalid_scope', `only ${[...allScopes(config), 'offline_access'].join(', ')} can be granted`);
 
   const params: Hidden = {
     client_id: client.clientId,
@@ -215,8 +218,9 @@ export default () => ({
     if (signInLimited(ctx, email)) return;
     const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
-      const message = result.reason === 'two_factor' ? 'Accounts with two-step sign-in can’t connect apps yet.' : 'Email or password is incorrect.';
-      return send(ctx, signInPage(`${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, message));
+      // EU-018: a second factor can't be completed on this page yet, so say exactly that
+      if (result.reason === 'two_factor') return send(ctx, twoFactorPage(pluginConfig().resourceName));
+      return send(ctx, signInPage(`${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, 'Email or password is incorrect.'));
     }
     for (const cookie of result.cookies) ctx.append('Set-Cookie', cookie);
     const back = new URL(`${ctx.origin}${authorizePath}`);

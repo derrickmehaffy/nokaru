@@ -174,6 +174,25 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(res.text).toContain('Email or password is incorrect.');
   });
 
+  it('an account with two-step sign-in gets a clear page saying apps cannot connect yet', async () => {
+    const grants = getStrapi().plugin('end-users-mcp').service('grants');
+    const original = grants.signIn;
+    grants.signIn = async () => ({ ok: false, reason: 'two_factor' });
+    try {
+      const params = authorizeParams(pkce().challenge);
+      const jar = new Jar();
+      const first = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
+      const res = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(first.text), email: member.email, password: TEST_PASSWORD });
+      expect(res.status).toBe(403);
+      expect(res.text).toContain('Two-step sign-in is on for this account');
+      expect(res.text).toContain('Apps can’t connect to an account with two-step sign-in yet.');
+      expect(res.text).not.toContain('Email or password is incorrect');
+      expect(res.headers.location).toBeUndefined();
+    } finally {
+      grants.signIn = original;
+    }
+  });
+
   it('a form without the CSRF cookie is refused', async () => {
     const params = authorizeParams(pkce().challenge);
     const res = await post(`${BASE}/authorize/sign-in`).type('form').send({ ...params, csrf: 'x'.repeat(43), email: member.email, password: TEST_PASSWORD });

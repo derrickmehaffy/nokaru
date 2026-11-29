@@ -63,6 +63,16 @@ ${error ? `<p class="error">${escape(error)}</p>` : ''}
 <div class="row"><button class="primary" type="submit">Sign in</button></div></form>`
   );
 
+export const twoFactorPage = (resourceName: string) =>
+  page(
+    403,
+    'Two-step sign-in is on',
+    `<h1>Two-step sign-in is on for this account</h1>
+<p class="warn">Apps can’t connect to an account with two-step sign-in yet. Nothing was shared, and your account is unchanged.</p>
+<p>You can keep using ${escape(resourceName)} as usual. Connecting apps with two-step sign-in is planned.</p>
+<p>You can close this window.</p>`
+  );
+
 export const pendingPage = (resourceName: string) =>
   page(403, 'Waiting for approval', `<h1>Your account is waiting for approval</h1><p>Once ${escape(resourceName)} approves your account, you can connect apps to it.</p>`);
 

@@ -19,8 +19,13 @@ export interface McpPluginConfig {
   oauthRateLimitPerMinute: number;
   /** Sign-in attempts per IP and email on the authorize page (callNative skips Better Auth's router limit). */
   signInRateLimitPerMinute: number;
-  /** The one resource scope a token grants (read-only). */
+  /** The base resource scope every token grants (read-only). */
   scope: string;
+  /**
+   * More resource scopes a client may ask for (for example `nokaru.write`). Empty today: adding
+   * one is a config change, but the consent screen must offer it as an opt-in first.
+   */
+  extraScopes: string[];
   /** The name Claude shows for the resource (PRM `resource_name`). */
   resourceName: string;
   /** HTTPS redirect hosts a registered (DCR) client may use, besides loopback. */
@@ -56,6 +61,7 @@ export const defaultConfig: McpPluginConfig = {
   oauthRateLimitPerMinute: 30,
   signInRateLimitPerMinute: 5,
   scope: 'nokaru.read',
+  extraScopes: [],
   resourceName: 'Nokaru',
   allowedRedirectHosts: ['claude.ai', 'claude.com'],
   allowedRoles: ['Member'],
@@ -99,7 +105,9 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.codeTtl, 'codeTtl');
   positive(config.dcrExpiryDays, 'dcrExpiryDays');
   for (const key of ['timeoutMs', 'maxBytes', 'minCacheSeconds', 'maxCacheSeconds'] as const) positive(config.cimd?.[key], `cimd.${key}`);
-  if (typeof config.scope !== 'string' || !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
+  const token = (v: unknown) => typeof v === 'string' && /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(v) && v !== 'offline_access';
+  if (!token(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
+  if (!Array.isArray(config.extraScopes) || !config.extraScopes.every(token)) throw new Error('end-users-mcp: extraScopes must be scope tokens');
 }
 
 /** The issuer, the protected resource (the MCP URL exactly) and the allowed hosts and origins. */
@@ -113,3 +121,6 @@ export function endpoints(config: McpPluginConfig, requestOrigin?: string) {
     allowedOrigins: config.publicUrl ? [origin] : null,
   };
 }
+
+/** Every resource scope the server grants: the base one first. */
+export const allScopes = (config: McpPluginConfig): string[] => [...new Set([config.scope, ...(config.extraScopes ?? [])])];

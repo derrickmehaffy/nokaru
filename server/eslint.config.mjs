@@ -38,11 +38,18 @@ export default tseslint.config(
         { selector: "MemberExpression[computed=true][property.value=/^(db|documents|entityService|service|services|plugin)$/]", message: 'MCP tools read data only through src/lib/owned.ts.' },
         { selector: "CallExpression[callee.property.name='service']", message: 'MCP tools may not call services: read through src/lib/owned.ts.' },
         { selector: "CallExpression[callee.name='require']", message: 'MCP tools import statically.' },
+        // SEC-034: tools get an injected context and never see strapi; no dynamic imports
+        { selector: "Identifier[name='strapi']", message: 'MCP tools get no strapi: use the readers in their context.' },
+        { selector: 'ImportExpression', message: 'MCP tools import statically.' },
       ],
       // SEC-033: no network from tool code
       'no-restricted-globals': [
         'error',
         { name: 'fetch', message: 'MCP tools make no network calls.' },
+        { name: 'strapi', message: 'MCP tools get no strapi: use the readers in their context.' },
+        { name: 'globalThis', message: 'MCP tools use only their context.' },
+        { name: 'Reflect', message: 'MCP tools use only their context.' },
+        { name: 'process', message: 'MCP tools use only their context.' },
         { name: 'XMLHttpRequest', message: 'MCP tools make no network calls.' },
         { name: 'WebSocket', message: 'MCP tools make no network calls.' },
       ],
@@ -58,6 +65,11 @@ export default tseslint.config(
             { name: 'https', message: 'MCP tools make no network calls.' },
           ],
           patterns: [
+            // SEC-034: only this folder, the owned readers' types, the registry's types, the pure shared code and zod
+            {
+              regex: '^(?!(\\./|\\.\\./lib/owned$|\\.\\./shared(/[a-z-]+)*$|\\.\\./plugins/end-users-mcp/server/services/registry$|zod$))',
+              message: 'MCP tools import only from src/mcp-tools, src/lib/owned (types), the registry (types), src/shared and zod.',
+            },
             { regex: '(^|/)services/(?!registry$)', message: 'MCP tools may not call app services (the estimator, …): read through src/lib/owned.ts.' },
             { regex: '(^|/)api/', message: 'MCP tools may not import API modules: read through src/lib/owned.ts.' },
           ],

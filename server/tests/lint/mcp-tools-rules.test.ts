@@ -41,6 +41,21 @@ describe('MCP tool lint rules', () => {
     expect(await lint(code)).toContain('no-restricted-imports');
   });
 
+  it.each([
+    ['a strapi import', "import { factories } from '@strapi/strapi';\nexport default factories;\n"],
+    ['a reference to strapi', "export const f = () => (strapi as any).log;\n"],
+    ['a dynamic import', "export const f = () => import('./common');\n"],
+    ['globalThis', "export const f = () => (globalThis as any).strapi;\n"],
+    ['Reflect', "export const f = (o: object) => Reflect.ownKeys(o);\n"],
+    ['an app module outside the allow-list', "import { purgeTombstones } from '../lib/account-data';\nexport default purgeTombstones;\n"],
+  ])('SEC-034: %s fails lint', async (_name, code) => {
+    expect((await lint(code)).length).toBeGreaterThan(0);
+  });
+
+  it('shared code and zod are allowed', async () => {
+    expect(await lint("import { z } from 'zod';\nimport { emaTrend } from '../shared/trend';\nimport { weekOf } from '../shared/gym';\nexport { z, emaTrend, weekOf };\n")).toEqual([]);
+  });
+
   it('owned.ts and the registry are allowed', async () => {
     const ok = "import { listOwned } from '../lib/owned';\nimport { ToolError } from '../plugins/end-users-mcp/server/services/registry';\nexport { listOwned, ToolError };\n";
     expect(await lint(ok)).toEqual([]);

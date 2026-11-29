@@ -1,4 +1,4 @@
-import { PLUGIN_PATH, PRM_PATH, endpoints, type McpPluginConfig } from '../config';
+import { PLUGIN_PATH, PRM_PATH, allScopes, endpoints, type McpPluginConfig } from '../config';
 
 /** RFC 9728 protected-resource metadata for the MCP endpoint. */
 export function protectedResourceMetadata(config: McpPluginConfig, requestOrigin?: string) {
@@ -6,7 +6,7 @@ export function protectedResourceMetadata(config: McpPluginConfig, requestOrigin
   return {
     resource,
     authorization_servers: [issuer],
-    scopes_supported: [config.scope],
+    scopes_supported: allScopes(config),
     bearer_methods_supported: ['header'],
     resource_name: config.resourceName,
   };
@@ -32,7 +32,7 @@ export function authorizationServerMetadata(config: McpPluginConfig, requestOrig
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     revocation_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: [config.scope, 'offline_access'],
+    scopes_supported: [...allScopes(config), 'offline_access'],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
   };

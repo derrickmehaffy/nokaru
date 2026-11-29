@@ -56,9 +56,12 @@ describe('redirect matching', () => {
 
 describe('scope', () => {
   it('the resource scope and offline_access only', () => {
-    expect(parseScope(undefined, 'nokaru.read')).toEqual({ scope: 'nokaru.read', offline: false });
-    expect(parseScope('nokaru.read offline_access', 'nokaru.read')).toEqual({ scope: 'nokaru.read', offline: true });
-    expect(parseScope('nokaru.write', 'nokaru.read')).toBeNull();
+    expect(parseScope(undefined, ['nokaru.read'])).toEqual({ scope: 'nokaru.read', offline: false });
+    expect(parseScope('nokaru.read offline_access', ['nokaru.read'])).toEqual({ scope: 'nokaru.read', offline: true });
+    expect(parseScope('nokaru.write', ['nokaru.read'])).toBeNull();
+    // With a write scope configured: asked for, it's added to the base one (never instead of it)
+    expect(parseScope('nokaru.write offline_access', ['nokaru.read', 'nokaru.write'])).toEqual({ scope: 'nokaru.read nokaru.write', offline: true });
+    expect(parseScope('nokaru.read', ['nokaru.read', 'nokaru.write'])).toEqual({ scope: 'nokaru.read', offline: false });
   });
 });
 

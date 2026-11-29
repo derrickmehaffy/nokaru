@@ -32,8 +32,10 @@ export interface ListOptions {
   fields: string[];
   /** Extra conditions (never `owner` or `deletedAt`: those are fixed here). */
   where?: Where;
-  /** A sortable field, ascending; ties broken by id. Default: id. */
+  /** A sortable field; ties broken by id. Default: id. */
   orderBy?: string;
+  /** Default ascending. */
+  direction?: 'asc' | 'desc';
   /** At most this many rows (1–500). */
   limit: number;
   /** The keyset position after which to continue (from a previous page's `next`). */
@@ -63,16 +65,18 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
   assertUid(uid);
   assertWhere(opts.where);
   const orderBy = opts.orderBy ?? 'id';
+  const dir = opts.direction ?? 'asc';
+  const past = dir === 'asc' ? '$gt' : '$lt';
   const limit = Math.min(500, Math.max(1, Math.floor(opts.limit)));
   const after = opts.after
     ? orderBy === 'id'
-      ? { id: { $gt: opts.after.id } }
-      : { $or: [{ [orderBy]: { $gt: opts.after.value } }, { [orderBy]: opts.after.value, id: { $gt: opts.after.id } }] }
+      ? { id: { [past]: opts.after.id } }
+      : { $or: [{ [orderBy]: { [past]: opts.after.value } }, { [orderBy]: opts.after.value, id: { [past]: opts.after.id } }] }
     : {};
   const rows = (await strapi.db.query(uid).findMany({
     select: fieldsOf(opts.fields, orderBy),
     where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), opts.where ?? {}, after] },
-    orderBy: orderBy === 'id' ? [{ id: 'asc' }] : [{ [orderBy]: 'asc' }, { id: 'asc' }],
+    orderBy: orderBy === 'id' ? [{ id: dir }] : [{ [orderBy]: dir }, { id: dir }],
     limit: limit + 1,
   })) as T[];
   const more = rows.length > limit;
@@ -88,3 +92,43 @@ export async function getOwned<T extends Record<string, unknown>>(strapi: Core.S
     where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
   })) as T | null;
 }
+
+/** Every matching row, page by page, up to `max` (a guard, not a page size). */
+export async function listAllOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, opts: Omit<ListOptions, 'limit' | 'after'> & { max: number }): Promise<T[]> {
+  const out: T[] = [];
+  let after: ListOptions['after'] = null;
+  do {
+    const page: Page<T> = await listOwned<T>(strapi, uid, reader, { ...opts, limit: Math.min(500, opts.max - out.length), after });
+    out.push(...page.rows);
+    after = page.next;
+  } while (after && out.length < opts.max);
+  return out;
+}
+
+/** The user's own profile fields (the end-users profile), or null before setup. */
+export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
+  return (await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields })) as Record<string, unknown> | null;
+}
+
+/**
+ * The readers an MCP tool handler gets (SEC-034): every one bound to the verified grant, so the
+ * owner, tombstone and Health Connect filters can't be skipped or widened. The registry builds a
+ * fresh set per call; a tool never sees `strapi` or a database handle.
+ */
+export interface OwnedReaders {
+  list<T extends Record<string, unknown>>(uid: string, opts: ListOptions): Promise<Page<T>>;
+  listAll<T extends Record<string, unknown>>(uid: string, opts: Omit<ListOptions, 'limit' | 'after'> & { max: number }): Promise<T[]>;
+  get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
+  /** The user's own profile fields. */
+  profile(fields: string[]): Promise<Record<string, unknown> | null>;
+}
+
+export const ownedReaders =
+  (strapi: Core.Strapi) =>
+  (grant: Reader & { userDocumentId: string }): OwnedReaders =>
+    Object.freeze({
+      list: (uid, opts) => listOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, opts),
+      listAll: (uid, opts) => listAllOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, opts),
+      get: (uid, documentId, fields) => getOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, documentId, fields),
+      profile: (fields) => getOwnProfile(strapi, grant.userDocumentId, fields),
+    } as OwnedReaders);

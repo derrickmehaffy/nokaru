@@ -4,6 +4,8 @@ import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
+import { ownedReaders } from './lib/owned';
+import { nokaruTools } from './mcp-tools';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
@@ -34,6 +36,10 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // The Claude connector's read-only tools (the plugin's services exist by now)
+    const registry = strapi.plugin('end-users-mcp').service('registry');
+    registry.setReaders(ownedReaders(strapi));
+    for (const tool of nokaruTools()) registry.registerTool(tool as never);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
