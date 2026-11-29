@@ -95,6 +95,11 @@ export const copy = {
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
+  // By load: bodyweight and band show reps only; assisted shows help, not weight.
+  'lift.last.reps': 'Last time: {reps} reps',
+  'lift.last.reps.otherGym': 'Last time: {reps} reps at {gym}',
+  'lift.help': '{weight} of help',
+  'lift.help.none': 'no help',
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',

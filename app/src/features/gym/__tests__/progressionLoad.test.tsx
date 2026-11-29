@@ -17,7 +17,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { lastWeights, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
-import { GymDayScreen, hintCopyKey, hintFor } from '../GymDayScreen';
+import { GymDayScreen, hintCopyKey, hintFor, lastLine } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
@@ -165,6 +165,16 @@ describe('hintCopyKey: assisted says help, harder is per exercise', () => {
       expect(['bodyweight', 'band']).toContain(exerciseLoad(id));
       expect(`harder.${id}` in copy).toBe(true);
     }
+  });
+});
+
+describe('"Last time" by load (QA #76)', () => {
+  it('external: a weight; bodyweight and band: reps only; assisted: help', () => {
+    expect(lastLine(last([set('leg-press', null, 90, 12, 1), set('leg-press', null, 90, 10, 2)]), 'leg-press', null)).toBe('Last time: 90 lb × 12/10');
+    expect(lastLine(last([set('leg-press', 'box-squat-bw', 0, 12, 1)]), 'box-squat-bw', null)).toBe('Last time: 12 reps');
+    expect(lastLine(last([set('seated-row', 'band-row', 0, 12, 1), set('seated-row', 'band-row', 0, 11, 2)]), 'band-row', 'Hotel')).toBe('Last time: 12/11 reps at Hotel');
+    expect(lastLine(last([set('lat-pulldown', 'assisted-pullup', 40, 10, 1)]), 'assisted-pullup', null)).toBe('Last time: 40 lb of help × 10');
+    expect(lastLine(last([set('lat-pulldown', 'assisted-pullup', 0, 8, 1)]), 'assisted-pullup', null)).toBe('Last time: no help × 8');
   });
 });
 

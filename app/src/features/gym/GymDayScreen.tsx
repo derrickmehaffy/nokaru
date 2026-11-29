@@ -901,6 +901,21 @@ export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
   return hint.copyKey as CopyKey;
 }
 
+/**
+ * "Last time" for this variant, by its load: a weight for external moves, help for assisted
+ * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ */
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null): string {
+  const reps = last.reps.map((r) => r ?? '–').join('/');
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band') {
+    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
+  }
+  const w = `${formatWeight(last.weight)} ${last.unit}`;
+  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
+}
+
 function MachineCard({
   index,
   week,
@@ -976,11 +991,7 @@ function MachineCard({
       ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
-          {fmt(atGym ? 'lift.last.otherGym' : 'lift.last', {
-            weight: `${formatWeight(last.weight)} ${last.unit}`,
-            reps: last.reps.map((r) => r ?? '–').join('/'),
-            gym: atGym ?? '',
-          })}
+          {lastLine(last, variantId, atGym)}
         </Muted>
       ) : (
         <Muted>{copy['lift.firstTime']}</Muted>
