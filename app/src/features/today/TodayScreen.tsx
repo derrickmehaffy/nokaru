@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
@@ -14,6 +14,7 @@ import { useLogDraft } from '@/state/draft';
 import { useNetwork, useNetworkWatcher } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
+import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
@@ -35,6 +36,7 @@ import {
   type ExactMeal,
 } from './logic';
 import { MealList } from './MealList';
+import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
@@ -69,7 +71,8 @@ export function TodayScreen() {
   const segments = meals.map((m) => m.calories ?? 0).filter((n) => n > 0);
 
   const trendKg = latestTrendKg(weights);
-  const currentKg = trendKg ?? profile?.startWeightKg ?? null;
+  // No weigh-in yet: both weight chips show "—" (never "220.0 · 0.0 to go" from the start weight).
+  const currentKg = trendKg;
   const milestone =
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
   const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
@@ -134,6 +137,18 @@ export function TodayScreen() {
     );
   };
 
+  // A Delete from the meal detail: run it here, with the same Undo.
+  const removeRef = useRef(remove);
+  useEffect(() => {
+    removeRef.current = remove;
+  });
+  const pendingDelete = usePendingDelete((s) => s.clientId);
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const id = usePendingDelete.getState().take();
+    if (id) removeRef.current(id);
+  }, [pendingDelete]);
+
   const quickChips: QuickChip[] = [];
   if (yesterdayDinner) {
     quickChips.push({
@@ -160,7 +175,8 @@ export function TodayScreen() {
 
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
-  const banner = pickBanner({ expired, offline, counts });
+  const unreachable = useSyncStatus((s) => s.unreachable);
+  const banner = pickBanner({ expired, offline, unreachable, counts });
   const bannerEl = (
     <BannerSlot
       kind={banner}

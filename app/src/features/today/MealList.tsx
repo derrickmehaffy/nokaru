@@ -25,7 +25,13 @@ export function MealList({
   offline,
   onOpen,
   onDelete,
+  title = "Today's meals",
+  selected,
 }: {
+  /** The card's heading (the meal detail's inner list shows another day too). */
+  title?: string;
+  /** Highlighted row (the meal open beside the list on the inner screen). */
+  selected?: string;
   meals: MealRow[];
   tz: string;
   offline: boolean;
@@ -37,7 +43,7 @@ export function MealList({
   return (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
       <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-        {"Today's meals"}
+        {title}
       </Text>
       {meals.length === 0 ? (
         <Text style={[label, { color: t.muted }]}>Nothing logged yet. Type your first meal when you have it.</Text>
@@ -59,7 +65,12 @@ export function MealList({
             onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete(m.clientId)}
             onPress={() => onOpen(m.clientId)}
             onLongPress={() => onDelete(m.clientId)}
-            style={({ pressed }) => [styles.row, { opacity: pressed ? 0.85 : 1 }]}
+            accessibilityState={{ selected: m.clientId === selected }}
+            style={({ pressed }) => [
+              styles.row,
+              m.clientId === selected && { backgroundColor: t.surfaceHi, borderRadius: radii.md, paddingHorizontal: 8 },
+              { opacity: pressed ? 0.85 : 1 },
+            ]}
           >
             <View
               style={[

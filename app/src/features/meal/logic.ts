@@ -1,0 +1,260 @@
+/**
+ * Meal detail / edit (task D2): the editable draft, its local totals, and the writes.
+ * Every write is a local row plus an outbox op (never awaits the network).
+ *
+ * Contract (docs/contracts/sync.md):
+ *  - a PUT may send `calories`, `proteinG` and `items` as the user's hand edit;
+ *  - `restaurantPortion: true` on an update makes the server re-estimate;
+ *  - `notes` is server-owned (the assumptions note): shown, never sent;
+ *  - `clientId` and `owner` are never in a PUT (outbox strips them too).
+ */
+import Storage from 'expo-sqlite/kv-store';
+
+import type { Db } from '@/data/db';
+import { newClientId } from '@/data/ids';
+import { MAX_ITEMS } from '@/data/inputValidators';
+import { enqueue } from '@/data/outbox';
+import type { MealRow } from '@/data/queries';
+import type { MealItem, Slot } from '@/data/schema';
+import { mealStatus } from '@/features/today/logic';
+
+/** Item numbers are typed as text; parsed on save. */
+export interface ItemDraft {
+  name: string;
+  portion: string;
+  calories: string;
+  proteinG: string;
+}
+
+export interface MealDraft {
+  slot: Slot;
+  items: ItemDraft[];
+  /** Totals typed by hand: used only when there are no items. */
+  calories: string;
+  proteinG: string;
+}
+
+export { MAX_ITEMS };
+
+/** Sanity caps against typos (the shared schema has no upper bound per item). */
+export const MAX_KCAL = 10000;
+export const MAX_PROTEIN_G = 1000;
+
+const proteinText = (g: number | null | undefined) => (g == null ? '' : String(Math.round(g * 10) / 10));
+
+export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'>): MealDraft {
+  return {
+    slot: m.slot,
+    items: (m.items ?? []).map((it) => ({
+      name: it.name,
+      portion: it.portion,
+      calories: String(it.calories),
+      proteinG: proteinText(it.proteinG),
+    })),
+    calories: m.calories == null ? '' : String(m.calories),
+    proteinG: proteinText(m.proteinG),
+  };
+}
+
+/** Keeps digits only (kcal are whole numbers). */
+export const kcalInput = (s: string) => s.replace(/[^0-9]/g, '').slice(0, 5);
+/** Keeps digits and one decimal point, one decimal place. */
+export function gramsInput(s: string): string {
+  const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
+  const [whole, ...rest] = clean.split('.');
+  if (rest.length === 0) return whole.slice(0, 4);
+  return `${whole.slice(0, 4)}.${rest.join('').slice(0, 1)}`;
+}
+
+const kcalOf = (s: string): number | null => {
+  if (s.trim() === '') return null;
+  const n = Number.parseInt(s, 10);
+  return Number.isFinite(n) && n >= 0 && n <= MAX_KCAL ? n : null;
+};
+const gramsOf = (s: string): number | null => {
+  if (s.trim() === '' || s === '.') return null;
+  const n = Number.parseFloat(s);
+  return Number.isFinite(n) && n >= 0 && n <= MAX_PROTEIN_G ? Math.round(n * 10) / 10 : null;
+};
+
+/** An item row the user left completely empty (dropped on save). */
+export const blankItem = (it: ItemDraft) =>
+  it.name.trim() === '' && it.portion.trim() === '' && it.calories.trim() === '' && it.proteinG.trim() === '';
+
+export type ParsedDraft =
+  | { ok: true; items: MealItem[] | null; calories: number | null; proteinG: number | null }
+  | { ok: false; message: string };
+
+/**
+ * The draft as numbers. With items, the totals are the sum of the items (recomputed
+ * locally, the same rule the server applies); without, the typed totals. An empty
+ * number cell counts as 0 inside an item; an item with no name is called "Item".
+ */
+export function parseDraft(d: MealDraft): ParsedDraft {
+  const rows = d.items.filter((it) => !blankItem(it));
+  if (rows.length > MAX_ITEMS) return { ok: false, message: `One meal holds up to ${MAX_ITEMS} items.` };
+  if (rows.length > 0) {
+    const items: MealItem[] = [];
+    for (const it of rows) {
+      const calories = it.calories.trim() === '' ? 0 : kcalOf(it.calories);
+      const proteinG = it.proteinG.trim() === '' ? 0 : gramsOf(it.proteinG);
+      if (calories == null || proteinG == null) {
+        return { ok: false, message: "Couldn't read that · check the numbers" };
+      }
+      items.push({ name: it.name.trim().slice(0, 200) || 'Item', portion: it.portion.trim().slice(0, 200), calories, proteinG });
+    }
+    const calories = items.reduce((a, it) => a + it.calories, 0);
+    const proteinG = Math.round(items.reduce((a, it) => a + it.proteinG, 0) * 10) / 10;
+    return { ok: true, items, calories, proteinG };
+  }
+  // Every item row cleared on a meal that had items: save items [] and keep the totals
+  // as hand totals (zero when those are empty too), never a silent no-op.
+  const clearedItems = d.items.length > 0;
+  if (d.calories.trim() === '' && d.proteinG.trim() === '') {
+    return clearedItems
+      ? { ok: true, items: [], calories: 0, proteinG: 0 }
+      : { ok: true, items: null, calories: null, proteinG: null };
+  }
+  const calories = d.calories.trim() === '' ? 0 : kcalOf(d.calories);
+  const proteinG = d.proteinG.trim() === '' ? 0 : gramsOf(d.proteinG);
+  if (calories == null || proteinG == null) return { ok: false, message: 'Add calories and protein as numbers.' };
+  return { ok: true, items: clearedItems ? [] : null, calories, proteinG };
+}
+
+/** Live totals while typing (bad cells count as 0). */
+export function draftTotals(d: MealDraft): { calories: number | null; proteinG: number | null } {
+  const rows = d.items.filter((it) => !blankItem(it));
+  if (rows.length > 0) {
+    const calories = rows.reduce((a, it) => a + (kcalOf(it.calories) ?? 0), 0);
+    const proteinG = rows.reduce((a, it) => a + (gramsOf(it.proteinG) ?? 0), 0);
+    return { calories, proteinG: Math.round(proteinG * 10) / 10 };
+  }
+  return { calories: kcalOf(d.calories), proteinG: gramsOf(d.proteinG) };
+}
+
+const sameItems = (a: MealItem[] | null | undefined, b: MealItem[] | null | undefined) =>
+  JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/**
+ * The one update a Save enqueues: only what changed. Never clientId, owner or notes.
+ * Returns {} when nothing changed.
+ */
+export function buildUpdate(
+  m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'>,
+  d: MealDraft,
+  parsed: Extract<ParsedDraft, { ok: true }>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (d.slot !== m.slot) out.slot = d.slot;
+  if (parsed.items && parsed.items.length === 0) {
+    // Items cleared: send [] with the hand totals (the server keeps them as the user's edit).
+    if ((m.items ?? []).length > 0 || parsed.calories !== m.calories || parsed.proteinG !== m.proteinG) {
+      out.items = [];
+      out.calories = parsed.calories;
+      out.proteinG = parsed.proteinG;
+    }
+  } else if (parsed.items) {
+    if (!sameItems(parsed.items, m.items) || parsed.calories !== m.calories || parsed.proteinG !== m.proteinG) {
+      out.items = parsed.items;
+      out.calories = parsed.calories;
+      out.proteinG = parsed.proteinG;
+    }
+  } else if (parsed.calories != null && (parsed.calories !== m.calories || parsed.proteinG !== m.proteinG)) {
+    out.calories = parsed.calories;
+    out.proteinG = parsed.proteinG;
+  }
+  return out;
+}
+
+export function saveMealEdit(db: Db, clientId: string, update: Record<string, unknown>): Promise<void> {
+  return enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: update });
+}
+
+/** The toggle: the server re-estimates when it's turned on. Sends only this field. */
+export function setRestaurantPortion(db: Db, clientId: string, on: boolean): Promise<void> {
+  return enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: { restaurantPortion: on } });
+}
+
+// ---------------------------------------------------------------------------
+// Numbers kept across a re-estimate (Restaurant portion). A failed re-estimate comes back
+// with no numbers; the stash lets one Save put the user's earlier numbers back.
+
+export interface StashedNumbers {
+  items: MealItem[] | null;
+  calories: number;
+  proteinG: number | null;
+}
+const stashKey = (clientId: string) => `meal.numbersBeforeReestimate.${clientId}`;
+
+export function stashNumbers(clientId: string, n: StashedNumbers): void {
+  try {
+    Storage.setItemSync(stashKey(clientId), JSON.stringify(n));
+  } catch (e) {
+    console.warn('meal: could not keep the earlier numbers', e);
+  }
+}
+
+export function readStash(clientId: string): StashedNumbers | null {
+  try {
+    const raw = Storage.getItemSync(stashKey(clientId));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as StashedNumbers;
+    return typeof v?.calories === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStash(clientId: string): void {
+  try {
+    Storage.removeItemSync(stashKey(clientId));
+  } catch {
+    // nothing kept
+  }
+}
+
+/** "Save as quick-log": a new saved meal (shows as a chip on Today). Returns its clientId. */
+export async function saveAsQuickLog(
+  db: Db,
+  meal: { description: string; items: MealItem[] | null; calories: number; proteinG: number },
+): Promise<string> {
+  const clientId = newClientId();
+  const description = meal.description.trim().slice(0, 500);
+  await enqueue(db, {
+    entity: 'saved_meals',
+    clientId,
+    op: 'create',
+    payload: {
+      name: (description || 'Saved meal').slice(0, 120),
+      description,
+      items: meal.items ?? [],
+      calories: meal.calories,
+      proteinG: meal.proteinG,
+    },
+  });
+  return clientId;
+}
+
+/** The detail screen's status label (words, never colour alone). Null: nothing to flag. */
+export function detailStatus(
+  m: Pick<MealRow, 'calories' | 'estimateStatus' | 'estimateError' | 'source'>,
+  p: { offline: boolean; reestimating: boolean },
+): string | null {
+  if (p.reestimating) return p.offline ? 'Re-estimating when online' : 'Re-estimating…';
+  switch (mealStatus(m, p.offline)) {
+    case 'estimating':
+      return 'Estimating…';
+    case 'queued':
+      return 'Saved · will estimate when online';
+    case 'failed':
+      return "Couldn't estimate · add numbers";
+    case 'limit':
+      return 'Daily estimate limit reached';
+    case 'low':
+      return 'Check this one';
+    case 'estimated':
+      return 'Estimate';
+    case 'exact':
+      return null;
+  }
+}

@@ -20,6 +20,7 @@ import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
+import { recordPass } from '../state/syncStatus';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
 import { newClientId } from './ids';
@@ -391,6 +392,7 @@ const flights = new Map<Db, { epoch: number; promise: Promise<FlushResult> }>();
 
 /** Drops in-memory runtime state (single-flight bookkeeping). Tests use it to simulate a restart. */
 export function resetSyncRuntime(): void {
+  recordPass(undefined);
   flights.clear();
   syncFlights.clear();
   pullErrors.clear();
@@ -841,7 +843,9 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);
-      if (e instanceof ApiError && GLOBAL_STOP.has(e.kind)) break;
+      // A global stop (offline, 401, 403) ends the pass and is reported, so the triggers'
+      // backoff still runs and a failed pull is never recorded as a good pass.
+      if (e instanceof ApiError && GLOBAL_STOP.has(e.kind)) return { ...result, stoppedBy: e.kind };
     }
   }
   return result;
@@ -874,6 +878,7 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
       progressed = result.remaining < before;
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
+    recordPass(result.stoppedBy);
     // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
     // Flush limit hit: one more run for the rest, but only while the outbox shrinks
     // (a run that makes no progress must not re-arm forever).

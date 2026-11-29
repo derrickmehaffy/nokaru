@@ -70,6 +70,29 @@ export function recentWeights(db: Db, limit = 90) {
     .reverse();
 }
 
+/** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */
+export function lastWeighIns(db: Db, limit = 7) {
+  return db
+    .select({
+      clientId: weightEntries.clientId,
+      documentId: weightEntries.documentId,
+      localDate: weightEntries.localDate,
+      measuredAt: weightEntries.measuredAt,
+      weightKg: weightEntries.weightKg,
+    })
+    .from(weightEntries)
+    .where(isNull(weightEntries.deletedAt))
+    .orderBy(desc(weightEntries.measuredAt))
+    .limit(limit)
+    .all();
+}
+export type WeighInRow = ReturnType<typeof lastWeighIns>[number];
+
+/** Any weigh-in row at all, tombstones included (the start-weight seeding guard). */
+export function hasAnyWeighIn(db: Db): boolean {
+  return !!db.select({ clientId: weightEntries.clientId }).from(weightEntries).limit(1).get();
+}
+
 export interface OutboxCounts {
   /** Ops still to send. */
   pending: number;

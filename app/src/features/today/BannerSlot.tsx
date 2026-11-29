@@ -6,17 +6,24 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
-export type BannerKind = 'expired' | 'failed' | 'offline' | 'retrying';
+export type BannerKind = 'expired' | 'failed' | 'offline' | 'unreachable' | 'retrying';
 
 /**
  * At most one banner: session expired, then failed ops, then offline (only when the device
- * really is offline, per expo-network), then retrying. Pending ops while online show nothing:
- * they are on their way.
+ * really is offline, per expo-network), then unreachable (online, but the last flush didn't
+ * reach the server: an offline-kind error or a 5xx), then retrying. Pending ops while online
+ * show nothing: they are on their way.
  */
-export function pickBanner(p: { expired: boolean; offline: boolean; counts: OutboxCounts }): BannerKind | null {
+export function pickBanner(p: {
+  expired: boolean;
+  offline: boolean;
+  unreachable?: boolean;
+  counts: OutboxCounts;
+}): BannerKind | null {
   if (p.expired) return 'expired';
   if (p.counts.failed > 0) return 'failed';
   if (p.counts.pending > 0 && p.offline) return 'offline';
+  if (p.unreachable && !p.offline) return 'unreachable';
   if (p.counts.retrying > 0) return 'retrying';
   return null;
 }
@@ -58,6 +65,11 @@ export function BannerSlot({
       icon = 'cloud_off';
       title = `Offline · ${counts.pending} waiting to sync`;
       sub = 'Saved on your phone.';
+      break;
+    case 'unreachable':
+      // No copy-deck key for this state: the exact string from the QA nit.
+      icon = 'cloud_sync';
+      title = "Can't reach the server · saving here";
       break;
     case 'retrying':
       icon = 'sync';

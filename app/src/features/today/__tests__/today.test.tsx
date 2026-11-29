@@ -370,6 +370,34 @@ describe('Today', () => {
     expect(liveMeals()[0]).toMatchObject({ description: 'Shake with milk', calories: 160, proteinG: 25, source: 'saved' });
   });
 
+  it('online but the server unreachable shows "Can\'t reach the server · saving here" until a good pass', async () => {
+    await seedMeal({ calories: 300 });
+    const server = createFakeServer();
+    server.offline = true; // expo-network says online; the server can't be reached
+    await renderToday();
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(await screen.findByText("Can't reach the server · saving here")).toBeOnTheScreen();
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    server.offline = false;
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    await waitFor(() => expect(screen.queryByText("Can't reach the server · saving here")).toBeNull());
+  });
+
+  it('a 5xx flush also shows the unreachable state', async () => {
+    await seedMeal({ calories: 300 });
+    const server = createFakeServer();
+    server.failNextWrite('server', 503);
+    await renderToday();
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(await screen.findByText("Can't reach the server · saving here")).toBeOnTheScreen();
+  });
+
   it('offline banner shows "Offline · 2 waiting to sync"', async () => {
     useNetwork.setState({ online: false });
     await seedMeal({ calories: 300 });
@@ -482,8 +510,9 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: —')).toBeOnTheScreen();
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
-    // 100 kg ≈ 220.5 lb: the next 5 lb step is 220 lb.
-    expect(screen.getByLabelText('Next milestone: 220.0 lb')).toBeOnTheScreen();
+    // No weigh-in yet: no milestone either (QA nit: never "220.0 · 0.0 to go").
+    expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
+    expect(screen.queryByText(/to go/)).toBeNull();
     await act(async () => {
       await enqueue(db, {
         entity: 'weight_entries',

@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/ui/PlaceholderScreen';
+import { ProgressScreen } from '@/features/progress/ProgressScreen';
 
 export default function Progress() {
-  return <PlaceholderScreen title="Progress" message="Weight and steps trends arrive soon" />;
+  return <ProgressScreen />;
 }

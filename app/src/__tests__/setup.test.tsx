@@ -3,12 +3,18 @@ import { Stack } from 'expo-router';
 import { Text } from 'react-native';
 import { act, renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
+import { lbToKg } from '@nokaru/shared';
 
 import Setup1 from '@/app/setup/1';
 import Setup2 from '@/app/setup/2';
 import { AuthGate } from '@/auth/gate';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { outbox, weightEntries } from '@/data/schema';
+import { START_SEEDED_KEY } from '@/features/progress/logic';
 import { device, deviceTimeZone } from '@/setup/profile';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
@@ -67,12 +73,16 @@ const savedProfile = (body: unknown) => {
   return serverProfile;
 };
 
+let db: Db;
+
 function Root() {
   return (
     <ThemeProvider>
-      <AuthGate>
-        <Stack screenOptions={{ headerShown: false }} />
-      </AuthGate>
+      <DbProvider db={db}>
+        <AuthGate>
+          <Stack screenOptions={{ headerShown: false }} />
+        </AuthGate>
+      </DbProvider>
     </ThemeProvider>
   );
 }
@@ -128,6 +138,8 @@ function seedAboutYou() {
 let tzSpy: jest.SpyInstance | null = null;
 
 beforeEach(() => {
+  db = createMemoryDb();
+  Storage.removeItemSync(START_SEEDED_KEY);
   secure.__store.clear();
   secure.__store.set('auth.token', 'test-token');
   Storage.removeItemSync(ME_CACHE_KEY);
@@ -267,6 +279,45 @@ describe('setup', () => {
     // The background /api/me refresh agrees: still on the tabs.
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/me').length).toBeGreaterThanOrEqual(2));
     expect(screen).toHavePathname('/');
+  });
+
+  it('the start weight becomes the first weigh-in, only once', async () => {
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+    const finishWith = async (startLb: string) => {
+      seedAboutYou();
+      useSetupDraft.getState().setUnits('imperial');
+      await startSetup('/setup/2');
+      await fireEvent.changeText(await screen.findByLabelText('Starting weight in pounds'), startLb);
+      await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '181');
+      await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+      await waitFor(() => expect(screen).toHavePathname('/'));
+    };
+    await finishWith('220.4');
+    const rows = db.select().from(weightEntries).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: '2026-11-28', source: 'manual', externalId: null });
+    expect(db.select().from(outbox).all()).toEqual([
+      expect.objectContaining({ entity: 'weight_entries', op: 'create', clientId: rows[0].clientId }),
+    ]);
+
+    // Setup runs again (e.g. the profile went missing): no second weigh-in.
+    serverProfile = null;
+    useAuth.getState().reset();
+    useSetupDraft.getState().reset();
+    await finishWith('219.0');
+    expect(putCalls()).toHaveLength(2);
+    expect(db.select().from(weightEntries).all()).toHaveLength(1);
+  });
+
+  it('no weigh-in is logged when the profile save fails', async () => {
+    handlers['PUT /api/me/profile'] = () => json(500, { error: { status: 500 } });
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
+    expect(db.select().from(weightEntries).all()).toHaveLength(0);
   });
 
   it('profile save failure keeps inputs and shows retry', async () => {
