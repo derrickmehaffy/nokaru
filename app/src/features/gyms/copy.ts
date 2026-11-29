@@ -132,6 +132,30 @@ export const gymsCopy = {
   'equip.plan.bodyweightBands': 'All 6 lifts, using bodyweight and bands',
   'equip.plan.mixed': 'All 6 lifts, some using other equipment',
   'equip.plan.some': '{n} of 6 lifts; the rest are skipped',
+  // added (E2): no lift possible (unreachable with today's data, since three slots have a
+  // floor exercise, but never "0 of 6 lifts; the rest are skipped"); the checklist's
+  // attribute choices and stepper words; a family this app doesn't know (brief §6.5); the
+  // bands tip's dismiss; the preview's incline row and a slot's options (the warm-up,
+  // "Instead of", "not possible here", "Needs:" and no-treadmill lines reuse the gym copy).
+  'equip.plan.none': 'None of the 6 lifts are possible here',
+  'equip.legCurl.seated': 'Seated',
+  'equip.legCurl.lying': 'Lying',
+  'equip.legCurl.both': 'Both',
+  'equip.bench.yes': 'Yes',
+  'equip.bench.no': 'No',
+  'equip.dumbbells.less': 'Lighter',
+  'equip.dumbbells.more': 'Heavier',
+  'equip.treadmill.less': 'Lower',
+  'equip.treadmill.more': 'Higher',
+  'equip.other': 'Other equipment',
+  'equip.other.kept': 'Kept as it is when you save',
+  'equip.bandsTip.dismiss': 'Dismiss tip',
+  'equip.needs.adjustableBench': 'Adjustable weight bench',
+  'equip.needs.legCurl': 'Leg curl machine ({variant})',
+  'gyms.preview.picked': 'Picked for this gym',
+  'gyms.preview.possible': 'Possible here',
+  'gyms.preview.incline': 'Incline walk',
+  'gyms.preview.incline.cap': 'Treadmill, up to {n} %',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;

@@ -32,10 +32,13 @@ export function GymFrame({
   overlay,
   children,
   testID,
+  twoColumn = false,
 }: {
   title: string;
   embedded: boolean;
   back?: boolean;
+  /** Content laid out in two columns (the inner screen's add and equipment screens): no 640 dp cap. */
+  twoColumn?: boolean;
   overlay?: ReactNode;
   children: ReactNode;
   testID?: string;
@@ -50,7 +53,7 @@ export function GymFrame({
         contentContainerStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <View testID={testID} style={styles.column}>
+        <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : null]}>
           {embedded ? (
             <View style={styles.paneHeader}>
               {back ? (
@@ -157,6 +160,20 @@ export function SwitchRow({
   );
 }
 
+/**
+ * Two columns side by side at 600 dp and up, one under the other below. The same tree in
+ * both postures (only styles change), so unfolding keeps both columns' state. A null
+ * `right` renders nothing there.
+ */
+export function Columns({ wide, left, right }: { wide: boolean; left: ReactNode; right: ReactNode }) {
+  return (
+    <View style={wide ? styles.columnsWide : styles.columnsNarrow}>
+      <View style={[styles.col, wide ? styles.colWide : null]}>{left}</View>
+      {right ? <View style={[styles.col, wide ? styles.colWide : null]}>{right}</View> : null}
+    </View>
+  );
+}
+
 export const gymStyles = StyleSheet.create({
   card: { borderRadius: radii.lg, overflow: 'hidden' },
 });
@@ -165,6 +182,11 @@ const styles = StyleSheet.create({
   pane: { padding: 20 },
   cover: { paddingHorizontal: 16, paddingTop: 4, alignItems: 'center' },
   column: { width: '100%', maxWidth: 640, gap: 20 },
+  columnWide: { maxWidth: 1040 },
+  columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
+  columnsNarrow: { gap: 20 },
+  col: { gap: 20 },
+  colWide: { flex: 1, minWidth: 0 },
   paneHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { ...headline, fontFamily: fonts.numeral700, flexShrink: 1 },
   round: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },

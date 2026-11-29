@@ -14,6 +14,9 @@ import { LIST_PANE_DP } from '@/ui/SplitPane';
  * and up: the list in a 280 dp left pane and the stack in the right pane (the detail, or
  * Add a gym).
  *
+ * The add and equipment screens are two-column screens of their own at 600 dp and up
+ * (brief §5): the list pane steps aside for them.
+ *
  * One navigator for both postures, like the tabs layout: the list pane is a sibling
  * that comes and goes, and the Stack keeps its place in the tree, so unfolding never
  * remounts it or loses the screen it shows.
@@ -25,12 +28,13 @@ export default function GymsLayout() {
   const pathname = usePathname();
   const { clientId } = useGlobalSearchParams<{ clientId?: string }>();
   const selected = typeof clientId === 'string' ? clientId : pathname === GYMS_PATH ? 'first' : null;
+  const listPane = wide && !FULL_WIDTH.test(pathname);
 
   const frame = ({ list, fab, overlay }: GymsListParts) => (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       {wide ? <ScreenHeader title={gymsCopy['gyms.title']} back /> : null}
       <View style={styles.row}>
-        {wide ? (
+        {listPane ? (
           <View
             testID="gyms-list-pane"
             style={[styles.listPane, { width: LIST_PANE_DP, borderRightColor: t.border }]}
@@ -49,6 +53,9 @@ export default function GymsLayout() {
 
   return <GymsList frame={frame} selected={selected} />;
 }
+
+/** Add a gym, its equipment step, and a gym's equipment editor. */
+const FULL_WIDTH = /^\/settings\/gyms\/(add|add-equipment|[^/]+\/equipment)$/;
 
 const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: 'row' },

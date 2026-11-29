@@ -52,4 +52,11 @@ describe('plan preview', () => {
     expect(planLineKey(p)).toBe('equip.plan.mixed');
     expect(planLine(rest)).toBe('All 6 lifts, some using other equipment');
   });
+
+  it('no possible lift reads "None of the 6 lifts are possible here", never "0 of 6"', () => {
+    const skip = { exercise: null, status: 'skip', copyKey: 'lift.swap.none' } as const;
+    const p = { ...previewFor(PRESETS.bodyweight), possible: 0, onMachine: 0 };
+    p.slots = p.slots.map((s) => ({ ...s, selection: skip }));
+    expect(planLineKey(p)).toBe('equip.plan.none');
+  });
 });

@@ -243,13 +243,15 @@ describe('Add a gym', () => {
     }
   });
 
-  it('at 752 it opens in the right pane next to the list, and keeps its state across an unfold', async () => {
+  // E2: at 752 Add is one two-column screen (brief §5), so the list pane steps aside.
+  it('at 752 it is its own two-column screen, and keeps its state across an unfold', async () => {
     addGym('Downtown');
     await openAdd();
     await fireEvent.changeText(nameField(), 'Hotel');
     await fireEvent.press(presetCard('Hotel gym'));
     await act(async () => setDims({ width: 752, height: 835 }));
-    expect(await screen.findByTestId('gyms-list-pane')).toBeOnTheScreen();
+    expect(await screen.findByTestId('equipment-checklist')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gyms-list-pane')).toBeNull();
     expect(nameField().props.value).toBe('Hotel');
     expect(presetCard('Hotel gym').props.accessibilityState).toMatchObject({ checked: true });
   });

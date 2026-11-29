@@ -40,6 +40,11 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
+/** Two values compare equal by content, whatever their key order. */
+export function canonicalEqual(a: unknown, b: unknown): boolean {
+  return canonical(a) === canonical(b);
+}
+
 /** True when `equipment` is exactly the preset's profile. */
 export function isPresetEquipment(preset: PresetId, equipment: EquipmentProfileValue): boolean {
   return canonical(equipment) === canonical(PRESETS[preset]);

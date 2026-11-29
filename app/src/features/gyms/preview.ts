@@ -37,7 +37,13 @@ export function previewFor(equipment: EquipmentProfileValue): PlanPreview {
 const REQUIREMENTS = EQUIPMENT_DATA.requirements as unknown as Record<string, readonly (readonly [string, unknown])[]>;
 const familiesOf = (exerciseId: string) => (REQUIREMENTS[exerciseId] ?? []).map(([family]) => family);
 
-export type PlanLineKey = 'equip.plan.allMain' | 'equip.plan.dumbbells' | 'equip.plan.bodyweightBands' | 'equip.plan.mixed' | 'equip.plan.some';
+export type PlanLineKey =
+  | 'equip.plan.allMain'
+  | 'equip.plan.dumbbells'
+  | 'equip.plan.bodyweightBands'
+  | 'equip.plan.mixed'
+  | 'equip.plan.some'
+  | 'equip.plan.none';
 
 /**
  * Which plan line fits (plan open question 11):
@@ -45,11 +51,14 @@ export type PlanLineKey = 'equip.plan.allMain' | 'equip.plan.dumbbells' | 'equip
  *  - all 6 possible, every pick using dumbbells: dumbbells;
  *  - all 6 possible, every pick needing only bands or the floor: bodyweightBands;
  *  - all 6 possible otherwise: mixed;
- *  - fewer than 6: some ("{n} of 6 lifts; the rest are skipped").
+ *  - fewer than 6: some ("{n} of 6 lifts; the rest are skipped");
+ *  - none at all: none (never "0 of 6 lifts"). Unreachable with today's data, since the
+ *    floor always allows three slots, but a future data change mustn't read oddly.
  */
 export function planLineKey(p: PlanPreview): PlanLineKey {
   const total = p.slots.length;
   if (p.onMachine === total) return 'equip.plan.allMain';
+  if (p.possible === 0) return 'equip.plan.none';
   if (p.possible < total) return 'equip.plan.some';
   const picks = p.slots.map((s) => familiesOf(s.selection.exercise!));
   if (picks.every((f) => f.includes('dumbbells'))) return 'equip.plan.dumbbells';

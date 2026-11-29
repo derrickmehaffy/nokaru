@@ -40,11 +40,11 @@ export function useGymSave(gym: GymRow, onDone: () => void) {
   return { save, failed, clearFailed: () => setFailed(null) };
 }
 
-export function SaveFailed() {
+export function SaveFailed({ message = gymsCopy['gyms.saveFailed'] }: { message?: string }) {
   const { t } = useTheme();
   return (
     <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>
-      {gymsCopy['gyms.saveFailed']}
+      {message}
     </Text>
   );
 }
