@@ -7,11 +7,22 @@ type Ctx = { method: string; path: string; status: number; body: unknown; type: 
 
 /**
  * Runs before Strapi's body parser (registered from the plugin's register): a POST to the MCP
- * endpoint must declare its length, at most 64 KB, so an oversized body is refused before it is
- * read or parsed.
+ * endpoint (matched the way the router matches it) must be uncompressed and declare its length, at
+ * most 64 KB, so an oversized body is refused before it is read or parsed.
  */
+/** The path as the router would match it: case-insensitive, trailing slashes ignored. */
+const routed = (path: string) => path.toLowerCase().replace(/\/+$/, '');
+
 export const mcpBodyLimit = () => async (ctx: Ctx, next: () => Promise<void>) => {
-  if (ctx.method !== 'POST' || ctx.path !== MCP_PATH) return next();
+  if (ctx.method !== 'POST' || routed(ctx.path) !== MCP_PATH.toLowerCase()) return next();
+  // A compressed body would be inflated by the parser past the cap: identity only
+  const encoding = String(ctx.request.headers['content-encoding'] ?? 'identity').trim().toLowerCase();
+  if (encoding !== 'identity') {
+    ctx.status = 415;
+    ctx.type = 'application/json';
+    ctx.body = { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Encoding is not supported' } };
+    return;
+  }
   const length = Number(ctx.request.headers['content-length']);
   if (!Number.isFinite(length) || ctx.request.headers['content-length'] === undefined) {
     ctx.status = 411;

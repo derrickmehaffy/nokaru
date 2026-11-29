@@ -212,6 +212,18 @@ describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', (
     expect(res.status).toBe(413);
   });
 
+  it('the cap holds on path variants the router accepts, and a compressed body is refused', async () => {
+    const raw = await issue(alice.id);
+    const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'test_weights', arguments: { cursor: 'x'.repeat(100_000) }, _meta: META } });
+    for (const path of [`${MCP}/`, MCP.toUpperCase(), `${MCP}//`]) {
+      const res = await request().post(path).set('Host', HOST).set('Authorization', `Bearer ${raw}`).set('Content-Type', 'application/json').send(big);
+      expect([413, 404, 405]).toContain(res.status);
+      expect(res.status).not.toBe(200);
+    }
+    const gz = await request().post(MCP).set('Host', HOST).set('Authorization', `Bearer ${raw}`).set('Content-Type', 'application/json').set('Content-Encoding', 'gzip').send(Buffer.from([0x1f, 0x8b]));
+    expect(gz.status).toBe(415);
+  });
+
   it('a banned Member gets 401 on tools/call', async () => {
     const dan = await createUser({ role: 'Member', name: 'Dan Sample' });
     const row = await userRow(dan.documentId);
