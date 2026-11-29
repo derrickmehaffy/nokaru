@@ -141,6 +141,24 @@ describe('normalize', () => {
   });
 });
 
+describe("sharp's pixel-limit error (pinned: lib/image matches its message)", () => {
+  // isPixelLimitError reads sharp's message text. If a sharp upgrade changes it, these fail first,
+  // before a bomb could turn into a 400 image_invalid instead of a 413.
+  it('the header read (metadata) says "pixel limit"', async () => {
+    await expect(sharp(pngBombHeader(30_000, 30_000), { limitInputPixels: 24_000_000 }).metadata()).rejects.toThrow(/pixel limit/i);
+  });
+
+  it('the decode (encode path) says "pixel limit"', async () => {
+    const big = await sharp({ create: { width: 5000, height: 5000, channels: 3, background: '#808080' } }).greyscale().jpeg({ quality: 20 }).toBuffer();
+    await expect(sharp(big, { limitInputPixels: 24_000_000 }).rotate().jpeg().toBuffer()).rejects.toThrow(/pixel limit/i);
+  });
+
+  it('thumbnail() maps it to 413 image_too_many_pixels', async () => {
+    const big = await sharp({ create: { width: 5000, height: 5000, channels: 3, background: '#808080' } }).greyscale().jpeg({ quality: 20 }).toBuffer();
+    await expectImageError(thumbnail(big), 413, 'image_too_many_pixels');
+  });
+});
+
 describe('thumbnail', () => {
   it(`makes a JPEG at most ${THUMB_LONG_EDGE} px with no metadata`, async () => {
     const normalized = await normalize(await solidJpeg(1568, 1176), 'image/jpeg');

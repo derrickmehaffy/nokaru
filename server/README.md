@@ -155,6 +155,17 @@ curl -H "Authorization: Bearer <admin token>" -H "X-Forwarded-For: 203.0.113.7" 
 The hop count is `xffEntries - 1`. The route answers counts only, never addresses. It's temporary
 (`src/plugins/nokaru-ops`).
 
+## Photos
+
+Meal photos, nutrition labels and scale reads are documented in
+[`docs/contracts/photo.md`](../docs/contracts/photo.md).
+- **Upload cap:** every multipart upload is capped at **4 MB** (`config/middlewares.ts`), the admin's
+  media library included.
+- **Storage:** the full image is never stored. Meal thumbnails (512 px, no metadata) live in the
+  private `meal-photo` type, never in the media library.
+- **Temp files:** a Content API request's upload temp files are deleted when the request ends
+  (`upload-cleanup`).
+
 ## Layout
 
 | Path | What |

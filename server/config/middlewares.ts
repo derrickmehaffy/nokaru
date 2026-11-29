@@ -12,7 +12,11 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   { name: 'strapi::cors', config: { origin: corsOrigins({ PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) } },
   'strapi::poweredBy',
   'strapi::query',
-  'strapi::body',
+  // One photo is at most 4 MB (lib/image MAX_IMAGE_BYTES): refused while uploading, not after.
+  // This applies to every multipart upload, the admin's media library included.
+  { name: 'strapi::body', config: { formidable: { maxFileSize: 4 * 1024 * 1024 } } },
+  // Temp files of an upload no controller consumed (a refused or unauthenticated request) are deleted
+  'global::upload-cleanup',
   'strapi::session',
   'strapi::favicon',
   'strapi::public',

@@ -65,6 +65,11 @@ export const memberPermissions = (): PermissionRow[] => [
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
+  // Photo capture (docs/contracts/photo.md); each controller works on the caller's own data only
+  route('api::photo.photo.estimate'),
+  route('api::photo.photo.scale'),
+  route('api::photo.photo.createMeal'),
+  route('api::photo.photo.thumbnail'),
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];

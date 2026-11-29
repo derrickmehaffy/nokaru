@@ -14,7 +14,7 @@ type Ctx = {
 };
 
 /** A label entry's numbers: computed exactly from the label, never estimated. */
-const applyLabel = (data: Data, label: LabelValues, name: string) => {
+export const applyLabel = (data: Data, label: LabelValues, name: string) => {
   Object.assign(data, labelTotals(label, name), {
     source: 'label',
     estimateStatus: 'done',

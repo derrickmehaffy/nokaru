@@ -1,9 +1,10 @@
 # Photo contract: meal photos, nutrition labels, scale reads (phase 1b)
 
-Status: **agreed** (PM, 2026-11-28).
-- **Live now** (server P2): the meal-entry fields, label entries, and the private `meal-photo`
-  store, confirmed by `server/tests/api/meal-photo.test.ts` and `tests/shared/photo-schemas.test.ts`.
-- **Coming:** the endpoints, in server P4. Until then they answer 404.
+Status: **live** (server P2 and P4). Confirmed by:
+- `server/tests/api/photo-endpoints.test.ts`;
+- `meal-photo.test.ts`;
+- `tests/shared/photo-schemas.test.ts`;
+- `tests/lib/image.test.ts`.
 
 Spec §8.3a is the source. Owner: Server session; changes go through the PM. Schemas are in
 `@nokaru/shared`: `PhotoMode`, `PhotoEstimate`, `ScaleReading`, `LabelValues` and `labelTotals`.
@@ -15,9 +16,9 @@ nothing to clean up afterwards.
 
 | Endpoint | Fields | Answer | Stores |
 |---|---|---|---|
-| `POST /api/estimate/photo` | `image`, `mode` (`auto`, `meal`, `label` or `scale`), `note?` (≤ 500 chars) | **200** `{ data: PhotoEstimate }` | nothing; **counts as one estimate** |
-| `POST /api/estimate/scale` | `image` | **200** `{ data: ScaleReading }` | nothing; counts as one estimate |
-| `POST /api/meal-entries/photo` | `data` (MealEntryInput as JSON text), `image`, `mode` (`meal` or `label`) | **201** `{ data: MealEntry }`, as a JSON create | the entry, plus a thumbnail for **meals only** |
+| `POST /api/estimate/photo` | `image`, `mode` (`auto`, `meal`, `label` or `scale`; default `auto`), `note?` (≤ 500 chars), `unitHint?` (`lb` or `kg`) | **200** `{ data: PhotoEstimate }` | nothing; **counts as one estimate** |
+| `POST /api/estimate/scale` | `image`, `unitHint?` | **200** `{ data: ScaleReading }` | nothing; counts as one estimate |
+| `POST /api/meal-entries/photo` | `data` (MealEntryInput as JSON text), `image`, `mode` (`meal` or `label`; default `meal`) | **201** `{ data: MealEntry }`, as a JSON create | the entry, plus a thumbnail for **meals only** |
 | `GET /api/meal-entries/:documentId/photo` | none | **200** raw `image/jpeg` bytes | none |
 
 All of them need the **Member** role (Bearer). Auth is checked before any work, so a Pending or
@@ -35,9 +36,21 @@ anonymous call never reaches the model or the ledger.
 |---|---|---|
 | no `image` field, or more than one | 400 | `image_missing` / `image_too_many` |
 | not JPEG or PNG (HEIC included), or `Content-Type` doesn't match | 415 | `image_unsupported_type` |
-| over **4 MB** | 413 | `image_too_large` |
+| over **4 MB** (refused while uploading) | 413 | `image_too_large`, or the body parser's own 413 |
 | over **24 megapixels** (refused from the header, before decoding) | 413 | `image_too_many_pixels` |
 | unreadable or corrupt | 400 | `image_invalid` |
+
+Other errors:
+
+| Problem | Status | `error.details.code` |
+|---|---|---|
+| `note` over 500 characters | 400 | `note_too_long` |
+| `mode` or `unitHint` not one of its values | 400 | `invalid_mode` / `invalid_unit_hint` |
+| `data` not JSON, or not a valid `MealEntryInput` | 400 | `invalid_data` (with `issues[]`) |
+| a preview at the daily limit, or the month's budget spent | 429 | `daily_limit` / `budget` |
+| a preview the model couldn't answer | 502 | `model` / `model_output_invalid` |
+| `estimate/scale` with no scale display in the photo | 422 | `not_scale` |
+| a create whose `clientId` exists (anyone's) | 409 | `conflict` (no image is read, no model call, no thumbnail) |
 
 ### Auto mode, with an online preview
 
@@ -57,10 +70,14 @@ anonymous call never reaches the model or the ledger.
 ### Offline, or no preview
 
 The outbox queues `POST /api/meal-entries/photo` with `calories: null` and `mode=meal` or
-`mode=label`. The server estimates when it syncs, as it does for typed food.
+`mode=label`. The server estimates when it syncs, as it does for typed food, with the entry's
+`description` as the note:
+- for a label, `servingsEaten` is the entry's `servings` (default 1), and the values read are
+  stored in `label`;
+- a meal keeps its thumbnail even when the estimate fails, so the user can see what they logged.
 - A failure saves the entry with `estimateStatus: "failed"`.
-- If the photo shows no food (Auto read it as `unknown`, or as a scale), the entry is saved with
-  `estimateError: "not_food"`.
+- If the photo shows no food (the model read it as `unknown`, or as a label or scale on a meal
+  create), the entry is saved with `estimateError: "not_food"`, and **no thumbnail is kept**.
 - A retry is the same request: the same `clientId` answers **409** with no second estimate and no
   second thumbnail, as JSON creates do ([`sync.md`](sync.md)).
 
@@ -138,12 +155,14 @@ Server-owned fields sent by a client are ignored, not refused.
 
 ## Thumbnails (meal photos only)
 
-- **Size:** 512 px on the long edge, JPEG, no metadata, about 30–50 KB.
+- **Size:** 512 px on the long edge, JPEG, no metadata, about 30–50 KB. It's written after the entry
+  is saved; if writing it fails, the entry is kept with `hasPhoto: false`.
 - **Storage:** a private table (`meal-photo`, base64), **not** the media library, which serves
   public URLs. A private bucket may replace it later; this endpoint wouldn't change.
 - **Access:**
   - only `GET /api/meal-entries/:documentId/photo`, for the entry's owner, with
-    `Cache-Control: private, max-age=86400` and an `ETag`;
+    `Cache-Control: private, max-age=86400`, `Vary: Authorization` and an `ETag`. A matching
+    `If-None-Match` answers **304**;
   - **another user's entry, or an entry without a photo, answers 404**;
   - there are no `/api/meal-photos` routes.
 - **Never carried elsewhere:** no meal-entry read or pull (`populate` included), Content API
