@@ -18,6 +18,7 @@ import { deviceTimeZone } from '@/setup/profile';
 import { hfmt } from './copy';
 import { hasStepsPermission, hcStatus, requestStepsPermission, type HcStatus } from './hc';
 import { readHealthState, setHealthState, useHealthState } from './healthState';
+import { readStepsBeforeSync } from './readSteps';
 
 export type ConnectionKind = 'checking' | 'unavailable' | 'needsUpdate' | 'notConnected' | 'connected' | 'revoked';
 
@@ -107,8 +108,9 @@ export function connectionLine(kind: ConnectionKind, lastSyncAt: string | null):
   return hfmt('health.notConnected');
 }
 
-/** Sync now (Settings): sends and pulls everything. */
+/** Sync now (Settings, and right after connecting): reads steps from Health Connect, then sends and pulls everything. */
 export async function syncNow(db: Db): Promise<void> {
+  await readStepsBeforeSync(db);
   try {
     await syncAll(db, apiFetch, { onForbidden: handleForbidden });
   } catch (e) {

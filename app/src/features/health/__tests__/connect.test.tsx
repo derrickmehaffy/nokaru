@@ -79,7 +79,10 @@ function fakeHc(over: { status?: HcStatus; granted?: boolean; grant?: boolean } 
     openHcSettings: async () => {
       hc.calls.push('openHcSettings');
     },
-    stepsByLocalDay: async () => [],
+    stepsByLocalDay: async () => {
+      hc.calls.push('stepsByLocalDay');
+      return [];
+    },
   });
   return hc;
 }
@@ -183,7 +186,7 @@ describe('connect Health Connect', () => {
     // 2:14 PM on the device's own clock, whatever zone the suite runs in
     const synced = new Date(Date.parse(zonedMidnightIso('2026-11-28', deviceTimeZone())) + (14 * 60 + 14) * 60_000).toISOString();
     setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: synced, priorityHintSeen: true });
-    fakeHc({ granted: true });
+    const hc = fakeHc({ granted: true });
     const syncAll = jest.spyOn(syncModule, 'syncAll').mockResolvedValue(undefined as never);
     await renderRouter(routes, { initialUrl: '/settings' });
     expect(await screen.findByRole('button', { name: 'Health Connect, Connected · synced 2:14 PM' })).toBeOnTheScreen();
@@ -196,6 +199,8 @@ describe('connect Health Connect', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
     });
     await waitFor(() => expect(syncAll).toHaveBeenCalled());
+    // Sync now reads Health Connect first
+    expect(hc.calls).toContain('stepsByLocalDay');
   });
 
   it('Skip for now leaves everything working', async () => {
