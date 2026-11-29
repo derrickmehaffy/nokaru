@@ -94,6 +94,22 @@ GET /api/<type>
 - The caller's own rows only. Filters on `owner` are refused (400), and the `$or` above can't reach
   other users' rows.
 
+## Tombstones and deleted accounts
+
+- **Tombstones are kept 90 days** (`TOMBSTONE_RETENTION_DAYS` in `@nokaru/shared`). A daily job at
+  03:17 UTC deletes, for good, every per-user row whose `deletedAt` is more than 90 days old.
+- **Full re-pull rule:** a client whose last successful pull is more than **83 days** old (90 minus
+  a 7-day margin), or which has never pulled, may have missed a deletion it can no longer see. It
+  must drop its local copy of the per-user types and pull everything again from offset 0.
+  `needsFullResync(lastPullAt)` in `@nokaru/shared` answers this. The server sends no flag: the rule
+  is the signal.
+- **Account deletion:** deleting an end user (the admin, the plugin's user service, or a future
+  self-delete) deletes everything they own in the same transaction:
+  - every per-user row, tombstones included, and their meal thumbnails;
+  - their AI usage rows are kept for the monthly budget, but **anonymised** (owner and clientId
+    removed).
+  - The end-users plugin deletes the profile and the sign-in rows.
+
 ## Performance
 
 - **Indexes** (declared in each content type's `schema.json`, so Strapi creates them on SQLite and

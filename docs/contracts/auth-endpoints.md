@@ -183,6 +183,16 @@ On the server's host (`PUBLIC_URL`), served by `/.well-known/assetlinks.json` (s
 | `/api/auth/verify-email` | verify the address (query `token`) |
 | `/api/auth/reset-password/*` | choose a new password (token in the path) |
 
+## Deleting an account
+
+- **Self-deletion is not exposed.** Better Auth's `delete-user` is disabled (`POST
+  /api/auth/delete-user` is not a route), so today only the owner, in the admin, can delete an
+  account. That runs the full cleanup (`sync.md`, "Tombstones and deleted accounts").
+- **Proposed** (not built): `DELETE /api/me` (Member or Pending) that requires the current password
+  in the body (a fresh check, not just a valid token). It deletes the end user through the plugin's
+  user service, so the same cleanup runs in one transaction, then answers 204. The app signs out
+  locally. It's rate limited like sign-in.
+
 ## Not in phase 1
 
 Two-factor, passkeys, magic links, change email and the sessions list exist in the plugin but are
