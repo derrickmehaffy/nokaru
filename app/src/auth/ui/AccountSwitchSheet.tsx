@@ -11,6 +11,7 @@ import { discardOtherAccountData, useAuth } from '../state';
 import { Button } from './kit';
 
 export function accountSwitchMessage(pending: number): string {
+  if (pending === 0) return 'This device has data from another account. Discard it to continue?';
   return pending === 1
     ? "1 entry from another account hasn't synced. Discard it to continue?"
     : `${pending} entries from another account haven't synced. Discard them to continue?`;
@@ -50,7 +51,7 @@ export function AccountSwitchSheet() {
           </Text>
         </View>
         <Text style={[body, { color: t.muted }]}>
-          {"They can't be sent with this account. Cancel signs you out and keeps them for the other account."}
+          {"It can't be mixed with this account. Cancel signs you out and keeps it for the other account."}
         </Text>
         <Button title="Discard" icon="delete" busy={busy === 'discard'} disabled={busy != null} onPress={() => void run('discard')} />
         <Button

@@ -16,51 +16,77 @@ import { resetSyncRuntime } from '../data/sync';
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
 
-export type AccountCheck = { ok: true } | { ok: false; pending: number };
+export type AccountCheck =
+  | { ok: true }
+  /** Data on the device belongs to another (or an unknown) account; `pending` = unsynced ops. */
+  | { ok: false; reason: 'otherAccount'; pending: number }
+  /** Local state couldn't be read or written: fail closed. */
+  | { ok: false; reason: 'error' };
 
 export interface AccountGuard {
-  /** May wipe silently; never wipes pending ops. Records `userId` when it returns ok. */
+  /**
+   * May wipe silently (another known account, nothing pending); never wipes
+   * pending ops or data of an unknown owner. Records `userId` only when it
+   * returns ok, and before it returns, so sync never runs without an owner.
+   */
   check(userId: string): Promise<AccountCheck>;
   /** Wipes local data, outbox and sync_state, then records `userId`. */
   discard(userId: string): Promise<void>;
 }
 
-export function storedUserId(): string | null {
+type StoredUserId = { ok: true; value: string | null } | { ok: false };
+
+/** Distinguishes "no key" (value null) from a failed read. */
+export function readStoredUserId(): StoredUserId {
   try {
-    return Storage.getItemSync(USER_ID_KEY);
-  } catch {
-    return null;
+    return { ok: true, value: Storage.getItemSync(USER_ID_KEY) };
+  } catch (e) {
+    console.warn('accountGuard: could not read the stored account', e);
+    return { ok: false };
   }
 }
 
-function recordUserId(userId: string): void {
-  Storage.setItemSync(USER_ID_KEY, userId);
-}
+const DATA_TABLES = [mealEntries, weightEntries, savedMeals, dayOffs, syncState] as const;
 
 function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): void {
   db.transaction((tx) => {
-    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, syncState]) tx.delete(table).run();
+    for (const table of DATA_TABLES) tx.delete(table).run();
     if (includeOutbox) tx.delete(outbox).run();
   });
   resetSyncRuntime();
 }
 
+function countRows(db: Db, table: (typeof DATA_TABLES)[number] | typeof outbox): number {
+  return db.select({ n: count() }).from(table).get()?.n ?? 0;
+}
+
 export function createAccountGuard(db: Db): AccountGuard {
   return {
     async check(userId) {
-      const previous = storedUserId();
-      if (previous === userId) return { ok: true };
-      if (previous != null) {
-        const pending = db.select({ n: count() }).from(outbox).get()?.n ?? 0;
-        if (pending > 0) return { ok: false, pending };
-        wipe(db, { includeOutbox: false });
+      try {
+        const stored = readStoredUserId();
+        if (!stored.ok) return { ok: false, reason: 'error' };
+        const previous = stored.value;
+        if (previous === userId) return { ok: true };
+        const pending = countRows(db, outbox);
+        if (previous == null) {
+          // No recorded owner: any local data belongs to an unknown account.
+          const hasData = pending > 0 || DATA_TABLES.some((t) => countRows(db, t) > 0);
+          if (hasData) return { ok: false, reason: 'otherAccount', pending };
+        } else {
+          if (pending > 0) return { ok: false, reason: 'otherAccount', pending };
+          wipe(db, { includeOutbox: false });
+        }
+        Storage.setItemSync(USER_ID_KEY, userId);
+        return { ok: true };
+      } catch (e) {
+        console.warn('accountGuard: check failed', e);
+        return { ok: false, reason: 'error' };
       }
-      recordUserId(userId);
-      return { ok: true };
     },
     async discard(userId) {
       wipe(db, { includeOutbox: true });
-      recordUserId(userId);
+      Storage.setItemSync(USER_ID_KEY, userId);
     },
   };
 }

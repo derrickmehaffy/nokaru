@@ -95,6 +95,8 @@ export default function Login() {
     );
   } else if (error && error !== 'locked') {
     banner = <ErrorBanner kind={error} onRetry={() => void submit()} />;
+  } else if (notice === 'guardError') {
+    banner = <ErrorBanner kind="localCheck" onRetry={() => void submit()} />;
   } else if (notice === 'passwordChanged') {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
   } else if (expired) {

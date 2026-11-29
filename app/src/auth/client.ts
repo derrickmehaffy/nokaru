@@ -41,6 +41,8 @@ export type AuthErrorKind =
   | 'weakPassword'
   | 'passwordTooLong'
   | 'invalidInput'
+  /** The cross-account check couldn't read local state (fail closed). */
+  | 'localCheck'
   | 'server';
 
 export class AuthError extends Error {

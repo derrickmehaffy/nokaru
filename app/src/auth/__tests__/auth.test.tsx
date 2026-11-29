@@ -493,14 +493,70 @@ describe('cross-account outbox guard', () => {
     handlers['POST /api/auth/sign-out'] = () => json(200, { success: true });
   });
 
-  it('first sign-in on the device records the account and keeps local data', async () => {
-    seed({ ops: 1 });
+  async function signInFresh() {
     await renderRouter(routes, { initialUrl: '/login' });
     await screen.findByRole('button', { name: 'Sign in' });
     await signInAs();
+  }
+
+  it('empty device: ok, and the owner is recorded before the session counts as Member', async () => {
+    let ownerWhenMember: string | null | undefined;
+    const off = useAuth.subscribe((st, prev) => {
+      if (st.status === 'member' && prev.status !== 'member') ownerWhenMember = Storage.getItemSync(USER_ID_KEY);
+    });
+    await signInFresh();
     await waitFor(() => expect(screen).toHavePathname('/'));
+    off();
+    expect(ownerWhenMember).toBe(SAM.documentId);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe(SAM.documentId);
+  });
+
+  it('same account: ok, local data and outbox kept', async () => {
+    Storage.setItemSync(USER_ID_KEY, SAM.documentId);
+    seed({ ops: 1 });
+    await signInFresh();
+    await waitFor(() => expect(screen).toHavePathname('/'));
     expect(rows()).toEqual({ weights: 1, ops: 1, cursors: 1 });
+  });
+
+  it('no recorded owner but an existing outbox: the discard / sign-out sheet, nothing adopted', async () => {
+    seed({ ops: 1 });
+    await signInFresh();
+    expect(
+      await screen.findByText("1 entry from another account hasn't synced. Discard it to continue?"),
+    ).toBeOnTheScreen();
+    expect(useSession.getState().role).toBeNull();
+    expect(Storage.getItemSync(USER_ID_KEY)).toBeNull();
+    expect(rows()).toEqual({ weights: 1, ops: 1, cursors: 1 });
+  });
+
+  it('no recorded owner but local rows (no ops): the sheet too', async () => {
+    seed({ ops: 0 });
+    await signInFresh();
+    expect(
+      await screen.findByText('This device has data from another account. Discard it to continue?'),
+    ).toBeOnTheScreen();
+    expect(Storage.getItemSync(USER_ID_KEY)).toBeNull();
+  });
+
+  it('a failed read of the recorded owner blocks sign-in (fails closed)', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const real = Storage.getItemSync.bind(Storage);
+    const spy = jest.spyOn(Storage, 'getItemSync').mockImplementation((k: string) => {
+      if (k === USER_ID_KEY) throw new Error('kv unavailable');
+      return real(k);
+    });
+    try {
+      await signInFresh();
+      expect(await screen.findByText("Couldn't check local data, try again")).toBeOnTheScreen();
+      expect(screen).toHavePathname('/login');
+      expect(useAuth.getState().status).toBe('signedOut');
+      expect(useSession.getState().role).toBeNull();
+      expect(secure.__store.has('auth.token')).toBe(false);
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('another account with an empty outbox: local data and sync_state are wiped silently', async () => {

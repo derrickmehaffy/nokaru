@@ -29,7 +29,7 @@ export type AuthStatus =
   | 'unreachable'
   /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
   | 'accountSwitch';
-export type AuthNotice = 'passwordChanged' | null;
+export type AuthNotice = 'passwordChanged' | 'guardError' | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';
@@ -142,6 +142,11 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     if (accountGuard) {
       const verdict = await accountGuard.check(me.user.documentId);
       if (stale()) return useAuth.getState().status;
+      if (!verdict.ok && verdict.reason === 'error') {
+        // Fail closed: never sign in over local data we couldn't check.
+        await clearLocalSession('guardError');
+        return 'signedOut';
+      }
       if (!verdict.ok) {
         // Hold everything (no role → no sync) until the user discards or signs out.
         useSession.getState().setRole(null);
@@ -204,7 +209,13 @@ export async function afterSignIn(): Promise<AuthStatus> {
 export async function discardOtherAccountData(): Promise<AuthStatus> {
   const pendingSwitch = useAuth.getState().accountSwitch;
   if (!pendingSwitch || !accountGuard) return useAuth.getState().status;
-  await accountGuard.discard(pendingSwitch.userId);
+  try {
+    await accountGuard.discard(pendingSwitch.userId);
+  } catch (e) {
+    console.warn('auth: could not discard the other account\'s data', e);
+    await clearLocalSession('guardError');
+    return 'signedOut';
+  }
   newGeneration();
   return refreshAuth();
 }
