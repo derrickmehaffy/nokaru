@@ -34,7 +34,8 @@ const ACTIVITY_FACTOR: Record<ActivityLevel, number> = {
 };
 
 const DEFICIT_KCAL = 500;
-const FLOOR_KCAL: Record<Sex, number> = { male: 1500, female: 1200 };
+/** The lowest daily calorie target ever set or accepted, by sex. */
+export const CALORIE_FLOOR: Record<Sex, number> = { male: 1500, female: 1200 };
 const PROTEIN_G_PER_LB_GOAL = 0.8;
 const PROTEIN_DAY_FACTOR = 0.83;
 
@@ -59,7 +60,7 @@ export function computeTargets(p: TargetInput, asOf?: string): Targets {
   const age = ageOn(p.birthDate, asOf ?? new Date().toISOString().slice(0, 10));
   const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * age + (p.sex === 'male' ? 5 : -161);
   const tdee = bmr * ACTIVITY_FACTOR[p.activityLevel];
-  const calories = roundTo(Math.max(tdee - DEFICIT_KCAL, FLOOR_KCAL[p.sex]), 10);
+  const calories = roundTo(Math.max(tdee - DEFICIT_KCAL, CALORIE_FLOOR[p.sex]), 10);
   const proteinG = roundTo(PROTEIN_G_PER_LB_GOAL * kgToLb(p.goalWeightKg), 5);
   const proteinDayG = roundTo(PROTEIN_DAY_FACTOR * proteinG, 5);
   return { bmr, tdee, calories, proteinG, proteinDayG };

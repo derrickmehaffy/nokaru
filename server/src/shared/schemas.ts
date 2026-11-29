@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { CALORIE_FLOOR } from './targets';
+
 /** A calendar date, `YYYY-MM-DD`, that exists. */
 export const LocalDate = z
   .string()
@@ -40,7 +42,7 @@ const Synced = {
 };
 
 export const MealItem = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().trim().min(1).max(200),
   portion: z.string().max(200),
   calories: z.int().min(0),
   proteinG: z.number().min(0),
@@ -54,7 +56,7 @@ export const MealEntryInput = z.object({
   eatenAt: IsoDateTime,
   localDate: LocalDate,
   slot: SlotSchema,
-  description: z.string().min(1).max(500),
+  description: z.string().trim().min(1).max(500),
   items: z.array(MealItem).optional(),
   calories: Nullable(z.int().min(0)),
   proteinG: Nullable(z.number().min(0)),
@@ -95,7 +97,7 @@ export type WeightEntry = z.infer<typeof WeightEntry>;
 
 export const SavedMealInput = z.object({
   clientId: ClientId,
-  name: z.string().min(1).max(120),
+  name: z.string().trim().min(1).max(120),
   description: z.string().max(500),
   items: z.array(MealItem),
   calories: z.int().min(0),
@@ -110,9 +112,9 @@ export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick
 
 export const Recipe = z.object({
   documentId: DocumentId,
-  title: z.string().min(1),
+  title: z.string().trim().min(1),
   summary: z.string(),
-  ingredients: z.array(z.object({ qty: z.string(), name: z.string().min(1) })),
+  ingredients: z.array(z.object({ qty: z.string(), name: z.string().trim().min(1) })),
   steps: z.array(z.string().min(1)),
   prepMinutes: z.int().min(0),
   servings: z.number().positive(),
@@ -122,16 +124,39 @@ export const Recipe = z.object({
 });
 export type Recipe = z.infer<typeof Recipe>;
 
-export const ProfileInput = z.object({
+/** Whole years between `birthDate` and `today`, both YYYY-MM-DD. */
+const yearsBetween = (birthDate: string, today: string): number => {
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const [ty, tm, td] = today.split('-').map(Number);
+  return ty - by - (tm > bm || (tm === bm && td >= bd) ? 0 : 1);
+};
+
+export const MIN_AGE = 18;
+export const MAX_AGE = 120;
+
+/** A birth date for an adult: not in the future, age 18–120 today (UTC). */
+export const BirthDate = LocalDate.superRefine((value, ctx) => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (value > today) {
+    ctx.addIssue({ code: 'custom', message: 'Birth date is in the future' });
+    return;
+  }
+  const age = yearsBetween(value, today);
+  if (age < MIN_AGE || age > MAX_AGE) {
+    ctx.addIssue({ code: 'custom', message: `Age must be ${MIN_AGE}–${MAX_AGE}` });
+  }
+});
+
+const ProfileFields = z.object({
   heightCm: z.number().min(100).max(250),
-  birthDate: LocalDate,
+  birthDate: BirthDate,
   sex: z.enum(['male', 'female']),
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
   startDate: LocalDate,
-  /** A manual override of the computed target; null = use the computed one */
-  calorieTarget: Nullable(z.int().min(800).max(6000)),
+  /** A manual override of the computed target; null = use the computed one. Never below the floor. */
+  calorieTarget: Nullable(z.int().max(6000)),
   proteinTargetG: Nullable(z.int().min(20).max(400)),
   stepsTarget: Nullable(z.int().min(0).max(100_000)),
   units: z.enum(['imperial', 'metric']),
@@ -140,13 +165,28 @@ export const ProfileInput = z.object({
   /** Recipe documentIds */
   favoriteRecipes: z.array(DocumentId).optional(),
 });
+
+/** A calorie target, when set, is at least the floor for the user's sex (1,500 male, 1,200 female). */
+const calorieTargetAboveFloor = (p: { sex: 'male' | 'female'; calorieTarget?: number | null }, ctx: z.RefinementCtx) => {
+  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.sex]) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['calorieTarget'],
+      message: `Calorie target must be at least ${CALORIE_FLOOR[p.sex]} for ${p.sex}`,
+    });
+  }
+};
+
+export const ProfileInput = ProfileFields.superRefine(calorieTargetAboveFloor);
 export type ProfileInput = z.infer<typeof ProfileInput>;
 
-export const Profile = ProfileInput.extend({
+export const Profile = ProfileFields.extend({
   documentId: DocumentId,
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
-}).partial({ favoriteRecipes: true });
+})
+  .partial({ favoriteRecipes: true })
+  .superRefine(calorieTargetAboveFloor);
 export type Profile = z.infer<typeof Profile>;
 
 export const Role = z.enum(['Pending', 'Member']);
