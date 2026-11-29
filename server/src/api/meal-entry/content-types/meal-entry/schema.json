@@ -80,7 +80,9 @@
         "ai",
         "recipe",
         "saved",
-        "manual"
+        "manual",
+        "photo",
+        "label"
       ],
       "required": true
     },
@@ -109,6 +111,9 @@
       "type": "boolean",
       "default": false
     },
+    "label": {
+      "type": "json"
+    },
     "estimateStatus": {
       "type": "enumeration",
       "enum": [
@@ -125,11 +130,20 @@
         "daily_limit",
         "budget",
         "model",
-        "model_output_invalid"
+        "model_output_invalid",
+        "not_food"
       ]
     },
     "notes": {
       "type": "text"
+    },
+    "hasPhoto": {
+      "type": "boolean",
+      "default": false
+    },
+    "estimateExact": {
+      "type": "boolean",
+      "default": false
     },
     "deletedAt": {
       "type": "datetime"

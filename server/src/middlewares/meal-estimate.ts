@@ -109,6 +109,9 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const userDocumentId = ctx.state.user?.documentId;
     if (!data || typeof data !== 'object' || typeof userDocumentId !== 'string') return next();
 
+    // A label entry (meal-label.ts) is exact: never estimated
+    if (data.estimateExact === true) return next();
+
     const isCreate = ctx.request.method === 'POST';
     let input: { description: string; servings: number; restaurantPortion: boolean } | null = null;
 
@@ -124,10 +127,10 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     } else if (data.restaurantPortion === true && ctx.params.id) {
       const current = (await strapi.db.query(MEAL).findOne({
         where: { documentId: ctx.params.id, owner: { documentId: userDocumentId } },
-        select: ['description', 'servings', 'restaurantPortion'],
-      })) as { description: string; servings: number; restaurantPortion: boolean } | null;
-      // Not the caller's entry: leave it to the controller, which answers 404
-      if (!current || current.restaurantPortion) return next();
+        select: ['description', 'servings', 'restaurantPortion', 'label'],
+      })) as { description: string; servings: number; restaurantPortion: boolean; label: unknown } | null;
+      // Not the caller's entry: leave it to the controller, which answers 404. A label entry stays exact.
+      if (!current || current.restaurantPortion || current.label) return next();
       const text = description(data.description ?? current.description);
       const count = servings(data.servings ?? current.servings);
       if (text === null || count === null) return next();

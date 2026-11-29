@@ -1,0 +1,65 @@
+{
+  "kind": "collectionType",
+  "collectionName": "meal_photos",
+  "info": {
+    "singularName": "meal-photo",
+    "pluralName": "meal-photos",
+    "displayName": "Meal photo",
+    "description": "The owner's 512 px thumbnail of a meal entry. No Content API routes: served only by GET /api/meal-entries/:documentId/photo, to the owner. Hidden from the admin and its MCP tools."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    },
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "mealEntry": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64,
+      "column": {
+        "unique": true
+      }
+    },
+    "mime": {
+      "type": "string",
+      "required": true,
+      "maxLength": 32
+    },
+    "width": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "height": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "bytes": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "data": {
+      "type": "text",
+      "required": true,
+      "private": true
+    }
+  }
+}

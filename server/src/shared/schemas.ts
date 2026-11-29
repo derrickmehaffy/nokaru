@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { CALORIE_FLOOR } from './targets';
+import { lbToKg } from './units';
 
 /** A calendar date, `YYYY-MM-DD`, that exists. */
 export const LocalDate = z
@@ -53,7 +54,20 @@ export type MealItem = z.infer<typeof MealItem>;
 export const MAX_ITEMS = 50;
 export const MealItems = z.array(MealItem).max(MAX_ITEMS);
 
-export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual']);
+/** Where a meal's numbers came from. `photo`: estimated from a meal photo; `label`: a nutrition label. */
+export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual', 'photo', 'label']);
+
+/**
+ * A nutrition label as read (or corrected by the user), and how many servings were eaten. The
+ * server computes the entry's totals from it exactly (`labelTotals`).
+ */
+export const LabelValues = z.object({
+  servingSize: z.string().trim().min(1).max(100),
+  kcalPerServing: z.number().min(0).max(5000),
+  proteinPerServing: z.number().min(0).max(500),
+  servingsEaten: z.number().positive().max(20),
+});
+export type LabelValues = z.infer<typeof LabelValues>;
 
 export const MealEntryInput = z.object({
   clientId: ClientId,
@@ -69,11 +83,16 @@ export const MealEntryInput = z.object({
   savedMeal: Nullable(DocumentId),
   servings: z.number().positive().default(1),
   restaurantPortion: z.boolean().optional(),
+  label: Nullable(LabelValues),
 });
 export type MealEntryInput = z.input<typeof MealEntryInput>;
 
 export const EstimateStatus = z.enum(['pending', 'done', 'low', 'failed']);
-export const EstimateError = z.enum(['daily_limit', 'budget', 'model', 'model_output_invalid']);
+/** Why `estimateStatus` is `failed`. `not_food`: the photo showed no food (or a scale, on a meal). */
+export const EstimateError = z.enum(['daily_limit', 'budget', 'model', 'model_output_invalid', 'not_food']);
+
+/** A server-owned flag: false when the row has none. */
+const Flag = z.boolean().nullish().transform((v) => v ?? false);
 
 export const MealEntry = MealEntryInput.extend({
   ...Synced,
@@ -81,8 +100,70 @@ export const MealEntry = MealEntryInput.extend({
   estimateStatus: EstimateStatus,
   estimateError: Nullable(EstimateError),
   notes: Nullable(z.string()),
+  /** The owner's 512 px thumbnail exists: fetch it from `GET /api/meal-entries/:documentId/photo`. */
+  hasPhoto: Flag,
+  /** The totals are exact (computed from a nutrition label), not estimated. */
+  estimateExact: Flag,
 });
 export type MealEntry = z.infer<typeof MealEntry>;
+
+/** What the photo endpoints are asked to read. `auto`: the model decides. */
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale']);
+export type PhotoMode = z.infer<typeof PhotoMode>;
+export const Confidence = z.enum(['high', 'medium', 'low']);
+const PhotoNotes = z.string().max(2000).nullable();
+
+/** Bounds a scale reading must meet: a weight the weight log can store. */
+const WEIGHT_KG_MIN = 20;
+const WEIGHT_KG_MAX = 400;
+
+/** A bathroom-scale display as read. `weightKg` is `value` in kilograms (3 dp, as stored). */
+export const ScaleReading = z
+  .object({
+    value: z.number().positive(),
+    unit: z.enum(['lb', 'kg']),
+    weightKg: z.number().gt(WEIGHT_KG_MIN).lt(WEIGHT_KG_MAX),
+    confidence: Confidence,
+    notes: PhotoNotes,
+  })
+  .refine((r) => Math.abs((r.unit === 'lb' ? lbToKg(r.value) : r.value) - r.weightKg) < 0.05, {
+    message: 'weightKg does not match value and unit',
+    path: ['weightKg'],
+  });
+export type ScaleReading = z.infer<typeof ScaleReading>;
+
+/**
+ * The answer of `POST /api/estimate/photo`: what the photo shows, and what was read from it.
+ * Totals of a meal are the sums of its items.
+ */
+export const PhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('meal'),
+    items: MealItems.min(1),
+    calories: z.int().min(0),
+    proteinG: z.number().min(0),
+    confidence: Confidence,
+    notes: PhotoNotes,
+  }),
+  z.object({
+    kind: z.literal('label'),
+    servingSize: LabelValues.shape.servingSize,
+    kcalPerServing: LabelValues.shape.kcalPerServing,
+    proteinPerServing: LabelValues.shape.proteinPerServing,
+    confidence: Confidence,
+    notes: PhotoNotes,
+  }),
+  z.object({
+    kind: z.literal('scale'),
+    value: z.number().positive(),
+    unit: z.enum(['lb', 'kg']),
+    weightKg: z.number().gt(WEIGHT_KG_MIN).lt(WEIGHT_KG_MAX),
+    confidence: Confidence,
+    notes: PhotoNotes,
+  }),
+  z.object({ kind: z.literal('unknown'), reason: z.string().max(500) }),
+]);
+export type PhotoEstimate = z.infer<typeof PhotoEstimate>;
 
 export const WeightSource = z.enum(['manual', 'photo', 'health_connect']);
 
