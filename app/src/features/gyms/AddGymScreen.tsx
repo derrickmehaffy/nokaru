@@ -1,8 +1,13 @@
 /**
- * Add a gym, screen 1 (brief §1.3): a name (the one required field), the five preset
- * cards with big-box pre-selected, and "Make this my default". Save writes the row and
- * one create op locally (never awaiting the network), then returns to where the flow
- * started. Hours, membership, check-in and location are on the detail screen, not here.
+ * Add a gym (brief §1.3, §5): a name (the one required field), the five preset cards with
+ * big-box pre-selected, and "Make this my default". Save writes the row and one create op
+ * locally (never awaiting the network), then returns to where the flow started. Hours,
+ * membership, check-in and location are on the detail screen, not here.
+ *
+ *  - Cover screen: "Check equipment" opens screen 2, the checklist (add-equipment).
+ *  - Inner screen: one screen, the name and presets on the left and the checklist on the
+ *    right, so the preset's ticks show live.
+ *  - Either way the gym is created with the edited equipment, in one create.
  *
  * The default switch:
  *  - untouched, it shows the automatic value: on for the first gym, but only once the
@@ -23,42 +28,47 @@ import { hasPulled } from '@/data/syncMarks';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, fonts, sectionLabel } from '@/theme/type';
+import { useIsWide } from '@/ui/layout';
 import { gymsCopy } from './copy';
 import * as data from './data';
+import { applyPreset } from './equipment';
+import { EquipmentChecklist, usePresetSwitch, type EquipmentValue } from './EquipmentEditor';
+import { GymsToastView } from './GymsList';
+import { useGymsNotice } from './notice';
 import { PresetCards } from './PresetCards';
-import { GymField, GymFrame, SwitchRow } from './ui';
+import { Columns, GymField, GymFrame, SwitchRow } from './ui';
 
 const GYMS_PATH = '/settings/gyms';
+export const ADD_EQUIPMENT_PATH = '/settings/gyms/add-equipment';
 
 type Problem = { field: 'name' | null; message: string } | null;
 
-export function AddGymScreen({ embedded }: { embedded: boolean }) {
-  const { t } = useTheme();
+/**
+ * Saving the add draft, shared by screen 1 and screen 2: the live gym count and first-pull
+ * mark (for the default switch and the limit), and save(), which creates the gym from
+ * the draft and resets it, or reports the problem.
+ */
+export function useAddGymSave() {
   const db = useDb();
-  const router = useRouter();
-  const { name, preset, isDefault, setName, setPreset, setDefault, reset } = useAddGymDraft();
   const [problem, setProblem] = useState<Problem>(null);
-
   const { count, pulled } = useLive(
     () => ({ count: data.listGyms(db).length, pulled: hasPulled(db, 'gyms') }),
     [db],
     ['gyms', 'sync_state'],
   );
   const atLimit = count >= data.MAX_GYMS;
+  const isDefault = useAddGymDraft((s) => s.isDefault);
   const shownDefault = isDefault ?? (count === 0 && pulled);
-  const named = name.trim().length > 0;
 
-  // Leaving the add flow (Back, or another gym picked in the list pane) drops the form.
-  useEffect(() => () => useAddGymDraft.getState().reset(), []);
-
-  const save = () => {
-    if (!named) {
+  const save = (onSaved: () => void) => {
+    const { name, preset, equipment, reset } = useAddGymDraft.getState();
+    if (name.trim().length === 0) {
       setProblem({ field: 'name', message: gymsCopy['gyms.name.error'] });
       return;
     }
     if (atLimit) return;
     try {
-      data.createGym(db, { name: name.trim(), preset, isDefault: shownDefault });
+      data.createGym(db, { name: name.trim(), preset, equipment, isDefault: shownDefault });
     } catch (e) {
       if (e instanceof data.GymLimitError) {
         setProblem({ field: null, message: gymsCopy['gyms.limit'] });
@@ -71,12 +81,37 @@ export function AddGymScreen({ embedded }: { embedded: boolean }) {
       return;
     }
     reset();
+    onSaved();
+  };
+  return { save, problem, setProblem, atLimit, shownDefault };
+}
+
+export function AddGymScreen({ embedded }: { embedded: boolean }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  const wide = useIsWide();
+  const { name, preset, equipment, setName, setEquipment, setDefault } = useAddGymDraft();
+  const { save, problem, setProblem, atLimit, shownDefault } = useAddGymSave();
+  const named = name.trim().length > 0;
+
+  const value: EquipmentValue = { preset, equipment };
+  const onChange = (v: EquipmentValue) => setEquipment({ preset: v.preset ?? preset, equipment: v.equipment });
+  const { choose, sheet } = usePresetSwitch(value, onChange);
+
+  // Leaving the add flow (Back, or another gym picked in the list pane) drops the form.
+  useEffect(() => () => useAddGymDraft.getState().reset(), []);
+
+  const done = () => {
     if (router.canGoBack()) router.back();
     else router.replace(GYMS_PATH);
   };
+  const notSure = () => {
+    onChange(applyPreset(preset));
+    useGymsNotice.getState().show({ message: gymsCopy['equip.notSure.body'] });
+  };
 
-  return (
-    <GymFrame title={gymsCopy['gyms.add.title']} embedded={embedded} back testID="add-gym">
+  const left = (
+    <>
       <GymField
         label={gymsCopy['gyms.name.label']}
         placeholder={gymsCopy['gyms.name.placeholder']}
@@ -89,13 +124,13 @@ export function AddGymScreen({ embedded }: { embedded: boolean }) {
           setName(v);
           if (problem?.field === 'name') setProblem(null);
         }}
-        onSubmitEditing={save}
+        onSubmitEditing={() => save(done)}
       />
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
           {gymsCopy['gyms.preset.label']}
         </Text>
-        <PresetCards value={preset} onChange={setPreset} />
+        <PresetCards value={preset} onChange={choose} />
       </View>
       <SwitchRow title={gymsCopy['gyms.makeDefault']} on={shownDefault} onChange={setDefault} testID="add-gym-default" />
       {problem && problem.field === null ? (
@@ -105,7 +140,32 @@ export function AddGymScreen({ embedded }: { embedded: boolean }) {
       ) : atLimit ? (
         <Text style={[caption, styles.problem, { color: t.text }]}>{gymsCopy['gyms.limit']}</Text>
       ) : null}
-      <Button title={gymsCopy['gyms.save']} onPress={save} disabled={!named || atLimit} />
+      <Button title={gymsCopy['gyms.save']} onPress={() => save(done)} disabled={!named || atLimit} />
+      {wide ? null : (
+        <Button variant="secondary" title={gymsCopy['gyms.checkEquipment']} onPress={() => router.push(ADD_EQUIPMENT_PATH)} />
+      )}
+    </>
+  );
+
+  return (
+    <GymFrame
+      title={gymsCopy['gyms.add.title']}
+      embedded={embedded}
+      back
+      twoColumn={wide}
+      testID="add-gym"
+      overlay={
+        <>
+          {sheet}
+          {embedded ? null : <GymsToastView />}
+        </>
+      }
+    >
+      <Columns
+        wide={wide}
+        left={left}
+        right={wide ? <EquipmentChecklist value={value} onChange={onChange} onNotSure={notSure} /> : null}
+      />
     </GymFrame>
   );
 }

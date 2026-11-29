@@ -159,6 +159,51 @@ export function setDefaultGym(db: Db, clientId: string): void {
 }
 
 /**
+ * After the first complete gyms pull (PM ruling): when live gyms exist and none is the
+ * default, locally or from the pull, the earliest-created one becomes the default, once.
+ * Runs inside the pull's transaction (the page that sets `pulledAt`; registered through
+ * sync's onFirstPull by ./syncHooks), as a normal local update plus one outbox op, like
+ * setDefaultGym. Returns the promoted gym's clientId.
+ *
+ * Candidates skip a gym whose latest outbox op has failed: an update would re-arm that
+ * failed op as pending (outbox coalescing) and silently clear the failed banner.
+ *
+ * "Earliest-created", approximately: gyms the server knows (with a documentId) first,
+ * then SQLite's rowid, the order rows were inserted on this device. The rows carry no
+ * creation time (no `createdAt` column, so none in the pull's `fields[]`); the server's
+ * createdAt would take a migration and a contract change (the PM's call). For pulled gyms
+ * the rowid is their updatedAt order, not their creation order.
+ * That only matters on a fresh install that pulls several gyms with none default; the PM
+ * accepted arrival order there (2026-11-29), so no createdAt migration.
+ * Never overrides a default: any live default, local or pulled, means no change.
+ */
+export function promoteDefaultAfterFirstPull(tx: Db): string | null {
+  const live = tx
+    .select({ clientId: gyms.clientId, isDefault: gyms.isDefault })
+    .from(gyms)
+    .where(isNull(gyms.deletedAt))
+    .orderBy(sql`${gyms.documentId} IS NULL`, sql`rowid`)
+    .all();
+  if (live.length === 0 || live.some((g) => g.isDefault)) return null;
+  const lastStatus = new Map<string, string>();
+  for (const o of tx
+    .select({ clientId: outbox.clientId, status: outbox.status })
+    .from(outbox)
+    .where(eq(outbox.entity, 'gyms'))
+    .orderBy(outbox.id)
+    .all()) {
+    lastStatus.set(o.clientId, o.status);
+  }
+  const pick = live.find((g) => lastStatus.get(g.clientId) !== 'failed');
+  if (!pick) return null;
+  const payload = { isDefault: true };
+  const issues = validateInput('gyms', payload, 'update');
+  if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid gyms update', issues });
+  enqueueInTx(tx, { entity: 'gyms', clientId: pick.clientId, op: 'update', payload });
+  return pick.clientId;
+}
+
+/**
  * Tombstones a gym and enqueues its delete (a never-synced gym's create and delete
  * cancel out, so nothing is sent). A tombstone is never the default. If it was the
  * default, the most recently used remaining gym is promoted, else the first by name,
@@ -181,7 +226,7 @@ export function deleteGym(db: Db, clientId: string): { promoted: GymRow | null }
 }
 
 const byName = (a: GymRow, b: GymRow) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.clientId.localeCompare(b.clientId);
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.clientId.localeCompare(b.clientId);
 
 function pickPromotion(rest: GymRow[], used: Record<string, string>): GymRow | null {
   if (rest.length === 0) return null;

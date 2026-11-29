@@ -1,12 +1,12 @@
 /**
  * Membership (brief §1.7), all optional: plan or tier (≤80), cost per month with its
- * currency, and the renewal date. The currency fills in from the device locale as soon as
- * a cost is typed, so `currency_required` can't happen; clearing the cost leaves the
- * currency stored, which is harmless. The currency is a 3-letter ISO code field.
+ * currency, and the renewal date. The currency is prefilled from the device locale when
+ * the editor opens (the stored one, if any, wins), so `currency_required` can't happen;
+ * it is saved only together with a cost. The currency is a 3-letter ISO code field.
  * Nothing here feeds a calculation.
  */
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { gymsCopy } from '../copy';
 import { deviceCurrency } from '../locale';
@@ -22,6 +22,9 @@ export function sanitizeCost(raw: string): string {
   return `${text.slice(0, dot).slice(0, 5)}.${text.slice(dot + 1).replace(/\./g, '').slice(0, 2)}`;
 }
 
+/** The currency column's least width: its uppercase label in one piece, growing with the font scale. */
+export const currencyMinWidth = (fontScale: number) => Math.ceil(96 * Math.max(1, fontScale));
+
 /** 30 → "30", 29.5 → "29.50": as a price is written. */
 const costText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
@@ -33,7 +36,8 @@ const costOf = (text: string): number | null => {
 export function MembershipEditor({ gym, onDone }: EditorProps) {
   const [plan, setPlan] = useState(gym.planName ?? '');
   const [cost, setCost] = useState(gym.monthlyCost != null ? costText(gym.monthlyCost) : '');
-  const [currency, setCurrency] = useState(gym.currency ?? '');
+  const [currency, setCurrency] = useState(() => gym.currency ?? deviceCurrency());
+  const { fontScale } = useWindowDimensions();
   const [renewal, setRenewal] = useState<string | null>(gym.renewalDate);
   const { save, failed } = useGymSave(gym, onDone);
 
@@ -42,13 +46,16 @@ export function MembershipEditor({ gym, onDone }: EditorProps) {
     setCost(next);
     if (next.length > 0 && currency.length === 0) setCurrency(deviceCurrency());
   };
-  const submit = () =>
+  const submit = () => {
+    const monthlyCost = costOf(cost);
     save({
       planName: textOrNull(plan),
-      monthlyCost: costOf(cost),
-      currency: textOrNull(currency.toUpperCase()),
+      monthlyCost,
+      // Only with a cost: a prefilled currency alone is never saved.
+      ...(monthlyCost != null ? { currency: textOrNull(currency.toUpperCase()) } : {}),
       renewalDate: renewal,
     });
+  };
 
   return (
     <>
@@ -63,7 +70,8 @@ export function MembershipEditor({ gym, onDone }: EditorProps) {
             error={failed?.path === 'monthlyCost' ? gymsCopy['gyms.saveFailed'] : null}
           />
         </View>
-        <View style={{ flex: 1, minWidth: 96 }}>
+        {/* Wide enough for "CURRENCY" whole at any font scale; it wraps under the cost rather than split the word. */}
+        <View testID="membership-currency" style={{ flex: 1, minWidth: currencyMinWidth(fontScale) }}>
           <GymField
             label={gymsCopy['gyms.membership.currency']}
             value={currency}

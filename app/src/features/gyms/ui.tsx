@@ -6,7 +6,18 @@
  * by an outline in the text colour plus the words, never by colour alone.
  */
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,6 +35,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
  *
  * Both postures render the same tree (the cover header's slot is null in the pane), so
  * unfolding mid-edit keeps every child's state, an open editor's included (brief §5).
+ * The two-column screens re-parent their content on unfold and keep their edit in a
+ * store instead (addGymDraft, equipmentDraft).
  */
 export function GymFrame({
   title,
@@ -32,10 +45,17 @@ export function GymFrame({
   overlay,
   children,
   testID,
+  twoColumn = false,
 }: {
   title: string;
   embedded: boolean;
   back?: boolean;
+  /**
+   * Content laid out in two Columns (the inner screen's add and equipment screens): no
+   * 640 dp cap, and the frame doesn't scroll; each column scrolls on its own, so a live
+   * preview on the right stays in view while the left is scrolled.
+   */
+  twoColumn?: boolean;
   overlay?: ReactNode;
   children: ReactNode;
   testID?: string;
@@ -46,12 +66,13 @@ export function GymFrame({
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       {embedded ? null : <ScreenHeader title={title} back />}
-      <ScrollView
-        contentContainerStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: insets.bottom + 32 }]}
-        keyboardShouldPersistTaps="handled"
+      <Scroller
+        twoColumn={twoColumn}
+        contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : insets.bottom + 32 }]}
       >
-        <View testID={testID} style={styles.column}>
-          {embedded ? (
+        <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : null]}>
+          {/* An empty title (the inner screen's empty detail pane) shows no pane heading: the layout's header already names the screen. */}
+          {embedded && (back || title) ? (
             <View style={styles.paneHeader}>
               {back ? (
                 <Pressable
@@ -70,7 +91,7 @@ export function GymFrame({
           ) : null}
           {children}
         </View>
-      </ScrollView>
+      </Scroller>
       {overlay}
     </View>
   );
@@ -157,6 +178,47 @@ export function SwitchRow({
   );
 }
 
+/** The frame's body: one ScrollView, or (two columns) a plain view whose columns scroll. */
+function Scroller({ twoColumn, contentStyle, children }: { twoColumn: boolean; contentStyle: StyleProp<ViewStyle>; children: ReactNode }) {
+  if (twoColumn) return <View style={[contentStyle, styles.fixed]}>{children}</View>;
+  return (
+    <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
+  );
+}
+
+/**
+ * Two columns side by side, each scrolling on its own, at 600 dp and up (inside a
+ * `twoColumn` GymFrame); one under the other below. Unfolding re-parents the columns, so
+ * their screens keep the edit in a store. A null `right` renders nothing there.
+ */
+export function Columns({ wide, left, right }: { wide: boolean; left: ReactNode; right: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  if (!wide) {
+    return (
+      <View style={styles.columnsNarrow}>
+        <View style={styles.col}>{left}</View>
+        {right ? <View style={styles.col}>{right}</View> : null}
+      </View>
+    );
+  }
+  // In a twoColumn GymFrame: each column scrolls on its own.
+  const pad = { paddingBottom: insets.bottom + 32 };
+  return (
+    <View style={styles.columnsWide}>
+      <ScrollView style={styles.colWide} contentContainerStyle={[styles.col, pad]} keyboardShouldPersistTaps="handled">
+        {left}
+      </ScrollView>
+      {right ? (
+        <ScrollView style={styles.colWide} contentContainerStyle={[styles.col, pad]} keyboardShouldPersistTaps="handled">
+          {right}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
 export const gymStyles = StyleSheet.create({
   card: { borderRadius: radii.lg, overflow: 'hidden' },
 });
@@ -165,6 +227,12 @@ const styles = StyleSheet.create({
   pane: { padding: 20 },
   cover: { paddingHorizontal: 16, paddingTop: 4, alignItems: 'center' },
   column: { width: '100%', maxWidth: 640, gap: 20 },
+  columnWide: { maxWidth: 1040, flex: 1 },
+  fixed: { flex: 1 },
+  columnsWide: { flex: 1, flexDirection: 'row', gap: 24 },
+  columnsNarrow: { gap: 20 },
+  col: { gap: 20 },
+  colWide: { flex: 1, minWidth: 0 },
   paneHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { ...headline, fontFamily: fonts.numeral700, flexShrink: 1 },
   round: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },

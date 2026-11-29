@@ -3,20 +3,28 @@
  * section shows a one-line "Add …" prompt, never a blank form. Editors open as bottom
  * sheets on the cover screen and in the right pane, with Back, on the inner screen (§5).
  *
- * Sections here: name and default, equipment (its summary; the editor is task E2),
- * membership (§1.7), check-in (§1.8), location, notes, and Delete (§6.1). Hours and
- * "What you'll do here" come with groups F and E.
+ * Sections here: name and default, equipment (its summary and "{n} of 6 lifts on their
+ * usual machine"; the row opens the equipment editor, with the bands tip under it for a
+ * bodyweight-only gym), "What you'll do here" (a slot opens its options), membership
+ * (§1.7), check-in (§1.8), location, notes, and Delete (§6.1). Hours come with group F.
  *
  * On the cover screen it is its own screen with Back; on the inner screen it fills the
  * right pane of My gyms (`embedded`).
  */
 import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
+import type { SlotId } from '@/features/gym/library';
 import { Row, Section } from '@/features/settings/ui';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { Icon } from '@/ui/Icon';
+import { bandsTipApplies, dismissBandsTip, isBandsTipDismissed } from './bandsTip';
 import { gfmt, gymsCopy } from './copy';
 import { effectiveDefault, findGym, listGyms, setDefaultGym } from './data';
 import { DeleteGymSheet } from './DeleteGymSheet';
@@ -28,6 +36,8 @@ import { NameEditor } from './editors/NameEditor';
 import { NotesEditor } from './editors/NotesEditor';
 import { GymsToastView } from './GymsList';
 import { noticeDefaultSet } from './notice';
+import { PlanPreview, SlotOptionsSheet } from './PlanPreview';
+import { previewFor } from './preview';
 import type { GymRow } from './schema';
 import { presetSummary } from './summary';
 import { GymFrame } from './ui';
@@ -76,6 +86,9 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
   );
   const [editing, setEditing] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [slot, setSlot] = useState<SlotId | null>(null);
+  // The stored flag is read on render; a dismiss here hides the tip at once.
+  const [tipDismissed, setTipDismissed] = useState<Record<string, boolean>>({});
 
   const makeDefault = (g: GymRow) => {
     setDefaultGym(db, g.clientId);
@@ -105,6 +118,7 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
         {editing === 'location' ? <LocationEditor gym={gym} onDone={close} /> : null}
         {editing === 'notes' ? <NotesEditor gym={gym} onDone={close} /> : null}
       </AdaptiveSheet>
+      <SlotOptionsSheet slot={slot} equipment={gym.equipment} onClose={() => setSlot(null)} />
       <DeleteGymSheet gym={deleting ? gym : null} inner="side" onClose={() => setDeleting(false)} onDeleted={afterDelete} />
       {/* On the inner screen the layout's list shows the toast over both panes. */}
       {embedded ? null : <GymsToastView />}
@@ -114,10 +128,19 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
   );
 
   const membership = gym ? membershipParts(gym) : [];
+  const equipSummary = gym ? presetSummary(gym) : '';
+  const onMachine = gym ? previewFor(gym.equipment).onMachine : 0;
+  const equipLifts = !gym ? '' : onMachine === 0 ? gfmt('gyms.preview.lifts.none') : gfmt('gyms.preview.lifts', { n: onMachine });
+  const showTip =
+    gym !== null && bandsTipApplies(gym.equipment) && !(tipDismissed[gym.clientId] ?? isBandsTipDismissed(gym.clientId));
+  const dismissTip = (g: GymRow) => {
+    dismissBandsTip(g.clientId);
+    setTipDismissed((m) => ({ ...m, [g.clientId]: true }));
+  };
 
   return (
     <GymFrame
-      title={gym?.name ?? gymsCopy['gyms.title']}
+      title={gym?.name ?? (embedded ? '' : gymsCopy['gyms.title'])}
       embedded={embedded}
       overlay={overlay}
       testID={gym ? `gym-detail-${gym.clientId}` : undefined}
@@ -140,8 +163,17 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
             )}
           </Section>
           <Section title={gymsCopy['equip.title']}>
-            <Row icon="fitness_center" title={gymsCopy['equip.title']} sub={presetSummary(gym)} last />
+            <Row
+              icon="fitness_center"
+              title={equipSummary}
+              sub={equipLifts}
+              accessibilityLabel={[gymsCopy['equip.title'], equipSummary, equipLifts].join(', ')}
+              onPress={() => router.push(`${GYMS_PATH}/${gym.clientId}/equipment`)}
+              last
+            />
           </Section>
+          {showTip ? <BandsTip onDismiss={() => dismissTip(gym)} /> : null}
+          <PlanPreview equipment={gym.equipment} onSlot={setSlot} />
           <DetailSection
             title={gymsCopy['gyms.membership.title']}
             icon="card_membership"
@@ -213,3 +245,26 @@ function DetailSection({
     </Section>
   );
 }
+
+/** equip.bandsTip: one gentle line with a dismiss; no warning icon and no red (spec §15). */
+function BandsTip({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTheme();
+  return (
+    <View testID="bands-tip" style={[styles.tip, { backgroundColor: t.surface }]}>
+      <Text style={[label, { color: t.text, flex: 1 }]}>{gymsCopy['equip.bandsTip']}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gymsCopy['equip.bandsTip.dismiss']}
+        onPress={onDismiss}
+        style={[styles.tipClose, { backgroundColor: t.surfaceHi }]}
+      >
+        <Icon name="close" size={20} color={t.text} />
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tip: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radii.lg, paddingLeft: 18, paddingRight: 6, paddingVertical: 6, minHeight: 56 },
+  tipClose: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+});

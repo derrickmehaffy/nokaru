@@ -138,6 +138,7 @@ const config: ExpoConfig = {
     'expo-router',
     ['expo-dev-client', { addGeneratedScheme: addDevClientScheme }],
     './plugins/withReleaseSigning',
+    './plugins/withReleaseGuard',
     './plugins/withNetworkSecurity',
     [
       'expo-splash-screen',
