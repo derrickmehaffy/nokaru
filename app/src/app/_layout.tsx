@@ -1,5 +1,54 @@
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import {
+  SpaceGrotesk_500Medium,
+  SpaceGrotesk_600SemiBold,
+  SpaceGrotesk_700Bold,
+} from '@expo-google-fonts/space-grotesk';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
+import {
+  MaterialSymbolsRounded_400Regular,
+  MaterialSymbolsRounded_400Regular_Filled,
+} from '@expo-google-fonts/material-symbols-rounded';
+
+import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+
+void SplashScreen.preventAutoHideAsync();
+
+function ThemedStack() {
+  const { t, scheme } = useTheme();
+  return (
+    <>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }} />
+    </>
+  );
+}
 
 export default function RootLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  const [loaded, error] = useFonts({
+    SpaceGrotesk_500Medium,
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    MaterialSymbolsRounded_400Regular,
+    MaterialSymbolsRounded_400Regular_Filled,
+  });
+  const ready = loaded || error != null;
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
+  return (
+    <ThemeProvider>
+      <ThemedStack />
+    </ThemeProvider>
+  );
 }
