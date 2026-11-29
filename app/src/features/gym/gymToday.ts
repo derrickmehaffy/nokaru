@@ -15,6 +15,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '@/data/db';
+import { applyPendingRekeys } from '@/data/rekeyMap';
 import { effectiveDefault, lastUsedAt, listGyms } from '@/features/gyms/data';
 import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
@@ -134,11 +135,22 @@ export function followGymRekey(from: string, to: string): void {
 }
 
 /**
+ * A gym re-keyed after a foreign 409 whose follow-up (followGymRekey) didn't complete, e.g.
+ * the app was killed right after the re-key committed: the draft, the trip and the pick are
+ * moved now, from the durable rekey_map entry. A no-op when nothing is pending.
+ */
+export function catchUpGymRekeys(db: Db): void {
+  applyPendingRekeys(db, 'gyms');
+}
+
+/**
  * The gym a session started now would be at: today's "This session" pick when there is
  * one (null for "No gym set"; a pick of a gym that's gone falls back), else the
  * pre-selection. Re-read on every call, so a pulled default from another device counts.
+ * A gym re-key whose follow-up a kill interrupted is caught up first (data/rekeyMap).
  */
 export function gymForSession(db: Db, today: string): GymRow | null {
+  catchUpGymRekeys(db);
   const gyms = listGyms(db);
   const choice = useGymChoice.getState();
   if (choice.gymClientId !== undefined && choice.forDate === today) {

@@ -63,7 +63,7 @@ import {
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { gymForSession, saveTrip, type GymPick } from './gymToday';
+import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
@@ -114,6 +114,8 @@ export function deviceLocalDate(now: number): string {
  * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
  */
 export function initDraft(db: Db): GymDraft {
+  // A gym re-key a kill interrupted: the stored draft names the new clientId before it's read.
+  catchUpGymRekeys(db);
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;

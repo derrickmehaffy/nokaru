@@ -27,7 +27,7 @@ import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
+import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
@@ -107,6 +107,8 @@ export function MoveSummary({
   const today = useDeviceToday();
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
   const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
+    // A gym re-key a kill interrupted: the draft and the trip follow before they're read.
+    catchUpGymRekeys(db);
     const d = loadDraft();
     const n = nextSequenceNo(db);
     const all = listGyms(db);

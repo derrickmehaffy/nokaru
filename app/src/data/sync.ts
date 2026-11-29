@@ -35,8 +35,12 @@ import {
   type PushEntity,
 } from './outbox';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
+import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { hasPulled } from './syncMarks';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
+
+/** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
+export { onRekey, type RekeyHook } from './rekeyMap';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -706,35 +710,13 @@ function rekey(db: Db, entity: PushEntity, from: string, to: string): void {
     }
     // Sessions that name this row by its clientId follow it to the new one.
     rekeyRefs(tx as unknown as Db, entity, from, to);
+    // Durable {from → to} for the device-only state outside SQLite (rekeyMap.ts).
+    recordRekey(tx as unknown as Db, entity, from, to);
   });
-  // Device-only state that names the row (the open gym-day draft, the trip) follows next,
-  // in the same flow, before the retry runs.
-  for (const hook of [...(rekeyHooks.get(entity) ?? [])]) {
-    try {
-      hook(from, to);
-    } catch {
-      // a faulty hook must not fail the flush
-    }
-  }
-}
-
-/**
- * A feature's step after a row of `entity` was re-keyed to a fresh clientId (a foreign
- * 409): device-only state outside SQLite that names the old clientId follows it. Runs
- * right after the re-key's transaction commits. Features register themselves (e.g.
- * features/gyms/syncHooks.ts); core sync imports no feature code.
- */
-export type RekeyHook = (from: string, to: string) => void;
-const rekeyHooks = new Map<PushEntity, Set<RekeyHook>>();
-
-/** Registers a re-key step for `entity` (once per function). Returns unregister. */
-export function onRekey(entity: PushEntity, hook: RekeyHook): () => void {
-  let set = rekeyHooks.get(entity);
-  if (!set) rekeyHooks.set(entity, (set = new Set()));
-  set.add(hook);
-  return () => {
-    set.delete(hook);
-  };
+  // Device-only state that names the row (the open gym-day draft, the trip, the pick)
+  // follows next, in the same flow, before the retry runs. The entry recorded above keeps
+  // this durable: a kill before it completes is caught up at the next start (rekeyMap.ts).
+  applyPendingRekeys(db, entity);
 }
 
 function finishCreate(

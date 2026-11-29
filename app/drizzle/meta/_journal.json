@@ -29,6 +29,13 @@
       "when": 1795955131776,
       "tag": "0003_session_gym_client_id",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795972743974,
+      "tag": "0004_rekey_map",
+      "breakpoints": true
     }
   ]
 }

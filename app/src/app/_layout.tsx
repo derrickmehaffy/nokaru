@@ -18,6 +18,7 @@ import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
@@ -63,6 +64,12 @@ export default function RootLayout() {
   useEffect(() => {
     if (hydrated && dbReady) clearStaleRestCountdown();
   }, [hydrated, dbReady]);
+
+  // A gym re-key whose follow-up a kill interrupted (data/rekeyMap): the draft, trip and
+  // pick follow it before any screen reads them.
+  useEffect(() => {
+    if (dbReady) catchUpGymRekeys(getAppDb());
+  }, [dbReady]);
 
   useEffect(() => {
     if (error) console.warn('Font load failed; falling back to system fonts', error);
