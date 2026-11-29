@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import createError from 'http-errors';
 
+import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
 import { ProfileInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 
@@ -8,7 +10,17 @@ type Ctx = {
   state: { user?: { documentId: string; name?: string | null; email: string; roles?: Array<{ name: string }> } };
   request: { body?: unknown };
   body: unknown;
+  status?: number;
 };
+
+/** The end-users engine methods self-deletion uses (Better Auth's verifier and session revoke). */
+type Engine = { verifyPassword(hash: string, plain: string): Promise<boolean>; revokeSessions(userId: string): Promise<void> };
+
+/** At most 5 wrong passwords per account per 15 minutes on `DELETE /api/me` (then 429). */
+export const deleteAttempts = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/** One message for every refusal of the password, whatever the reason. */
+const NOT_VERIFIED = 'Your password could not be verified';
 
 const signedIn = (ctx: Ctx) => {
   const user = ctx.state.user;
@@ -34,6 +46,48 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         profile: toProfile(row),
       };
       ctx.body = body;
+    },
+
+    /**
+     * DELETE /api/me (any signed-in user, Pending included): deletes the caller's account after a
+     * fresh password check, `{ password }` in the body (or in `{ data }`).
+     * - The password is checked by the end-users engine (Better Auth's own verifier) against the
+     *   user's credential account; we never compare hashes ourselves. Every refusal is the same 403.
+     * - 5 wrong passwords per account per 15 minutes, then 429.
+     * - Every session is revoked first, then the user is deleted through the plugin's user service:
+     *   the SEC-016 cascade deletes everything they own in the same transaction (their AI usage rows
+     *   are kept, anonymised), and the plugin deletes the profile and sign-in rows.
+     * - 204. A retry with the same token is 401: the session is gone.
+     */
+    async deleteAccount(ctx: Ctx) {
+      const user = signedIn(ctx);
+      const raw = ctx.request.body as Record<string, unknown> | undefined;
+      const body = raw && typeof raw === 'object' && raw.data && typeof raw.data === 'object' ? (raw.data as Record<string, unknown>) : raw;
+      const password = body?.password;
+      if (typeof password !== 'string' || password.length === 0 || password.length > 256) {
+        throw new errors.ValidationError('The current password is required', {
+          issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
+        });
+      }
+      if (deleteAttempts.blocked(user.documentId)) throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
+
+      const engine = strapi.plugin('end-users').service('engine').get() as Engine;
+      const credential = (await strapi.db.query('plugin::end-users.account').findOne({
+        where: { userId: user.documentId, providerId: 'credential' },
+        select: ['password'],
+      })) as { password: string | null } | null;
+      const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
+      if (!ok) {
+        deleteAttempts.fail(user.documentId);
+        throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
+      }
+      deleteAttempts.reset(user.documentId);
+
+      await engine.revokeSessions(user.documentId);
+      await strapi.plugin('end-users').service('user').delete(user.documentId);
+      strapi.log.info('[account] an end user deleted their account');
+      ctx.status = 204;
+      ctx.body = null;
     },
 
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */

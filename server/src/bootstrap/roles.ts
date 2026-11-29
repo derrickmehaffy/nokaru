@@ -51,6 +51,7 @@ const route = (action: string): PermissionRow => ({ action, subject: null, prope
  */
 export const pendingPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
+  route('api::me.me.deleteAccount'),
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];
@@ -61,6 +62,7 @@ export const pendingPermissions = (): PermissionRow[] => [
  */
 export const memberPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
+  route('api::me.me.deleteAccount'),
   route('api::me.me.updateProfile'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
