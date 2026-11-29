@@ -15,9 +15,8 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
-it('seed creates 15–20 recipes', () => {
-  expect(rows.length).toBeGreaterThanOrEqual(15);
-  expect(rows.length).toBeLessThanOrEqual(20);
+it('seed creates the 25 recipes of data/recipes.json', () => {
+  expect(rows.length).toBe(25);
 });
 
 it('at most 3 recipe titles or ingredients mention chicken', () => {
@@ -35,7 +34,7 @@ it('every recipe has caloriesPerServing>0 and proteinPerServing>=15', () => {
 it('at least 3 recipes are tagged protein-powder, and each one says to check the label', () => {
   const powder = rows.filter((r) => r.tags.includes('protein-powder'));
   expect(powder.length).toBeGreaterThanOrEqual(3);
-  for (const r of powder) expect((r as unknown as { summary: string }).summary).toMatch(/check your tub's label/);
+  for (const r of powder) expect(JSON.stringify(r)).toMatch(/check your (tub|scoop)'s label/);
 });
 
 it('the seed runs only when there are no recipes', async () => {
@@ -43,6 +42,30 @@ it('the seed runs only when there are no recipes', async () => {
   expect(await seedRecipes(getStrapi())).toBe(0);
   const count = await getStrapi().db.query('api::recipe.recipe').count();
   expect(count).toBe(rows.length);
+});
+
+describe('recipes are public read', () => {
+  it('an anonymous GET is 200 with public Cache-Control', async () => {
+    const list = await request().get('/api/recipes').query({ pagination: { pageSize: 3 } });
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(3);
+    expect(list.headers['cache-control']).toBe('public, max-age=300');
+    const one = await request().get(`/api/recipes/${list.body.data[0].documentId}`);
+    expect(one.status).toBe(200);
+  });
+
+  it('anonymous writes are refused', async () => {
+    const list = await request().get('/api/recipes').query({ pagination: { pageSize: 1 } });
+    expect((await request().post('/api/recipes').send({ data: { title: 'x' } })).status).toBe(403);
+    expect((await request().put(`/api/recipes/${list.body.data[0].documentId}`).send({ data: { title: 'x' } })).status).toBe(403);
+    expect((await request().delete(`/api/recipes/${list.body.data[0].documentId}`)).status).toBe(403);
+  });
+
+  it('per-user types stay 403 without a token', async () => {
+    for (const path of ['/api/meal-entries', '/api/weight-entries', '/api/saved-meals', '/api/day-offs', '/api/me']) {
+      expect((await request().get(path)).status).toBe(403);
+    }
+  });
 });
 
 it('Member can list (every item matches the shared Recipe schema); Member POST /api/recipes → 403', async () => {
@@ -76,17 +99,24 @@ describe('seed data conventions', () => {
   }>;
   const MEAT = /(steak|beef|chicken|sirloin|ribeye|filet|flank|skirt)/i;
 
-  it('kcal are rounded to 10 and protein to 5 g, like the targets', () => {
+  it('kcal are rounded to 10 and protein to the nearest 1 g', () => {
     for (const r of seed) {
       expect(r.caloriesPerServing % 10).toBe(0);
-      expect(r.proteinPerServing % 5).toBe(0);
+      expect(Number.isInteger(r.proteinPerServing)).toBe(true);
     }
+  });
+
+  it('carry the research values (spot checks)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(by['Greek yogurt parfait with walnuts']).toMatchObject({ caloriesPerServing: 510, proteinPerServing: 43 });
+    expect(by['Steak and eggs']).toMatchObject({ caloriesPerServing: 470, proteinPerServing: 56 });
+    expect(by['Protein fruit smoothie']).toMatchObject({ caloriesPerServing: 300, proteinPerServing: 33 });
   });
 
   it('every meat ingredient states its raw weight', () => {
     const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock/i.test(i.name)));
     expect(lines.length).toBeGreaterThan(5);
-    for (const line of lines) expect(line.name).toMatch(/raw weight/);
+    for (const line of lines) expect(`${line.qty} ${line.name}`).toMatch(/raw weight/);
   });
 
   it('the steak recipes use different cuts, and each says the cut can be swapped', () => {

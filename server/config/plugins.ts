@@ -34,7 +34,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
     config: {
       secret: env('END_USERS_SECRET'),
       appName: 'Nokaru',
-      trustedOrigins: env.array('TRUSTED_ORIGINS', []),
+      // An empty TRUSTED_ORIGINS= (as in .env.example) means none, not one empty origin
+      trustedOrigins: (env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean),
       // On everywhere by default. The test harness turns it off, since every test request
       // comes from 127.0.0.1 and Better Auth allows only a few sign-ins per address per window.
       rateLimit: { enabled: env.bool('AUTH_RATE_LIMIT_ENABLED', true) },

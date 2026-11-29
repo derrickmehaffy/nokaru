@@ -5,7 +5,12 @@ Status: **confirmed** by `server/tests/api/ownership.test.ts`, `sync.test.ts` an
 Owner: Server session. Changes go through the PM.
 
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/api`, Bearer, role
-**Member**). Shared read-only: `recipes` (`find`, `findOne`).
+**Member**).
+
+**Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
+token, and with any token (Pending included). The app should call them **without**
+`Authorization`, so the server's response cache can serve them (server PR #9). Writes are
+admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API.
 
 ## Writes
 
@@ -95,7 +100,7 @@ GET /api/<type>
   profile's own fields). Recipes default to the fields the app shows, and a request's own
   `fields` narrows them further.
 - **Responses** over 1 KB are compressed (`strapi::compression`, gzip/br, when the client sends
-  `Accept-Encoding`). Recipes send `Cache-Control: private, max-age=300` on success (they need a token).
+  `Accept-Encoding`). Recipes send `Cache-Control: public, max-age=300` on success (never on an error).
 - **Auth first:** authentication, the route permission and ownership are checked before any write,
   validation or model work.
 ## Errors at a glance
@@ -104,6 +109,6 @@ GET /api/<type>
 |---|---|
 | 400 | `data` fails validation (`error.details.issues[]`), or a filter or sort that isn't allowed |
 | 401 | Bearer token invalid or expired |
-| 403 | no token; Pending user; `DELETE`; writing to `recipes` |
+| 403 | no token (except recipe reads); a Pending user on per-user types; `DELETE`; writing to `recipes` |
 | 404 | the entry doesn't exist or isn't the caller's |
 | 409 | duplicate `clientId` on create |

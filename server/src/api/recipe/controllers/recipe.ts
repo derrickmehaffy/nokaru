@@ -21,13 +21,13 @@ const withDefaultFields = (ctx: Ctx) => {
 };
 
 /**
- * Recipes need a Member token here, so a successful answer may be kept by the app but never by a
- * shared cache: `private`. Set only when the core action returned data: a refusal throws first, and a missing
- * recipe returns none, so errors never carry it.
+ * Recipes are public read (generic seed content, the same for every caller), so a successful answer
+ * may be kept by any cache. Set only when the core action returned data: a refusal throws first,
+ * and a missing recipe returns none, so errors never carry it.
  */
 const cacheable = (ctx: Ctx, result: unknown) => {
   const data = (result as { data?: unknown } | null | undefined)?.data;
-  if (data !== null && data !== undefined) ctx.set('Cache-Control', 'private, max-age=300');
+  if (data !== null && data !== undefined) ctx.set('Cache-Control', 'public, max-age=300');
 };
 
 /** The shared recipe library: core find/findOne, selecting only the fields the app uses. */

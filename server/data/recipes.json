@@ -29,7 +29,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 470,
-    "proteinPerServing": 55,
+    "proteinPerServing": 56,
     "tags": [
       "breakfast",
       "dinner",
@@ -64,7 +64,7 @@
     "prepMinutes": 3,
     "servings": 1,
     "caloriesPerServing": 340,
-    "proteinPerServing": 50,
+    "proteinPerServing": 51,
     "tags": [
       "breakfast",
       "snack",
@@ -104,7 +104,7 @@
     "prepMinutes": 5,
     "servings": 1,
     "caloriesPerServing": 440,
-    "proteinPerServing": 35,
+    "proteinPerServing": 37,
     "tags": [
       "breakfast",
       "snack",
@@ -145,7 +145,7 @@
     "prepMinutes": 5,
     "servings": 1,
     "caloriesPerServing": 440,
-    "proteinPerServing": 45,
+    "proteinPerServing": 47,
     "tags": [
       "breakfast",
       "meal-prep",
@@ -194,7 +194,7 @@
     "prepMinutes": 20,
     "servings": 1,
     "caloriesPerServing": 600,
-    "proteinPerServing": 50,
+    "proteinPerServing": 48,
     "tags": [
       "dinner",
       "lunch",
@@ -234,7 +234,7 @@
     "prepMinutes": 10,
     "servings": 1,
     "caloriesPerServing": 520,
-    "proteinPerServing": 30,
+    "proteinPerServing": 29,
     "tags": [
       "breakfast",
       "quick"
@@ -323,7 +323,7 @@
     "prepMinutes": 20,
     "servings": 1,
     "caloriesPerServing": 410,
-    "proteinPerServing": 45,
+    "proteinPerServing": 47,
     "tags": [
       "dinner",
       "lunch",
@@ -371,7 +371,7 @@
     "prepMinutes": 20,
     "servings": 1,
     "caloriesPerServing": 620,
-    "proteinPerServing": 45,
+    "proteinPerServing": 46,
     "tags": [
       "lunch",
       "dinner",
@@ -411,7 +411,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 530,
-    "proteinPerServing": 40,
+    "proteinPerServing": 39,
     "tags": [
       "lunch",
       "quick"
@@ -449,7 +449,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 350,
-    "proteinPerServing": 35,
+    "proteinPerServing": 33,
     "tags": [
       "breakfast",
       "protein-powder"
@@ -497,7 +497,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 690,
-    "proteinPerServing": 50,
+    "proteinPerServing": 49,
     "tags": [
       "dinner",
       "quick"
@@ -548,7 +548,7 @@
     "prepMinutes": 25,
     "servings": 1,
     "caloriesPerServing": 660,
-    "proteinPerServing": 45,
+    "proteinPerServing": 44,
     "tags": [
       "dinner"
     ]
@@ -629,7 +629,7 @@
     "prepMinutes": 15,
     "servings": 4,
     "caloriesPerServing": 390,
-    "proteinPerServing": 20,
+    "proteinPerServing": 22,
     "tags": [
       "snack",
       "meal-prep",
@@ -669,7 +669,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 490,
-    "proteinPerServing": 40,
+    "proteinPerServing": 38,
     "tags": [
       "lunch",
       "quick"
@@ -707,7 +707,7 @@
     "prepMinutes": 5,
     "servings": 1,
     "caloriesPerServing": 510,
-    "proteinPerServing": 45,
+    "proteinPerServing": 43,
     "tags": [
       "breakfast",
       "snack",
@@ -744,7 +744,7 @@
     "prepMinutes": 30,
     "servings": 4,
     "caloriesPerServing": 340,
-    "proteinPerServing": 25,
+    "proteinPerServing": 26,
     "tags": [
       "breakfast",
       "meal-prep"
@@ -784,11 +784,277 @@
     "prepMinutes": 20,
     "servings": 1,
     "caloriesPerServing": 560,
-    "proteinPerServing": 55,
+    "proteinPerServing": 54,
     "tags": [
       "dinner",
       "lunch",
       "meal-prep"
+    ]
+  },
+  {
+    "title": "Cottage cheese egg scramble on toast",
+    "summary": "Soft scrambled eggs with cottage cheese folded in at the end for extra protein and creaminess, on crisp toast with tomatoes.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup (226 g)",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "2 slices",
+        "name": "bread, toasted"
+      },
+      {
+        "qty": "½ cup",
+        "name": "cherry tomatoes"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, everything-bagel seasoning or hot sauce"
+      }
+    ],
+    "steps": [
+      "Whisk the eggs with a pinch of salt and pepper.",
+      "Melt the butter in a non-stick pan over medium-low heat and add the eggs, stirring slowly.",
+      "When the eggs are almost set, take the pan off the heat and fold in the cottage cheese.",
+      "Serve on the toast with the tomatoes, and season to taste."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 600,
+    "proteinPerServing": 48,
+    "tags": [
+      "breakfast",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Protein fruit smoothie",
+    "summary": "A thick vanilla-berry smoothie that turns a fruit smoothie into a 30 g protein snack.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen strawberries or mixed berries (or ½ banana)"
+      },
+      {
+        "qty": "",
+        "name": "ice, optional"
+      }
+    ],
+    "steps": [
+      "Add the milk first, then the protein powder and the frozen fruit.",
+      "Blend until smooth, adding ice or a splash of water to adjust the thickness."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 300,
+    "proteinPerServing": 33,
+    "tags": [
+      "snack",
+      "protein-powder",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sirloin with air-fryer potatoes and garlic-butter green beans",
+    "summary": "A steakhouse plate at home: seared sirloin, crispy air-fryer potatoes and green beans tossed in garlic butter. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "7 oz (raw weight)",
+        "name": "top sirloin steak, fat cap trimmed"
+      },
+      {
+        "qty": "250 g",
+        "name": "potatoes, cut into 2 cm cubes"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "150 g",
+        "name": "green beans, trimmed"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, garlic powder, paprika"
+      }
+    ],
+    "steps": [
+      "Toss the potatoes with the oil, salt, garlic powder and paprika, and air-fry at 400°F (200°C) for 18–20 minutes, shaking halfway.",
+      "Pat the steak dry, season it well, and sear it in a very hot pan or on the grill for 3–4 minutes a side for medium-rare. Rest it for 5 minutes.",
+      "Meanwhile, steam or boil the green beans for 4 minutes, then toss them in the pan with the butter and garlic for 1 minute.",
+      "Slice the steak and serve it with the potatoes and beans."
+    ],
+    "prepMinutes": 30,
+    "servings": 1,
+    "caloriesPerServing": 720,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Turkey bolognese spaghetti",
+    "summary": "A quick, lean bolognese with ground turkey, marinara and parmesan over spaghetti, with a crisp side salad.",
+    "ingredients": [
+      {
+        "qty": "6.5 oz (raw weight)",
+        "name": "93% lean ground turkey"
+      },
+      {
+        "qty": "55 g dry (about 150 g cooked)",
+        "name": "spaghetti"
+      },
+      {
+        "qty": "½ cup",
+        "name": "marinara sauce"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "½ tsp each",
+        "name": "garlic powder, onion powder (or ¼ onion, finely chopped) and Italian herbs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "lettuce and cucumber for a side salad"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Italian dressing"
+      }
+    ],
+    "steps": [
+      "Cook the spaghetti in salted water according to the packet.",
+      "Brown the turkey in a non-stick pan, breaking it up, with the garlic powder, onion powder (or chopped onion) and herbs.",
+      "Stir in the marinara and simmer for 5 minutes.",
+      "Toss with the drained spaghetti, then top with the parmesan. Serve with the dressed salad."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 680,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Turkey and mozzarella tortilla pizza",
+    "summary": "Thin, crispy pizza on a flour tortilla, loaded with Italian-seasoned turkey and mozzarella. Ready in 15 minutes.",
+    "ingredients": [
+      {
+        "qty": "1 large (10-inch)",
+        "name": "flour tortilla"
+      },
+      {
+        "qty": "¼ cup",
+        "name": "marinara sauce"
+      },
+      {
+        "qty": "1.5 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "6 oz (raw weight)",
+        "name": "93% lean ground turkey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "Italian seasoning, plus chili flakes to taste"
+      },
+      {
+        "qty": "1 cup",
+        "name": "side salad with 1 tbsp dressing"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the Italian seasoning.",
+      "Bake or air-fry the plain tortilla for 2–3 minutes until it starts to crisp.",
+      "Spread the marinara, then add the turkey and mozzarella.",
+      "Bake at 425°F (220°C) or air-fry at 375°F (190°C) for 5–6 minutes until the cheese bubbles. Slice it and serve with the salad."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 660,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Spicy salmon rice bowl",
+    "summary": "A sushi-style bowl from pantry staples: canned salmon, rice, cucumber, soy and a creamy sriracha drizzle.",
+    "ingredients": [
+      {
+        "qty": "5 oz (drained)",
+        "name": "canned pink salmon, skinless and boneless"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cooked rice, warm"
+      },
+      {
+        "qty": "½ cucumber",
+        "name": "sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "sriracha"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "plain Greek yogurt or light mayo, for the spicy sauce"
+      },
+      {
+        "qty": "",
+        "name": "sesame seeds or nori strips, optional"
+      }
+    ],
+    "steps": [
+      "Mix the yogurt (or mayo) with the sriracha to make the spicy sauce.",
+      "Flake the salmon over the warm rice and add the cucumber.",
+      "Drizzle with the soy sauce and the spicy sauce, and top with sesame seeds or nori if you like."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 43,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
     ]
   }
 ]
