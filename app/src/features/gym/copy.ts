@@ -72,12 +72,24 @@ export const copy = {
   'lift.finish.yes': 'Finish',
   'lift.finish.no': 'Keep going',
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
-  'lift.swap': 'Machine busy? Swap',
+  // Phase 2 brief §4.4 (D11): the text changed from "Machine busy? Swap".
+  'lift.swap': 'Busy or not here? Swap',
   'lift.swap.list': 'Same muscles, different equipment',
   // added
   'lift.swap.instead': 'Instead of {machine}',
   'lift.swap.machine': '{machine} (the machine)',
   'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
+  // Phase 2 brief §4.4: the swap sheet's reasons and the skipped row.
+  'lift.swap.reason.busy': 'Busy right now',
+  'lift.swap.reason.missing': 'Not at this gym',
+  'lift.swap.needs': 'Needs: {equipment}',
+  'lift.swap.later': 'Do later',
+  'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
+  'lift.swap.skip': 'Skip',
+  'lift.swap.wait': 'Wait',
+  'lift.skip.row': '{machine} · not possible here',
+  'lift.skip.change': 'Change equipment',
+  'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
@@ -88,6 +100,16 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
+
+  // Phase 2 brief §4.4: which gym today
+  'session.gym.chip': 'At {gym}',
+  'session.gym.none': 'Add your gym',
+  'session.gym.pick': 'Where are you training today?',
+  'session.gym.useFor': 'Use {gym} for:',
+  'session.gym.thisSession': 'This session',
+  'session.gym.until': 'Until {date}',
+  'session.gym.trip': 'Using {gym} until {date} · End trip',
+  'session.gym.locked': "The gym is set once you've logged a set.",
 
   // Rest timer
   'rest.title': 'Rest',
@@ -120,6 +142,9 @@ export const copy = {
   'cardio.markDone': 'Mark done',
   'finisher.short': 'Finisher',
   'cardio.doneLabel': 'Done · {min} min',
+  // Phase 2 brief §4.4: the bonus incline walk
+  'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
+  'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
 
   // Stop signs
   'stop.title': 'Stop signs',
@@ -145,6 +170,8 @@ export const copy = {
   'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
   // added
   'summary.done': 'Done',
+  // Phase 2 brief §4.4; {liftWord} from liftWord()
+  'summary.skipped': '{n} {liftWord} not possible here',
 
   // Move tab
   'move.empty.noPlan':
@@ -170,6 +197,11 @@ export type CopyKey = keyof typeof copy;
 /** "1 set" / "2 sets". */
 export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
+}
+
+/** `{liftWord}` for summary.skipped: "1 lift" / "2 lifts" (brief §4.4, same helper as `{setsWord}`). */
+export function liftWord(n: number): string {
+  return plural(n, 'lift', 'lifts');
 }
 
 /** Fill `{name}` placeholders. */
