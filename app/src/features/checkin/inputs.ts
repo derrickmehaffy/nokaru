@@ -35,6 +35,7 @@ import {
   type StepWeek,
   type SuggestionInput,
   type Targets,
+  type stepsBaseline,
 } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
@@ -121,7 +122,7 @@ export interface CheckInInputs {
   lossRate: LossRateInput;
   decision: Omit<CheckInDecisionInput, 'rate'>;
   /** Both null without step data (until PR 13): no steps lines, no steps offer. */
-  steps: { baseline: { dailySteps: (number | null)[] } | null; ramp: StepRampInput | null };
+  steps: { baseline: Parameters<typeof stepsBaseline>[0] | null; ramp: StepRampInput | null };
   stats: CheckInStats;
   /** The plans before this week's `checkIn` event, and the suggestion inputs. */
   ifThen: { plans: PlanWithWords[]; area: SuggestionInput };
@@ -357,13 +358,15 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     };
     const thisWeek = stepWeek(n);
     avgSteps = thisWeek.daysWithData ? Math.round(thisWeek.avg) : null;
-    // A18, rolling (PM ruling 2026-11-29, vectors v1.1): the last 2 complete weeks, so a short
-    // baseline (`steps.baseline.short`) is set a week later and the read stays narrow. This only
-    // picks the days read; the rule is shared `stepsBaseline`.
-    // TODO(after the shared rolling-baseline PR is on main): pass `completeWeeks: n` to shared
-    // `stepsBaseline` (with `dailySteps` laid out as it then expects) instead of this 14-day slice.
-    // Until then the slice gives the v1.1 results through v1.0's `stepsBaseline` (inputs.test.ts).
-    if (wantBaseline) baseline = { dailySteps: Array.from({ length: 14 }, (_, i) => stepsBy.get(date(stepsFrom + i)) ?? null) };
+    // A18, rolling (PM ruling 2026-11-29, vectors v1.1): shared `stepsBaseline` takes the last 2
+    // complete weeks of `dailySteps` (days 1…7n) itself. Only those 14 days are read (narrow);
+    // the earlier days are passed as null, which the shared window never looks at.
+    if (wantBaseline) {
+      baseline = {
+        dailySteps: Array.from({ length: 7 * n }, (_, i) => (i + 1 < stepsFrom ? null : (stepsBy.get(date(i + 1)) ?? null))),
+        completeWeeks: n,
+      };
+    }
     if (stepsTarget !== null) {
       ramp = {
         stepsTarget,
