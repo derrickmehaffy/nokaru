@@ -6,6 +6,8 @@ import { localDateOf } from '@nokaru/shared';
 import { profileSaved } from '@/auth/state';
 import { Banner, Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
+import { useDb } from '@/data/DbProvider';
+import { seedStartWeighIn } from '@/features/progress/logic';
 import { buildProfileInput, deviceTimeZone, saveProfile } from '@/setup/profile';
 import { milestoneCount, milestoneLine, revealTargets } from '@/setup/targets';
 import {
@@ -35,6 +37,7 @@ type SaveState = 'idle' | 'saving' | 'failed';
 export default function SetupGoal() {
   const { t } = useTheme();
   const router = useRouter();
+  const db = useDb();
   const { wide, stack } = useSetupLayout();
   const draft = useSetupDraft();
   const theme = useSettings((s) => s.themePreference);
@@ -75,6 +78,12 @@ export default function SetupGoal() {
     const result = await saveProfile(input);
     if (result.ok) {
       setSaved(true);
+      // The start weight is the first weigh-in (once per account; a setup re-run adds none).
+      if (input.startWeightKg != null && input.timezone) {
+        seedStartWeighIn(db, { startWeightKg: input.startWeightKg, timezone: input.timezone, at: now() }).catch(
+          (e: unknown) => console.warn('setup: could not log the start weigh-in', e),
+        );
+      }
       // Today needs the profile at once (offline too); /api/me refreshes it later.
       if (result.profile) setProfile(result.profile);
       // Status becomes member at once; the /api/me refresh runs in the background.

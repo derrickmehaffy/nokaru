@@ -1,0 +1,276 @@
+import { Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import Storage from 'expo-sqlite/kv-store';
+import { formatWeight, lbToKg, type Profile } from '@nokaru/shared';
+
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { outbox, weightEntries } from '@/data/schema';
+import { resetSyncRuntime, syncAll } from '@/data/sync';
+import { createFakeServer } from '@/data/__tests__/fakeServer';
+import {
+  features,
+  logWeight,
+  parseWeight,
+  seedStartWeighIn,
+  START_SEEDED_KEY,
+  trendSummary,
+} from '@/features/progress/logic';
+import { ProgressScreen } from '@/features/progress/ProgressScreen';
+import { TodayScreen } from '@/features/today/TodayScreen';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00-08:00`);
+
+// The fictional sample user (constraints.md), started at 220.4 lb on Nov 21.
+const SAM_PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: lbToKg(220.4),
+  goalWeightKg: 82,
+  startDate: '2026-11-21',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+let clockMs: number;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+
+async function renderProgress() {
+  await renderRouter({ _layout: Root, index: ProgressScreen }, { initialUrl: '/' });
+  await screen.findByTestId('progress');
+}
+
+const weighIn = (lb: number, date: string) => logWeight(db, { weightKg: lbToKg(lb), tz: TZ, at: at('07:00', date) });
+
+async function logTyped(text: string) {
+  await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), text);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
+}
+
+beforeEach(() => {
+  clockMs = at('08:00');
+  setClock(() => clockMs);
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: SAM_PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  setDims({ width: 360, fontScale: 1 });
+  Storage.removeItemSync(START_SEEDED_KEY);
+});
+
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+describe('Progress: weight', () => {
+  it('saving 200.4 stores lbToKg(200.4) kg and shows "200.4"', async () => {
+    await renderProgress();
+    await logTyped('200.4');
+    const rows = db.select().from(weightEntries).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].weightKg).toBe(lbToKg(200.4));
+    expect(rows[0]).toMatchObject({ localDate: '2026-11-28', source: 'manual', externalId: null });
+    expect(rows[0].measuredAt).toBe(new Date(clockMs).toISOString());
+    await waitFor(() => expect(screen.getByTestId('trend-weight')).toHaveTextContent('200.4'));
+    expect(screen.getByLabelText(/^Nov 28: 200\.4 lb/)).toBeOnTheScreen();
+    // The outbox create carries the same number.
+    const op = db.select().from(outbox).get();
+    expect(op).toMatchObject({ entity: 'weight_entries', op: 'create' });
+    expect(op?.payload.weightKg).toBe(lbToKg(200.4));
+    // The field clears after a save.
+    expect(screen.getByLabelText('Weight in pounds')).toHaveDisplayValue('');
+  });
+
+  it('every tenth of a lb from 90.0 to 600.0 round-trips exactly', () => {
+    for (let tenths = 900; tenths <= 6000; tenths++) {
+      const typed = (tenths / 10).toFixed(1);
+      const kg = parseWeight(typed, 'imperial');
+      expect(kg).not.toBeNull();
+      expect(kg).toBe(lbToKg(Number(typed)));
+      const shown = formatWeight(kg!, 'imperial');
+      if (shown !== `${typed} lb`) throw new Error(`${typed} lb came back as ${shown}`);
+    }
+  });
+
+  it('one weigh-in shows "Trend needs a few more weigh-ins"', async () => {
+    await weighIn(219.6, '2026-11-28');
+    await renderProgress();
+    expect(screen.getByText('Trend needs a few more weigh-ins')).toBeOnTheScreen();
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('219.6');
+  });
+
+  it('three weigh-ins show the trend and "Down X lb since <start>"', async () => {
+    await weighIn(220.0, '2026-11-26');
+    await weighIn(219.0, '2026-11-27');
+    await weighIn(218.0, '2026-11-28');
+    await renderProgress();
+    expect(screen.queryByText('Trend needs a few more weigh-ins')).toBeNull();
+    // Mean of the first three: 219.0.
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('219.0');
+    expect(screen.getByText(/Down 1\.4 lb since Nov 21/)).toBeOnTheScreen();
+    expect(screen.getByText(/Scale today 218\.0/)).toBeOnTheScreen();
+  });
+
+  it('offline save updates trend locally', async () => {
+    useNetwork.setState({ online: false });
+    const server = createFakeServer();
+    server.offline = true;
+    await weighIn(221.0, '2026-11-26');
+    await weighIn(220.0, '2026-11-27');
+    await renderProgress();
+    expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.5');
+    await logTyped('219.0');
+    await act(async () => {
+      await syncAll(db, server.api).catch(() => undefined);
+    });
+    await waitFor(() => expect(screen.getByTestId('trend-weight')).toHaveTextContent('220.0'));
+    expect(screen.getAllByText('Not synced yet')).toHaveLength(3);
+    expect(db.select().from(outbox).all()).toHaveLength(3);
+    // Back online: they sync once, and the marks go.
+    server.offline = false;
+    useNetwork.setState({ online: true });
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(server.liveRows('weight-entries')).toHaveLength(3);
+    await waitFor(() => expect(screen.queryByText('Not synced yet')).toBeNull());
+  });
+
+  it('lists the last 7 weigh-ins, newest first', async () => {
+    for (let d = 18; d <= 27; d++) await weighIn(230 - d * 0.5, `2026-11-${d}`);
+    await renderProgress();
+    const rows = screen.getAllByTestId('weigh-in');
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 27: 216\.5 lb/));
+    expect(rows[6]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 21: 219\.5 lb/));
+  });
+
+  it('refuses a weight that is not a number in range, and writes nothing', async () => {
+    await renderProgress();
+    await logTyped('12');
+    expect(screen.getByText('Enter a weight in pounds.')).toBeOnTheScreen();
+    expect(db.select().from(weightEntries).all()).toHaveLength(0);
+  });
+
+  it('metric profile: the field is in kg and shows kg', async () => {
+    useProfile.setState({ profile: { ...SAM_PROFILE, units: 'metric' } });
+    await renderProgress();
+    await fireEvent.changeText(screen.getByLabelText('Weight in kilograms'), '90.9');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
+    expect(db.select().from(weightEntries).get()?.weightKg).toBe(90.9);
+    await waitFor(() => expect(screen.getByTestId('trend-weight')).toHaveTextContent('90.9'));
+  });
+
+  it('the chart, staircase and History stay behind features.progressV2', async () => {
+    expect(features.progressV2).toBe(false);
+    await weighIn(220, '2026-11-28');
+    await renderProgress();
+    expect(screen.queryByText(/Last 30 days/i)).toBeNull();
+    expect(screen.queryByText(/Milestones/i)).toBeNull();
+  });
+
+  it('inner screen: hero on the left, weigh-ins on the right; 200% font still shows Save', async () => {
+    setDims({ width: 752, fontScale: 2 });
+    await weighIn(220, '2026-11-28');
+    await renderProgress();
+    expect(screen.getByTestId('progress-wide')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Save weight' })).toBeOnTheScreen();
+  });
+
+  it("Today's trend chip shows the trend from the same weigh-ins", async () => {
+    await weighIn(220.0, '2026-11-26');
+    await weighIn(219.0, '2026-11-27');
+    await weighIn(218.0, '2026-11-28');
+    await renderRouter({ _layout: Root, index: TodayScreen }, { initialUrl: '/' });
+    await screen.findByTestId('today');
+    expect(screen.getByLabelText('Trend weight: 219.0 lb')).toBeOnTheScreen();
+  });
+});
+
+describe('start weight as the first weigh-in', () => {
+  it('logs it once; a second run (setup re-run) adds nothing', async () => {
+    const p = { startWeightKg: lbToKg(220.4), timezone: TZ, at: at('08:00') };
+    expect(await seedStartWeighIn(db, p)).toBe(true);
+    expect(await seedStartWeighIn(db, p)).toBe(false);
+    const rows = db.select().from(weightEntries).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: '2026-11-28', source: 'manual' });
+    expect(formatWeight(rows[0].weightKg, 'imperial')).toBe('220.4 lb');
+  });
+
+  it('skips when weigh-ins already exist (pulled, or logged before)', async () => {
+    await weighIn(219.6, '2026-11-27');
+    expect(await seedStartWeighIn(db, { startWeightKg: lbToKg(220.4), timezone: TZ, at: at('08:00') })).toBe(false);
+    expect(db.select().from(weightEntries).all()).toHaveLength(1);
+  });
+});
+
+describe('trendSummary', () => {
+  it('reads "No change" when the shown difference rounds to zero', () => {
+    const s = trendSummary([{ localDate: '2026-11-28', weightKg: lbToKg(220.4) }], lbToKg(220.4), 'imperial');
+    expect(s).toEqual({ trendKg: lbToKg(220.4), days: 1, change: 'No change' });
+  });
+  it('reads "Up" when the trend is above the start', () => {
+    const s = trendSummary([{ localDate: '2026-11-28', weightKg: lbToKg(221.4) }], lbToKg(220.4), 'imperial');
+    expect(s.change).toBe('Up 1.0 lb');
+  });
+});

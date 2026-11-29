@@ -1,0 +1,219 @@
+import { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+
+import { Button } from '@/auth/ui/kit';
+import { now } from '@/data/clock';
+import { useDb } from '@/data/DbProvider';
+import { useLive } from '@/data/live';
+import { lastWeighIns, recentWeights } from '@/data/queries';
+import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
+import { useLocalDate } from '@/features/today/useTodayData';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import {
+  bareWeight,
+  logWeight,
+  parseWeight,
+  shortDate,
+  TREND_MIN_WEIGH_INS,
+  trendSummary,
+  unitWord,
+  weightInput,
+} from './logic';
+
+/**
+ * Progress, phase-1 cut (task E1): the trend hero with the scale reading and the change
+ * since the start, an inline weigh-in field, and the last 7 weigh-ins. The chart, the
+ * milestone staircase and History are phase 3 (`features.progressV2`).
+ */
+export function ProgressScreen() {
+  const { t } = useTheme();
+  const db = useDb();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  const profile = useProfile((s) => s.profile);
+  const tz = profile?.timezone ?? deviceTimeZone();
+  const units = profile?.units ?? 'imperial';
+  const unit = unitWord(units);
+  const today = useLocalDate(tz);
+
+  // The same query as Today's trend chip, so both show the same trend.
+  const weights = useLive(() => recentWeights(db), [db], ['weight_entries']);
+  const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
+  const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
+  const latest = recent[0];
+
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const kg = parseWeight(text, units);
+    if (kg == null) {
+      setError(`Enter a weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await logWeight(db, { weightKg: kg, tz, at: now() });
+      setText('');
+      setError(null);
+    } catch (e) {
+      console.warn('progress: could not log the weight', e);
+      setError("Couldn't save that. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const scaleLine = latest
+    ? latest.localDate === today
+      ? `Scale today ${bareWeight(latest.weightKg, units)}`
+      : `Last weigh-in ${bareWeight(latest.weightKg, units)} · ${shortDate(latest.localDate)}`
+    : null;
+  const changeLine = summary.change && profile?.startDate ? `${summary.change} since ${shortDate(profile.startDate)}` : null;
+
+  const hero = (
+    <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
+      <Text style={[sectionLabel, { color: t.muted }]}>Trend weight</Text>
+      <View
+        accessible
+        accessibilityLabel={summary.trendKg != null ? `Trend weight ${bareWeight(summary.trendKg, units)} ${unit}` : 'No weigh-ins yet'}
+        style={styles.heroNumber}
+      >
+        <Text testID="trend-weight" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.text }]}>
+          {summary.trendKg != null ? bareWeight(summary.trendKg, units) : '—'}
+        </Text>
+        <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.heroUnit, { color: t.muted }]}>
+          {unit}
+        </Text>
+      </View>
+      {summary.trendKg == null ? (
+        <Text style={[label, { color: t.muted }]}>Log your first weigh-in below.</Text>
+      ) : null}
+      {scaleLine || changeLine ? (
+        <Text style={[label, { color: t.muted }]}>{[scaleLine, changeLine].filter(Boolean).join(' · ')}</Text>
+      ) : null}
+      {summary.trendKg != null && summary.days < TREND_MIN_WEIGH_INS ? (
+        <View style={styles.note}>
+          <Icon name="info" size={16} color={t.muted} />
+          <Text style={[caption, { color: t.muted, flex: 1 }]}>Trend needs a few more weigh-ins</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.logRow}>
+        <View style={[styles.field, { backgroundColor: t.surface2 }]}>
+          <TextInput
+            accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
+            value={text}
+            onChangeText={(v) => {
+              setError(null);
+              setText(weightInput(v));
+            }}
+            onSubmitEditing={() => void save()}
+            keyboardType="decimal-pad"
+            inputMode="decimal"
+            placeholder="Log"
+            placeholderTextColor={t.muted}
+            maxFontSizeMultiplier={HERO_MAX_SCALE}
+            maxLength={5}
+            style={[styles.input, { color: t.text }]}
+          />
+          <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[label, { color: t.muted }]}>
+            {unit}
+          </Text>
+        </View>
+        <View style={{ minWidth: 96 }}>
+          <Button title="Save" accessibilityLabel="Save weight" busy={busy} onPress={() => void save()} />
+        </View>
+      </View>
+      {error ? (
+        <View style={styles.note} accessibilityLiveRegion="polite">
+          <Icon name="error" size={16} color={t.text} />
+          <Text style={[caption, { color: t.text, flex: 1 }]}>{error}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const list = (
+    <View style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+        Recent weigh-ins
+      </Text>
+      {recent.length === 0 ? <Text style={[label, { color: t.muted }]}>No weigh-ins yet.</Text> : null}
+      {recent.map((w) => {
+        const value = `${bareWeight(w.weightKg, units)} ${unit}`;
+        const queued = w.documentId == null;
+        return (
+          <View
+            key={w.clientId}
+            testID="weigh-in"
+            accessible
+            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${queued ? ', not synced yet' : ''}`}
+            style={styles.row}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[body, { color: t.text }]}>{shortDate(w.localDate)}</Text>
+              {queued ? (
+                <View style={styles.note}>
+                  <Icon name="schedule" size={14} color={t.muted} />
+                  <Text style={[caption, { color: t.muted }]}>Not synced yet</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.rowValue, { color: t.text }]}>{value}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  return (
+    <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {wide ? (
+          <View testID="progress-wide" style={styles.columns}>
+            <View style={{ flex: 1 }}>{hero}</View>
+            <View style={{ flex: 1 }}>{list}</View>
+          </View>
+        ) : (
+          <>
+            {hero}
+            {list}
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
+  columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
+  hero: { borderRadius: radii.lg, borderWidth: 1, padding: 18, gap: 8 },
+  heroNumber: { flexDirection: 'row', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' },
+  heroUnit: { fontFamily: fonts.numeral500, fontSize: 26, lineHeight: 32 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  logRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 },
+  field: {
+    flex: 1,
+    minWidth: 140,
+    minHeight: 56,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  input: { flex: 1, fontFamily: fonts.numeral700, fontSize: 18, fontVariant: ['tabular-nums'], paddingVertical: 8 },
+  card: { borderRadius: radii.lg, padding: 16, gap: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 6, gap: 12 },
+  rowValue: { fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
+});
