@@ -12,8 +12,8 @@
  * trend for at most {@link TREND_LOOKBACK_DAYS} days before the week's end.
  *
  * What comes from past check-ins arrives through {@link CheckInHistory} (the `check_ins` table,
- * through `checkInHistory` in data.ts), and step data through {@link StepsSource} (null until
- * daily_steps exists, PR 13).
+ * through `checkInHistory` in data.ts), and step data through {@link StepsSource} (daily_steps,
+ * PR 13; null without a steps source).
  */
 import { and, between, isNull } from 'drizzle-orm';
 import {
@@ -130,7 +130,7 @@ export interface CheckInInputs {
   /** For `lossRate` / `lossRateExact` (pass the exact one to the decision). */
   lossRate: LossRateInput;
   decision: Omit<CheckInDecisionInput, 'rate'>;
-  /** Both null without step data (until PR 13): no steps lines, no steps offer. */
+  /** Both null without a steps source (never connected, no stored day): no steps lines, no steps offer. */
   steps: { baseline: Parameters<typeof stepsBaseline>[0] | null; ramp: StepRampInput | null };
   stats: CheckInStats;
   /** The plans before this week's `checkIn` event, and the suggestion inputs. */
@@ -147,7 +147,7 @@ export interface AssembleArgs {
   /** Whether a workout plan is active (the workouts gap, A31). */
   planActive: boolean;
   history: CheckInHistory;
-  /** Null until daily_steps exists (PR 13). */
+  /** daily_steps (model.ts checkInStepsSource); null without a steps source. */
   steps: StepsSource | null;
 }
 

@@ -10,6 +10,7 @@
  * sheet mounted together still compute it once.
  */
 import { useSyncExternalStore } from 'react';
+import { isNull } from 'drizzle-orm';
 import {
   checkInDecision,
   computeTargets,
@@ -27,6 +28,9 @@ import {
 import type { Db } from '@/data/db';
 import { subscribeTableChanges, type TableName } from '@/data/live';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { dailyStepsSource } from '@/features/health/data';
+import { readHealthState, useHealthState } from '@/features/health/healthState';
+import { dailySteps } from '@/features/health/schema';
 import { dailyTargets } from '@/features/today/logic';
 import { useProfile } from '@/state/profile';
 import { checkInHistory, findCheckIn, type CheckInRow } from './data';
@@ -71,8 +75,19 @@ export interface CheckInWeekArgs {
   timeZone?: string;
   /** Medication mode (S-CI3). Off in the app until phase 3 (flags.ts). */
   medicationMode?: boolean;
-  /** Null until daily_steps exists (PR 13). */
+  /** daily_steps (checkInStepsSource); null hides every steps line. */
   steps?: StepsSource | null;
+}
+
+/**
+ * The check-in's steps input (PR 13): daily_steps, when this phone is connected to Health Connect
+ * or any day is stored (another device's, or from before a revoked permission). Otherwise null, so
+ * a user who never connected sees no steps lines (K5 decision 3).
+ */
+export function checkInStepsSource(db: Db): StepsSource | null {
+  const anyDay =
+    db.select({ clientId: dailySteps.clientId }).from(dailySteps).where(isNull(dailySteps.deletedAt)).limit(1).get() !== undefined;
+  return readHealthState().connectedAt !== null || anyDay ? dailyStepsSource(db) : null;
 }
 
 /** Medication mode as the app reads it: off until its Settings toggle ships (flags.ts). */
@@ -158,9 +173,16 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
 }
 
 /** The tables the check-in reads: a change to any of them is a new data version. */
-export const CHECKIN_TABLES: readonly TableName[] = ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions'];
+export const CHECKIN_TABLES: readonly TableName[] = ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions', 'daily_steps'];
 
-let cache: { db: Db; today: string; profile: Profile | null; version: number; value: CheckInWeekModel | null } | null = null;
+let cache: {
+  db: Db;
+  today: string;
+  profile: Profile | null;
+  version: number;
+  connectedAt: string | null;
+  value: CheckInWeekModel | null;
+} | null = null;
 let version = 0;
 const versionListeners = new Set<() => void>();
 let detach: (() => void) | null = null;
@@ -197,11 +219,16 @@ export function resetCheckInWeekCache(): void {
   cache = null;
 }
 
-/** The memoised week: one computation per (db, today, profile, data version). */
+/** The memoised week: one computation per (db, today, profile, data version, Health Connect connection). */
 export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null, v: number = version): CheckInWeekModel | null {
-  if (cache && cache.db === db && cache.today === today && cache.profile === profile && cache.version === v) return cache.value;
-  const value = CHECKIN_UI_ENABLED ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: null }) : null;
-  cache = { db, today, profile, version: v, value };
+  const connectedAt = readHealthState().connectedAt;
+  if (cache && cache.db === db && cache.today === today && cache.profile === profile && cache.version === v && cache.connectedAt === connectedAt) {
+    return cache.value;
+  }
+  const value = CHECKIN_UI_ENABLED
+    ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: checkInStepsSource(db) })
+    : null;
+  cache = { db, today, profile, version: v, connectedAt, value };
   return value;
 }
 
@@ -209,6 +236,8 @@ export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null
 export function useCheckInWeek(db: Db): CheckInWeekModel | null {
   const today = useDeviceToday();
   const profile = useProfile((s) => s.profile);
+  // Connecting (or a fresh install's first connect) is a new week model too
+  useHealthState((s) => s.connectedAt);
   const v = useSyncExternalStore(subscribeVersion, getVersion);
   return cachedCheckInWeek(db, today, profile, v);
 }
