@@ -154,6 +154,10 @@ const config: ExpoConfig = {
     'expo-sqlite',
     'expo-font',
     'expo-secure-store',
+    // Health Connect (steps read). Ours FIRST: Expo runs mods in reverse plugin order, and ours
+    // rewrites the library's rationale filters (see plugins/withHealthPrivacyRationale.js).
+    './plugins/withHealthPrivacyRationale',
+    'react-native-health-connect',
   ],
   extra: { allowDevHttp },
   experiments: {

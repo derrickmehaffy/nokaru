@@ -22,6 +22,8 @@ It is built on the open-source work below. Each entry links to its licence text.
 - Zod, by Colin McDonnell. MIT License: https://github.com/colinhacks/zod/blob/main/LICENSE
 - Zustand, by Paul Henschel. MIT License: https://github.com/pmndrs/zustand/blob/main/LICENSE
 - Better Auth, by the Better Auth authors. MIT License: https://github.com/better-auth/better-auth/blob/main/LICENSE.md
+- react-native-health-connect 4.1.3, copyright (c) 2022 Matin Zadeh Dolatabad. MIT License: https://github.com/matinzd/react-native-health-connect/blob/main/LICENSE
+- Jetpack Health Connect client (androidx.health.connect:connect-client), by The Android Open Source Project. Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
 
 ## Licence texts
 
