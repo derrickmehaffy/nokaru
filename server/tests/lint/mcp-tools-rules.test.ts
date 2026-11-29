@@ -58,7 +58,10 @@ describe('MCP tool lint rules', () => {
     ['a constructor reach', "export const f = (x: any) => x.constructor('return 1');\n"],
     ['a computed constructor', "export const f = (x: any) => x['constructor'];\n"],
     ['./../ escaping the folder', "import { purgeTombstones } from './../lib/account-data';\nexport default purgeTombstones;\n"],
-  ])('SEC-035: %s fails lint', async (_name, code) => {
+    ['a concatenated constructor', "export const f = (obj: any) => obj['constr' + 'uctor'];\n"],
+    ['Function.prototype', "export const f = () => Object.getOwnPropertyDescriptor(Function.prototype, 'call');\n"],
+    ['a computed key from a variable', "export const f = (obj: any, k: string) => obj[k];\n"],
+  ])('SEC-035/036: %s fails lint', async (_name, code) => {
     expect((await lint(code)).length).toBeGreaterThan(0);
   });
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { CardioBlock, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userSetup, userText, type Ctx } from './common';
 
@@ -23,6 +23,12 @@ const cardioOf = (row: Record<string, unknown>) => (Array.isArray(row.cardio) ? 
   const block = CardioBlock.safeParse(raw);
   return block.success ? [block.data] : [];
 });
+/** SEC-036: whether an id is one of the bundled library's exercises (a main or a swap). */
+const LIBRARY_IDS = new Set(
+  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)])
+);
+const inLibrary = (id: string) => LIBRARY_IDS.has(id);
+
 /** The exercise actually done: the swap when there was one. */
 const doneId = (s: StoredSet) => s.swapId ?? s.exerciseId;
 
@@ -32,7 +38,10 @@ export const SessionSummary = z.object({
   planWeek: z.number(),
   exercises: z.array(
     z.object({
-      exercise: z.string(),
+      /** A library exercise id; null when the stored id isn't one (then it's in `userExercise`). */
+      exercise: z.string().nullable(),
+      /** SEC-036: an id that isn't in the library, returned only as user data. */
+      userExercise: z.string().nullable(),
       slot: z.string().nullable(),
       sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean() })),
     })
@@ -52,9 +61,10 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
     date: row.localDate as string,
     sequenceNo: Number(row.sequenceNo),
     planWeek: Number(row.planWeek),
-    exercises: [...byExercise].map(([exercise, sets]) => ({
-      exercise,
-      slot: slotOf(exercise),
+    exercises: [...byExercise].map(([id, sets]) => ({
+      exercise: inLibrary(id) ? id : null,
+      userExercise: inLibrary(id) ? null : id,
+      slot: slotOf(id),
       sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })),
     })),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null })),
@@ -74,7 +84,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Gym sessions',
-    description: `Gym sessions from \`from\` to \`to\` (at most 31 days, user-local dates), oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. Pass \`cursor\` to continue. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Gym sessions from \`from\` to \`to\` (at most 31 days, user-local dates), oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),

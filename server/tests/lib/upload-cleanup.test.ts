@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import uploadCleanup from '../../src/middlewares/upload-cleanup';
@@ -56,7 +56,8 @@ describe('only files in the upload temp directory are deleted (QA nit)', () => {
 
   it('a file outside the temp directory is left alone', async () => {
     const run = (ctx: object, next: () => Promise<void>) => uploadCleanup(undefined, { strapi: {} as never })(ctx as never, next);
-    const outside = join(__dirname, `outside-${process.pid}.tmp`);
+    // Outside both the temp dir and the repo when the repo itself is under the temp dir (a /tmp checkout)
+    const outside = join(__dirname.startsWith(tmpdir()) ? homedir() : __dirname, `outside-${process.pid}.tmp`);
     await writeFile(outside, 'x');
     try {
       await run({ path: '/api/estimate/photo', request: { files: { image: { filepath: outside } } } }, async () => undefined);

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { createUser, roleDocumentId } from '../helpers/users';
+import { createUser, roleDocumentId, shareWithApps } from '../helpers/users';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const MCP = '/api/end-users-mcp/mcp';
@@ -18,6 +18,7 @@ beforeAll(async () => {
   await setupStrapi();
   const member = await createUser({ role: 'Member' });
   memberDocumentId = member.documentId;
+  await shareWithApps(member.documentId);
   const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: member.documentId } });
   userId = row.id;
 });

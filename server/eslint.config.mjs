@@ -44,6 +44,9 @@ export default tseslint.config(
         // SEC-035: no reaching Function through a constructor
         { selector: "MemberExpression[property.name='constructor']", message: 'MCP tools use only their context.' },
         { selector: "MemberExpression[computed=true][property.value='constructor']", message: 'MCP tools use only their context.' },
+        // SEC-036: computed access only with a literal (rows[0]), and no Function at all
+        { selector: "MemberExpression[computed=true][property.type!='Literal']", message: 'MCP tools use computed access only with a literal.' },
+        { selector: "Identifier[name='Function']", message: 'MCP tools use only their context.' },
       ],
       'no-eval': 'error',
       'no-implied-eval': 'error',

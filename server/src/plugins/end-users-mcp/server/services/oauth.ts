@@ -92,7 +92,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   const standing = async (grant: GrantRef, now: Date) => {
     const documentId = grant?.user?.documentId;
-    if (!documentId || !(await inGoodStanding(strapi, documentId, pluginConfig().allowedRoles, now.getTime()))) {
+    const sharing = documentId ? await strapi.plugin('end-users-mcp').service('sharing').isOn(documentId) : false;
+    if (!documentId || !sharing || !(await inGoodStanding(strapi, documentId, pluginConfig().allowedRoles, now.getTime()))) {
       // SEC-033: revoke durably, so lifting a ban later doesn't bring these tokens back
       if (documentId) {
         const user = await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId }, select: ['id'] });

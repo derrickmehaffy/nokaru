@@ -201,3 +201,18 @@ describe('Settings › Connected apps', () => {
     expect([401, 403]).toContain((await request().get('/api/me/connected-apps')).status);
   });
 });
+
+describe('SEC-036: sharing is part of standing', () => {
+  it('sharing switched off by an admin edit (no route) refuses verify and refresh, and revokes for good', async () => {
+    const t = await connect();
+    expect(await mcpStatus(t.access_token)).not.toBe(401);
+    const profile = await getStrapi().db.query('plugin::end-users.profile').findOne({ where: { user: { id: member.id } } });
+    await getStrapi().db.query('plugin::end-users.profile').update({ where: { id: profile.id }, data: { mcpSharing: false } });
+    expect(await mcpStatus(t.access_token)).toBe(401);
+    expect((await refresh(t.refresh_token)).body.error).toBe('invalid_grant');
+    // Durable: sharing on again, the old tokens stay dead
+    await getStrapi().db.query('plugin::end-users.profile').update({ where: { id: profile.id }, data: { mcpSharing: true } });
+    expect(await mcpStatus(t.access_token)).toBe(401);
+    expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id }, revokedAt: null } })).toBe(0);
+  });
+});

@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { createUser } from '../helpers/users';
+import { createUser, shareWithApps } from '../helpers/users';
 import { isPublicAddress } from '../../src/plugins/end-users-mcp/server/lib/ip-policy';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
@@ -39,6 +39,7 @@ beforeAll(async () => {
   for (const [key, name] of [['alice', 'Alice Sample'], ['bob', 'Bob Sample']] as const) {
     const made = await createUser({ role: 'Member', name });
     const row = await q('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
+    await shareWithApps(made.documentId);
     if (key === 'alice') alice = { id: row.id };
     else bob = { id: row.id };
   }

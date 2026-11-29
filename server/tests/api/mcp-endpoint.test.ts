@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { createUser, roleDocumentId } from '../helpers/users';
+import { createUser, roleDocumentId, shareWithApps } from '../helpers/users';
 import { listOwned } from '../../src/lib/owned';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
@@ -51,6 +51,7 @@ beforeAll(async () => {
   for (const [key, name] of [['alice', 'Alice Sample'], ['bob', 'Bob Sample']] as const) {
     const made = await createUser({ role: 'Member', name });
     const row = await userRow(made.documentId);
+    await shareWithApps(made.documentId);
     const user = { id: row.id, documentId: made.documentId, token: made.token };
     if (key === 'alice') alice = user;
     else bob = user;
@@ -97,6 +98,7 @@ describe('audience and token misuse', () => {
 
   it('a demoted user\'s token (no longer Member) gets 401 at once', async () => {
     const carol = await createUser({ role: 'Member', name: 'Carol Sample' });
+    await shareWithApps(carol.documentId);
     const row = await userRow(carol.documentId);
     const raw = await issue(row.id);
     expect((await modernCall(raw, 'test_weights')).status).toBe(200);
@@ -267,6 +269,7 @@ describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', (
 
   it('a banned Member gets 401 on tools/call', async () => {
     const dan = await createUser({ role: 'Member', name: 'Dan Sample' });
+    await shareWithApps(dan.documentId);
     const row = await userRow(dan.documentId);
     const raw = await issue(row.id);
     expect((await modernCall(raw, 'test_weights')).status).toBe(200);

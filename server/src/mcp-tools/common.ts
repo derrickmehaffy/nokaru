@@ -75,11 +75,13 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
     goalWeightKg: Number(p.goalWeightKg),
   });
   const proteinG = num(p.proteinTargetG) ?? computed.proteinG;
+  // Read explicitly: computed access with a variable key is refused in tool code (SEC-036)
+  const floor = basis === 'male' ? CALORIE_FLOOR.male : basis === 'female' ? CALORIE_FLOOR.female : CALORIE_FLOOR.average;
   return {
     timezone: p.timezone as string,
     units: p.units === 'metric' ? 'metric' : 'imperial',
     targets: {
-      calories: Math.max(num(p.calorieTarget) ?? computed.calories, CALORIE_FLOOR[basis]),
+      calories: Math.max(num(p.calorieTarget) ?? computed.calories, floor),
       proteinG,
       proteinDayG: proteinDayFor(proteinG),
       stepsTarget: num(p.stepsTarget),
