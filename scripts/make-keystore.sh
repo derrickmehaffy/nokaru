@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the Nokaru Android signing key. The owner runs this ONCE, in his own
+# Create the Nokaru Android signing key. The owner runs this ONCE, in their own
 # terminal. keytool asks for the passwords itself: this script never takes,
 # stores or prints a password.
 #
@@ -10,7 +10,7 @@
 #
 # The same key signs local release builds (via ~/.gradle/gradle.properties, see
 # app/plugins/withReleaseSigning.js) and, later, the CI release workflow (via
-# GitHub secrets the owner adds himself).
+# GitHub secrets the owner adds).
 set -euo pipefail
 
 dir="$HOME/.android-keys"
