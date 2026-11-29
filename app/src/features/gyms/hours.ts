@@ -194,6 +194,21 @@ function ownIntervals(h: WeeklyHours, d: DayKey): Interval[] {
 }
 
 /**
+ * A day as the week summary shows it (PM, QA): its own intervals, with hours past midnight
+ * joined on the opening day (Sun 18:00–24:00 plus Mon 00:00–02:00 is Sunday's 18:00–02:00).
+ * The next day doesn't list that early part as its own. Undefined for an unknown day, and
+ * for a day that holds nothing but yesterday's early part (its own hours were never given).
+ */
+export function summaryIntervals(h: WeeklyHours, d: DayKey): Interval[] | undefined {
+  const day = h[d];
+  if (!day) return undefined;
+  const own = ownIntervals(h, d).map(copyIv);
+  if (own.length === 0 && day.length > 0) return undefined;
+  if (isPastMidnight(h, d, day.length - 1)) own[own.length - 1].close = h[nextDay(d)]![0].close;
+  return own;
+}
+
+/**
  * Copy one day's hours to Mon–Fri or to all 7 days, each a copy of its own. Hours past
  * midnight are copied whole: each target gets the interval and, on the next day, its early
  * part (Saturday's goes into Sunday and Sunday's wraps to Monday). A copied day keeps
@@ -314,11 +329,6 @@ export function hoursChip(h: WeeklyHours | null, now: Date): HoursChip {
   const current = sorted.find((iv) => toMinutes(iv.open) <= nowMin && nowMin < toMinutes(iv.close));
   if (current) {
     const firstOf = (d: DayKey) => [...(h[d] ?? [])].sort((a, b) => toMinutes(a.open) - toMinutes(b.open))[0];
-    // Open 24 hours: all of today, and tomorrow carries on from 00:00 (so no close comes
-    // into view at midnight). All of today with tomorrow closed counts down like any day.
-    if (current.open === '00:00' && current.close === '24:00' && firstOf(nextDay(key))?.open === '00:00') {
-      return { key: 'hours.chip.24h' };
-    }
     // Follow hours past midnight from day to day: a 24:00 close followed by the next day's
     // 00:00 carries on to that interval's close, across as many days as it goes (Mon
     // 22:00–24:00, Tue 00:00–24:00, Wed 00:00–02:00 reads "Open until 2 am" on Monday). A
@@ -335,6 +345,9 @@ export function hoursChip(h: WeeklyHours | null, now: Date): HoursChip {
       offset += 1;
     }
     const m = toMinutes(close);
+    // Open 24 hours (PM, QA) only when open without a break for the whole next 24 hours.
+    // All of today with tomorrow closed, unknown or ending at 2 am names its close instead.
+    if (offset * DAY_MIN + m - nowMin >= DAY_MIN) return { key: 'hours.chip.24h' };
     // Built from local fields, so a DST change between now and then is counted in real
     // minutes. A close inside the hour skipped when clocks spring forward (02:30 that night)
     // doesn't exist: Date moves it on by an hour (03:30), so the count can read up to an
@@ -373,6 +386,9 @@ export function chipText(chip: HoursChip, uses24h: boolean): string | null {
   if (!chip) return null;
   switch (chip.key) {
     case 'hours.chip.openUntil':
+      // A close at 24:00 (with nothing carrying on) is "Open until midnight", in either clock.
+      if (chip.time === '24:00') return gymsCopy['hours.chip.untilMidnight'];
+      return gfmt(chip.key, { time: formatTime(chip.time, uses24h) });
     case 'hours.chip.opensAt':
       return gfmt(chip.key, { time: formatTime(chip.time, uses24h) });
     case 'hours.chip.closingSoon':

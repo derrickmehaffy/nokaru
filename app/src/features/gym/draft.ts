@@ -4,10 +4,20 @@
  * Timers store their end timestamp, never a tick count.
  */
 import Storage from 'expo-sqlite/kv-store';
-import { setsFor, weekOf, type WeightUnit } from '@nokaru/shared';
+import {
+  PRESETS,
+  SLOTS,
+  selectExercise,
+  setsFor,
+  weekOf,
+  type PresetId,
+  type Selection,
+  type WeightUnit,
+} from '@nokaru/shared';
 
+import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import type { LastWeight, SessionDraftInput } from './data';
-import { FINISHER_MINUTES, SLOT_EXERCISES, WARMUP_MINUTES } from './library';
+import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, warmupWeight } from './plan';
 import type { WorkoutCardio, WorkoutSet } from './schema';
 
@@ -23,10 +33,20 @@ export interface DraftSet {
 export interface DraftExercise {
   /** Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). */
   weightText: string;
-  /** The library swap done instead of the machine, or null/absent for the machine. */
-  swapId?: string | null;
   unit: WeightUnit;
   sets: DraftSet[];
+}
+
+/**
+ * One slot of the session. `exercise` is what is done for the slot (the slot's main
+ * exercise, or a swap); null when nothing is possible here (`skip`) or everything is
+ * busy (`allBusy`), and then it has no sets. `skippedForSession` is "Not here" (H1): the
+ * slot is left out for this session only.
+ */
+export interface SlotDraft extends DraftExercise {
+  exercise: string | null;
+  status: 'main' | 'swap' | 'lastUsed' | 'skip' | 'allBusy';
+  skippedForSession?: boolean;
 }
 
 export interface CardioTimer {
@@ -45,59 +65,148 @@ export interface RestState {
   nextLabel: string;
 }
 
+/**
+ * Draft v2. The gym's equipment is frozen in at start (`equipment`, a copy): editing the
+ * gym later never changes an open session; only "Not here" (H1) edits it live. With no
+ * gym the snapshot is PRESETS['big-box'] (the phase 1 plan). `gymClientId` is the
+ * session's gym (its clientId; flush sends the documentId) and is what the delete
+ * "in use" check reads (openSessionGymRef).
+ */
 export interface GymDraft {
-  v: 1;
+  v: 2;
   clientId: string;
   sequenceNo: number;
   localDate: string;
   startedAt: string;
-  exercises: Record<string, DraftExercise>;
+  gymClientId: string | null;
+  equipment: EquipmentProfileValue;
+  busy: string[];
+  exercises: Record<SlotId, SlotDraft>;
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
-  /**
-   * The gym the session is at (its clientId or documentId), set when the session starts
-   * at a gym (group G). Absent in phase 1 drafts and while no gym is picked.
-   */
-  gymId?: string | null;
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const NO_GYM_EQUIPMENT: PresetId = 'big-box';
+
+/** A slot's sets for the plan week: the warm-up set where the slot has one, then the required sets. */
+function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
+  const main = exerciseInfo(slot)!;
+  const { requiredSets } = setsFor({ planWeek, exercise: slot, lighterWeek: false });
+  const sets: DraftSet[] = [];
+  if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(main), done: false });
+  for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(main), done: false });
+  return sets;
+}
+
+/** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
+function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>): SlotDraft {
+  if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
+  const prev = last[sel.exercise];
+  return {
+    exercise: sel.exercise,
+    status: sel.status,
+    weightText: prev ? formatWeight(prev.weight) : '',
+    unit: prev?.unit ?? 'lb',
+    sets: freshSets(slot, planWeek),
+  };
+}
 
 export function createDraft(args: {
   clientId: string;
   sequenceNo: number;
   localDate: string;
   now: number;
+  gym: GymRow | null;
+  /** Per slot, last time's choice at this gym (lastUsedBySlot). */
+  lastUsed: Record<SlotId, string | null>;
   last: Record<string, LastWeight>;
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
-  const ex: Record<string, DraftExercise> = {};
-  for (const e of SLOT_EXERCISES) {
-    const { requiredSets } = setsFor({ planWeek, exercise: e.id, lighterWeek: false });
-    const prev = args.last[e.id];
-    const sets: DraftSet[] = [];
-    if (e.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(e), done: false });
-    for (let i = 1; i <= requiredSets; i++) {
-      sets.push({ setIndex: i, warmup: false, reps: defaultReps(e), done: false });
-    }
-    ex[e.id] = {
-      weightText: prev ? formatWeight(prev.weight) : '',
-      unit: prev?.unit ?? 'lb',
-      sets,
-    };
+  const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
+  const busy: string[] = [];
+  const ex = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
+    ex[slot] = slotFor(slot, sel, planWeek, args.last);
   }
   return {
-    v: 1,
+    v: 2,
     clientId: args.clientId,
     sequenceNo: args.sequenceNo,
     localDate: args.localDate,
     startedAt: new Date(args.now).toISOString(),
+    gymClientId: args.gym?.clientId ?? null,
+    equipment,
+    busy,
     exercises: ex,
     warmup: idleTimer(),
     finisher: idleTimer(),
     rest: null,
   };
+}
+
+/**
+ * Re-runs selectExercise for every slot from the draft's own snapshot and busy list.
+ * The current pick is passed as lastUsed, so it stays while still possible. A slot whose
+ * pick changes starts fresh (its sets, and its weight from `last` when given). Slots
+ * skipped for this session keep that; with `onlyUnlogged`, a slot with a done set is kept.
+ */
+export function reselect(d: GymDraft, opts: { onlyUnlogged?: boolean; last?: Record<string, LastWeight> } = {}): GymDraft {
+  const { planWeek } = weekOf(d.sequenceNo);
+  const ex = { ...d.exercises };
+  let changed = false;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const cur = d.exercises[slot];
+    if (cur.skippedForSession) continue;
+    if (opts.onlyUnlogged && cur.sets.some((s) => s.done)) continue;
+    const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
+    if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
+    if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
+    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {});
+    changed = true;
+  }
+  return changed ? { ...d, exercises: ex } : d;
+}
+
+/** Whether a set (a warm-up set included) has been ticked done: the session's gym is then fixed (brief §3.1). */
+export function hasLoggedSet(d: GymDraft): boolean {
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done));
+}
+
+/**
+ * The session moves to another gym before its first set (brief §3.1): that gym's
+ * equipment is frozen in instead (big-box for no gym), the busy list starts again, and
+ * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick is
+ * unchanged keeps what was typed; one whose pick changes starts fresh (weight from `last`).
+ * The clientId, sequence, start time and cardio timers are kept.
+ */
+export function changeGym(
+  d: GymDraft,
+  a: { gym: GymRow | null; lastUsed: Record<SlotId, string | null>; last: Record<string, LastWeight> },
+): GymDraft {
+  const { planWeek } = weekOf(d.sequenceNo);
+  const equipment = clone(a.gym ? a.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
+  const ex = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
+    const cur = d.exercises[slot];
+    ex[slot] =
+      sel.exercise !== null && sel.exercise === cur.exercise
+        ? { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets }
+        : slotFor(slot, sel, planWeek, a.last);
+  }
+  return { ...d, gymClientId: a.gym?.clientId ?? null, equipment, busy: [], exercises: ex };
+}
+
+/** Slots with something to do this session, in program order. */
+export function possibleSlots(d: GymDraft): SlotId[] {
+  return (SLOTS as readonly SlotId[]).filter((s) => {
+    const e = d.exercises[s];
+    return e.exercise !== null && !e.skippedForSession;
+  });
 }
 
 export const MAX_WEIGHT = 2000;
@@ -130,32 +239,36 @@ export function sanitizeWeightText(raw: string): { text: string; capped: boolean
   return { text, capped };
 }
 
-/** Working sets shown but not ticked done. */
+/** Working sets shown but not ticked done, in slots done this session (skipped ones don't count). */
 export function setsLeft(draft: GymDraft): number {
   let n = 0;
-  for (const e of Object.values(draft.exercises)) {
-    n += e.sets.filter((s) => !s.warmup && !s.done).length;
+  for (const slot of possibleSlots(draft)) {
+    n += draft.exercises[slot].sets.filter((s) => !s.warmup && !s.done).length;
   }
   return n;
 }
 
-/** Done working sets (warm-up sets don't count). */
+/** Done working sets (warm-up sets and skipped slots don't count). */
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
-  for (const e of Object.values(draft.exercises)) n += e.sets.filter((s) => s.done && !s.warmup).length;
+  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && !s.warmup).length;
   return n;
 }
 
+/**
+ * The session to save: `exerciseId` is always the slot, `swapId` the exercise when it
+ * isn't the slot's main one; skipped slots send no sets. It carries the gym (`gymId`,
+ * the gym's clientId; null for none) and never the equipment snapshot.
+ */
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  for (const e of SLOT_EXERCISES) {
-    const d = draft.exercises[e.id];
-    if (!d) continue;
+  for (const slot of possibleSlots(draft)) {
+    const d = draft.exercises[slot];
     const weight = parseWeight(d.weightText);
     for (const s of d.sets) {
       sets.push({
-        exerciseId: e.id,
-        ...(d.swapId ? { swapId: d.swapId } : {}),
+        exerciseId: slot,
+        ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
         setIndex: s.setIndex,
         warmup: s.warmup,
         weight: s.warmup ? warmupWeight(weight, d.unit) : weight,
@@ -180,6 +293,7 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
     sequenceNo: draft.sequenceNo,
     sets: sets.slice(0, 60),
     cardio,
+    gymId: draft.gymClientId,
   };
 }
 
@@ -187,17 +301,94 @@ export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINU
 
 // --- persistence -----------------------------------------------------------
 
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isTimer = (v: unknown): v is CardioTimer =>
+  isObj(v) && ['endAt', 'startedAt', 'doneMinutes'].every((k) => v[k] === null || typeof v[k] === 'number');
+const isRest = (v: unknown): v is RestState =>
+  isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
+const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
+const STATUSES = new Set(['main', 'swap', 'lastUsed', 'skip', 'allBusy']);
+
+/**
+ * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
+ * a fresh session). The checks are the ones the screen relies on: a clientId, a
+ * sequenceNo shared weekOf accepts (an integer of at least 1: drop, never clamp, a
+ * clamped number could mis-number the session), the dates, and every slot's sets.
+ *
+ * A v1 draft (the phase 1 APK's, mid-workout) resumes as v2 at no gym with big-box
+ * equipment, keeping every set, weight, swap and timer: each slot's exercise is its v1
+ * swap (when the library has it, for that slot) else the slot's main exercise. A slot a
+ * v1 draft lacks starts fresh.
+ */
+export function upgradeDraft(raw: unknown): GymDraft | null {
+  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2)) return null;
+  if (typeof raw.clientId !== 'string' || !raw.clientId) return null;
+  const seq = raw.sequenceNo;
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1) return null;
+  if (typeof raw.localDate !== 'string' || typeof raw.startedAt !== 'string') return null;
+  if (!isObj(raw.exercises)) return null;
+  const stored = raw.exercises;
+  const { planWeek } = weekOf(seq);
+  const exercises = {} as Record<SlotId, SlotDraft>;
+
+  if (raw.v === 2) {
+    if (raw.gymClientId !== null && typeof raw.gymClientId !== 'string') return null;
+    if (!isObj(raw.equipment)) return null;
+    for (const slot of SLOTS as readonly SlotId[]) {
+      const e = stored[slot];
+      if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
+      if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
+      exercises[slot] = e as unknown as SlotDraft;
+    }
+    return {
+      ...(raw as unknown as GymDraft),
+      busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
+      exercises,
+      warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
+      finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
+      rest: isRest(raw.rest) ? raw.rest : null,
+    };
+  }
+
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const e = stored[slot];
+    if (e === undefined) {
+      exercises[slot] = slotFor(slot, { exercise: slot, status: 'main' }, planWeek, {});
+      continue;
+    }
+    if (!isObj(e) || !isSets(e.sets)) return null;
+    const swap = typeof e.swapId === 'string' ? exerciseInfo(e.swapId) : null;
+    const isSwap = swap !== null && !swap.isMain && swap.slot === slot;
+    exercises[slot] = {
+      exercise: isSwap ? swap.id : slot,
+      status: isSwap ? 'swap' : 'main',
+      weightText: typeof e.weightText === 'string' ? e.weightText : '',
+      unit: e.unit === 'kg' ? 'kg' : 'lb',
+      sets: e.sets,
+    };
+  }
+  return {
+    v: 2,
+    clientId: raw.clientId,
+    sequenceNo: seq,
+    localDate: raw.localDate,
+    startedAt: raw.startedAt,
+    gymClientId: null,
+    equipment: clone(PRESETS[NO_GYM_EQUIPMENT]),
+    busy: [],
+    exercises,
+    warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
+    finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
+    rest: isRest(raw.rest) ? raw.rest : null,
+  };
+}
+
 export function loadDraft(): GymDraft | null {
   try {
     const raw = Storage.getItemSync(DRAFT_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as GymDraft;
-    if (!parsed || parsed.v !== 1 || typeof parsed.clientId !== 'string') return null;
-    // Shared weekOf throws below 1 or on a non-integer. Drop, never clamp: a clamped
-    // number could mis-number the session; the screen starts a fresh draft instead.
-    const seq: unknown = parsed.sequenceNo;
-    if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1) return null;
-    return parsed;
+    return upgradeDraft(JSON.parse(raw));
   } catch {
     return null;
   }
@@ -219,8 +410,31 @@ export function clearDraft(): void {
   }
 }
 
-/** The gym the open session is at, or null when no session is open or it has no gym. */
+const gymRekeyListeners = new Set<(from: string, to: string) => void>();
+
+/**
+ * The open gym day follows a re-key of its gym (see rekeyDraftGym). Returns unsubscribe.
+ * The screen holds the draft in memory and saves it on every edit, so it must patch its
+ * own copy too, or its next edit would write the old clientId back.
+ */
+export function onDraftGymRekeyed(listener: (from: string, to: string) => void): () => void {
+  gymRekeyListeners.add(listener);
+  return () => void gymRekeyListeners.delete(listener);
+}
+
+/**
+ * A foreign 409 re-keyed gym `from` to `to` (sync onRekey): the stored draft at that gym
+ * names the new clientId, so the session saves at the gym (an unknown uuid would go out
+ * as null) and the delete in-use check keeps matching. The open screen is told too.
+ */
+export function rekeyDraftGym(from: string, to: string): void {
+  const d = loadDraft();
+  if (d?.gymClientId === from) saveDraft({ ...d, gymClientId: to });
+  for (const l of [...gymRekeyListeners]) l(from, to);
+}
+
+/** The gym the open session is at (its clientId), or null when no session is open or it has no gym. */
 export function openSessionGymRef(): string | null {
-  const gymId = loadDraft()?.gymId;
-  return typeof gymId === 'string' && gymId.length > 0 ? gymId : null;
+  const gym = loadDraft()?.gymClientId;
+  return typeof gym === 'string' && gym.length > 0 ? gym : null;
 }

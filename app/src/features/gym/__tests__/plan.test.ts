@@ -2,7 +2,7 @@ import * as shared from '@nokaru/shared';
 import { createDb } from '@/data/db';
 import { nextSequenceNo, saveSession } from '../data';
 import { createDraft, parseWeight, sanitizeWeightText } from '../draft';
-import { SLOT_EXERCISES } from '../library';
+import { SLOT_EXERCISES, type SlotId } from '../library';
 import * as plan from '../plan';
 import { formatClock, formatWeight, warmupWeight, weekLabel } from '../plan';
 import { extendRest, newRest, remainingMs } from '../timer';
@@ -14,11 +14,12 @@ jest.mock('@nokaru/shared', () => {
 });
 
 describe('plan week and sets (shared weekOf and setsFor)', () => {
+  const NO_LAST_USED = Object.fromEntries(shared.SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
   const UUID = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   const draftFor = (sequenceNo: number) =>
-    createDraft({ clientId: UUID(sequenceNo), sequenceNo, localDate: '2026-11-28', now: 0, last: {} });
-  const working = (d: ReturnType<typeof draftFor>, id: string) => d.exercises[id].sets.filter((s) => !s.warmup);
-  const warmups = (d: ReturnType<typeof draftFor>, id: string) => d.exercises[id].sets.filter((s) => s.warmup);
+    createDraft({ clientId: UUID(sequenceNo), sequenceNo, localDate: '2026-11-28', now: 0, gym: null, lastUsed: NO_LAST_USED, last: {} });
+  const working = (d: ReturnType<typeof draftFor>, id: SlotId) => d.exercises[id].sets.filter((s) => !s.warmup);
+  const warmups = (d: ReturnType<typeof draftFor>, id: SlotId) => d.exercises[id].sets.filter((s) => s.warmup);
 
   beforeEach(() => {
     jest.mocked(shared.weekOf).mockClear();
@@ -46,8 +47,8 @@ describe('plan week and sets (shared weekOf and setsFor)', () => {
   it('createDraft uses setsFor: week 1 gives 1 working set plus the warm-up set where the library has one', () => {
     const d = draftFor(1);
     for (const e of SLOT_EXERCISES) {
-      expect(working(d, e.id)).toHaveLength(1);
-      expect(warmups(d, e.id)).toHaveLength(e.warmupSet ? 1 : 0);
+      expect(working(d, e.slot)).toHaveLength(1);
+      expect(warmups(d, e.slot)).toHaveLength(e.warmupSet ? 1 : 0);
       expect(shared.setsFor).toHaveBeenCalledWith({ planWeek: 1, exercise: e.id, lighterWeek: false });
     }
     expect(SLOT_EXERCISES.some((e) => e.warmupSet)).toBe(true);
@@ -56,7 +57,7 @@ describe('plan week and sets (shared weekOf and setsFor)', () => {
 
   it('createDraft for session 4 gives 2 working sets, and the shoulder press 2 with no optional 3rd', () => {
     const d = draftFor(4);
-    for (const e of SLOT_EXERCISES) expect(working(d, e.id)).toHaveLength(2);
+    for (const e of SLOT_EXERCISES) expect(working(d, e.slot)).toHaveLength(2);
     expect(shared.setsFor).toHaveBeenCalledWith({ planWeek: 2, exercise: 'shoulder-press', lighterWeek: false });
     expect(shared.setsFor({ planWeek: 2, exercise: 'shoulder-press', lighterWeek: false })).toEqual({
       requiredSets: 2,

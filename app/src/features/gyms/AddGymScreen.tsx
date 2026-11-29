@@ -26,6 +26,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { hasPulled } from '@/data/syncMarks';
 import { useAddGymDraft } from '@/state/addGymDraft';
+import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, fonts, sectionLabel } from '@/theme/type';
 import { useIsWide } from '@/ui/layout';
@@ -68,7 +69,9 @@ export function useAddGymSave() {
     }
     if (atLimit) return;
     try {
-      data.createGym(db, { name: name.trim(), preset, equipment, isDefault: shownDefault });
+      const row = data.createGym(db, { name: name.trim(), preset, equipment, isDefault: shownDefault });
+      // Opened from a gym picker: it reopens on the new gym.
+      useGymPickerReturn.getState().noteAdded(row.clientId);
     } catch (e) {
       if (e instanceof data.GymLimitError) {
         setProblem({ field: null, message: gymsCopy['gyms.limit'] });

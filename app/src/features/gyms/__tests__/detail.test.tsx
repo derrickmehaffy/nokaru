@@ -18,7 +18,8 @@ import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { listOps } from '@/data/outbox';
 import { outbox, syncState } from '@/data/schema';
-import { DRAFT_KEY } from '@/features/gym/draft';
+import { createDraft, DRAFT_KEY, saveDraft } from '@/features/gym/draft';
+import { lastUsedBySlot } from '@/features/gym/lastUsed';
 import { createGym, listGyms, updateGym } from '@/features/gyms/data';
 import { deviceCurrency, firstWeekday, uses24hClock } from '@/features/gyms/locale';
 import { gyms, type GymRow } from '@/features/gyms/schema';
@@ -101,6 +102,19 @@ const addGym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {
   clockMs += 1000;
   return createGym(db, { name, preset: 'big-box', ...over });
 };
+/** An open session at the gym: a real v2 draft, as the gym day saves it. */
+const openSessionAt = (g: GymRow) =>
+  saveDraft(
+    createDraft({
+      clientId: 'c0000000-0000-4000-8000-000000000009',
+      sequenceNo: 1,
+      localDate: '2026-11-29',
+      now: clockMs,
+      gym: g,
+      lastUsed: lastUsedBySlot(db, g),
+      last: {},
+    }),
+  );
 const row = (clientId: string) => db.select().from(gyms).where(eq(gyms.clientId, clientId)).get()!;
 const opsFor = (clientId: string) => listOps(db).filter((o) => o.clientId === clientId);
 /** Opens My gyms, then the gym's detail from its row (so Back and "return to the list" are real). */
@@ -322,8 +336,8 @@ describe('Gym detail', () => {
     const a = addGym('Downtown');
     db.update(gyms).set({ documentId: 'doc-a' }).where(eq(gyms.clientId, a.clientId)).run();
     db.delete(outbox).run();
-    // The open session names the gym by documentId (or clientId before it syncs).
-    Storage.setItemSync(DRAFT_KEY, JSON.stringify({ v: 1, clientId: 'x', sequenceNo: 1, gymId: 'doc-a' }));
+    // The open session is at the gym (the draft names it by clientId; it is synced here).
+    openSessionAt(a);
     await openDetail(a);
     await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
     const confirm = screen.getByTestId('gym-delete-panel');
@@ -331,12 +345,12 @@ describe('Gym detail', () => {
     await fireEvent.press(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(row(a.clientId).deletedAt).not.toBeNull();
     // The open session keeps its gymId (brief §6.1).
-    expect(JSON.parse(Storage.getItemSync(DRAFT_KEY)!).gymId).toBe('doc-a');
+    expect(JSON.parse(Storage.getItemSync(DRAFT_KEY)!).gymClientId).toBe(a.clientId);
   });
 
   it('the list Delete also asks gyms.delete.inUse for the gym of the open session', async () => {
     const a = addGym('Downtown');
-    Storage.setItemSync(DRAFT_KEY, JSON.stringify({ v: 1, clientId: 'x', sequenceNo: 1, gymId: a.clientId }));
+    openSessionAt(a);
     await renderRouter(routes, { initialUrl: '/settings/gyms' });
     await fireEvent.press(await screen.findByRole('button', { name: 'More options for Downtown' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));

@@ -27,7 +27,9 @@ import { useLive } from '@/data/live';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { hasPulled } from '@/data/syncMarks';
+import { loadTrip, saveTrip } from '@/features/gym/gymToday';
 import { workoutSessions } from '@/features/gym/schema';
+import { useGymChoice } from '@/state/gymChoice';
 import { gyms, type EquipmentProfileValue, type GymRow, type PresetId } from './schema';
 
 export { MAX_GYMS };
@@ -207,7 +209,8 @@ export function promoteDefaultAfterFirstPull(tx: Db): string | null {
  * Tombstones a gym and enqueues its delete (a never-synced gym's create and delete
  * cancel out, so nothing is sent). A tombstone is never the default. If it was the
  * default, the most recently used remaining gym is promoted, else the first by name,
- * in the same transaction.
+ * in the same transaction. A trip to it (device-only) ends, and a "This session" pick of
+ * it is dropped.
  */
 export function deleteGym(db: Db, clientId: string): { promoted: GymRow | null } {
   const row = mustLive(db, clientId);
@@ -222,6 +225,8 @@ export function deleteGym(db: Db, clientId: string): { promoted: GymRow | null }
     tx.update(gyms).set({ isDefault: false }).where(eq(gyms.clientId, clientId)).run();
     if (promote) clearOtherDefaults(tx, promote.clientId);
   });
+  if (loadTrip()?.gymClientId === clientId) saveTrip(null);
+  if (useGymChoice.getState().gymClientId === clientId) useGymChoice.getState().clear();
   return { promoted: promote ? liveRow(db, promote.clientId)! : null };
 }
 

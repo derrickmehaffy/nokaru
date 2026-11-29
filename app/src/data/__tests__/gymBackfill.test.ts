@@ -203,7 +203,9 @@ describe('backfill once the gym create succeeds', () => {
     expect(mine).toHaveLength(1);
     expect(mine[0].clientId).not.toBe(g.clientId);
     expect(sessionPuts().map((r) => r.body!.data)).toEqual([{ gymId: mine[0].documentId }]);
-    expect(localSession(s.clientId)).toMatchObject({ gymId: mine[0].documentId, gymClientId: mine[0].clientId });
+    // The re-key moved gymClientId to the new clientId, so the backfill found the session;
+    // the backfill's own write of gymId then clears it (its job is done).
+    expect(localSession(s.clientId)).toMatchObject({ gymId: mine[0].documentId, gymClientId: null });
   });
 
   it('a gym pull gives the landed gym its documentId before the 409 is resolved: backfill runs once', async () => {
@@ -446,5 +448,47 @@ describe('a pull that brings a gym whose own create is still queued settles that
     await pull(db, server.api, 'gyms');
     expect(listOps(db).map((o) => [o.clientId, o.op])).toEqual([[g.clientId, 'create']]);
     expect(srv.deletedAt).toBeTruthy();
+  });
+});
+
+describe("a user's later choice of gym is never undone by the backfill", () => {
+  it("any local write of a session's gymId clears its gymClientId", async () => {
+    const { g, s, gymOp } = await sessionSentWithoutItsGym();
+    const hotel = createGym(db, { name: 'Hotel', preset: 'hotel', isDefault: false });
+    // The user then puts the session at another gym.
+    await enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'update', payload: { gymId: hotel.clientId } });
+    expect(localSession(s.clientId)).toMatchObject({ gymId: hotel.clientId, gymClientId: null });
+    await flush(db, server.api);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: serverGymDoc(hotel.clientId) });
+
+    // The first gym's create now lands: nothing patches the session back to it.
+    server.clearRequests();
+    expect(retryFailedOp(db, gymOp.id)).toBe(true);
+    await flush(db, server.api);
+    expect(serverGymDoc(g.clientId)).toBeDefined();
+    expect(sessionPuts()).toEqual([]);
+    expect(sessionOps()).toEqual([]);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: serverGymDoc(hotel.clientId) });
+    expect(localSession(s.clientId)).toMatchObject({ gymId: serverGymDoc(hotel.clientId), gymClientId: null });
+  });
+
+  it('clearing the gym (gymId null) clears it too, and stays cleared', async () => {
+    const { s, gymOp } = await sessionSentWithoutItsGym();
+    await enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'update', payload: { gymId: null, notes: 'no gym' } });
+    expect(localSession(s.clientId)).toMatchObject({ gymId: null, gymClientId: null });
+    retryFailedOp(db, gymOp.id);
+    await flush(db, server.api);
+    expect(sessionPuts().filter((r) => r.body && JSON.stringify(r.body).includes('gymId'))).toHaveLength(1);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: null, notes: 'no gym' });
+    expect(sessionOps()).toEqual([]);
+  });
+
+  it('an update that leaves gymId alone keeps gymClientId (the backfill still lands)', async () => {
+    const { g, s, gymOp } = await sessionSentWithoutItsGym();
+    await enqueue(db, { entity: 'workout_sessions', clientId: s.clientId, op: 'update', payload: { notes: 'felt good' } });
+    expect(localSession(s.clientId)).toMatchObject({ gymId: null, gymClientId: g.clientId });
+    retryFailedOp(db, gymOp.id);
+    await flush(db, server.api);
+    expect(serverSession(s.clientId)).toMatchObject({ gymId: serverGymDoc(g.clientId), notes: 'felt good' });
   });
 });

@@ -19,14 +19,24 @@ export default function Move() {
   const router = useRouter();
   // Re-read on focus: an unfinished draft (Resume) shows on return.
   const focused = useIsFocused();
-  // Sessions pulled from another device refresh the summary and the sequence.
-  useEffect(() => onPulled((entity) => entity === 'workout_sessions' && notifySessionsChanged()), []);
+  // Sessions pulled from another device refresh the summary and the sequence; a gyms pull
+  // refreshes the gym chip and the recent rows' gym names (brief §6.2).
+  useEffect(
+    () => onPulled((entity) => (entity === 'workout_sessions' || entity === 'gyms') && notifySessionsChanged()),
+    [],
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Move" />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-        <MoveSummary db={db} refreshKey={focused} onStart={() => router.push('/gym/day')} />
+        <MoveSummary
+          db={db}
+          refreshKey={focused}
+          focused={focused}
+          onStart={() => router.push('/gym/day')}
+          onAddGym={() => router.push('/settings/gyms/add')}
+        />
       </ScrollView>
     </View>
   );

@@ -25,7 +25,7 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 
 import type { Db } from './db';
 import { isUuidV4 } from './ids';
-import { enqueueInTx, ENTITY_TABLES, type PushEntity } from './outbox';
+import { enqueueInTx, ENTITY_TABLES, REF_KEEP_COLUMNS, type PushEntity } from './outbox';
 import { outbox } from './schema';
 
 /** entity → { payload field → the entity it names }. */
@@ -33,14 +33,8 @@ export const OUTBOX_REFS: Partial<Record<PushEntity, Record<string, PushEntity>>
   workout_sessions: { gymId: 'gyms' },
 };
 
-/**
- * entity → { ref field → the local-only column that keeps the target's clientId when
- * the ref went out as null because the target's create had failed }. Every column here
- * is in LOCAL_ONLY_FIELDS (sync.ts): never requested, never sent, never pulled over.
- */
-export const REF_KEEP_COLUMNS: Partial<Record<PushEntity, Record<string, string>>> = {
-  workout_sessions: { gymId: 'gymClientId' },
-};
+/** Defined in outbox.ts (a local write of the ref clears it there); see its comment. */
+export { REF_KEEP_COLUMNS };
 
 export type Resolved =
   | {

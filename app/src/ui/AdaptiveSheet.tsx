@@ -99,12 +99,14 @@ export function AdaptiveSheet({ open, onClose, cover, inner, anchor, title, chil
     case 'anchored': {
       const x = anchor?.x ?? width - EDGE;
       const y = anchor?.y ?? insets.top + EDGE;
+      const top = Math.max(insets.top + EDGE, Math.min(y, height - 240));
       panel = {
         position: 'absolute',
         width: ANCHORED_MENU_DP,
         left: Math.max(EDGE, Math.min(x - ANCHORED_MENU_DP / 2, width - ANCHORED_MENU_DP - EDGE)),
-        top: Math.max(insets.top + EDGE, Math.min(y, height - 240)),
-        maxHeight: height - 2 * EDGE,
+        top,
+        // It ends above the bottom edge (and the navigation bar); longer content scrolls inside.
+        maxHeight: height - top - EDGE - insets.bottom,
         borderRadius: radii.md,
         elevation: 8,
       };
