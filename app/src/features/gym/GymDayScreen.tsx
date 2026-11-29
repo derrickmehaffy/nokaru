@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { gyms } from '@/features/gyms/schema';
-import { hasPendingOps } from '@/data/outbox';
+import { pendingOpState } from '@/data/outbox';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
 import { useSyncStatus } from '@/state/syncStatus';
@@ -262,9 +262,8 @@ function GymDay({
     minutes: number;
     sets: number;
     skipped: number;
-    /** The saved session, and the last sync pass number started when it was saved (the "will sync" line). */
+    /** The saved session (the "will sync" line reads its outbox op). */
     clientId: string;
-    startedAtSave: number;
   } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
@@ -456,8 +455,6 @@ function GymDay({
   const doSave = () => {
     const d = draftRef.current;
     const n = Date.now();
-    // Noted before the save nudges sync: only a pass started after this can carry it.
-    const startedAtSave = useSyncStatus.getState().startedSeq;
     try {
       saveSession(db, toSessionInput(d, n));
     } catch {
@@ -474,7 +471,6 @@ function GymDay({
       sets: doneSetCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
       clientId: d.clientId,
-      startedAtSave,
     });
   };
 
@@ -586,7 +582,7 @@ function GymDay({
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
           ) : null}
-          <WillSyncLine db={db} clientId={saved.clientId} startedAtSave={saved.startedAtSave} />
+          <WillSyncLine db={db} clientId={saved.clientId} />
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -782,17 +778,16 @@ function GymDay({
 // --- pieces -------------------------------------------------------------------
 
 /**
- * "Saved on your phone. It'll sync when you're back online.", only while it's true: the
- * device is offline, or a pass that STARTED after the save has finished and the session is
- * still queued. Online with the push accepted (or not attempted yet, or only a pass that was
- * already running at the save, e.g. mid-pull): no line. Re-read on every network change
- * and finished sync pass.
+ * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
+ * still in the outbox AND either the device is offline or a send was tried and didn't land.
+ * Online with the push accepted, it never shows. It re-reads the outbox on every outbox
+ * change (`outboxVersion`), so an ack after reconnecting hides it with no reload.
  */
-function WillSyncLine({ db, clientId, startedAtSave }: { db: Db; clientId: string; startedAtSave: number }) {
+function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
   const online = useNetwork((s) => s.online);
-  const lastFinishedStart = useSyncStatus((s) => s.lastFinishedStart);
-  const queued = hasPendingOps(db, 'workout_sessions', clientId);
-  const show = queued && (online === false || lastFinishedStart > startedAtSave);
+  useSyncStatus((s) => s.outboxVersion);
+  const { pending, attempted } = pendingOpState(db, 'workout_sessions', clientId);
+  const show = pending && (online === false || attempted);
   return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
 }
 

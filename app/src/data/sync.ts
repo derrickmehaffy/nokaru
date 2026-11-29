@@ -20,7 +20,7 @@ import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
-import { beginPass, recordPass } from '../state/syncStatus';
+import { beginPass, bumpOutbox, recordPass } from '../state/syncStatus';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
 import { newClientId } from './ids';
@@ -573,6 +573,7 @@ async function flushOps(
     checkpoint(run);
     processed.add(next.id);
     const outcome = await sendOp(db, api, next, opts, run);
+    bumpOutbox();
     if (outcome === 'acked' || outcome === 'requeued') progress(++sent);
     // The op changed while in flight (or a 409 left edits to send, or it was re-keyed): run it again.
     if (outcome === 'requeued' || outcome === 'retry') processed.delete(next.id);

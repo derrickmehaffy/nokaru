@@ -18,9 +18,25 @@ interface SyncStatus {
    */
   startedSeq: number;
   lastFinishedStart: number;
+  /**
+   * Bumped whenever the outbox may have changed: an enqueue, every op the flush handles
+   * (acked, failed, re-armed…) and every finished pass. Screens that read the outbox
+   * (the gym summary's "will sync" line) subscribe to it so an ack re-renders them.
+   */
+  outboxVersion: number;
 }
 
-export const useSyncStatus = create<SyncStatus>()(() => ({ unreachable: false, startedSeq: 0, lastFinishedStart: 0 }));
+export const useSyncStatus = create<SyncStatus>()(() => ({
+  unreachable: false,
+  startedSeq: 0,
+  lastFinishedStart: 0,
+  outboxVersion: 0,
+}));
+
+/** The outbox may have changed: re-read it (see `outboxVersion`). */
+export function bumpOutbox(): void {
+  useSyncStatus.setState((s) => ({ outboxVersion: s.outboxVersion + 1 }));
+}
 
 /** A sync pass is starting: its number (see `startedSeq`). */
 export function beginPass(): number {
@@ -38,6 +54,7 @@ export const UNREACHABLE_STOPS: ReadonlySet<string> = new Set(['offline', 'serve
  * Offline banner's job.
  */
 export function recordPass(stoppedBy: string | undefined, startedAs?: number): void {
+  bumpOutbox();
   if (startedAs !== undefined) {
     useSyncStatus.setState((s) => ({ lastFinishedStart: Math.max(s.lastFinishedStart, startedAs) }));
   }

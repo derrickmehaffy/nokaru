@@ -12,11 +12,12 @@ import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { setIdSource } from '@/data/ids';
 import { hasPendingOps } from '@/data/outbox';
-import { resetSyncRuntime, syncAll } from '@/data/sync';
+import { flush, resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
 import { useSession } from '@/state/session';
+import { recordPass, useSyncStatus } from '@/state/syncStatus';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
@@ -150,6 +151,36 @@ describe('the summary\'s "will sync" line', () => {
     server.offline = true;
     await push();
     expect(screen.getByText(LINE)).toBeOnTheScreen();
+  });
+
+  it('QA #72: online, a pass that finishes without carrying the op never shows the line; the later ack keeps it hidden', async () => {
+    const clientId = await finishASession();
+    // A pass numbered after the save finishes before the op is sent (it joined a flight
+    // that didn't hold it): with the old pass-number rule this showed the line online.
+    await act(async () => recordPass(undefined, useSyncStatus.getState().startedSeq + 5));
+    expect(hasPendingOps(db, 'workout_sessions', clientId)).toBe(true);
+    expect(screen.queryByText(LINE)).toBeNull();
+    // The acking run is a plain flush (no new pass number): still no line, op gone.
+    await act(async () => void (await flush(db, server.api)));
+    expect(hasPendingOps(db, 'workout_sessions', clientId)).toBe(false);
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it('QA #72: offline save, reconnect, an ack by a run that bumps no pass number clears the line with no reload', async () => {
+    useNetwork.getState().setOnline(false);
+    const clientId = await finishASession();
+    expect(screen.getByText(LINE)).toBeOnTheScreen();
+    await act(async () => useNetwork.getState().setOnline(true));
+    // A tried-and-failed send is recorded (offline kind): the line keeps showing while queued.
+    server.offline = true;
+    await act(async () => void (await flush(db, server.api)));
+    expect(hasPendingOps(db, 'workout_sessions', clientId)).toBe(true);
+    expect(screen.getByText(LINE)).toBeOnTheScreen();
+    // The server is reachable again; a re-armed flush (no recordPass) acks it.
+    server.offline = false;
+    await act(async () => void (await flush(db, server.api)));
+    expect(hasPendingOps(db, 'workout_sessions', clientId)).toBe(false);
+    expect(screen.queryByText(LINE)).toBeNull();
   });
 
   it('going offline on the summary shows it; the push landing later hides it', async () => {
