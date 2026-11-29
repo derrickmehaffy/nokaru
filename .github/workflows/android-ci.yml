@@ -1,15 +1,11 @@
 name: android-ci
 
+# No path filters: app-checks is a required status check, so it must run on
+# every PR (a filtered-out required check would block server-only PRs).
 on:
   pull_request:
-    paths:
-      - "app/**"
-      - ".github/workflows/android-ci.yml"
   push:
     branches: [main]
-    paths:
-      - "app/**"
-      - ".github/workflows/android-ci.yml"
 
 permissions:
   contents: read
