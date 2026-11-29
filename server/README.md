@@ -111,8 +111,14 @@ code instead.
   (`api.nokaru.app`). Nothing in the code names a host: emailed links and App Links come from
   `PUBLIC_URL` (`server.url`), so a move only changes that variable and the app's server URL.
 - **One instance** on the first deploy, so the plugin's migrations run once.
-- After the deploy, check `GET <PUBLIC_URL>/api/health` and
-  `GET <PUBLIC_URL>/.well-known/assetlinks.json`.
+- After the deploy, run `scripts/smoke-cloud.sh <PUBLIC_URL>` (needs `curl` and `jq`). It's
+  read-only and makes no estimate. It checks health, assetlinks (package and fingerprints), public
+  recipes, that per-user routes refuse requests without a token, the auth routes and the origin
+  checks. Add `--with-account` to also check the constant sign-up answer; that creates one Pending
+  `@example.test` user, to delete in the admin. Then work through
+  [`docs/qa/prototype-acceptance.md`](../docs/qa/prototype-acceptance.md) on the phone.
+- The build loads the config, so the production env vars (`EMAIL_PROVIDER`, `END_USERS_SECRET`
+  and the rest) must be set for the **build** as well as at runtime.
 
 ## Performance
 
