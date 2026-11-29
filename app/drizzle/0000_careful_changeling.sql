@@ -8,7 +8,7 @@ CREATE TABLE `day_offs` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `day_offs_documentId_unique` ON `day_offs` (`documentId`);--> statement-breakpoint
-CREATE UNIQUE INDEX `day_offs_localDate_unique` ON `day_offs` (`localDate`);--> statement-breakpoint
+CREATE UNIQUE INDEX `day_offs_localDate_live_unique` ON `day_offs` (`localDate`) WHERE "day_offs"."deletedAt" IS NULL;--> statement-breakpoint
 CREATE TABLE `meal_entries` (
 	`clientId` text PRIMARY KEY NOT NULL,
 	`documentId` text,
@@ -96,5 +96,5 @@ CREATE TABLE `weight_entries` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `weight_entries_documentId_unique` ON `weight_entries` (`documentId`);--> statement-breakpoint
-CREATE UNIQUE INDEX `weight_entries_externalId_unique` ON `weight_entries` (`externalId`);--> statement-breakpoint
-CREATE INDEX `weight_entries_localDate_idx` ON `weight_entries` (`localDate`);
+CREATE INDEX `weight_entries_localDate_idx` ON `weight_entries` (`localDate`);--> statement-breakpoint
+CREATE UNIQUE INDEX `weight_entries_externalId_live_unique` ON `weight_entries` (`externalId`) WHERE "weight_entries"."deletedAt" IS NULL;

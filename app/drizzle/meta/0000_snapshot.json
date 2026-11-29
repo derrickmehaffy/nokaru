@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5df742c1-45b9-44a6-9c76-da0ce665ec2c",
+  "id": "415d29cb-0432-48d5-b4d4-9e989746ac7a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "day_offs": {
@@ -58,12 +58,13 @@
           ],
           "isUnique": true
         },
-        "day_offs_localDate_unique": {
-          "name": "day_offs_localDate_unique",
+        "day_offs_localDate_live_unique": {
+          "name": "day_offs_localDate_live_unique",
           "columns": [
             "localDate"
           ],
-          "isUnique": true
+          "isUnique": true,
+          "where": "\"day_offs\".\"deletedAt\" IS NULL"
         }
       },
       "foreignKeys": {},
@@ -618,19 +619,20 @@
           ],
           "isUnique": true
         },
-        "weight_entries_externalId_unique": {
-          "name": "weight_entries_externalId_unique",
-          "columns": [
-            "externalId"
-          ],
-          "isUnique": true
-        },
         "weight_entries_localDate_idx": {
           "name": "weight_entries_localDate_idx",
           "columns": [
             "localDate"
           ],
           "isUnique": false
+        },
+        "weight_entries_externalId_live_unique": {
+          "name": "weight_entries_externalId_live_unique",
+          "columns": [
+            "externalId"
+          ],
+          "isUnique": true,
+          "where": "\"weight_entries\".\"deletedAt\" IS NULL"
         }
       },
       "foreignKeys": {},

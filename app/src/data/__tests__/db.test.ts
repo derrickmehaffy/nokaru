@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/sqlite-core';
 
 import { createDb } from '../db';
 import { mealsForDay } from '../queries';
-import { mealEntries } from '../schema';
+import { dayOffs, mealEntries, outbox, recipes, savedMeals, syncState, weightEntries } from '../schema';
 
 const NOW = '2026-11-28T12:00:00.000Z';
 
@@ -47,5 +48,48 @@ describe('local database', () => {
       'a0000000-0000-4000-8000-000000000002',
       'a0000000-0000-4000-8000-000000000001',
     ]);
+  });
+
+  it('tombstoned and live day-offs can share a localDate', () => {
+    const db = createDb('memory');
+    const row = (clientId: string, deletedAt: string | null) => ({
+      clientId,
+      localDate: '2026-11-28',
+      updatedAt: NOW,
+      deletedAt,
+    });
+    db.insert(dayOffs).values(row('b0000000-0000-4000-8000-000000000001', NOW)).run();
+    expect(() =>
+      db.insert(dayOffs).values(row('b0000000-0000-4000-8000-000000000002', null)).run(),
+    ).not.toThrow();
+  });
+
+  it('two live day-offs on the same localDate are rejected', () => {
+    const db = createDb('memory');
+    const row = (clientId: string) => ({ clientId, localDate: '2026-11-28', updatedAt: NOW });
+    db.insert(dayOffs).values(row('b0000000-0000-4000-8000-000000000001')).run();
+    expect(() => db.insert(dayOffs).values(row('b0000000-0000-4000-8000-000000000002')).run()).toThrow();
+  });
+
+  it('migrated tables match schema.ts (drift guard)', () => {
+    const db = createDb('memory');
+    for (const table of [mealEntries, weightEntries, savedMeals, recipes, dayOffs, outbox, syncState]) {
+      const cfg = getTableConfig(table);
+      const actual = db
+        .all<{ name: string }>(sql.raw(`pragma table_info('${cfg.name}')`))
+        .map((c) => c.name)
+        .sort();
+      expect(actual).toEqual(cfg.columns.map((c) => c.name).sort());
+      const idx = db
+        .all<{ name: string }>(sql.raw(`pragma index_list('${cfg.name}')`))
+        .map((i) => i.name)
+        .filter((n) => !n.startsWith('sqlite_autoindex'))
+        .sort();
+      const expected = [
+        ...cfg.indexes.map((i) => i.config.name),
+        ...cfg.columns.filter((c) => c.isUnique).map((c) => c.uniqueName ?? ''),
+      ].sort();
+      expect(idx).toEqual(expected);
+    }
   });
 });

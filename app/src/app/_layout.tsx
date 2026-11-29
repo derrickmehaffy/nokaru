@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -62,6 +63,14 @@ export default function RootLayout() {
   }, [ready]);
 
   if (!ready) return null;
+  if (dbError) {
+    // Never render the app over a database that failed to migrate.
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <Text>{"Couldn't open local data"}</Text>
+      </View>
+    );
+  }
   return (
     <ThemeProvider>
       <DbProvider>

@@ -11,7 +11,8 @@
  *
  * JSON columns are text with `{ mode: 'json' }`.
  */
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type EstimateStatus = 'pending' | 'done' | 'low' | 'failed';
@@ -79,9 +80,15 @@ export const weightEntries = sqliteTable(
     localDate: text('localDate').notNull(),
     weightKg: real('weightKg').notNull(),
     source: text('source').$type<WeightSource>().notNull(),
-    externalId: text('externalId').unique(),
+    externalId: text('externalId'),
   },
-  (t) => [index('weight_entries_localDate_idx').on(t.localDate)],
+  (t) => [
+    index('weight_entries_localDate_idx').on(t.localDate),
+    // Unique among live rows only: a tombstone must not block a re-created row.
+    uniqueIndex('weight_entries_externalId_live_unique')
+      .on(t.externalId)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
 );
 
 export const savedMeals = sqliteTable('saved_meals', {
@@ -107,11 +114,20 @@ export const recipes = sqliteTable('recipes', {
   image: text('image'),
 });
 
-export const dayOffs = sqliteTable('day_offs', {
-  ...common(),
-  localDate: text('localDate').notNull().unique(),
-  note: text('note'),
-});
+export const dayOffs = sqliteTable(
+  'day_offs',
+  {
+    ...common(),
+    localDate: text('localDate').notNull(),
+    note: text('note'),
+  },
+  (t) => [
+    // One live day-off per date; tombstones may share the date.
+    uniqueIndex('day_offs_localDate_live_unique')
+      .on(t.localDate)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
 
 export const outbox = sqliteTable(
   'outbox',
