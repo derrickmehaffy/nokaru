@@ -145,8 +145,18 @@ describe('the 401 gate, before the MCP handler', () => {
 describe('SEC-021: role and ban are checked on every call', () => {
   const users = () => getStrapi().plugin('end-users').service('user');
 
-  it('a user demoted to Pending loses access on the next call; restored, it comes back', async () => {
+  it('a demoted user loses access on the next call; a demotion through the user service also revokes for good', async () => {
     const raw = await issue();
+    expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
+    // Straight in the database (no middleware), so the verify check alone is tested
+    const role = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name: 'Pending' } });
+    const member = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name: 'Member' } });
+    await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { roles: [role.id] } });
+    try {
+      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+    } finally {
+      await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { roles: [member.id] } });
+    }
     expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
     await users().update(memberDocumentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Pending') }] } } });
     try {
@@ -154,13 +164,18 @@ describe('SEC-021: role and ban are checked on every call', () => {
     } finally {
       await users().update(memberDocumentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Member') }] } } });
     }
+    // The revocation is durable: Member again, the old token stays dead
+    expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+    expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: userId }, revokedAt: null } })).toBe(0);
   });
 
-  it('a banned user loses access; an expired ban does not block', async () => {
+  it('a banned user loses access, even with a token written past the middleware', async () => {
     const raw = await issue();
-    await users().update(memberDocumentId, { data: { banned: true } });
+    // Set straight in the database: no Document Service middleware runs, so only the verify check stops it
+    await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banned: true } });
     try {
       expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+      // An expired ban no longer blocks
       await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banExpires: new Date(Date.now() - 1000) } });
       expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
     } finally {

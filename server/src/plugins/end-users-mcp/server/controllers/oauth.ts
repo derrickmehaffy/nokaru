@@ -4,7 +4,7 @@ import type { Core } from '@strapi/strapi';
 
 import { PLUGIN_PATH, endpoints } from '../config';
 import { ClientError } from '../lib/cimd';
-import { isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
+import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
 import { consentPage, errorPage, pendingPage, signInPage, type Hidden, type Page } from '../lib/page';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
@@ -47,6 +47,20 @@ function limited(ctx: Ctx, route: string): boolean {
   ctx.set('Retry-After', String(verdict.retryAfter));
   ctx.status = 429;
   ctx.body = { error: 'slow_down', error_description: 'Too many requests' };
+  return true;
+}
+
+function signInLimited(ctx: Ctx, email: string): boolean {
+  const max = pluginConfig().signInRateLimitPerMinute;
+  let limiter = limiters.get(`sign-in:${max}`);
+  if (!limiter) {
+    limiter = createRateLimiter({ max, windowMs: 60_000 });
+    limiters.set(`sign-in:${max}`, limiter);
+  }
+  const verdict = limiter.consume(`${ctx.ip}|${email}`);
+  if (verdict.ok) return false;
+  ctx.set('Retry-After', String(verdict.retryAfter));
+  send(ctx, errorPage(429, 'Too many sign-in attempts. Wait a minute, then try again.'));
   return true;
 }
 
@@ -148,17 +162,20 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: string) {
   if (!user) return send(ctx, signInPage(`${authorizePath}/sign-in`, fields, config.resourceName, error));
   if (!user.mayGrant) return send(ctx, pendingPage(config.resourceName));
   const redirect = new URL(req.redirectUri);
+  const toLoopback = isLoopback(req.redirectUri);
   send(
     ctx,
     consentPage({
       action: `${authorizePath}/consent`,
       fields,
       resourceName: config.resourceName,
-      clientHost: req.client.clientHost,
+      // A metadata document is named by its client_id host; a registered client only by where this
+      // request sends the code (SEC-024), so a claude.ai callback in its list can't lend it a name
+      clientHost: req.client.kind === 'cimd' ? req.client.clientHost : toLoopback ? 'an app on this computer' : redirect.hostname,
       clientName: req.client.clientName,
       verified: req.client.kind === 'cimd',
       redirectHost: redirect.host,
-      loopbackOnly: req.client.loopbackOnly,
+      loopbackOnly: toLoopback,
       readableData: config.readableData,
       optionalShareLabel: config.optionalShareLabel,
       redirectOrigin: redirect.origin,
@@ -185,7 +202,9 @@ export default () => ({
     const email = str(form.email)?.trim().toLowerCase();
     const password = str(form.password);
     if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'Enter your email and password.');
-    const result = await svc('grants').signIn(email, password, ctx.request.headers);
+    // callNative skips Better Auth's router limit, so sign-in has its own: per address and email
+    if (signInLimited(ctx, email)) return;
+    const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
       const message = result.reason === 'two_factor' ? 'Accounts with two-step sign-in can’t connect apps yet.' : 'Email or password is incorrect.';
       return send(ctx, signInPage(`${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, message));
@@ -216,7 +235,7 @@ export default () => ({
     const grant = await svc('grants').upsert({
       userId: user.id,
       clientId: req.client.clientId,
-      clientHost: req.client.clientHost,
+      clientHost: req.client.kind === 'cimd' ? req.client.clientHost : new URL(req.redirectUri).hostname,
       scope: req.scope,
       includeHealthConnect: form.include_health_connect === '1',
     });
@@ -247,7 +266,10 @@ export default () => ({
       ctx.status = 200;
       ctx.body = answer;
     } catch (error) {
-      if (error instanceof GrantError) return oauthError(ctx, error.code === 'invalid_client' ? 401 : 400, error.code, error.message);
+      if (error instanceof GrantError) {
+        if (error.code === 'temporarily_unavailable') ctx.set('Retry-After', '1');
+        return oauthError(ctx, error.code === 'invalid_client' ? 401 : error.code === 'temporarily_unavailable' ? 503 : 400, error.code, error.message);
+      }
       throw error;
     }
   },

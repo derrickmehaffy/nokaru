@@ -67,6 +67,10 @@
     },
     "usedAt": {
       "type": "datetime"
+    },
+    "family": {
+      "type": "string",
+      "maxLength": 64
     }
   },
   "indexes": [

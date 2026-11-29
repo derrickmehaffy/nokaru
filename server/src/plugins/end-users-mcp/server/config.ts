@@ -17,6 +17,8 @@ export interface McpPluginConfig {
   rateLimit: { perMinute: number; perDay: number };
   /** Calls per IP to /authorize, /token and /register. */
   oauthRateLimitPerMinute: number;
+  /** Sign-in attempts per IP and email on the authorize page (callNative skips Better Auth's router limit). */
+  signInRateLimitPerMinute: number;
   /** The one resource scope a token grants (read-only). */
   scope: string;
   /** The name Claude shows for the resource (PRM `resource_name`). */
@@ -52,11 +54,12 @@ export const defaultConfig: McpPluginConfig = {
   refreshGraceSeconds: 60,
   rateLimit: { perMinute: 60, perDay: 2000 },
   oauthRateLimitPerMinute: 30,
+  signInRateLimitPerMinute: 5,
   scope: 'nokaru.read',
   resourceName: 'Nokaru',
   allowedRedirectHosts: ['claude.ai', 'claude.com'],
   allowedRoles: ['Member'],
-  codeTtl: 120,
+  codeTtl: 60,
   dcrExpiryDays: 30,
   cimd: { timeoutMs: 2000, maxBytes: 5 * 1024, minCacheSeconds: 5 * 60, maxCacheSeconds: 24 * 60 * 60 },
   // TODO-OWNER: the consent wording
@@ -89,6 +92,7 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.rateLimit?.perMinute, 'rateLimit.perMinute');
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
+  positive(config.signInRateLimitPerMinute, 'signInRateLimitPerMinute');
   for (const [name, list] of [['allowedRedirectHosts', config.allowedRedirectHosts], ['allowedRoles', config.allowedRoles]] as const) {
     if (!Array.isArray(list) || list.some((h) => typeof h !== 'string' || !h)) throw new Error(`end-users-mcp: ${name} must be a list of names`);
   }

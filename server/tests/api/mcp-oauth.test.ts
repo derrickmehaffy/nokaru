@@ -21,6 +21,7 @@ beforeAll(async () => {
   await setupStrapi();
   // The flows below make far more than 30 OAuth calls a minute from one address
   getStrapi().config.set('plugin::end-users-mcp.oauthRateLimitPerMinute', 100_000);
+  getStrapi().config.set('plugin::end-users-mcp.signInRateLimitPerMinute', 100_000);
   member = await createUser({ role: 'Member' });
   pending = await createUser({ role: 'Pending' });
   const clients = getStrapi().plugin('end-users-mcp').service('clients');

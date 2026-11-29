@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
@@ -13,7 +14,7 @@ type Engine = {
 export interface SignedInUser {
   id: number;
   documentId: string;
-  /** Holds a role that may connect apps (config.allowedRoles). */
+  /** Not banned, and holds a role that may connect apps (config.allowedRoles). */
   mayGrant: boolean;
 }
 
@@ -34,18 +35,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const key = String(session.userId);
       const user = (await strapi.db.query(USER).findOne({ where: /^\d+$/.test(key) ? { id: Number(key) } : { documentId: key }, select: ['id', 'documentId'] })) as { id: number; documentId: string } | null;
       if (!user) return null;
-      const roles = (await strapi.plugin('end-users').service('role').getForUser(user.documentId)) as Array<{ name: string }>;
-      const allowed = pluginConfig().allowedRoles;
-      return { id: user.id, documentId: user.documentId, mayGrant: roles.some((r) => allowed.includes(r.name)) };
+      return { id: user.id, documentId: user.documentId, mayGrant: await inGoodStanding(strapi, user.documentId, pluginConfig().allowedRoles) };
     },
 
     /** Email and password sign-in through end-users (its lockout and policies apply). Answers the Set-Cookie values, or why not. */
-    async signIn(email: string, password: string, headers: Record<string, string | string[] | undefined>): Promise<{ ok: true; cookies: string[] } | { ok: false; reason: 'credentials' | 'two_factor' }> {
-      const sent = new Headers();
-      for (const name of ['user-agent', 'x-forwarded-for']) {
-        const value = headers[name];
-        if (typeof value === 'string') sent.set(name, value);
-      }
+    async signIn(email: string, password: string, client: { ip: string; userAgent?: string }): Promise<{ ok: true; cookies: string[] } | { ok: false; reason: 'credentials' | 'two_factor' }> {
+      // The address Koa resolved (proxy trust applied), never the client's own X-Forwarded-For (SEC-022)
+      const sent = new Headers({ 'x-forwarded-for': client.ip });
+      if (client.userAgent) sent.set('user-agent', client.userAgent.slice(0, 512));
       try {
         const { headers: answered, response } = await engine().callNative('signInEmail', { body: { email, password }, headers: sent });
         if (response.twoFactorRedirect) return { ok: false, reason: 'two_factor' };

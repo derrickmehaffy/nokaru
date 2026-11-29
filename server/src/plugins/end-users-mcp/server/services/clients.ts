@@ -4,9 +4,11 @@ import type { Core } from '@strapi/strapi';
 
 import { ClientError, fetchClientMetadata, nodeTransport, type Transport } from '../lib/cimd';
 import { isAcceptableRedirect, isLoopback } from '../lib/oauth-params';
+import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 
 const CLIENT = 'plugin::end-users-mcp.mcp-client';
+const fetchLimiter = createRateLimiter({ max: 10, windowMs: 60_000 });
 const DAY = 24 * 60 * 60 * 1000;
 
 export interface ResolvedClient {
@@ -53,6 +55,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     if (row && row.kind === 'cimd' && live) return resolved(row);
 
     const config = pluginConfig();
+    // D9 / SEC-025: at most 10 fetches a minute per client ID host
+    const host = new URL(clientId).hostname.toLowerCase();
+    if (!fetchLimiter.consume(host).ok) throw new ClientError('invalid_client', 'too many client metadata fetches; try again in a minute');
     const { metadata, ttlSeconds } = await fetchClientMetadata(clientId, {
       allowedHosts: config.allowedClientIdHosts,
       transport: this.transport,
@@ -81,6 +86,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     if (!Array.isArray(uris) || uris.length === 0 || uris.length > 10 || !uris.every(allowed)) {
       throw new ClientError('invalid_redirect_uri', 'redirect_uris must be on an allowed host or loopback');
     }
+    // SEC-024: a client is either a hosted callback or a local tool, never both
+    const loopbacks = (uris as string[]).filter((u) => isLoopback(u)).length;
+    if (loopbacks > 0 && loopbacks < uris.length) throw new ClientError('invalid_redirect_uri', 'redirect_uris cannot mix loopback and hosted addresses');
     const method = input.token_endpoint_auth_method;
     if (method !== undefined && method !== 'none') throw new ClientError('invalid_client_metadata', 'only public clients (none) can register');
     const grantTypes = input.grant_types ?? ['authorization_code', 'refresh_token'];

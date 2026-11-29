@@ -6,6 +6,7 @@ import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
 const TOKEN = 'plugin::end-users-mcp.mcp-token';
+const FAMILY = 'plugin::end-users-mcp.mcp-family';
 
 /** Tokens are stored only as their SHA-256 (hex). */
 export const hashToken = (raw: string): string => createHash('sha256').update(raw, 'utf8').digest('hex');
@@ -34,6 +35,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       populate: { grant: { populate: { user: { select: ['id', 'documentId'] } } } },
     })) as null | {
       kind: string;
+      family: string;
       resource: string;
       scope: string | null;
       clientId: string;
@@ -44,6 +46,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
     if (row.resource !== resource) return null;
+    // SEC-020: a revoked family takes every token of it, including one written during the revocation
+    const family = await strapi.db.query(FAMILY).findOne({ where: { family: row.family }, select: ['revokedAt'] });
+    if (family?.revokedAt) return null;
     const grant = row.grant;
     if (!grant || grant.revokedAt || !grant.user) return null;
     if (!(await inGoodStanding(strapi, grant.user.documentId, pluginConfig().allowedRoles, now.getTime()))) return null;
