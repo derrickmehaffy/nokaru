@@ -3,7 +3,7 @@
  * MCP: one implementation (phase 2, D4). The rules and decisions A1–A12 are
  * docs/research/library/gym-logic-vectors.md; every vector there is a test.
  */
-import { EXERCISE_LIBRARY } from './library';
+import { EXERCISE_LIBRARY, type ExerciseLoad } from './library';
 
 const KG_PER_LB = 0.45359237;
 const EPS = 1e-9;
@@ -95,44 +95,89 @@ export type ProgressionHint =
   | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: 12; copyKey: 'hint.holdWeight' }
   | { type: 'backOff'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.backOff' }
   | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: 15; copyKey: 'hint.repsTo15' }
-  | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' };
+  | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' }
+  /** Assisted: every set reached 12, so take one step of help off. */
+  | { type: 'reduceAssist'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.reduceAssist' }
+  /** Assisted: 12 on every set with no help left on the stack. */
+  | { type: 'unassisted'; copyKey: 'hint.unassisted' }
+  /** Bodyweight or band: not yet 12 on every set. No weight is ever suggested. */
+  | { type: 'repsTo12'; targetReps: 12; copyKey: 'hint.repsTo12' }
+  /** Bodyweight or band: 12 on every set, so make the move a little harder. */
+  | { type: 'harder'; copyKey: 'hint.harder' };
+
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup);
+
+/**
+ * The hardest completed working set's weight (A7): the heaviest for a loaded move, the least help
+ * for an assisted one (`load: 'assisted'`, where more weight on the stack is easier). The weight the
+ * app prefills and passes back as `previousTopWeight`. `null` with no completed working set.
+ */
+export function topWorkingWeight(sets: LoggedSet[], load: ExerciseLoad = 'external'): { weight: number; unit: WeightUnit } | null {
+  const w = working(sets);
+  if (w.length === 0) return null;
+  const pick = load === 'assisted' ? (a: number, b: number) => a < b : (a: number, b: number) => a > b;
+  const top = w.reduce((best, s) => (pick(toKg(s.weight, s.unit), toKg(best.weight, best.unit)) ? s : best));
+  return { weight: top.weight, unit: top.unit };
+}
 
 /**
  * The next-session hint for one exercise id (a swap has its own history, A5), from its last
  * session's sets. Weights are compared in kg and answered in the machine's increment unit, to 0.1
  * (A10). Only completed working sets count (A6), and only those at the top weight (A7).
+ *
+ * `load` (the exercise's `exerciseLoad`, `external` when left out) changes the direction:
+ * - `assisted`: the weight is help, so the top is the least help, progress takes one increment of
+ *   help off (never below 0), and the back-off follows a cut in help. The 10% rule (A9) doesn't
+ *   apply: one step of help is a small share of the body's weight, which this rule doesn't know.
+ * - `bodyweight` and `band`: no weight is ever suggested. Under 12 on any working set → repsTo12;
+ *   12 on every set → harder (a lower bench, a stronger band).
  */
 export function progressionHint({
   lastSessionSets,
   increment,
   previousTopWeight,
+  load = 'external',
 }: {
   lastSessionSets: LoggedSet[] | null;
   increment: { value: number; unit: WeightUnit };
   previousTopWeight: { weight: number; unit: WeightUnit } | null;
+  load?: ExerciseLoad;
   [extra: string]: unknown;
 }): ProgressionHint {
   if (!lastSessionSets || lastSessionSets.length === 0) return { type: 'firstTime', copyKey: 'lift.firstTime' };
 
-  const working = lastSessionSets.filter((s) => s.done && !s.warmup);
-  if (working.length === 0) return { type: 'hold', reason: 'noCompletedWorkingSets', copyKey: 'hint.none' };
+  const done = working(lastSessionSets);
+  if (done.length === 0) return { type: 'hold', reason: 'noCompletedWorkingSets', copyKey: 'hint.none' };
 
+  if (load === 'bodyweight' || load === 'band') {
+    return done.every((s) => (s.reps ?? 0) >= 12)
+      ? { type: 'harder', copyKey: 'hint.harder' }
+      : { type: 'repsTo12', targetReps: 12, copyKey: 'hint.repsTo12' };
+  }
+
+  const assisted = load === 'assisted';
   const unit = increment.unit;
-  const topKg = Math.max(...working.map((s) => toKg(s.weight, s.unit)));
-  const atTop = working.filter((s) => Math.abs(toKg(s.weight, s.unit) - topKg) < SAME_WEIGHT_KG);
+  const top = topWorkingWeight(lastSessionSets, load)!;
+  const topKg = toKg(top.weight, top.unit);
+  const atTop = done.filter((s) => Math.abs(toKg(s.weight, s.unit) - topKg) < SAME_WEIGHT_KG);
   const reps = atTop.map((s) => s.reps ?? 0);
   const at = (kg: number) => round1(fromKg(kg, unit));
 
-  // Back-off only after an increase (A8)
+  // Back-off only after the move got harder: more weight, or less help (A8)
   if (previousTopWeight) {
     const previousKg = toKg(previousTopWeight.weight, previousTopWeight.unit);
-    if (topKg > previousKg + SAME_WEIGHT_KG && reps.some((r) => r < 8)) {
+    const harder = assisted ? topKg < previousKg - SAME_WEIGHT_KG : topKg > previousKg + SAME_WEIGHT_KG;
+    if (harder && reps.some((r) => r < 8)) {
       return { type: 'backOff', nextWeight: at(previousKg), unit, copyKey: 'hint.backOff' };
     }
   }
 
   if (reps.every((r) => r >= 12)) {
     const incrementKg = toKg(increment.value, increment.unit);
+    if (assisted) {
+      if (topKg < SAME_WEIGHT_KG) return { type: 'unassisted', copyKey: 'hint.unassisted' };
+      return { type: 'reduceAssist', nextWeight: at(Math.max(0, topKg - incrementKg)), unit, copyKey: 'hint.reduceAssist' };
+    }
     // Exactly 10% is not "more than 10%" (A9)
     if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < 15)) {
       return { type: 'repsTo15', nextWeight: at(topKg), unit, targetReps: 15, copyKey: 'hint.repsTo15' };

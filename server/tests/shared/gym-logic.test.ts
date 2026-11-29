@@ -10,6 +10,7 @@ import {
   type ExerciseLoad,
   inclineStep,
   progressionHint,
+  topWorkingWeight,
   setsFor,
   slotOf,
   weekOf,
@@ -84,6 +85,49 @@ describe('beyond the vectors', () => {
       previousTopWeight: { weight: 45, unit: 'kg' },
     });
     expect(hint).toEqual({ type: 'backOff', nextWeight: 99.2, unit: 'lb', copyKey: 'hint.backOff' });
+  });
+});
+
+/**
+ * Load-aware progression (not in the research vectors yet: proposed for gym-logic-vectors.json).
+ * Assisted: the weight is help, so progress takes help off. Bodyweight and band: never a weight.
+ */
+describe('progression by load', () => {
+  const lb = { value: 5, unit: 'lb' as const };
+  const sets = (weight: number, ...reps: number[]) => reps.map((r) => ({ weight, unit: 'lb' as const, reps: r, done: true, warmup: false }));
+
+  it.each<[string, Parameters<typeof progressionHint>[0], unknown]>([
+    // assisted
+    ['assisted: 12 on every set → take 5 lb of help off', { load: 'assisted', lastSessionSets: sets(60, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 55, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: never the 10% rule (5 of 30 lb of help is 17%)', { load: 'assisted', lastSessionSets: sets(30, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 25, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: never below 0 help', { load: 'assisted', lastSessionSets: sets(2.5, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 0, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: 12 on every set at 0 help → unassisted', { load: 'assisted', lastSessionSets: sets(0, 12, 12), increment: lb, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: under 12 → hold the same help', { load: 'assisted', lastSessionSets: sets(60, 12, 10), increment: lb, previousTopWeight: null }, { type: 'hold', nextWeight: 60, unit: 'lb', targetReps: 12, copyKey: 'hint.holdWeight' }],
+    ['assisted: the top is the least help (the 50 lb sets, not the 60 lb one)', { load: 'assisted', lastSessionSets: [...sets(60, 12), ...sets(50, 12, 12)], increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 45, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: help cut and reps under 8 → back to the previous help', { load: 'assisted', lastSessionSets: sets(55, 7, 6), increment: lb, previousTopWeight: { weight: 60, unit: 'lb' } }, { type: 'backOff', nextWeight: 60, unit: 'lb', copyKey: 'hint.backOff' }],
+    ['assisted: help added (easier) and reps under 8 → no back-off, hold', { load: 'assisted', lastSessionSets: sets(65, 7, 6), increment: lb, previousTopWeight: { weight: 60, unit: 'lb' } }, { type: 'hold', nextWeight: 65, unit: 'lb', targetReps: 12, copyKey: 'hint.holdWeight' }],
+    // bodyweight and band
+    ['bodyweight: under 12 → reps to 12, no weight', { load: 'bodyweight', lastSessionSets: sets(0, 12, 9), increment: lb, previousTopWeight: null }, { type: 'repsTo12', targetReps: 12, copyKey: 'hint.repsTo12' }],
+    ['bodyweight: 12 on every set → harder, never "try 5 lb"', { load: 'bodyweight', lastSessionSets: sets(0, 15, 15), increment: lb, previousTopWeight: null }, { type: 'harder', copyKey: 'hint.harder' }],
+    ['band: 12 on every set → harder', { load: 'band', lastSessionSets: sets(0, 12, 12), increment: lb, previousTopWeight: null }, { type: 'harder', copyKey: 'hint.harder' }],
+    ['band: under 12 → reps to 12', { load: 'band', lastSessionSets: sets(0, 11, 12), increment: lb, previousTopWeight: null }, { type: 'repsTo12', targetReps: 12, copyKey: 'hint.repsTo12' }],
+    ['band: no completed working set → hint.none', { load: 'band', lastSessionSets: [{ ...sets(0, 12)[0], done: false }], increment: lb, previousTopWeight: null }, { type: 'hold', reason: 'noCompletedWorkingSets', copyKey: 'hint.none' }],
+    // external is unchanged, explicit or left out
+    ['external (explicit): 12 on every set → add weight', { load: 'external', lastSessionSets: sets(100, 12, 12), increment: lb, previousTopWeight: null }, { type: 'addWeight', nextWeight: 105, unit: 'lb', copyKey: 'hint.addWeight' }],
+  ])('%s', (_name, input, expected) => {
+    expect(progressionHint(input)).toEqual(expected);
+  });
+
+  it('every research progression vector answers the same with load: external', () => {
+    for (const c of vectors.progression) expect(progressionHint({ ...c.input, load: 'external' })).toEqual(c.expected);
+  });
+
+  it('topWorkingWeight: heaviest for external, least help for assisted, null with none done', () => {
+    const mixed = [...sets(60, 12), ...sets(50, 12), { weight: 40, unit: 'lb' as const, reps: 12, done: true, warmup: true }];
+    expect(topWorkingWeight(mixed)).toEqual({ weight: 60, unit: 'lb' });
+    expect(topWorkingWeight(mixed, 'assisted')).toEqual({ weight: 50, unit: 'lb' });
+    expect(topWorkingWeight([{ ...sets(60, 12)[0], done: false }])).toBeNull();
+    expect(topWorkingWeight([{ weight: 25, unit: 'kg', reps: 12, done: true, warmup: false }, ...sets(50, 12)], 'assisted')).toEqual({ weight: 50, unit: 'lb' });
   });
 });
 
