@@ -63,7 +63,9 @@ export interface PastCheckIn {
   /**
    * The answer to the target offer (the adaptive offer or the fast-loss +200). Later is no state
    * (A14). An accepted fast +200 that was then undone is stored as `null`: the target is back where
-   * it was, so it isn't a target change.
+   * it was, so it isn't a target change. So null means either unanswered or undone; a clash merge
+   * (merge.ts) may fill it with a rival's accepted / declined, but not on a completed row that
+   * had an offer (answered, then undone).
    */
   adjustmentResponse: 'accepted' | 'declined' | 'later' | null;
   /**

@@ -37,7 +37,8 @@ import {
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { hasPulled } from './syncMarks';
-import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
+import { dayOffs, outbox, syncState, type EntityName } from './schema';
+import { checkInCarryOver } from '../features/checkin/merge';
 
 /** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
 export { onRekey, type RekeyHook } from './rekeyMap';
@@ -55,8 +56,12 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   day_offs: 'day-offs',
   gyms: 'gyms',
   workout_sessions: 'workout-sessions',
+  check_ins: 'check-ins',
 };
-/** Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands. */
+/**
+ * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
+ * Check-ins last: a check-in reviews the week the other entities hold.
+ */
 export const PULL_ENTITIES: readonly EntityName[] = [
   'meal_entries',
   'weight_entries',
@@ -64,6 +69,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'day_offs',
   'gyms',
   'workout_sessions',
+  'check_ins',
 ];
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
@@ -294,62 +300,83 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
 // Applying server rows locally (shared by flush acks and pull)
 
 /**
- * Live-unique natural keys (see the partial unique indexes in schema.ts). A
- * live server row can clash with a different live local row on these.
+ * Live-unique natural keys (see the partial unique indexes in schema.ts and
+ * features/checkin/schema.ts). A live server row can clash with a different live local
+ * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId'>> = {
+const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf'>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
+  check_ins: 'weekOf',
+};
+
+type Row = Record<string, unknown>;
+/**
+ * What the losing row carries over onto the kept row, as one update op (null: nothing). Called
+ * as (lost, kept) in both directions: a local rival losing to the pulled row, or the pulled row
+ * losing to a lower-documentId rival (#83).
+ *  - day-offs: the lost note fills the kept row's empty note;
+ *  - check-ins: the lost row's answers the kept row lacks and its if-then events not on the
+ *    kept row (features/checkin/merge.ts).
+ */
+const CLASH_CARRY: Partial<Record<EntityName, (lost: Row, kept: Row) => Row | null>> = {
+  // The losing note fills the kept row's empty note (fill-only, #83): the same rule whichever
+  // row is local, so two devices never flip it back and forth.
+  day_offs: (lost, kept) =>
+    typeof lost.note === 'string' && lost.note !== '' && (kept.note == null || kept.note === '') ? { note: lost.note } : null,
+  check_ins: checkInCarryOver,
 };
 
 type Clash =
   | { kind: 'none' }
   /**
    * A live local rival was removed in favour of the server row (dropped if never sent,
-   * else tombstoned with a delete op). `note`: a day-off note to carry over.
+   * else tombstoned with a delete op). `carry`: an update to put on the server row.
    */
-  | { kind: 'serverKept'; note?: string }
+  | { kind: 'serverKept'; carry: Row | null }
   /**
    * The local rival is on the server too and has the lower documentId: it is kept on every
    * device, and the pulled row is stored tombstoned with its delete queued. `carry`: what
-   * the pulled row adds to the rival (a day-off note), sent as one update.
+   * the pulled row adds to the rival (CLASH_CARRY), sent as one update.
    */
-  | { kind: 'rivalKept'; rivalClientId: string; carry: Record<string, unknown> };
+  | { kind: 'rivalKept'; rivalClientId: string; carry: Row | null };
 
 /**
- * Natural-key clash: the server has no uniqueness on day-offs.localDate or
- * weight-entries.externalId, and "the app merges clashes on its side and keeps the
- * server's row" (docs/contracts/sync.md, Writes). For a live local rival with the
+ * Natural-key clash: the server has no uniqueness on day-offs.localDate,
+ * weight-entries.externalId or check-ins.weekOf (until server #84), and the app merges
+ * clashes on its side (docs/contracts/sync.md, Writes). For a live local rival with the
  * same key and a different clientId:
  *  - when both rows are on the server, the one with the lower documentId is kept, the same
  *    choice on every device (two devices pulling each other's row in crossed order would
  *    otherwise each delete the row they keep, leaving none); else the server row is kept;
- *  - day-offs: the losing row's note fills the kept row's empty note (fill-only), sent as
- *    one update op;
+ *  - what the losing row holds that the kept row lacks (CLASH_CARRY, the same rule in both
+ *    directions) is carried over as one update op on the kept row;
  *  - the rival is removed: if it was never sent (no documentId, no create with
  *    sentAt) its row and ops are dropped; otherwise it is tombstoned locally and its
  *    delete enqueued (appended after its create when that has sentAt), so the server
  *    converges on the single kept row.
+ * Idempotent: the rival is gone (or tombstoned) afterwards, so the clash never fires twice.
  */
 function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
   const key = NATURAL_KEY[entity];
   if (!key || srv.deletedAt) return { kind: 'none' };
   const value = srv[key];
   if (value == null) return { kind: 'none' };
-  const table = ENTITY_TABLES[entity] as typeof dayOffs | typeof weightEntries;
-  const column = key === 'localDate' ? dayOffs.localDate : weightEntries.externalId;
+  // Typed as one of the tables: every synced table has clientId and deletedAt.
+  const table = ENTITY_TABLES[entity] as typeof dayOffs;
+  const column = (getTableColumns(ENTITY_TABLES[entity]) as Record<string, unknown>)[key] as typeof dayOffs.localDate;
   const rival = db
     .select()
     .from(table)
     .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
-    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null }) | undefined;
+    .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
   // Both rows are on the server: keep the lower documentId, the same choice on every device,
   // so two devices pulling each other's row in crossed order can't each delete the one they
   // keep (docs/contracts/sync.md; the clash is otherwise decided by which row is local).
   if (rival.documentId && rival.documentId < srv.documentId) {
-    return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: carryOver(entity, rival, srv) };
+    return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: CLASH_CARRY[entity]?.(srv, rival) ?? null };
   }
 
   const rivalOps = db
@@ -366,19 +393,7 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
   }
-  const note = carryOver(entity, srv, rival).note;
-  return typeof note === 'string' ? { kind: 'serverKept', note } : { kind: 'serverKept' };
-}
-
-/**
- * What the losing row adds to the kept one, the same rule whichever row is local: a day-off's
- * note fills the kept row's empty note (fill-only, so two devices never flip it back and forth).
- */
-function carryOver(entity: EntityName, kept: Record<string, unknown>, lost: Record<string, unknown>): Record<string, unknown> {
-  if (entity === 'day_offs' && typeof lost.note === 'string' && lost.note !== '' && (kept.note == null || kept.note === '')) {
-    return { note: lost.note };
-  }
-  return {};
+  return { kind: 'serverKept', carry: CLASH_CARRY[entity]?.(rival, srv) ?? null };
 }
 
 /**
@@ -464,7 +479,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
     db.insert(outbox)
       .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp } as never)
       .run();
-    if (Object.keys(clash.carry).length > 0) {
+    if (clash.carry && Object.keys(clash.carry).length > 0) {
       enqueueInTx(db, { entity: entity as PushEntity, clientId: clash.rivalClientId, op: 'update', payload: clash.carry });
     }
     return true;
@@ -481,8 +496,8 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
       .run();
   }
 
-  if (clash.kind === 'serverKept' && clash.note !== undefined) {
-    enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
+  if (clash.kind === 'serverKept' && clash.carry) {
+    enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: clash.carry });
   }
   const backfilled = backfill();
   return settled || clash.kind !== 'none' || backfilled;
