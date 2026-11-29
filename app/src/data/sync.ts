@@ -165,6 +165,10 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'replaced', note };
     return { kind: 'replaced' };
   }
+  // Last-writer-wins on updatedAt (device clock vs server clock; ties → server).
+  // Clock skew can only pick the "wrong" winner; it never corrupts data: the
+  // loser is tombstoned (never hard-deleted once it may be on the server) and
+  // both devices converge on the same single live row.
   if (srv.updatedAt >= rival.updatedAt) {
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
     return { kind: 'serverWins' };
@@ -363,7 +367,14 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
 /** POST got 409: the row exists (an earlier send landed). Fetch it and treat as success. */
 async function resolveConflict(db: Db, api: Api, o: OpRow, base: string): Promise<Outcome> {
   const entity = o.entity as PushEntity;
-  const q = encode([['filters[clientId][$eq]', o.clientId], ...fieldParams(entity)]);
+  // limit=1 + withCount=false: one row, and no COUNT query on the server (§3.6).
+  const q = encode([
+    ['filters[clientId][$eq]', o.clientId],
+    ['pagination[start]', '0'],
+    ['pagination[limit]', '1'],
+    ['pagination[withCount]', 'false'],
+    ...fieldParams(entity),
+  ]);
   const res = await api<Many>(`${base}?${q}`);
   const srv = res.data[0];
   // Not retryable as-is: record and skip (failOp maps 'invalid' to skip + backoff).
@@ -601,6 +612,7 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
     return existing.promise;
   }
   const flight: SyncFlight = { dirty: false, promise: Promise.resolve({ sent: 0, remaining: 0 }) };
+  let rearm = false;
   flight.promise = (async () => {
     let result: FlushResult;
     let passes = 0;
@@ -609,9 +621,16 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
       result = await syncPass(db, api, opts);
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
+    // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
+    rearm = flight.dirty && !result.stoppedBy;
     return result;
   })().finally(() => {
     if (syncFlights.get(db) === flight) syncFlights.delete(db);
+    if (rearm) {
+      setTimeout(() => {
+        syncAll(db, api, opts).catch((e: unknown) => console.warn('sync: re-armed run failed', e));
+      }, 0);
+    }
   });
   syncFlights.set(db, flight);
   return flight.promise;

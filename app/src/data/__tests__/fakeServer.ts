@@ -184,8 +184,8 @@ export function createFakeServer() {
       });
       const pag = (nested.pagination as Tree | undefined) ?? {};
       if ('page' in pag || 'pageSize' in pag) violate(`GET ${path} used page-based pagination`);
-      const filteredByClientId = !!(nested.filters as Tree | undefined)?.clientId;
-      if (!filteredByClientId && pag.withCount !== 'false') violate(`GET ${path} did not send withCount=false`);
+      if (pag.withCount !== 'false') violate(`GET ${path} did not send withCount=false`);
+      if (pag.limit === undefined) violate(`GET ${path} did not send pagination[limit]`);
       const start = Number(pag.start ?? 0);
       const limit = Number(pag.limit ?? 25);
       return respond(result.slice(start, start + limit), { pagination: { start, limit } });

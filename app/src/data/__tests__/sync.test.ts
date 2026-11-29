@@ -168,6 +168,9 @@ describe('flush', () => {
     expect(server.requests.map((r) => r.method)).toEqual(['POST', 'GET']);
     expect(server.requests[1].query).toEqual({
       'filters[clientId][$eq]': cid(1),
+      'pagination[start]': '0',
+      'pagination[limit]': '1',
+      'pagination[withCount]': 'false',
       ...fieldsQuery('weight_entries'),
     });
     expect(server.rows('weight-entries')).toHaveLength(1);
@@ -541,6 +544,28 @@ describe('review round 1', () => {
     expect(injected).toBe(true);
     expect(ops()).toHaveLength(0);
     expect(server.liveRows('weight-entries')).toHaveLength(1);
+  });
+
+  it('an enqueue during the last allowed pass re-arms one more syncAll instead of stranding it', async () => {
+    let injected = 0;
+    const api: Api = async <T,>(path: string, init?: RequestInit) => {
+      const res = await server.api<T>(path, init);
+      // Every pass (all 3 allowed) gets a new enqueue + trigger during its pull phase.
+      if (injected < 3 && path.startsWith('/api/saved-meals?')) {
+        await enqueue(db, { entity: 'weight_entries', clientId: cid(++injected), op: 'create', payload: weight(100) });
+        void syncAll(db, api);
+      }
+      return res;
+    };
+
+    await syncAll(db, api);
+    expect(injected).toBe(3);
+    expect(ops()).toHaveLength(1); // enqueued during pass 3: pending after the capped run
+
+    // No further trigger from us: only the re-armed run may send it.
+    for (let i = 0; i < 50 && ops().length > 0; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(ops()).toHaveLength(0);
+    expect(server.liveRows('weight-entries')).toHaveLength(3);
   });
 
   it('I3a: a never-sent local day-off clashing with a server one is replaced, its note carried over', async () => {
