@@ -1,7 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { MAX_GYMS } from '../shared/schemas';
 
 const GYM = 'api::gym.gym';
 
@@ -19,7 +18,7 @@ const refuse = (path: string, message: string, code: string): never => {
 /**
  * Route middleware on gym create and update, after validate-input (what zod can't check per field):
  * - a `monthlyCost` needs a `currency`, on the row as it will be after the write;
- * - create: at most {@link MAX_GYMS} live gyms per owner (400 `too_many_gyms`).
+ * The 20-gym cap is document/gym-default.ts's, under the per-owner lock (concurrent creates).
  * Another user's gym on update is left to the controller, which answers 404.
  */
 export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
@@ -33,8 +32,7 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       if (data.monthlyCost !== null && data.monthlyCost !== undefined && !data.currency) {
         refuse('currency', 'A monthly cost needs a currency', 'currency_required');
       }
-      const live = await strapi.db.query(GYM).count({ where: { owner, deletedAt: null } });
-      if (live >= MAX_GYMS) refuse('clientId', `At most ${MAX_GYMS} gyms`, 'too_many_gyms');
+      // The 20-gym cap is checked under the owner's lock, in document/gym-default.ts
       return next();
     }
 

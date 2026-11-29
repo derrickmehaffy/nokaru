@@ -123,6 +123,17 @@ describe('route rules', () => {
   });
 });
 
+it('the cap holds under concurrent creates: 12 live + 12 at once leaves exactly 20 (QA #33)', async () => {
+  const user = await createUser({ role: 'Member' });
+  for (let i = 0; i < 12; i += 1) expect((await create(user.token, { name: `Gym ${i}` })).status).toBe(201);
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) => create(user.token, { name: `Rush ${i}` })));
+  const statuses = results.map((r) => r.status).sort();
+  expect(statuses.filter((s) => s === 201)).toHaveLength(8);
+  expect(statuses.filter((s) => s === 400)).toHaveLength(4);
+  for (const r of results.filter((x) => x.status === 400)) expect(issueCodes(r.body)).toBe('too_many_gyms');
+  expect(await liveGyms(user.token)).toHaveLength(20);
+});
+
 it.each<[string, Record<string, unknown>]>([
   ['equipment with an unknown family', { equipment: { rowing: {} } }],
   ['equipment with a bad attribute', { equipment: { dumbbells: { maxLb: 500 } } }],

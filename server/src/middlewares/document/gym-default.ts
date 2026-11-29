@@ -1,21 +1,35 @@
 import type { Core } from '@strapi/strapi';
+import { errors } from '@strapi/utils';
+
+import { MAX_GYMS } from '../../shared/schemas';
 
 const GYM = 'api::gym.gym';
 
 type Context = { uid: string; action: string; params: { documentId?: string; data?: Record<string, unknown> } };
 
-/** One default-gym write per owner at a time on this instance (Strapi Cloud runs one). */
-const locks = new Map<number, Promise<unknown>>();
-const exclusive = async <T>(key: number, run: () => Promise<T>): Promise<T> => {
+/**
+ * One gym write per owner at a time on this instance (Strapi Cloud runs one), held **until the
+ * write's transaction commits or rolls back**. The Document Service opens its transaction before
+ * this middleware runs, so releasing when the middleware returns would let the next writer read
+ * before this one is committed (QA on #33: 12 concurrent creates passed the cap).
+ */
+const locks = new Map<number, Promise<void>>();
+const acquire = async (key: number): Promise<() => void> => {
   const previous = locks.get(key) ?? Promise.resolve();
-  const next = previous.then(run, run);
-  const settled = next.catch(() => undefined);
-  locks.set(key, settled);
-  try {
-    return await next;
-  } finally {
-    if (locks.get(key) === settled) locks.delete(key);
-  }
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => held);
+  locks.set(key, tail);
+  await previous;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    release();
+    if (locks.get(key) === tail) locks.delete(key);
+  };
 };
 
 /**
@@ -24,6 +38,8 @@ const exclusive = async <T>(key: number, run: () => Promise<T>): Promise<T> => {
  *   the same transaction, under a per-owner lock, so two concurrent writes can't both stay default.
  *   It is one UPDATE, and it moves their `updatedAt`, so the next pull carries the change.
  * - A tombstone (`deletedAt` set) clears the row's own `isDefault`: a deleted gym is never default.
+ * - A create checks the owner's live-gym cap ({@link MAX_GYMS}) under the same lock and in the same
+ *   transaction, so concurrent creates can't count past it (400 `too_many_gyms`).
  */
 export const gymDefaultMiddleware =
   (strapi: Core.Strapi) =>
@@ -32,7 +48,9 @@ export const gymDefaultMiddleware =
     const data = context.params.data;
     if (!data) return next();
     if (data.deletedAt !== undefined && data.deletedAt !== null) data.isDefault = false;
-    if (data.isDefault !== true) return next();
+    const isCreate = context.action === 'create';
+    // Updates need the lock only to change the default; every create needs it for the cap
+    if (!isCreate && data.isDefault !== true) return next();
 
     // The owner: the row's, on update; the caller's (set by document/owner.ts), on create
     let ownerId: number | null;
@@ -53,11 +71,35 @@ export const gymDefaultMiddleware =
     if (ownerId === null) return next();
 
     const owner = ownerId;
-    return exclusive(owner, () =>
-      strapi.db.transaction(async ({ trx }: { trx: never }) => {
+    const release = await acquire(owner);
+    try {
+      return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // Held until the (outer) transaction ends, whichever way
+        onCommit(release);
+        onRollback(release);
+        const meta = strapi.db.metadata.get(GYM);
+        const { joinTable: ownerLink } = meta.attributes.owner as unknown as {
+          joinTable: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
+        };
+        const ownedIds = (q: { select(c: string): { from(t: string): { where(c: string, v: number): unknown } } }) =>
+          q.select(ownerLink.joinColumn.name).from(ownerLink.name).where(ownerLink.inverseJoinColumn.name, owner);
+        if (isCreate) {
+          const row = (await strapi.db
+            .connection(meta.tableName)
+            .transacting(trx)
+            .whereIn('id', ownedIds as never)
+            .whereNull('deleted_at')
+            .count({ live: '*' })
+            .first()) as { live: number | string } | undefined;
+          if (Number(row?.live ?? 0) >= MAX_GYMS) {
+            throw new errors.ValidationError(`At most ${MAX_GYMS} gyms`, {
+              code: 'too_many_gyms',
+              issues: [{ path: ['clientId'], message: `At most ${MAX_GYMS} gyms`, code: 'custom' }],
+            });
+          }
+        }
         const result = (await next()) as { documentId?: string } | null;
-        if (result?.documentId) {
-          const meta = strapi.db.metadata.get(GYM);
+        if (result?.documentId && data.isDefault === true) {
           const { joinTable } = meta.attributes.owner as unknown as {
             joinTable: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
           };
@@ -72,6 +114,9 @@ export const gymDefaultMiddleware =
             .update({ is_default: false, updated_at: new Date() });
         }
         return result;
-      }),
-    );
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
   };
