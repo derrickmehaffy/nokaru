@@ -295,10 +295,9 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
   }
 });
 
-const ProfileFields = z.object({
+const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  formulaBasis: FormulaBasisSchema,
   /** Context only: the starting target always uses ×1.2 (spec §10). */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
@@ -315,6 +314,9 @@ const ProfileFields = z.object({
   favoriteRecipes: z.array(DocumentId).optional(),
 });
 
+/** The stored profile's fields: `formulaBasis` is always set. */
+const ProfileFields = ProfileBase.extend({ formulaBasis: FormulaBasisSchema });
+
 /** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
 const calorieTargetAboveFloor = (
   p: { formulaBasis: 'male' | 'female' | 'average'; calorieTarget?: number | null },
@@ -329,21 +331,35 @@ const calorieTargetAboveFloor = (
   }
 };
 
-/**
- * Deprecated for one release: `sex` is accepted on write as the old name of `formulaBasis` (the
- * app's group C code still sends it). `formulaBasis` wins when both are sent.
- */
-const acceptSexAlias = (input: unknown) => {
-  if (input && typeof input === 'object' && !Array.isArray(input)) {
-    const { sex, ...rest } = input as Record<string, unknown>;
-    if (sex !== undefined && rest.formulaBasis === undefined) return { ...rest, formulaBasis: sex };
-    return rest;
-  }
-  return input;
-};
+/** The formula basis a profile write carries: `formulaBasis`, else the deprecated `sex`. */
+export const formulaBasisOfInput = (p: { formulaBasis?: FormulaBasis | null; sex?: FormulaBasis | null }): FormulaBasis | undefined =>
+  p.formulaBasis ?? p.sex ?? undefined;
+type FormulaBasis = z.infer<typeof FormulaBasisSchema>;
 
-export const ProfileInput = z.preprocess(acceptSexAlias, ProfileFields.superRefine(calorieTargetAboveFloor));
+/**
+ * What `PUT /api/me/profile` takes. The formula basis is `formulaBasis`, or, for one release, the
+ * deprecated `sex` (the app's group C code still sends it); one of them is required, and
+ * `formulaBasis` wins when both are sent. The parsed value keeps whichever was sent, unchanged:
+ * the server maps `sex` to `formulaBasis` when it stores it.
+ */
+export const ProfileInput = ProfileBase.extend({
+  formulaBasis: FormulaBasisSchema.optional(),
+  /**
+   * @deprecated Use `formulaBasis`. Accepted on write for one release; removed once the app sends
+   * `formulaBasis` (docs/contracts/profile.md).
+   */
+  sex: FormulaBasisSchema.optional(),
+}).superRefine((p, ctx) => {
+  const basis = formulaBasisOfInput(p);
+  if (!basis) {
+    ctx.addIssue({ code: 'custom', path: ['formulaBasis'], message: 'Required' });
+    return;
+  }
+  calorieTargetAboveFloor({ formulaBasis: basis, calorieTarget: p.calorieTarget }, ctx);
+});
 export type ProfileInput = z.infer<typeof ProfileInput>;
+/** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
+export type ProfileWriteInput = ProfileInput;
 
 export const Profile = ProfileFields.extend({
   documentId: DocumentId,

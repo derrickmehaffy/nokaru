@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
-import { ProfileInput, type MeResponse } from '../../../shared/schemas';
+import { ProfileInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 
 type Ctx = {
   state: { user?: { documentId: string; name?: string | null; email: string; roles?: Array<{ name: string }> } };
@@ -49,7 +49,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
 
-      const data = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, parsed.data[f] ?? null]));
+      // `sex` is the deprecated name of formulaBasis (one release); formulaBasis wins
+      const write = { ...parsed.data, formulaBasis: formulaBasisOfInput(parsed.data) };
+      const data = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, (write as Record<string, unknown>)[f] ?? null]));
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
 
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });

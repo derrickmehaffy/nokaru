@@ -147,3 +147,32 @@ describe('names and descriptions are trimmed before min(1)', () => {
     expect(MealEntryInput.safeParse({ ...meal, description: 'x'.repeat(501) }).success).toBe(false);
   });
 });
+
+describe("ProfileInput keeps the app's current writes working (deprecated `sex`, one release)", () => {
+  const { sex: _sex, ...base } = profile;
+
+  it('a Partial<ProfileInput> with `sex` compiles, and safeParse keeps `sex` as sent (no remapping)', () => {
+    // Mirrors app/src/setup/profile.ts buildProfileInput + saveProfile on main
+    const draft: Partial<ProfileInput> = { ...base, sex: 'male' };
+    const parsed = ProfileInput.safeParse(draft);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject({ sex: 'male' });
+    expect(parsed.data).not.toHaveProperty('formulaBasis');
+  });
+
+  it('formulaBasis alone, or both, are accepted and kept', () => {
+    expect(ProfileInput.parse({ ...base, formulaBasis: 'average' })).toMatchObject({ formulaBasis: 'average' });
+    expect(ProfileInput.parse({ ...base, formulaBasis: 'average', sex: 'male' })).toMatchObject({ formulaBasis: 'average', sex: 'male' });
+  });
+
+  it('neither is refused, on formulaBasis', () => {
+    const r = ProfileInput.safeParse(base);
+    expect(r.success).toBe(false);
+    expect(issuePaths(r)).toContain('formulaBasis');
+  });
+
+  it('the floor follows formulaBasis, else sex', () => {
+    expect(ProfileInput.safeParse({ ...base, sex: 'female', calorieTarget: 1199 }).success).toBe(false);
+    expect(ProfileInput.safeParse({ ...base, sex: 'male', formulaBasis: 'average', calorieTarget: 1350 }).success).toBe(true);
+  });
+});
