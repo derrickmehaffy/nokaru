@@ -8,7 +8,12 @@ const SHARED = path.join(__dirname, '..', '..', 'src', 'shared');
  * Node or Strapi globals may be used.
  */
 describe('src/shared stays pure', () => {
-  const files = fs.readdirSync(SHARED).filter((f) => f.endsWith('.ts'));
+  // Every .ts file under src/shared, sub-folders (gym/) included
+  const files = (fs.readdirSync(SHARED, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+
+  it('scans the sub-folders too', () => {
+    expect(files).toEqual(expect.arrayContaining(['gym/rules.ts', 'gym/library.ts']));
+  });
 
   it.each(files)('%s imports only zod and ./', (file) => {
     const source = fs.readFileSync(path.join(SHARED, file), 'utf8');
