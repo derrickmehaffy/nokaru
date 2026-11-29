@@ -23,7 +23,9 @@ import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { gfmt, gymsCopy } from './copy';
-import { deleteGym, effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
+import { effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
+import { DeleteGymSheet } from './DeleteGymSheet';
+import { noticeDefaultSet, useGymsNotice, type GymsToast as ToastState } from './notice';
 import type { GymRow } from './schema';
 import { presetSummary } from './summary';
 
@@ -38,7 +40,6 @@ export interface GymsListParts {
 }
 
 type Anchor = { x: number; y: number } | undefined;
-type ToastState = { message: string; action?: { label: string; run: () => void } } | null;
 
 const anchorOf = (e?: GestureResponderEvent): Anchor =>
   e?.nativeEvent && typeof e.nativeEvent.pageX === 'number' ? { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY } : undefined;
@@ -63,7 +64,9 @@ export function GymsList({
   const [menu, setMenu] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
   const [confirm, setConfirm] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
   const [picking, setPicking] = useState(false);
-  const [toast, setToast] = useState<ToastState>(null);
+
+  // Leaving My gyms drops any toast still showing.
+  useEffect(() => () => useGymsNotice.getState().hide(), []);
 
   const open = (g: GymRow) => {
     const href = `${GYMS_PATH}/${g.clientId}` as const;
@@ -77,19 +80,10 @@ export function GymsList({
     setMenu(null);
     setPicking(false);
     setDefaultGym(db, g.clientId);
-    setToast({ message: gfmt('gyms.default.set', { gym: g.name }) });
+    noticeDefaultSet(g.name);
   };
-  const remove = (g: GymRow) => {
-    setConfirm(null);
-    const { promoted } = deleteGym(db, g.clientId);
+  const deleted = (g: GymRow) => {
     if (wide && selectedId === g.clientId) router.replace(GYMS_PATH);
-    if (promoted) {
-      // "{gym} is now your default · Change": the message, then its action.
-      const [message, action] = gfmt('gyms.default.moved', { gym: promoted.name }).split(' · ');
-      setToast({ message, action: { label: action, run: () => setPicking(true) } });
-    } else {
-      setToast(null);
-    }
   };
 
   const rows =
@@ -160,22 +154,13 @@ export function GymsList({
           </View>
         ) : null}
       </AdaptiveSheet>
-      <AdaptiveSheet
-        open={!!confirm}
-        onClose={() => setConfirm(null)}
-        cover="bottom"
-        inner="anchored"
+      <DeleteGymSheet
+        gym={confirm?.gym ?? null}
         anchor={confirm?.anchor}
-        title={confirm ? gfmt('gyms.delete.confirm', { gym: confirm.gym.name }) : ''}
-        testID="gym-delete"
-      >
-        {confirm ? (
-          <>
-            <Button variant="secondary" icon="delete" title={gymsCopy['gyms.delete.yes']} onPress={() => remove(confirm.gym)} />
-            <Button variant="plain" title={gymsCopy['gyms.delete.no']} onPress={() => setConfirm(null)} />
-          </>
-        ) : null}
-      </AdaptiveSheet>
+        inner="anchored"
+        onClose={() => setConfirm(null)}
+        onDeleted={deleted}
+      />
       <AdaptiveSheet
         open={picking}
         onClose={() => setPicking(false)}
@@ -198,7 +183,7 @@ export function GymsList({
           ))}
         </View>
       </AdaptiveSheet>
-      <GymsToast state={toast} onHide={() => setToast(null)} />
+      <GymsToastView onChange={() => setPicking(true)} />
     </>
   );
 
@@ -288,12 +273,20 @@ function AddFab({ disabled, onPress }: { disabled: boolean; onPress: () => void 
   );
 }
 
-/** A quiet toast at the bottom, with an optional action; hides itself after a few seconds. */
-function GymsToast({ state, onHide }: { state: ToastState; onHide: () => void }) {
+/**
+ * The My gyms toast (useGymsNotice): quiet, at the bottom, with "Change" when the default
+ * moved; it hides itself after a few seconds. Rendered by the list and, on the cover
+ * screen, by the detail too (the list is under it there).
+ */
+export function GymsToastView({ onChange }: { onChange?: () => void }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
-  useToastTimer(state, onHide);
+  const state = useGymsNotice((s) => s.toast);
+  const seq = useGymsNotice((s) => s.seq);
+  const hide = useGymsNotice((s) => s.hide);
+  useToastTimer(state, seq, hide);
   if (!state) return null;
+  const action = state.change && onChange ? state.change : null;
   return (
     <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 }]}>
       <View
@@ -303,18 +296,17 @@ function GymsToast({ state, onHide }: { state: ToastState; onHide: () => void })
         style={[styles.toast, { backgroundColor: t.surfaceHi }]}
       >
         <Text style={[label, { color: t.text, flexShrink: 1 }]}>{state.message}</Text>
-        {state.action ? (
+        {action ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={state.action.label}
+            accessibilityLabel={action.label}
             onPress={() => {
-              const run = state.action!.run;
-              onHide();
-              run();
+              hide();
+              onChange?.();
             }}
             style={styles.toastAction}
           >
-            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{state.action.label}</Text>
+            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{action.label}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -322,8 +314,7 @@ function GymsToast({ state, onHide }: { state: ToastState; onHide: () => void })
   );
 }
 
-
-function useToastTimer(state: ToastState, onHide: () => void) {
+function useToastTimer(state: ToastState | null, seq: number, onHide: () => void) {
   const hide = useRef(onHide);
   useEffect(() => {
     hide.current = onHide;
@@ -331,9 +322,9 @@ function useToastTimer(state: ToastState, onHide: () => void) {
   useEffect(() => {
     if (!state) return;
     // Longer with an action, so there is time to reach it.
-    const timer = setTimeout(() => hide.current(), state.action ? 6000 : 2500);
+    const timer = setTimeout(() => hide.current(), state.change ? 6000 : 2500);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [state, seq]);
 }
 
 const styles = StyleSheet.create({

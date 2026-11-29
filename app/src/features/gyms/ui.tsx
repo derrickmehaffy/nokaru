@@ -10,16 +10,20 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type 
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SettingsScreen } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, headline, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { ScreenHeader } from '@/ui/ScreenHeader';
 
 /**
- * A gym screen. On the cover screen it is a settings screen with Back; at 600 dp and up
- * it fills the right pane of My gyms (`embedded`), under the layout's own header, with a
- * pane-local Back when `back` is set. `overlay` (sheets, toasts) sits over all of it.
+ * A gym screen. On the cover screen it is a settings-style screen with its header and
+ * Back; at 600 dp and up it fills the right pane of My gyms (`embedded`), under the
+ * layout's own header, with a pane-local Back when `back` is set. `overlay` (sheets,
+ * toasts) sits over all of it.
+ *
+ * Both postures render the same tree (the cover header's slot is null in the pane), so
+ * unfolding mid-edit keeps every child's state, an open editor's included (brief §5).
  */
 export function GymFrame({
   title,
@@ -39,37 +43,33 @@ export function GymFrame({
   const { t } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  if (!embedded) {
-    return (
-      <SettingsScreen title={title} overlay={overlay}>
-        <View testID={testID} style={{ gap: 20 }}>
-          {children}
-        </View>
-      </SettingsScreen>
-    );
-  }
   return (
-    <View testID={testID} style={{ flex: 1, backgroundColor: t.bg }}>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      {embedded ? null : <ScreenHeader title={title} back />}
       <ScrollView
-        contentContainerStyle={[styles.pane, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.paneHeader}>
-          {back ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings/gyms'))}
-              style={[styles.round, { backgroundColor: t.surfaceHi }]}
-            >
-              <Icon name="arrow_back" color={t.text} />
-            </Pressable>
+        <View testID={testID} style={styles.column}>
+          {embedded ? (
+            <View style={styles.paneHeader}>
+              {back ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings/gyms'))}
+                  style={[styles.round, { backgroundColor: t.surfaceHi }]}
+                >
+                  <Icon name="arrow_back" color={t.text} />
+                </Pressable>
+              ) : null}
+              <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[styles.title, { color: t.text }]}>
+                {title}
+              </Text>
+            </View>
           ) : null}
-          <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[styles.title, { color: t.text }]}>
-            {title}
-          </Text>
+          {children}
         </View>
-        {children}
       </ScrollView>
       {overlay}
     </View>
@@ -162,7 +162,9 @@ export const gymStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  pane: { padding: 20, gap: 20 },
+  pane: { padding: 20 },
+  cover: { paddingHorizontal: 16, paddingTop: 4, alignItems: 'center' },
+  column: { width: '100%', maxWidth: 640, gap: 20 },
   paneHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { ...headline, fontFamily: fonts.numeral700, flexShrink: 1 },
   round: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },

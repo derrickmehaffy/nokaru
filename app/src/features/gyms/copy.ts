@@ -53,6 +53,33 @@ export const gymsCopy = {
   'gyms.row.more': 'More options for {gym}',
   'gyms.delete.no': 'Cancel',
   'gyms.default.pick': 'Choose your default gym',
+  // added (D4): the detail screen's section labels, its one-line "Add …" prompts, the
+  // delete row, the membership editor's extra labels, the check-in methods (brief §1.8)
+  // and the date stepper.
+  'gyms.location.label': 'Location',
+  'gyms.notes.label': 'Notes',
+  'gyms.membership.add': 'Add membership',
+  'gyms.checkIn.add': 'Add how you check in',
+  'gyms.location.add': 'Add a location',
+  'gyms.notes.add': 'Add notes',
+  'gyms.delete.row': 'Delete gym',
+  'gyms.membership.costValue': '{cost} a month',
+  'gyms.membership.currency': 'Currency',
+  'gyms.membership.renewal': 'Renewal date',
+  'gyms.checkIn.app': 'App',
+  'gyms.checkIn.card': 'Card',
+  'gyms.checkIn.keyFob': 'Key fob',
+  'gyms.checkIn.code': 'Code',
+  'gyms.checkIn.frontDesk': 'Front desk',
+  'gyms.checkIn.other': 'Other',
+  'gyms.checkIn.notSet': 'Not set',
+  'date.set': 'Set a date',
+  'date.clear': 'Clear date',
+  'date.month': 'Month',
+  'date.day': 'Day',
+  'date.year': 'Year',
+  'date.earlier': 'Earlier {part}',
+  'date.later': 'Later {part}',
 
   // §4.2 Hours
   'hours.title': 'Hours',

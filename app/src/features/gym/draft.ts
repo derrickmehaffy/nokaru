@@ -55,6 +55,11 @@ export interface GymDraft {
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
+  /**
+   * The gym the session is at (its clientId or documentId), set when the session starts
+   * at a gym (group G). Absent in phase 1 drafts and while no gym is picked.
+   */
+  gymId?: string | null;
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
@@ -212,4 +217,10 @@ export function clearDraft(): void {
   } catch {
     // ignore
   }
+}
+
+/** The gym the open session is at, or null when no session is open or it has no gym. */
+export function openSessionGymRef(): string | null {
+  const gymId = loadDraft()?.gymId;
+  return typeof gymId === 'string' && gymId.length > 0 ? gymId : null;
 }
