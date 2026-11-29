@@ -30,12 +30,14 @@ import {
   type WalkRating,
 } from '@nokaru/shared';
 
+import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { fmt } from './copy';
 import { saveSession } from './data';
 import { inclineFeedback, type InclineFeedbackRow } from './inclineSchema';
 import { FINISHER_MINUTES } from './library';
+import { localToday } from './readiness';
 import { workoutSessions, type WorkoutCardio, type WorkoutSessionRow } from './schema';
 
 export const WALK_KEY = 'gym.walk';
@@ -69,9 +71,16 @@ export function lastFeedback(db: Db): InclineFeedbackRow | null {
 }
 
 /** The last walk, rated and not asked about pain yet: the question the next walk starts with. */
-export function pendingPainAsk(db: Db): InclineFeedbackRow | null {
+export function pendingPainAsk(db: Db, now: number = clockNow()): InclineFeedbackRow | null {
   const last = lastFeedback(db);
-  return last && last.rating !== null && last.painOverADay === null ? last : null;
+  if (!last || last.rating === null || last.painOverADay !== null) return null;
+  // "More than a day after": not askable on the walk's own (device-local) day.
+  return walkedToday(last, now) ? null : last;
+}
+
+/** Whether a feedback row's walk was on `now`'s device-local date. */
+function walkedToday(row: Pick<InclineFeedbackRow, 'recordedAt'>, now: number): boolean {
+  return localToday(Date.parse(row.recordedAt)) === localToday(now);
 }
 
 /** The answer to cardio.pain.ask: it updates the previous walk's row, before the next step. */
@@ -79,7 +88,11 @@ export function answerPain(db: Db, sessionClientId: string, hurt: boolean): void
   db.update(inclineFeedback).set({ painOverADay: hurt }).where(eq(inclineFeedback.sessionClientId, sessionClientId)).run();
 }
 
-/** The state from the last synced incline_walk block (another device's walk), or null. */
+/**
+ * The state from the last synced incline_walk block (another device's walk), or null.
+ * Accepted fallback limit: the block holds the incline actually walked, so after a capped
+ * treadmill a new device restarts from that (lower) peak, not the state's own peak.
+ */
 function stateFromBlock(db: Db): InclineState | null {
   const row = db
     .select({ cardio: workoutSessions.cardio })
@@ -103,12 +116,19 @@ function stateFromBlock(db: Db): InclineState | null {
 }
 
 /** inclineStep's inputs, without the cap (the gym decides that: planWalk). */
-export function inclineInputs(db: Db, a: { planWeek: number }): Omit<Parameters<typeof inclineStep>[0], 'cap'> {
+export function inclineInputs(
+  db: Db,
+  a: { planWeek: number; now?: number },
+): Omit<Parameters<typeof inclineStep>[0], 'cap'> {
   const last = lastFeedback(db);
   const state: InclineState = last
     ? { durationMin: last.durationMin, peakInclinePct: last.peakInclinePct, lastChange: last.lastChange ?? null }
     : (stateFromBlock(db) ?? INCLINE_START);
-  const lastSession = last && last.rating ? { rating: last.rating, painOverADay: last.painOverADay === true } : null;
+  // A walk from today whose pain question can't be asked yet counts as no last session (a
+  // hold), so a same-day second walk never progresses on an unanswered question.
+  const unanswered = last !== null && last.painOverADay === null && walkedToday(last, a.now ?? clockNow());
+  const lastSession =
+    last && last.rating && !unanswered ? { rating: last.rating, painOverADay: last.painOverADay === true } : null;
   const changed = db
     .select({ id: inclineFeedback.sessionClientId })
     .from(inclineFeedback)
@@ -146,14 +166,16 @@ export function atThisGym(step: InclineStep, cap: number | null): WalkAtGym {
 export interface WalkPlan {
   step: InclineStep;
   at: WalkAtGym;
+  /** This gym's treadmill cap (inclineCap), null with none. */
+  cap: number | null;
 }
 
 /** The next walk for session `sequenceNo`'s plan week at `equipment`. */
-export function planWalk(db: Db, a: { sequenceNo: number; equipment: EquipmentProfileValue }): WalkPlan {
+export function planWalk(db: Db, a: { sequenceNo: number; equipment: EquipmentProfileValue; now?: number }): WalkPlan {
   const { planWeek } = weekOf(a.sequenceNo);
   const cap = inclineCap(a.equipment);
-  const step = inclineStep({ ...inclineInputs(db, { planWeek }), cap });
-  return { step, at: atThisGym(step, cap) };
+  const step = inclineStep({ ...inclineInputs(db, { planWeek, now: a.now }), cap });
+  return { step, at: atThisGym(step, cap), cap };
 }
 
 // --- blocks --------------------------------------------------------------------------------------
@@ -337,6 +359,11 @@ export function endWalk(d: WalkDraft, now: number): WalkDraft {
   return { ...d, endedAt: d.timer.startedAt + d.timer.pausedMs + pos.positionMs - d.timer.skippedMs };
 }
 
+/** Ended with under half the planned minutes walked: saved with no rating (a hold). */
+export function walkedUnderHalf(d: WalkDraft, now: number): boolean {
+  return walkPosition(d, now).walkedMs < (d.durationMin * MIN_MS) / 2;
+}
+
 export function loadWalk(): WalkDraft | null {
   try {
     const raw = Storage.getItemSync(WALK_KEY);
@@ -391,7 +418,8 @@ export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | nul
     cardio,
     gymId: d.gymClientId,
   });
-  if (d.kind === 'walk' && d.next && d.action) {
+  // A locked step (before week 5, e.g. a deep link) is never recorded.
+  if (d.kind === 'walk' && d.next && d.action && d.action !== 'locked') {
     db.insert(inclineFeedback)
       .values({
         sessionClientId: d.clientId,

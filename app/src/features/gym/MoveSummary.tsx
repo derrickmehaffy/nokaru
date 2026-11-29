@@ -51,7 +51,10 @@ const walkMinutes = (s: WorkoutSessionRow): number | null =>
 /** The Recent sessions row for a session or a bonus walk. */
 function recentRow(s: WorkoutSessionRow): string {
   const min = walkMinutes(s);
-  if (min !== null) return fmt('move.recent.walk', { date: shortDate(s.localDate), min });
+  if (min !== null) {
+    const walk = s.cardio.some((c) => c.kind === 'incline_walk');
+    return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
+  }
   return fmt('move.recent.row', { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') });
 }
 

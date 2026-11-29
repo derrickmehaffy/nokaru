@@ -283,11 +283,11 @@ describe('the walk screen', () => {
     strength(12);
     await openWalk();
     await fireEvent.press(screen.getByTestId('walk-start'));
-    await advance(8 * MIN);
+    await advance(13 * MIN);
     await fireEvent.press(screen.getByTestId('walk-end'));
     await advance(5 * MIN);
     await fireEvent.press(screen.getByTestId('walk-rate-easy'));
-    expect(listSessions(db, 1)[0].cardio).toEqual([{ kind: 'incline_walk', minutes: 8, inclinePct: 4, speed: 3.1 }]);
+    expect(listSessions(db, 1)[0].cardio).toEqual([{ kind: 'incline_walk', minutes: 13, inclinePct: 4, speed: 3.1 }]);
   });
 
   it('the pain question at the next walk comes first, in neutral words, and updates the previous row', async () => {
@@ -314,12 +314,13 @@ describe('the walk screen', () => {
   it('a treadmill capped at 6 % shows cardio.incline.capped and walks at 6 %', async () => {
     strength(21);
     createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_6, isDefault: true });
-    feedback({ durationMin: 35, peakInclinePct: 7, lastChange: 'duration', rating: 'hard', painOverADay: false, planWeek: 7 });
+    // A hard walk with no change to undo: a repeat, so the time holds and the line says so.
+    feedback({ durationMin: 35, peakInclinePct: 7, lastChange: null, rating: 'hard', painOverADay: false, planWeek: 7 });
     await openWalk();
     expect(screen.getByTestId('walk-capped')).toHaveTextContent('This treadmill tops out at 6 %. Same time, 6 % today.');
-    expect(screen.getByTestId('walk-plan')).toHaveTextContent('30 min · up to 6 %');
+    expect(screen.getByTestId('walk-plan')).toHaveTextContent('35 min · up to 6 %');
     await fireEvent.press(screen.getByTestId('walk-start'));
-    await advance(19 * MIN);
+    await advance(10 * MIN);
     expect(textOf('walk-incline')).toBe('6 %');
   });
 
@@ -350,6 +351,89 @@ describe('the walk screen', () => {
     expect(screen.getByTestId('walk-saved')).toBeTruthy();
     expect(listSessions(db, 1)[0].cardio).toEqual([{ kind: 'finisher', minutes: 10, inclinePct: null, speed: null }]);
     expect(db.select().from(inclineFeedback).all()).toEqual([]);
+  });
+
+  it('the pain question waits for the next day: same day no ask and the next walk holds; the next day it asks', async () => {
+    strength(12);
+    const first = await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(25 * MIN + 1000);
+    await fireEvent.press(screen.getByTestId('walk-rate-easy'));
+    await first.unmount();
+    // Later the same day: nothing asked, and the unanswered walk doesn't count, so it holds.
+    jest.setSystemTime(T0 + 3 * 3_600_000);
+    const again = await openWalk();
+    expect(screen.queryByTestId('walk-pain')).toBeNull();
+    expect(screen.getByTestId('walk-plan')).toHaveTextContent('25 min · up to 4 %');
+    await again.unmount();
+    // The next day: the question comes first.
+    jest.setSystemTime(T0 + 24 * 3_600_000);
+    await openWalk();
+    expect(screen.getByTestId('walk-pain')).toBeTruthy();
+  });
+
+  it('a walk ended under half its planned minutes saves with no rating (a hold) and skips the rating screen', async () => {
+    strength(12);
+    await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(12 * MIN);
+    await fireEvent.press(screen.getByTestId('walk-end'));
+    expect(screen.queryByTestId('walk-rate')).toBeNull();
+    expect(screen.getByTestId('walk-saved')).toBeTruthy();
+    expect(listSessions(db, 1)[0].cardio[0]).toMatchObject({ kind: 'incline_walk', minutes: 12 });
+    expect(db.select().from(inclineFeedback).get()).toMatchObject({ rating: null, painOverADay: null });
+  });
+
+  it('before week 5 (a deep link), the walk screen leaves at once and saves nothing', async () => {
+    strength(6); // week 3
+    const onDone = jest.fn();
+    await openWalk(COVER, onDone);
+    expect(onDone).toHaveBeenCalled();
+    expect(screen.queryByTestId('walk-start')).toBeNull();
+    expect(screen.queryByTestId('walk-plan')).toBeNull();
+    expect(db.select().from(inclineFeedback).all()).toEqual([]);
+    expect(loadWalk()).toBeNull();
+  });
+
+  it('the capped line says "Same time" only when the time holds; a duration step uses the plain line', async () => {
+    strength(21);
+    createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_6, isDefault: true });
+    // An easy 30-minute walk at 7 %: the step is +5 min, so the time changes.
+    feedback({ durationMin: 30, peakInclinePct: 7, lastChange: 'incline', rating: 'easy', painOverADay: false, planWeek: 7 });
+    await openWalk();
+    expect(screen.getByTestId('walk-plan')).toHaveTextContent('35 min · up to 6 %');
+    expect(screen.getByTestId('walk-capped')).toHaveTextContent('6 % today, the most this treadmill goes');
+    expect(screen.getByTestId('walk-capped')).not.toHaveTextContent(/Same time/);
+  });
+
+  it('at 45 minutes with the incline at this treadmill\'s cap, "only the incline goes up" is hidden', async () => {
+    strength(30);
+    createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_6, isDefault: true });
+    feedback({ durationMin: 45, peakInclinePct: 6, lastChange: 'duration', rating: 'easy', planWeek: 9 });
+    await openWalk();
+    expect(screen.getByTestId('walk-plan')).toHaveTextContent('45 min · up to 6 %');
+    expect(screen.queryByTestId('walk-cap45')).toBeNull();
+  });
+
+  it('a no-treadmill finisher reads as a bonus finisher in Recent sessions', async () => {
+    strength(12);
+    saveSession(db, {
+      clientId: 'd0000000-0000-4000-8000-000000000008',
+      localDate: '2026-12-15',
+      startedAt: new Date(T0).toISOString(),
+      endedAt: new Date(T0 + 10 * MIN).toISOString(),
+      sequenceNo: 13,
+      sets: [],
+      cardio: [{ kind: 'finisher', minutes: 10, inclinePct: null, speed: null }],
+    });
+    await render(
+      <SafeAreaProvider initialMetrics={COVER}>
+        <ThemeProvider>
+          <MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus finisher · Dec 15 · 10 min/);
   });
 
   it('copy: the bonus card and the pain answers are the plan\'s words', () => {

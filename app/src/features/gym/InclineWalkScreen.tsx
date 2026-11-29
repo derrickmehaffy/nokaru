@@ -39,6 +39,7 @@ import {
   loadWalk,
   pauseWalk,
   pendingPainAsk,
+  walkedUnderHalf,
   planWalk,
   resumeWalk,
   saveWalk,
@@ -59,6 +60,9 @@ const CHANGE_VIBRATION = [0, 400, 200, 400];
 const SOON_MS = 10_000;
 const SOON_VIBRATION = 150;
 export const WALK_KEEP_AWAKE_TAG = 'gym-walk';
+
+/** Steps that keep the time: only then does the capped line say "Same time". */
+const TIME_HOLDS = new Set<string>(['hold', 'repeat', 'maxed']);
 
 const RATINGS: WalkRating[] = ['easy', 'moderate', 'hard', 'veryHard'];
 const RATING_LABELS = copy['cardio.rate.options'].split(' · ');
@@ -111,6 +115,11 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     // eslint-disable-next-line react-hooks/exhaustive-deps -- painTick is a refresh key
     [db, sequenceNo, equipment, painTick],
   );
+
+  const locked = draft === null && plan.step.action === 'locked';
+  useEffect(() => {
+    if (locked) onDone?.();
+  }, [locked, onDone]);
 
   const running = draft !== null && draft.endedAt === null;
   const ticking = running && draft.timer.pausedAt === null;
@@ -196,8 +205,10 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   const endEarly = () => {
     const d = draftRef.current;
     if (!d) return;
-    const ended = endWalk(d, clockNow());
-    if (ended.kind === 'finisher') save(ended, null);
+    const n = clockNow();
+    const ended = endWalk(d, n);
+    // The finisher has no rating; a walk under half its planned time saves unrated (a hold).
+    if (ended.kind === 'finisher' || walkedUnderHalf(ended, n)) save(ended, null);
     else update(ended);
   };
   const answer = (hurt: boolean) => {
@@ -355,6 +366,8 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   }
 
   // --- before Start --------------------------------------------------------------------------
+  // Before week 5 (a deep link): no walk to plan; leave (the effect above) and render nothing.
+  if (locked) return null;
   let content;
   if (pain) {
     content = (
@@ -404,10 +417,11 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
         </Text>
         {at.capped ? (
           <Text testID="walk-capped" style={[body, { color: t.text }]}>
-            {fmt('cardio.incline.capped', { n: at.inclinePct })}
+            {fmt(TIME_HOLDS.has(plan.step.action) ? 'cardio.incline.capped' : 'cardio.incline.cappedOnly', { n: at.inclinePct })}
           </Text>
         ) : null}
-        {at.durationMin >= MAX_WALK_MIN ? (
+        {/* "Only the incline goes up": not when nothing goes up any more, or this treadmill is at its top. */}
+        {at.durationMin >= MAX_WALK_MIN && plan.step.action !== 'maxed' && (plan.cap === null || at.inclinePct < plan.cap) ? (
           <Text testID="walk-cap45" style={[body, { color: t.text }]}>
             {copy['cardio.cap']}
           </Text>

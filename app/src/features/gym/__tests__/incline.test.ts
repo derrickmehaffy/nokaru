@@ -13,7 +13,8 @@ import { ENTITY_FIELDS, ENTITY_PATHS } from '@/data/sync';
 import type { EquipmentProfileValue } from '@/features/gyms/schema';
 import { clearGymAccountState } from '../accountState';
 import { copy, fmt } from '../copy';
-import { nextSequenceNo, saveSession } from '../data';
+import { lastWeights, nextSequenceNo, saveSession } from '../data';
+import { lastUsedBySlot } from '../lastUsed';
 import {
   answerPain,
   atThisGym,
@@ -249,6 +250,27 @@ describe('feedback', () => {
     expect(copy['cardio.pain.ask']).toBe('Did anything hurt for more than a day after your last walk?');
   });
 
+  it('an unanswered walk from today asks nothing yet and counts as no last session (a hold)', () => {
+    strength(12);
+    const { draft } = doWalk(1, BIG_BOX, 'easy');
+    const walkedDay = new Date(T0 + 86_400_000 + 25 * MIN);
+    const sameDay = new Date(walkedDay.getFullYear(), walkedDay.getMonth(), walkedDay.getDate(), 23, 0).getTime();
+    expect(pendingPainAsk(db, sameDay)).toBeNull();
+    expect(inclineInputs(db, { planWeek: 5, now: sameDay }).lastSession).toBeNull();
+    const nextDay = sameDay + 2 * 3_600_000;
+    expect(pendingPainAsk(db, nextDay)?.sessionClientId).toBe(draft.clientId);
+    expect(inclineInputs(db, { planWeek: 5, now: nextDay }).lastSession).toEqual({ rating: 'easy', painOverADay: false });
+  });
+
+  it('a locked step (before week 5) never saves a feedback row', () => {
+    strength(6);
+    const plan = planWalk(db, { sequenceNo: 7, equipment: BIG_BOX });
+    expect(plan.step.action).toBe('locked');
+    const d = createWalkDraft({ clientId: uuid(1), sequenceNo: 7, gymClientId: null, plan, now: T0 });
+    saveWalk(db, { draft: d, rating: 'easy', now: T0 + 25 * MIN });
+    expect(feedbackRows()).toEqual([]);
+  });
+
   it('an unrated walk asks nothing and holds next time', () => {
     strength(12);
     doWalk(1, BIG_BOX, null);
@@ -308,6 +330,26 @@ describe('the saved session', () => {
   });
 });
 
+describe('walks and the lookbacks', () => {
+  it('30 walks after a strength session don\'t push it out of lastWeights or lastUsedBySlot; lastUsedAt still counts walks', () => {
+    strength(12);
+    for (let n = 1; n <= 31; n++) {
+      saveSession(db, {
+        clientId: uuid(100 + n),
+        localDate: '2026-12-15',
+        startedAt: new Date(T0 + n * MIN).toISOString(),
+        endedAt: new Date(T0 + n * MIN + 25 * MIN).toISOString(),
+        sequenceNo: 13,
+        sets: [],
+        cardio: [{ kind: 'incline_walk', minutes: 25, inclinePct: 4, speed: 3.1 }],
+      });
+    }
+    expect(lastWeights(db)['leg-press']).toMatchObject({ weight: 90, sequenceNo: 12 });
+    expect(lastWeights(db, { gym: null })['leg-press'].here).toMatchObject({ weight: 90 });
+    expect(lastUsedBySlot(db, null)['leg-press']).toBe('leg-press');
+  });
+});
+
 describe('blocks and the clock', () => {
   it('walkBlocks: a warm-up, rolling climbs that end at the peak, and a cool-down that add up to the walk', () => {
     expect(walkBlocks(30, 5).map((b) => [b.label, b.minutes, b.inclinePct, b.speed])).toEqual([
@@ -330,7 +372,7 @@ describe('blocks and the clock', () => {
   });
 
   it('walkPosition is wall-clock: block, time left in it, and done at the end', () => {
-    const plan = { step: { action: 'hold', durationMin: 30, peakInclinePct: 5, lastChange: null }, at: { kind: 'walk', durationMin: 30, inclinePct: 5, capped: false, next: { durationMin: 30, peakInclinePct: 5, lastChange: null } } } as const;
+    const plan = { step: { action: 'hold', durationMin: 30, peakInclinePct: 5, lastChange: null }, at: { kind: 'walk', durationMin: 30, inclinePct: 5, capped: false, next: { durationMin: 30, peakInclinePct: 5, lastChange: null } }, cap: 8 } as const;
     const d = createWalkDraft({ clientId: uuid(1), sequenceNo: 13, gymClientId: null, plan, now: T0 });
     expect(walkPosition(d, T0 + 7 * MIN + 18_000)).toMatchObject({ blockIndex: 1, blockLeftMs: 7 * MIN + 42_000, totalMs: 30 * MIN });
     expect(walkPosition(d, T0 + 31 * MIN)).toMatchObject({ done: true, positionMs: 30 * MIN, walkedMs: 30 * MIN, blockIndex: 3 });

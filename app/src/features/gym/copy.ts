@@ -161,6 +161,8 @@ export const copy = {
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
   'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
+  // added (I2 review): the capped line when the time changed this walk (no "Same time").
+  'cardio.incline.cappedOnly': '{n} % today, the most this treadmill goes',
   // Copy deck, "Cardio timer": the walk timer (spec §9.2)
   'cardio.block': '{incline}% · {speed} mph',
   'cardio.rail': 'A light hand for balance is fine. If you have to grip to keep up, ease off.',
@@ -237,6 +239,8 @@ export const copy = {
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
   // added (I2): a bonus walk or finisher in Recent sessions (it has no sets).
   'move.recent.walk': 'Bonus walk · {date} · {min} min',
+  // added (I2 review): the no-treadmill fallback in Recent sessions.
+  'move.recent.finisher': 'Bonus finisher · {date} · {min} min',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
