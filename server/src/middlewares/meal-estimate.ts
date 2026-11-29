@@ -32,13 +32,22 @@ const servings = (v: unknown): number | null => {
 
 /**
  * Writes the result onto the entry. Estimated totals are always the sum of the model's items, never
- * its own totals. When no estimate is made (a limit, or the model failed), the entry keeps the
- * client's own items, if any, with totals recomputed from them: never items with null totals.
+ * its own totals.
+ *
+ * A failure (a limit, or the model failed) **never erases what the user entered**:
+ * - on a re-estimate (update), only `estimateStatus: 'failed'` and `estimateError` are written; the
+ *   stored items, calories, protein and notes stay as they are;
+ * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
+ *   else its own calories and protein (null when it sent none).
  */
-const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }) => {
+const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
   if (result.status === 'failed') {
+    if (!isCreate) {
+      Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
+      return;
+    }
     const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
-    const totals = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
+    const totals = items.length > 0 ? totalsOf(items) : { calories: data.calories ?? null, proteinG: data.proteinG ?? null };
     Object.assign(data, { estimateStatus: 'failed', estimateError: result.error, items, ...totals, notes: null });
     return;
   }
@@ -120,7 +129,7 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       throw conflict;
     }
     if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation });
+      apply(data, { status: 'failed', error: reservation }, isCreate);
       return next();
     }
 
@@ -128,7 +137,7 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
 
     await settle(strapi, reservation, model, result.usage);
 
-    apply(data, result);
+    apply(data, result, isCreate);
     return next();
   };
 };
