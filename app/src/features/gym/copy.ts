@@ -49,9 +49,15 @@ export const copy = {
 
   // Warm-up
   'warmup.title': 'Warm-up',
-  'warmup.body': '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
+  // Phase 2 brief §3.5: {machine} is the session's cardio machine (cardio.machine.*, see cardio.ts).
+  'warmup.body': '5 min easy {machine}. Easy means you could chat in full sentences, or breathe comfortably.',
+  // added (I1): the same line at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
+  'warmup.body.move': '5 min {move}. Easy means you could chat in full sentences, or breathe comfortably.',
   'warmup.start': 'Start 5:00',
-  'warmup.sets': 'Then one light set (about half weight) before leg press and seated row.',
+  // I1: {lifts} names this session's picks that have a warm-up set (joined with warmup.sets.and).
+  'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
+  // added (I1)
+  'warmup.sets.and': '{a} and {b}',
 
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
@@ -91,7 +97,7 @@ export const copy = {
   // added (H1): Not at this gym, when the exercise needs two families (a dumbbell and a bench).
   'lift.swap.notHere.which': "Which one isn't here?",
   // added (PM ruling on the H review, option b): the swap sheet once the slot has a done set.
-  'lift.swap.logged': "You've logged sets here. Finish on this machine, or do it later.",
+  'lift.swap.logged': "You've logged sets here. Finish this one, or do it later.",
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
@@ -157,7 +163,13 @@ export const copy = {
   'rest.dev.test': 'Test rest timer (90 s)',
 
   // Cardio
-  'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',
+  // Phase 2 brief §3.5 / plan I1: {machine} is cardio.machine.*.
+  'cardio.finisher': 'Finisher · easy {machine} · 10:00',
+  // added (I1): the finisher at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
+  'cardio.finisher.move': 'Finisher · {move} · 10:00',
+  'cardio.machine.bike': 'bike',
+  'cardio.machine.elliptical': 'elliptical',
+  'cardio.machine.treadmill': 'treadmill',
   'cardio.talk.easy': 'Easy: you could chat in full sentences, or breathe comfortably',
   'cardio.fallback': 'Brisk walk, marching or seated marching',
   'cardio.talk.moderate': 'Moderate: you can talk, but not sing',

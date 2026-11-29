@@ -4,7 +4,7 @@
  * at any gym, with "at {gym}" on the line. The weight prefill and the back-off's previous
  * top follow the same rule.
  */
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -170,5 +170,64 @@ describe('lastWeights at a gym', () => {
     deleteGym(db, a.clientId);
     await openDay();
     expect(lastLine()).toHaveTextContent(/^Last time: 100 lb × 12$/);
+  });
+});
+
+describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym first, then the newest anywhere)', () => {
+  /** The hint the screen should show for last sets of `weight` lb × `reps`, built independently of the screen's source. */
+  const hintText = (weight: number, reps: number[]) => {
+    const h = hintFor({ weight, unit: 'lb', reps, sequenceNo: 1, sets: legPress(weight, reps), previousTop: null });
+    return fmt(h.copyKey, {
+      nextWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
+      prevWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
+    });
+  };
+  const shown = () => ({
+    weight: screen.getByTestId('weight-leg-press').props.value as string,
+    last: String(lastLine().props.children),
+    hint: String(screen.getByTestId('hint-leg-press').props.children),
+  });
+  /** A at 100 × 15 (older), B "Hotel" at 60 × 15 (newer): the two gyms disagree on purpose. */
+  function twoGyms(defaultIs: 'a' | 'c') {
+    const a = gym('Downtown', defaultIs === 'a');
+    const b = gym('Hotel');
+    const c = gym('Riverside', defaultIs === 'c');
+    train(a, legPress(100, [15]));
+    train(b, legPress(60, [15]));
+    expect(hintText(100, [15])).not.toBe(hintText(60, [15]));
+    return { a, b, c };
+  }
+
+  it("at gym A, all three show A's last sets, not the newer ones from B", async () => {
+    twoGyms('a');
+    await openDay();
+    expect(shown()).toEqual({ weight: '100', last: 'Last time: 100 lb × 15', hint: hintText(100, [15]) });
+  });
+
+  it('at a new gym C, all three show the newest anywhere, labelled with its gym', async () => {
+    twoGyms('c');
+    await openDay();
+    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+  });
+
+  it('changing the session gym from A to C before a set moves the untouched pre-fill with "Last time" and the hint', async () => {
+    const { c } = twoGyms('a');
+    await openDay();
+    expect(shown().weight).toBe('100');
+    await fireEvent.press(screen.getByTestId('gym-chip'));
+    await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));
+    await fireEvent.press(screen.getByTestId('gym-usefor-session'));
+    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+  });
+
+  it('a weight the user typed is kept across a gym change', async () => {
+    const { c } = twoGyms('a');
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '110');
+    await fireEvent.press(screen.getByTestId('gym-chip'));
+    await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));
+    await fireEvent.press(screen.getByTestId('gym-usefor-session'));
+    expect(shown().weight).toBe('110');
+    expect(shown().last).toBe('Last time: 60 lb × 15 at Hotel');
   });
 });

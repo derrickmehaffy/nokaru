@@ -15,6 +15,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '@/data/db';
+import { applyPendingRekeys, pendingRekeys } from '@/data/rekeyMap';
 import { effectiveDefault, lastUsedAt, listGyms } from '@/features/gyms/data';
 import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
@@ -131,6 +132,26 @@ export function followGymRekey(from: string, to: string): void {
   if (trip?.gymClientId === from) saveTrip({ ...trip, gymClientId: to });
   const choice = useGymChoice.getState();
   if (choice.gymClientId === from && choice.forDate) choice.set(to, choice.forDate);
+}
+
+/**
+ * A gym re-keyed after a foreign 409 whose follow-up (followGymRekey) didn't complete, e.g.
+ * the app was killed right after the re-key committed: the draft, the trip and the pick are
+ * moved now, from the durable rekey_map entry. Returns whether anything was pending.
+ *
+ * It writes kv and the pick store, so it never runs during a render: the root layout runs
+ * it before the tree renders, and the Move card and the gym day run it in an effect as a
+ * fallback (a hook that failed in this process leaves its entry for the next pass).
+ */
+export function catchUpGymRekeys(db: Db): boolean {
+  let pending: boolean;
+  try {
+    pending = pendingRekeys(db).some((p) => p.entity === 'gyms');
+  } catch {
+    return false; // no table yet (before migrations)
+  }
+  if (pending) applyPendingRekeys(db, 'gyms');
+  return pending;
 }
 
 /**

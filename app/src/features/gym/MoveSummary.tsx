@@ -27,7 +27,7 @@ import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
+import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
@@ -105,6 +105,11 @@ export function MoveSummary({
   const choiceId = useGymChoice((s) => s.gymClientId);
   const choiceDate = useGymChoice((s) => s.forDate);
   const today = useDeviceToday();
+  // Fallback for a gym re-key whose follow-up is still pending (the root layout normally
+  // catches up before any screen renders): outside render, then re-read the draft and trip.
+  useEffect(() => {
+    if (catchUpGymRekeys(db)) bumpGym();
+  }, [db]);
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
   const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
     const d = loadDraft();

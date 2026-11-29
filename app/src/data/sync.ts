@@ -20,7 +20,7 @@ import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
-import { recordPass } from '../state/syncStatus';
+import { beginPass, bumpOutbox, recordPass } from '../state/syncStatus';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
 import { newClientId } from './ids';
@@ -35,8 +35,12 @@ import {
   type PushEntity,
 } from './outbox';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
+import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { hasPulled } from './syncMarks';
 import { dayOffs, outbox, syncState, weightEntries, type EntityName } from './schema';
+
+/** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
+export { onRekey, type RekeyHook } from './rekeyMap';
 
 export type Api = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -569,6 +573,7 @@ async function flushOps(
     checkpoint(run);
     processed.add(next.id);
     const outcome = await sendOp(db, api, next, opts, run);
+    bumpOutbox();
     if (outcome === 'acked' || outcome === 'requeued') progress(++sent);
     // The op changed while in flight (or a 409 left edits to send, or it was re-keyed): run it again.
     if (outcome === 'requeued' || outcome === 'retry') processed.delete(next.id);
@@ -706,35 +711,13 @@ function rekey(db: Db, entity: PushEntity, from: string, to: string): void {
     }
     // Sessions that name this row by its clientId follow it to the new one.
     rekeyRefs(tx as unknown as Db, entity, from, to);
+    // Durable {from → to} for the device-only state outside SQLite (rekeyMap.ts).
+    recordRekey(tx as unknown as Db, entity, from, to);
   });
-  // Device-only state that names the row (the open gym-day draft, the trip) follows next,
-  // in the same flow, before the retry runs.
-  for (const hook of [...(rekeyHooks.get(entity) ?? [])]) {
-    try {
-      hook(from, to);
-    } catch {
-      // a faulty hook must not fail the flush
-    }
-  }
-}
-
-/**
- * A feature's step after a row of `entity` was re-keyed to a fresh clientId (a foreign
- * 409): device-only state outside SQLite that names the old clientId follows it. Runs
- * right after the re-key's transaction commits. Features register themselves (e.g.
- * features/gyms/syncHooks.ts); core sync imports no feature code.
- */
-export type RekeyHook = (from: string, to: string) => void;
-const rekeyHooks = new Map<PushEntity, Set<RekeyHook>>();
-
-/** Registers a re-key step for `entity` (once per function). Returns unregister. */
-export function onRekey(entity: PushEntity, hook: RekeyHook): () => void {
-  let set = rekeyHooks.get(entity);
-  if (!set) rekeyHooks.set(entity, (set = new Set()));
-  set.add(hook);
-  return () => {
-    set.delete(hook);
-  };
+  // Device-only state that names the row (the open gym-day draft, the trip, the pick)
+  // follows next, in the same flow, before the retry runs. The entry recorded above keeps
+  // this durable: a kill before it completes is caught up at the next start (rekeyMap.ts).
+  applyPendingRekeys(db, entity);
 }
 
 function finishCreate(
@@ -1106,14 +1089,17 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
     let result: FlushResult;
     let passes = 0;
     let progressed = false;
+    let startedAs = 0;
     do {
       flight.dirty = false;
       const before = outboxSize(db);
+      // Numbered as it starts: a write during this pass isn't counted as pushed by it.
+      startedAs = beginPass();
       result = await syncPass(db, api, opts, run);
       progressed = result.remaining < before;
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
-    recordPass(result.stoppedBy);
+    recordPass(result.stoppedBy, startedAs);
     // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
     // Flush limit hit: one more run for the rest, but only while the outbox shrinks
     // (a run that makes no progress must not re-arm forever).

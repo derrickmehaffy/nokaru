@@ -1,5 +1,7 @@
 package app.nokaru.restcountdown
 
+import androidx.core.app.NotificationCompat
+
 /**
  * Everything the countdown notification is built from, as plain values: a pure function
  * of its inputs, so it is unit-tested on the JVM without Robolectric. The module applies
@@ -20,7 +22,11 @@ data class RestCountdownSpec(
   val showWhen: Boolean,
   val onlyAlertOnce: Boolean,
   val silent: Boolean,
-  /** Notification.VISIBILITY_PRIVATE: the lock screen shows only that a notification exists. */
+  /**
+   * Set per notification (NotificationCompat.VISIBILITY_PRIVATE): the lock screen shows only
+   * that a notification exists. A channel's lockscreenVisibility can't do this: Android
+   * ignores it on a channel the app creates.
+   */
   val visibility: Int,
 )
 
@@ -28,8 +34,8 @@ object RestCountdownSpecs {
   const val CHANNEL_ID = "rest-countdown"
   const val CHANNEL_NAME = "Rest countdown"
   const val NOTIFICATION_ID = 0x5245 // "RE"
-  /** android.app.Notification.VISIBILITY_PRIVATE (inlined so the JVM test needs no android.jar). */
-  const val VISIBILITY_PRIVATE = 0
+  /** A compile-time constant (0), inlined, so the JVM test loads no Android class. */
+  const val VISIBILITY_PRIVATE = NotificationCompat.VISIBILITY_PRIVATE
 
   /** Null when the rest is already over: nothing to count down, clear instead. */
   fun build(endAtMs: Long, nowMs: Long, title: String, body: String): RestCountdownSpec? {

@@ -17,6 +17,7 @@ import {
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import type { LastWeight, SessionDraftInput } from './data';
+import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, warmupWeight } from './plan';
 import type { WorkoutCardio, WorkoutSet } from './schema';
@@ -63,6 +64,13 @@ export interface RestState {
   durationMs: number;
   /** Name of what comes next (exercise or finisher), for the panel and notification. */
   nextLabel: string;
+  /**
+   * The slot whose set started this rest, and its place in the day's order then (absent in
+   * rests stored before them). "Next" is recomputed from them (nextSlotAfter), so a swap,
+   * Skip, Do later or Not here during the rest renames it.
+   */
+  afterSlot?: SlotId;
+  afterIndex?: number;
 }
 
 /**
@@ -89,6 +97,44 @@ export interface GymDraft {
   rest: RestState | null;
 }
 
+/** What the slot is done as this session: its swap's name when swapped, else the machine's. */
+export function slotName(d: GymDraft, slot: SlotId): string {
+  const pick = d.exercises[slot]?.exercise;
+  return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
+}
+
+const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
+
+/**
+ * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now:
+ *  - `afterSlot` itself while it is still done this session and has a set to do;
+ *  - else the next slot done this session in the day's order (skipped ones passed over).
+ * `afterIndex` is its place in the order when the rest started: a Do later since then
+ * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
+ * when nothing else is left).
+ */
+export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
+  const open = possibleSlots(d);
+  const order = slotOrder(d);
+  const at = order.indexOf(afterSlot);
+  const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
+  const deferred = afterIndex !== undefined && at > afterIndex;
+  if (stillHere && !deferred) return afterSlot;
+  const from = deferred ? afterIndex : at + 1;
+  return order.slice(from).find((s) => s !== afterSlot && open.includes(s)) ?? (stillHere ? afterSlot : null);
+}
+
+/** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
+export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
+  const next = nextSlotAfter(d, afterSlot, afterIndex);
+  return next ? slotName(d, next) : copy['finisher.short'];
+}
+
+/** The rest's "next" name for the draft as it is now (recomputed: see nextSlotAfter). */
+export function restNextLabel(d: GymDraft, rest: RestState): string {
+  return rest.afterSlot ? nextLabelAfter(d, rest.afterSlot, rest.afterIndex) : rest.nextLabel;
+}
+
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const NO_GYM_EQUIPMENT: PresetId = 'big-box';
@@ -101,6 +147,12 @@ function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
   if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(main), done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(main), done: false });
   return sets;
+}
+
+/** The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere). */
+function prefill(last: Record<string, LastWeight>, exercise: string): { weightText: string; unit: WeightUnit | null } {
+  const prev = last[exercise];
+  return prev ? { weightText: formatWeight(prev.weight), unit: prev.unit } : { weightText: '', unit: null };
 }
 
 /** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
@@ -187,13 +239,21 @@ export function hasLoggedSet(d: GymDraft): boolean {
 /**
  * The session moves to another gym before its first set (brief §3.1): that gym's
  * equipment is frozen in instead (big-box for no gym), the busy list starts again, and
- * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick is
- * unchanged keeps what was typed; one whose pick changes starts fresh (weight from `last`).
+ * every slot re-runs selectExercise with that gym's lastUsed. A slot whose pick changes
+ * starts fresh (weight from `last`). A slot whose pick is unchanged keeps its sets, and its
+ * weight too when it was typed; a weight still equal to the old gym's pre-fill (`prevLast`)
+ * is re-filled from `last`, so it agrees with "Last time" and the hint at the new gym.
  * The clientId, sequence, start time and cardio timers are kept.
  */
 export function changeGym(
   d: GymDraft,
-  a: { gym: GymRow | null; lastUsed: Record<SlotId, string | null>; last: Record<string, LastWeight> },
+  a: {
+    gym: GymRow | null;
+    lastUsed: Record<SlotId, string | null>;
+    last: Record<string, LastWeight>;
+    /** The pre-fill source at the gym being left (nearestLast there); absent: keep every weight. */
+    prevLast?: Record<string, LastWeight>;
+  },
 ): GymDraft {
   const { planWeek } = weekOf(d.sequenceNo);
   const equipment = clone(a.gym ? a.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
@@ -206,10 +266,15 @@ export function changeGym(
       continue;
     }
     const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
-    ex[slot] =
-      sel.exercise !== null && sel.exercise === cur.exercise
-        ? { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets }
-        : slotFor(slot, sel, planWeek, a.last);
+    if (sel.exercise === null || sel.exercise !== cur.exercise) {
+      ex[slot] = slotFor(slot, sel, planWeek, a.last);
+      continue;
+    }
+    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise).weightText;
+    const fresh = prefill(a.last, cur.exercise);
+    ex[slot] = untouched
+      ? { exercise: cur.exercise, status: sel.status, weightText: fresh.weightText, unit: fresh.unit ?? cur.unit, sets: cur.sets }
+      : { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets };
   }
   return { ...d, gymClientId: a.gym?.clientId ?? null, equipment, busy: [], exercises: ex };
 }

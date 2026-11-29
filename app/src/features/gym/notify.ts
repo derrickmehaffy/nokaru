@@ -87,9 +87,11 @@ async function ensureChannel(): Promise<void> {
     // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 400, 200, 400],
-    // The lock screen shows only that a notification exists, like the rest countdown's channel.
-    // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    // No lockscreenVisibility: Android ignores it on a channel the app creates (QA read the
+    // channel back as -1000, "no override"); only the user can change it in settings.
+    // Privacy on the lock screen has to be set per notification, and expo-notifications
+    // (58.x) has no Android visibility in its content input, so "Rest done" can't set it.
+    // The rest countdown (modules/nokaru-rest-countdown) sets VISIBILITY_PRIVATE itself.
   });
   channelReady = true;
 }
@@ -133,6 +135,10 @@ export function setRestNotification(endAt: number | null, title = '', body = '')
       if (!(await ensurePermission())) return;
       await ensureChannel();
       const exact = await exactAlarmGranted();
+      // "Rest done" sets no lock-screen visibility of its own: expo-notifications 58 has no
+      // Android per-notification visibility. Android's default is PRIVATE, and QA measured
+      // vis=PRIVATE on the device. The content isn't sensitive. The PM decided on 2026-11-29
+      // that neither a second notification path nor a native patch is worth it.
       const id = await Notifications.scheduleNotificationAsync({
         content: { title, body, data: { kind: REST_KIND } },
         trigger: {

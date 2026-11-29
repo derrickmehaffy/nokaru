@@ -34,7 +34,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
-      # The hours chip across DST changes needs a real zone (the suite skips itself otherwise).
+      # Zone runs (app/scripts/test-tz.mjs), each in its own process: the hours chip across DST
+      # changes under America/New_York (the suite skips itself otherwise), and setup's start
+      # weigh-in date under Pacific/Auckland (UTC+13, a day ahead of UTC at the pinned noon).
       - run: npm run test:tz -- --ci
 
   # Non-blocking: unit tests on Node 26.

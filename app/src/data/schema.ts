@@ -192,5 +192,19 @@ export const syncState = sqliteTable('sync_state', {
   pulledAt: text('pulledAt'),
 });
 
-export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState };
+/**
+ * A row re-keyed to a fresh clientId after a foreign 409 ({from → to}), written in the
+ * re-key's own transaction. Device-only state outside SQLite that names the row (the gym
+ * day draft, the trip, the pick: kv-store and memory) follows through the re-key hooks;
+ * an entry stays until every hook has run, so a kill between the commit and the hooks is
+ * caught up at the next start or read (rekeyMap.ts). Never synced.
+ */
+export const rekeyMap = sqliteTable('rekey_map', {
+  fromClientId: text('fromClientId').primaryKey(),
+  entity: text('entity').$type<EntityName>().notNull(),
+  toClientId: text('toClientId').notNull(),
+  createdAt: text('createdAt').notNull(),
+});
+
+export const schema = { mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, rekeyMap };
 export type Schema = typeof schema;

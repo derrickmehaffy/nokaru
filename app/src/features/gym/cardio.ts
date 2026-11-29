@@ -1,0 +1,64 @@
+/**
+ * The warm-up and finisher for this session (brief §3.5): the shared selectCardio on the
+ * draft's frozen snapshot, so editing the gym mid-session never changes them and "Not here"
+ * (which edits the snapshot) does. Nothing is stored on the draft: older drafts (v1, and v2
+ * from before this) read their own snapshot the same way.
+ *
+ * A machine fills `{machine}` into the deck's lines. With no cardio machine the line uses
+ * the shared label (`cardio.fallback`) and names no machine at all.
+ */
+import { selectCardio, type CardioSelection } from '@nokaru/shared';
+
+import { copy, fmt, type CopyKey } from './copy';
+import { exerciseInfo } from './library';
+import { possibleSlots, slotName, slotOrder, type GymDraft } from './draft';
+
+export type CardioCardKind = 'warmup' | 'finisher';
+
+const MACHINE_KEYS: Record<string, CopyKey> = {
+  bike: 'cardio.machine.bike',
+  elliptical: 'cardio.machine.elliptical',
+  treadmill: 'cardio.machine.treadmill',
+};
+
+const LINE: Record<CardioCardKind, { machine: CopyKey; move: CopyKey }> = {
+  warmup: { machine: 'warmup.body', move: 'warmup.body.move' },
+  finisher: { machine: 'cardio.finisher', move: 'cardio.finisher.move' },
+};
+
+/** Mid-sentence: "Bodyweight box squat" → "bodyweight box squat". */
+const midSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+export function cardioFor(d: Pick<GymDraft, 'equipment'>): Record<CardioCardKind, CardioSelection> {
+  return {
+    warmup: selectCardio({ equipment: d.equipment, kind: 'warmup' }),
+    finisher: selectCardio({ equipment: d.equipment, kind: 'finisher' }),
+  };
+}
+
+/**
+ * The warm-up's first line, or the finisher's title, for a selection. Anything that isn't a
+ * known machine (the brisk walk, or a selection this app doesn't know) reads as the brisk
+ * walk, which is always possible.
+ */
+export function cardioLine(kind: CardioCardKind, s: CardioSelection): string {
+  const key = s.equipment !== null ? MACHINE_KEYS[s.equipment] : undefined;
+  if (key) return fmt(LINE[kind].machine, { machine: copy[key] });
+  return fmt(LINE[kind].move, { move: midSentence(copy['cardio.fallback']) });
+}
+
+/**
+ * "Then one light set … before {lifts}." for the slots done this session that have a
+ * warm-up set, in the day's order, named as this session's picks (a swap reads as the swap).
+ * Null when none.
+ */
+export function warmupSetsLine(d: GymDraft): string | null {
+  const open = possibleSlots(d);
+  const names = slotOrder(d)
+    .filter((slot) => open.includes(slot))
+    .filter((slot) => exerciseInfo(slot)?.warmupSet && d.exercises[slot].sets.some((s) => s.warmup))
+    .map((slot) => midSentence(slotName(d, slot)));
+  if (names.length === 0) return null;
+  const lifts = names.reduce((a, b) => fmt('warmup.sets.and', { a, b }));
+  return fmt('warmup.sets', { lifts });
+}

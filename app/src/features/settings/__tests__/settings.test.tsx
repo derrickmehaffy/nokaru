@@ -149,6 +149,8 @@ function seedEverything(db: Db) {
     sql`insert into workout_sessions (clientId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio) values ('g1', ${NOW}, '2026-11-28', ${NOW}, 1, 1, '[]', '[]')`,
   );
   db.run(sql`insert into gyms (clientId, updatedAt, name, equipment) values ('gym1', ${NOW}, 'Northside', '{}')`);
+  // A pending gym re-key names this account's gyms: wiped with them.
+  db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', 'gym1', ${NOW})`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {

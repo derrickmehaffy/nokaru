@@ -23,7 +23,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { gyms } from '@/features/gyms/schema';
+import { pendingOpState } from '@/data/outbox';
 import { useGymChoice } from '@/state/gymChoice';
+import { useNetwork } from '@/state/network';
+import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
@@ -37,6 +40,7 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { cardioFor, cardioLine, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -50,6 +54,8 @@ import {
   onDraftGymRekeyed,
   possibleSlots,
   MAX_WEIGHT,
+  nextLabelAfter,
+  restNextLabel,
   parseWeight,
   PLANNED_MINUTES,
   sanitizeWeightText,
@@ -63,7 +69,7 @@ import {
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { gymForSession, saveTrip, type GymPick } from './gymToday';
+import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
@@ -252,7 +258,13 @@ function GymDay({
   // The session has its gym now: a "This session" pick is consumed (after render, since the
   // Move card underneath listens to it).
   useEffect(() => useGymChoice.getState().clear(), []);
-  const [saved, setSaved] = useState<{ minutes: number; sets: number; skipped: number } | null>(null);
+  const [saved, setSaved] = useState<{
+    minutes: number;
+    sets: number;
+    skipped: number;
+    /** The saved session (the "will sync" line reads its outbox op). */
+    clientId: string;
+  } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
@@ -281,6 +293,10 @@ function GymDay({
     const off = onDraftGymRekeyed((from, to) => {
       if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
     });
+    // Fallback for a re-key whose follow-up is still pending (the root layout normally
+    // catches up before any screen renders): run now, outside render; the listener above
+    // hears the draft move.
+    catchUpGymRekeys(db);
     // A re-key between initDraft's read and this subscription moved only the stored draft:
     // adopt its gym (same session only), so it isn't written back over.
     const stored = loadDraft();
@@ -290,7 +306,7 @@ function GymDay({
       update((d) => ({ ...d, gymClientId }));
     }
     return off;
-  }, [update]);
+  }, [db, update]);
 
   // The gym chip and picker (brief §3.1): changeable until the first set is logged.
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
@@ -320,6 +336,10 @@ function GymDay({
       ? gymLabelText(gymRefLabel(db, draft.gymClientId))
       : gymsCopy['gyms.none.label'];
   const lifts = possibleSlots(draft).length;
+  // The warm-up and finisher follow this session's snapshot (brief §3.5).
+  const cardio = cardioFor(draft);
+  const warmupSets = warmupSetsLine(draft);
+  const warmupLines = [cardioLine('warmup', cardio.warmup), ...(warmupSets ? [warmupSets] : [])];
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
@@ -339,14 +359,27 @@ function GymDay({
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
-    (nextLabel: string) => {
-      const rest = newRest(Date.now(), nextLabel);
+    (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }) => {
+      const rest = newRest(Date.now(), nextLabel, undefined, after);
       bumpNow();
       update((d) => ({ ...d, rest }));
       restStarted(rest);
     },
     [update, bumpNow, restStarted],
   );
+
+  // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
+  // and in the "Rest done" notification, which is rescheduled with the new text.
+  const changedRest = alerts.changed;
+  useEffect(() => {
+    const r = draft.rest;
+    if (!r || r.endAt <= Date.now()) return;
+    const label = restNextLabel(draft, r);
+    if (label === r.nextLabel) return;
+    const renamed = { ...r, nextLabel: label };
+    update((d) => (d.rest ? { ...d, rest: { ...d.rest, nextLabel: label } } : d));
+    changedRest(renamed);
+  }, [draft, update, changedRest]);
 
   const endRest = useCallback(() => {
     if (!draftRef.current.rest) return;
@@ -395,14 +428,9 @@ function GymDay({
       sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
     }));
     if (nowDone) {
-      const remainingHere = draftRef.current.exercises[e.slot].sets.some((s) => !s.done);
-      // The next slot done this session, in the day's order (skipped ones are passed over).
-      const open = possibleSlots(draftRef.current);
-      const order = slotOrder(draftRef.current);
-      const afterSlot = order.slice(order.indexOf(e.slot) + 1).find((s) => open.includes(s));
-      const after = afterSlot ? SLOT_EXERCISES.find((x) => x.slot === afterSlot) : undefined;
-      const nextName = remainingHere ? e.name : (after?.name ?? copy['finisher.short']);
-      startRest(nextName);
+      // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
+      const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
+      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
     }
   };
 
@@ -442,6 +470,7 @@ function GymDay({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
+      clientId: d.clientId,
     });
   };
 
@@ -476,7 +505,10 @@ function GymDay({
     if (hasLoggedSet(draftRef.current)) return;
     if (p.gymClientId === draftRef.current.gymClientId) return;
     const next = p.gymClientId ? findGym(db, p.gymClientId) : null;
-    update((d) => changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })) }));
+    // `last` is the pre-fill source at the gym being left: an untouched pre-fill follows the move.
+    update((d) =>
+      changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })), prevLast: last }),
+    );
   };
   const addGym = () => {
     closePicker();
@@ -550,7 +582,7 @@ function GymDay({
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
           ) : null}
-          <Muted>{copy['summary.saved.offline']}</Muted>
+          <WillSyncLine db={db} clientId={saved.clientId} />
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -607,7 +639,7 @@ function GymDay({
         <CardioCard
           testID="warmup-card"
           title={copy['warmup.title']}
-          lines={[copy['warmup.body'], copy['warmup.sets']]}
+          lines={warmupLines}
           timer={draft.warmup}
           planned={PLANNED_MINUTES.warmup}
           now={now}
@@ -679,7 +711,7 @@ function GymDay({
 
         <CardioCard
           testID="finisher-card"
-          title={copy['cardio.finisher']}
+          title={cardioLine('finisher', cardio.finisher)}
           lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
           timer={draft.finisher}
           planned={PLANNED_MINUTES.finisher}
@@ -744,6 +776,20 @@ function GymDay({
 }
 
 // --- pieces -------------------------------------------------------------------
+
+/**
+ * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
+ * still in the outbox AND either the device is offline or a send was tried and didn't land.
+ * Online with the push accepted, it never shows. It re-reads the outbox on every outbox
+ * change (`outboxVersion`), so an ack after reconnecting hides it with no reload.
+ */
+function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
+  const online = useNetwork((s) => s.online);
+  useSyncStatus((s) => s.outboxVersion);
+  const { pending, attempted } = pendingOpState(db, 'workout_sessions', clientId);
+  const show = pending && (online === false || attempted);
+  return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
+}
 
 function RestPanel({
   remaining,
