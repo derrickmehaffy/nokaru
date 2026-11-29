@@ -19,13 +19,13 @@ export const copy = {
   'ready.learnMore.note': "The PAR-Q+ is a separate, more detailed questionnaire from the PAR-Q+ Collaboration. Nokaru isn't affiliated with it.",
   'ready.submit': "See my result",
   'ready.result.hold.title': "Check with a doctor first",
-  'ready.result.hold.body': "What you described can have causes worth ruling out before you start lifting. Please check with a doctor before the gym plan. Steps and the rest of the app work now.",
+  'ready.result.hold.body': "What you described can have causes worth ruling out before you start lifting. Please check with a doctor before the gym plan. Everyday movement and the rest of the app work now.",
   'ready.result.hold.cta': "I've checked with a doctor",
   'ready.result.hold.urgent': "If you have chest pain or discomfort right now, or it comes on at rest, call emergency services.",
   'ready.result.refer.title': "A quick check-up first is a good idea",
-  'ready.result.refer.body': "Exercise helps most people with these conditions, but it's worth checking with your doctor before starting a new plan. Easy walking is usually fine meanwhile, unless you've been told otherwise.",
+  'ready.result.refer.body': "Exercise helps most people with these conditions, but it's worth checking with your doctor before starting a new plan. Easy everyday activity, like walking, is usually fine meanwhile, unless you've been told otherwise.",
   'ready.result.refer.cta1': "I've checked, start the plan",
-  'ready.result.refer.cta2': "Start with walking for now",
+  'ready.result.refer.cta2': "Start with light activity for now",
   'ready.result.start.disease.note': "You're already active, so the plan's moderate effort should suit you. Check with your doctor before doing anything much harder.",
   'ready.result.caution.title': "Start light",
   'ready.result.caution.body': "Pick lighter weights, skip any exercise that hurts (not just effort), and use the swap list for that machine. If it's still sore after a week, see a doctor or physiotherapist.",
@@ -48,7 +48,7 @@ export const copy = {
 
   // Warm-up
   'warmup.title': 'Warm-up',
-  'warmup.body': '5 min easy bike. Easy means you could chat in full sentences.',
+  'warmup.body': '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
   'warmup.start': 'Start 5:00',
   'warmup.sets': 'Then one light set (about half weight) before leg press and seated row.',
 
@@ -101,7 +101,8 @@ export const copy = {
 
   // Cardio
   'cardio.finisher': 'Finisher · easy bike or elliptical · 10:00',
-  'cardio.talk.easy': 'Easy: you could chat in full sentences',
+  'cardio.talk.easy': 'Easy: you could chat in full sentences, or breathe comfortably',
+  'cardio.fallback': 'Brisk walk, marching or seated marching',
   'cardio.talk.moderate': 'Moderate: you can talk, but not sing',
   // added
   'cardio.start': 'Start {m:ss}',
@@ -140,8 +141,8 @@ export const copy = {
     'Start the beginner gym plan: 3 sessions a week, about 45–50 min, machines only.',
   'move.empty.noPlan.cta': 'Start with a quick readiness check',
   'move.empty.held':
-    "The gym plan is on hold until you've checked with a doctor. Walks and steps still count.",
-  'move.sessions.empty': 'Your sessions and walks show up here.',
+    "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
+  'move.sessions.empty': 'Your sessions and other activity show up here.',
   // added
   'move.next.card': 'Next: Session {n} · Week {w} · Full body',
   'move.start': 'Start',
