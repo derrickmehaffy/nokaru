@@ -9,6 +9,9 @@
  * open (Resume), the chip shows that session's gym as plain text: it is changed in the
  * logger, before the first set.
  *
+ * With the check-in reminder on (Settings › Gym, J2), a line under the chip says how you
+ * check in at that gym: "Check in: key fob".
+ *
  * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
  * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
  * `move.recent.walk` in Recent sessions.
@@ -19,6 +22,7 @@ import { AppState, Pressable, Text, View } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { checkInReminderLine, useCheckInReminder } from '@/features/gyms/checkInReminder';
 import { gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, type GymRefLabel } from '@/features/gyms/data';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
@@ -66,7 +70,7 @@ export const MOVE_DATE_CHECK_MS = 60_000;
  * foreground and every minute, like Today's date. After midnight the chip then reads the
  * new day's pick and trip, matching what Start will use.
  */
-function useDeviceToday(): string {
+export function useDeviceToday(): string {
   const [today, setToday] = useState(() => localToday(clockNow()));
   useEffect(() => {
     const check = () => setToday(localToday(clockNow()));
@@ -104,6 +108,48 @@ export function chipWords(gym: Pick<GymRow, 'name'> | null, hours: string | null
   return hours ? `${at} · ${hours}` : at;
 }
 
+/**
+ * The next session and its gym, as the Move card shows them (and the Today card, read-only):
+ * the session number, whether a draft is open (Resume), the live gyms, the gym the session is
+ * or would be at for `today` (the open draft's, else gymForSession: a "This session" pick,
+ * trip, default or most recent), the active trip, and the chip's words. Re-read when the
+ * sessions change, a gym is picked, or `refreshKey` changes.
+ */
+export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
+  const version = useSessionsVersion();
+  const choiceId = useGymChoice((s) => s.gymClientId);
+  const choiceDate = useGymChoice((s) => s.forDate);
+  // A picker choice: bumps the reads below (the trip is in device storage, not a store).
+  const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
+  // Fallback for a gym re-key whose follow-up is still pending (the root layout normally
+  // catches up before any screen renders): outside render, then re-read the draft and trip.
+  useEffect(() => {
+    if (catchUpGymRekeys(db)) bumpGym();
+  }, [db]);
+  // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
+  const { next, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
+    const d = loadDraft();
+    const n = nextSequenceNo(db);
+    const all = listGyms(db);
+    const open = d !== null && d.sequenceNo >= n;
+    return {
+      next: n,
+      draft: d,
+      gyms: all,
+      gym: open ? findGym(db, d.gymClientId) : gymForSession(db, today),
+      sessionGymLabel: open && d.gymClientId ? gymLabelText(gymRefLabel(db, d.gymClientId)) : null,
+      trip: tripToday(all, today),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gymTick/choice are refresh keys
+  }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
+  const resuming = draft !== null && draft.sequenceNo >= next;
+  const hours = useHoursChipText(gym);
+  let chipText: string;
+  if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
+  else chipText = chipWords(gym, hours, gyms.length === 0 ? copy['session.gym.none'] : gymsCopy['gyms.none.label']);
+  return { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym };
+}
+
 export function MoveSummary({
   db,
   onStart,
@@ -125,36 +171,16 @@ export function MoveSummary({
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const version = useSessionsVersion();
-  // A picker choice: bumps the reads below (the trip is in device storage, not a store).
-  const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
-  const choiceId = useGymChoice((s) => s.gymClientId);
-  const choiceDate = useGymChoice((s) => s.forDate);
   const today = useDeviceToday();
-  // Fallback for a gym re-key whose follow-up is still pending (the root layout normally
-  // catches up before any screen renders): outside render, then re-read the draft and trip.
-  useEffect(() => {
-    if (catchUpGymRekeys(db)) bumpGym();
-  }, [db]);
-  // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
-  const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
-    const d = loadDraft();
-    const n = nextSequenceNo(db);
-    const all = listGyms(db);
-    const open = d !== null && d.sequenceNo >= n;
-    return {
-      next: n,
-      recent: listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
-      draft: d,
-      gyms: all,
-      gym: open ? findGym(db, d.gymClientId) : gymForSession(db, today),
-      sessionGymLabel: open && d.gymClientId ? gymLabelText(gymRefLabel(db, d.gymClientId)) : null,
-      trip: tripToday(all, today),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gymTick/choice are refresh keys
-  }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
-  const resuming = draft !== null && draft.sequenceNo >= next;
-  const hours = useHoursChipText(gym);
+  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const recent = useMemo(
+    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
+    [db, version, refreshKey],
+  );
+  // Opt-in (Settings › Gym): how you check in at the session's gym (brief §1.8).
+  const reminderOn = useCheckInReminder();
+  const reminder = reminderOn ? checkInReminderLine(gym) : null;
   // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
   const bonus = useMemo(() => {
     if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek, db)) return null;
@@ -195,10 +221,6 @@ export function MoveSummary({
     bumpGym();
   };
 
-  let chipText: string;
-  if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
-  else chipText = chipWords(gym, hours, gyms.length === 0 ? copy['session.gym.none'] : gymsCopy['gyms.none.label']);
-
   let main;
   if (!readiness) {
     main = (
@@ -234,6 +256,7 @@ export function MoveSummary({
           onPress={resuming ? undefined : () => setPicker({ open: true, ask: null })}
           onAnchor={setAnchor}
         />
+        {reminder ? <Muted testID="checkin-reminder">{reminder}</Muted> : null}
         {trip && !resuming ? <TripLine name={trip.gym.name} until={trip.trip.until} onEnd={endTrip} /> : null}
         <GymButton
           testID="move-start"
