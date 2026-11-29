@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
@@ -16,10 +17,12 @@ import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import {
   checkServerUrl,
+  countsFromRows,
   devHttpAllowed,
   formatVersion,
   isHttp,
   outboxCounts,
+  outboxStatusQuery,
   SERVER_PRESETS,
   switchServer,
   testConnection,
@@ -102,7 +105,9 @@ export function DeveloperScreen() {
   const verdict = checkServerUrl(candidate, httpOk);
   const customError = choice.kind === 'custom' && custom.trim() && !verdict.ok ? verdict.reason : null;
   const isCurrent = verdict.ok && verdict.url.toLowerCase() === current.toLowerCase();
-  const counts = outboxCounts(db);
+  // Live: the footer follows enqueues and syncs while the screen is open.
+  const { data: outboxRows } = useLiveQuery(outboxStatusQuery(db));
+  const counts = countsFromRows(outboxRows);
 
   const pick = (c: Choice) => {
     setChoice(c);

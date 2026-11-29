@@ -51,6 +51,16 @@ jest.mock('@/data/DbProvider', () => ({
   useOptionalDb: () => mockDb,
 }));
 
+// drizzle's useLiveQuery listens through expo-sqlite; tests fire the change events by hand.
+const mockDbListeners = new Set<(e: { tableName: string }) => void>();
+jest.mock('expo-sqlite', () => ({
+  addDatabaseChangeListener: (l: (e: { tableName: string }) => void) => {
+    mockDbListeners.add(l);
+    return { remove: () => mockDbListeners.delete(l) };
+  },
+}));
+const tableChanged = (tableName: string) => mockDbListeners.forEach((l) => l({ tableName }));
+
 const mockScheme = { value: 'dark' as 'dark' | 'light' };
 jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
   __esModule: true,
@@ -104,6 +114,11 @@ const routes = {
   login: () => <Text>Login screen</Text>,
 };
 
+async function openDeveloper() {
+  useDevOptions.getState().setUnlocked(true);
+  await renderRouter(routes, { initialUrl: '/settings/developer' });
+}
+
 function userTables(db: Db): string[] {
   return (
     db.all(
@@ -129,6 +144,10 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'd1', localDate: '2026-11-27', note: null } as never)
     .run();
   db.insert(syncState).values({ entity: 'meal_entries', cursorUpdatedAt: NOW, cursorDocumentId: 'x' }).run();
+  // Tables added by other features (gym) must be wiped too.
+  db.run(
+    sql`insert into workout_sessions (clientId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio) values ('g1', ${NOW}, '2026-11-28', ${NOW}, 1, 1, '[]', '[]')`,
+  );
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -228,10 +247,12 @@ describe('server URL validation', () => {
     expect(checkServerUrl('http://example.com', true)).toMatchObject({ ok: false });
     expect(checkServerUrl('https://example.com', true)).toEqual({ ok: true, url: 'https://example.com' });
     expect(checkServerUrl('http://10.0.2.2:1337', true)).toMatchObject({ ok: true });
+    expect(checkServerUrl('http://localhost:1337', true)).toMatchObject({ ok: true });
+    expect(checkServerUrl('http://127.0.0.1:1337/', true)).toMatchObject({ ok: true });
     // A build without dev http refuses every http URL.
     expect(checkServerUrl('http://10.0.2.2:1337', false)).toEqual({ ok: false, reason: 'This build only connects over https.' });
 
-    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Custom/ }));
     await fireEvent.changeText(screen.getByLabelText('Custom server URL'), 'http://example.com');
     expect(screen.getByText(/http only works for localhost/)).toBeOnTheScreen();
@@ -240,9 +261,21 @@ describe('server URL validation', () => {
     expect(Storage.getItemSync(SERVER_URL_KEY)).toBeNull();
   });
 
+  it('with dev http on, http is accepted only for the hosts the network security config allows', () => {
+    // RFC 1918 passes the app guard, but Android's NSC (no CIDR) would block it: refuse it here too.
+    for (const url of ['http://192.168.1.20:1337', 'http://10.0.0.100:1337', 'http://172.16.0.5', 'http://localhost.evil.com']) {
+      expect(checkServerUrl(url, true)).toMatchObject({ ok: false });
+    }
+    expect(checkServerUrl('http://192.168.1.20:1337', true)).toEqual({
+      ok: false,
+      reason: 'http works only for localhost, 127.0.0.1 or 10.0.2.2. For a computer on your network, use adb reverse.',
+    });
+    expect(checkServerUrl('https://192.168.1.20', true)).toMatchObject({ ok: true });
+  });
+
   it('http presets are disabled with a note when the build only allows https', async () => {
     delete process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP;
-    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    await openDeveloper();
     const emu = screen.getByRole('radio', { name: /Emulator host/ });
     expect(emu).toBeDisabled();
     expect(screen.getAllByText('This build only connects over https.')).toHaveLength(2);
@@ -258,7 +291,7 @@ describe('server switch', () => {
     expect(blocked).toEqual({ ok: false, reason: 'outbox', counts: { pending: 1, failed: 1, total: 2 } });
 
     useSession.setState({ role: null }); // signed out: Sync first can't run
-    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
     expect(screen.getByText('2 entries waiting to sync')).toBeOnTheScreen();
@@ -281,7 +314,7 @@ describe('server switch', () => {
       mockDb.delete(outbox).run();
       return { sent: 1, remaining: 0 };
     });
-    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Sync first' }));
@@ -295,7 +328,7 @@ describe('server switch', () => {
     Storage.setItemSync(PROFILE_CACHE_KEY, '{}');
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -337,6 +370,29 @@ describe('server switch', () => {
     await waitFor(() => expect(screen.queryByTestId('dev-pill')).toBeNull());
   });
 
+  it('re-checks the outbox with sync held: an op enqueued meanwhile blocks the switch', async () => {
+    const signOutFn = jest.fn(async () => {});
+    jest.spyOn(syncModule, 'withSyncStopped').mockImplementationOnce(async (fn) => {
+      enqueueOne(mockDb); // e.g. a write that landed while sync was being stopped
+      return fn();
+    });
+    const res = await switchServer(mockDb, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn });
+    expect(res).toEqual({ ok: false, reason: 'outbox', counts: { pending: 1, failed: 0, total: 1 } });
+    expect(signOutFn).not.toHaveBeenCalled();
+    expect(rowCount(mockDb, 'outbox')).toBe(1);
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBeNull();
+  });
+
+  it('the outbox line on Developer options is live', async () => {
+    await openDeveloper();
+    expect(screen.getByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
+    enqueueOne(mockDb);
+    enqueueOne(mockDb, 'failed');
+    await act(async () => tableChanged('outbox'));
+    expect(screen.getByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
+  });
+
   it('signed out, the switch makes no network call', async () => {
     secure.__store.clear();
     const res = await switchServer(mockDb, 'http://localhost:1337', { allowHttp: true });
@@ -371,7 +427,7 @@ describe('Test connection', () => {
   });
 
   it('the developer screen shows the result line', async () => {
-    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    await openDeveloper();
     await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(screen.getByTestId('health-result')).toHaveTextContent(/OK · Strapi 5\.9\.0 · \d+ ms/));
   });
@@ -398,6 +454,21 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('developer options route', () => {
+  it('locked: /settings/developer redirects to About', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/developer' });
+    expect(screen).toHavePathname('/settings/about');
+    expect(screen.queryByText('Developer options')).toBeNull();
+    expect(screen.getByTestId('version-row')).toBeOnTheScreen();
+  });
+
+  it('unlocked: /settings/developer renders', async () => {
+    await openDeveloper();
+    expect(screen).toHavePathname('/settings/developer');
+    expect(screen.getByRole('radio', { name: /Nokaru Cloud/ })).toBeOnTheScreen();
   });
 });
 

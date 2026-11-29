@@ -15,7 +15,7 @@
  * the URL changes, and no sync pass runs in between.
  */
 import Constants from 'expo-constants';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import { isAllowedServerUrl } from '../../api/guardUrl';
@@ -57,6 +57,15 @@ export function devHttpAllowed(): boolean {
 
 export const isHttp = (url: string) => /^http:\/\//i.test(url.trim());
 
+/**
+ * The only hosts an opt-in build's network security config lets through over
+ * http (plugins/withNetworkSecurity.js DEV_HTTP_HOSTS). Kept equal to it, so the
+ * app never accepts an http URL that Android would then block.
+ */
+export const DEV_HTTP_HOSTS = ['localhost', '127.0.0.1', '10.0.2.2'] as const;
+
+const httpHost = (url: string) => hostOf(url).replace(/:\d+$/, '').toLowerCase();
+
 export type UrlVerdict = { ok: true; url: string } | { ok: false; reason: string };
 
 /** Validates a preset or custom URL for this build. */
@@ -72,6 +81,12 @@ export function checkServerUrl(raw: string, allowHttp = devHttpAllowed()): UrlVe
     };
   }
   if (isHttp(url) && !allowHttp) return { ok: false, reason: 'This build only connects over https.' };
+  if (isHttp(url) && !(DEV_HTTP_HOSTS as readonly string[]).includes(httpHost(url))) {
+    return {
+      ok: false,
+      reason: 'http works only for localhost, 127.0.0.1 or 10.0.2.2. For a computer on your network, use adb reverse.',
+    };
+  }
   return { ok: true, url };
 }
 
@@ -79,6 +94,17 @@ export interface OutboxCounts {
   pending: number;
   failed: number;
   total: number;
+}
+
+/** The outbox by status, as a query builder for drizzle's useLiveQuery. */
+export function outboxStatusQuery(db: Db) {
+  return db.select({ status: outbox.status, n: count() }).from(outbox).groupBy(outbox.status);
+}
+
+export function countsFromRows(rows: readonly { status: string; n: number }[]): OutboxCounts {
+  const failed = rows.find((r) => r.status === 'failed')?.n ?? 0;
+  const total = rows.reduce((sum, r) => sum + r.n, 0);
+  return { pending: total - failed, failed, total };
 }
 
 export function outboxCounts(db: Db): OutboxCounts {
@@ -108,11 +134,24 @@ async function signOutForSwitch(): Promise<void> {
   else await clearLocalSession();
 }
 
-/** Empties every local table (data, sync_state, outbox) and the account's kv keys. Sync must be held. */
+/** Every table in the database except SQLite's and drizzle's own (migrations). */
+function localTables(db: Db): string[] {
+  const rows = db.all(
+    sql`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '__drizzle%'`,
+  ) as { name: string }[];
+  return rows.map((r) => r.name);
+}
+
+/**
+ * Empties every local table (data, sync_state, outbox, and any table a later
+ * feature adds, e.g. workout_sessions) and the account's kv keys. Sync must be held.
+ */
 function wipeLocal(db: Db): void {
+  const tables = localTables(db);
   db.transaction((tx) => {
     for (const table of DATA_TABLES) tx.delete(table).run();
     tx.delete(outbox).run();
+    for (const name of tables) tx.run(sql.raw(`DELETE FROM "${name.replace(/"/g, '""')}"`));
   });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
   resetSyncRuntime();
@@ -134,12 +173,22 @@ export async function switchServer(
   const counts = outboxCounts(db);
   if (counts.total > 0 && !opts.discard) return { ok: false, reason: 'outbox', counts };
 
+  let blocked: OutboxCounts | null = null;
   await withSyncStopped(async () => {
+    // Re-check with sync held: an op enqueued after the first check (or by a sync
+    // pass that was still finishing) is never wiped without consent.
+    const again = outboxCounts(db);
+    if (again.total > 0 && !opts.discard) {
+      blocked = again;
+      return;
+    }
     // Sign out against the server the session belongs to, before the URL changes.
     await (opts.signOutFn ?? signOutForSwitch)();
     wipeLocal(db);
     setServerUrl(verdict.url);
   });
+  const held = blocked as OutboxCounts | null;
+  if (held) return { ok: false, reason: 'outbox', counts: held };
   return { ok: true, url: verdict.url };
 }
 
