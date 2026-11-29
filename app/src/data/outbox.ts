@@ -32,6 +32,7 @@ import type { Db } from './db';
 import { workoutSessions } from '../features/gym/schema';
 import { gyms } from '../features/gyms/schema';
 import { validateInput } from './inputValidators';
+import { bumpOutbox } from '../state/syncStatus';
 import {
   dayOffs,
   mealEntries,
@@ -140,6 +141,21 @@ export function hasPendingOps(db: Db, entity: EntityName, clientId: string): boo
     .get();
 }
 
+/**
+ * The (entity, clientId) op, if any is still waiting, and whether a send to the server has
+ * been tried for it (an attempt counted, an error recorded, or failed). A ref still waiting
+ * for its target counts as not tried.
+ */
+export function pendingOpState(db: Db, entity: EntityName, clientId: string): { pending: boolean; attempted: boolean } {
+  const rows = db
+    .select({ attempts: outbox.attempts, lastError: outbox.lastError, status: outbox.status })
+    .from(outbox)
+    .where(and(eq(outbox.entity, entity), eq(outbox.clientId, clientId)))
+    .all();
+  if (rows.length === 0) return { pending: false, attempted: false };
+  return { pending: true, attempted: rows.some((r) => r.attempts > 0 || r.lastError != null || r.status === 'failed') };
+}
+
 function invalid(message: string, issues?: unknown[]): ApiError {
   return new ApiError('invalid', { message, issues });
 }
@@ -182,6 +198,7 @@ export function enqueueInTx(tx: Db, input: OutboxOp): void {
 }
 
 export function emitEnqueued(): void {
+  bumpOutbox();
   for (const l of [...enqueuedListeners]) {
     try {
       l();

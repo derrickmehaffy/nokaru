@@ -1,5 +1,6 @@
 package app.nokaru.restcountdown
 
+import androidx.core.app.NotificationCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,6 +27,15 @@ class RestCountdownSpecTest {
     assertTrue(spec.onlyAlertOnce)
     assertTrue(spec.silent)
     assertEquals(0, spec.visibility) // Notification.VISIBILITY_PRIVATE
+  }
+
+  @Test
+  fun theCountdownIsPrivateOnTheLockScreenPerNotification() {
+    // Per notification, not per channel (Android ignores an app-created channel's setting).
+    val spec = RestCountdownSpecs.build(now + 90_000, now, "Rest", "Next: Leg press")!!
+    assertEquals(NotificationCompat.VISIBILITY_PRIVATE, spec.visibility)
+    assertTrue(spec.visibility != NotificationCompat.VISIBILITY_PUBLIC)
+    assertTrue(spec.visibility != NotificationCompat.VISIBILITY_SECRET)
   }
 
   @Test

@@ -81,12 +81,11 @@ describe('rest notification delivery', () => {
 });
 
 describe('the Gym timers channel', () => {
-  it('is private on the lock screen, like the rest countdown', async () => {
+  it('sets no lockscreenVisibility: Android ignores it on an app-created channel', async () => {
     await setRestNotification(Date.now() + 90_000, 'Rest done', 'Next: Leg press');
-    expect(notif.setNotificationChannelAsync).toHaveBeenCalledWith(
-      'gym-timer',
-      expect.objectContaining({ name: 'Gym timers', lockscreenVisibility: 2 }),
-    );
+    expect(notif.setNotificationChannelAsync).toHaveBeenCalledWith('gym-timer', expect.objectContaining({ name: 'Gym timers' }));
+    const options = notif.setNotificationChannelAsync.mock.calls[0][1] as Record<string, unknown>;
+    expect(options).not.toHaveProperty('lockscreenVisibility');
   });
 });
 

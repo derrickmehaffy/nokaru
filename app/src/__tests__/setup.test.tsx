@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { Text } from 'react-native';
 import { act, renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
-import { lbToKg } from '@nokaru/shared';
+import { lbToKg, localDateOf } from '@nokaru/shared';
 
 import Setup1 from '@/app/setup/1';
 import Setup2 from '@/app/setup/2';
@@ -137,6 +137,7 @@ function seedAboutYou() {
 }
 
 let tzSpy: jest.SpyInstance | null = null;
+const NOW_ISO = '2026-11-28T12:00:00.000Z';
 
 beforeEach(() => {
   db = createMemoryDb();
@@ -152,8 +153,8 @@ beforeEach(() => {
   fetchMock.mockClear();
   (globalThis as { fetch: unknown }).fetch = fetchMock;
   setServerUrl('http://localhost:1337');
-  // Noon UTC on 2026-11-28: the same calendar day in every zone from −11 to +11.
-  setClock(() => Date.parse('2026-11-28T12:00:00.000Z'));
+  // Noon UTC on 2026-11-28: the 28th from −11 to +11, the 29th in Auckland (+13).
+  setClock(() => Date.parse(NOW_ISO));
   useSession.setState({ role: null, expired: false });
   useAuth.getState().reset();
   useSetupDraft.getState().reset();
@@ -283,6 +284,19 @@ describe('setup', () => {
     expect(screen).toHavePathname('/');
   });
 
+  it('the start weigh-in is dated in the device zone: noon UTC on the 28th is the 29th in Auckland', async () => {
+    tzSpy = jest.spyOn(device, 'resolvedTimeZone').mockReturnValue('Pacific/Auckland');
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    await waitFor(() => expect(db.select().from(weightEntries).all()).toHaveLength(1));
+    expect(db.select().from(weightEntries).all()[0]).toMatchObject({ weightKg: 100, localDate: '2026-11-29' });
+  });
+
   it('the start weight becomes the first weigh-in, only once', async () => {
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
     const finishWith = async (startLb: string) => {
@@ -297,7 +311,9 @@ describe('setup', () => {
     await finishWith('220.4');
     const rows = db.select().from(weightEntries).all();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: '2026-11-28', source: 'manual', externalId: null });
+    // The device's own date at the pinned clock (setup/2 dates it in deviceTimeZone()).
+    const today = localDateOf(new Date(NOW_ISO), deviceTimeZone());
+    expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: today, source: 'manual', externalId: null });
     expect(db.select().from(outbox).all()).toEqual([
       expect.objectContaining({ entity: 'weight_entries', op: 'create', clientId: rows[0].clientId }),
     ]);

@@ -14,6 +14,7 @@ import { createGym, updateGym } from '@/features/gyms/data';
 import type { GymRow } from '@/features/gyms/schema';
 import { saveSession, type LastWeight } from '../data';
 import {
+  changeGym,
   createDraft,
   doneSetCount,
   DRAFT_KEY,
@@ -300,5 +301,44 @@ describe('loading a draft', () => {
     expect(d.exercises['shoulder-press']).toMatchObject({ exercise: 'shoulder-press', status: 'main' });
     expect(d.exercises['shoulder-press'].sets.filter((s) => !s.warmup)).toHaveLength(2);
     expect(d.exercises['seated-row']).toMatchObject({ exercise: 'seated-row', status: 'main' });
+  });
+});
+
+describe('changeGym and the weight pre-fill (QA: pre-fill follows "Last time")', () => {
+  const lw = (weight: number): LastWeight => ({
+    weight,
+    unit: 'lb',
+    reps: [12],
+    sequenceNo: 1,
+    sets: [{ exerciseId: 'leg-press', setIndex: 1, warmup: false, weight, unit: 'lb', reps: 12, done: true }],
+    previousTop: null,
+  });
+  const atA = { 'leg-press': lw(100) };
+  const atC = { 'leg-press': lw(60) };
+
+  it("an untouched pre-fill is re-filled from the new gym's last sets", () => {
+    const d = draftAt(addGym('A', 'big-box'), { last: atA });
+    expect(d.exercises['leg-press'].weightText).toBe('100');
+    const next = changeGym(d, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC, prevLast: atA });
+    expect(next.exercises['leg-press']).toMatchObject({ exercise: 'leg-press', weightText: '60', unit: 'lb' });
+  });
+
+  it('a typed weight is kept', () => {
+    const d = draftAt(addGym('A', 'big-box'), { last: atA });
+    const typed = { ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], weightText: '110' } } };
+    const next = changeGym(typed, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC, prevLast: atA });
+    expect(next.exercises['leg-press'].weightText).toBe('110');
+  });
+
+  it('a blank pre-fill (no history at the old gym) takes the new one; none anywhere stays blank', () => {
+    const d = draftAt(addGym('A', 'big-box'));
+    const c = addGym('C', 'big-box');
+    expect(changeGym(d, { gym: c, lastUsed: NO_LAST_USED, last: atC, prevLast: {} }).exercises['leg-press'].weightText).toBe('60');
+    expect(changeGym(d, { gym: c, lastUsed: NO_LAST_USED, last: {}, prevLast: {} }).exercises['leg-press'].weightText).toBe('');
+  });
+
+  it('without prevLast every weight is kept (the old behaviour)', () => {
+    const d = draftAt(addGym('A', 'big-box'), { last: atA });
+    expect(changeGym(d, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC }).exercises['leg-press'].weightText).toBe('100');
   });
 });
