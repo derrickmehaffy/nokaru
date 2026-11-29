@@ -10,16 +10,17 @@ import { AuthScreen, Banner, BrandMark, Button, Field, TextLink, Title } from '.
 
 /**
  * The verification link target. Works signed out (the gate lets these routes
- * through). 200 → remember "email verified" and let the gate route (sign-in
- * when signed out); verifying never signs anyone in, and the app holds no
+ * through). Nothing is called until "Verify email" is tapped (SEC-019).
+ * 200 → remember "email verified" and let the gate route (sign-in when signed out); verifying never signs anyone in, and the app holds no
  * password to sign in with. 401 INVALID_TOKEN → expired copy with a resend.
  */
-export default function VerifyEmail({ confirmFirst = false }: { confirmFirst?: boolean }) {
+export default function VerifyEmail() {
   const router = useRouter();
   const { token } = useLocalSearchParams<{ token?: string }>();
-  // SEC-019: any app can open a nokaru:// link, so that entry only navigates. The call
-  // waits for a tap on "Verify email". The https App Link (verified domain) runs at once.
-  const [confirmed, setConfirmed] = useState(!confirmFirst);
+  // SEC-019: a link only navigates. Any app can open a nokaru:// link, and an explicit
+  // intent with an https URL looks just like a verified App Link, so every entry waits
+  // for a tap on "Verify email" before the call.
+  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<AuthErrorKind | null>(token ? null : 'invalidToken');
   const [attempt, setAttempt] = useState(0);
   const [email, setEmail] = useState('');

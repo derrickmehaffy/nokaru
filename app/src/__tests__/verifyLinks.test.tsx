@@ -1,8 +1,8 @@
 /**
  * SEC-019 through the real link plumbing: an incoming URL event goes through
- * expo-router's subscribe(), which runs src/app/+native-intent.tsx's
- * redirectSystemPath, then routes the result. Any app can open a nokaru://
- * link, so none of them may verify without a tap; the https App Link still does.
+ * expo-router's subscribe() and is routed as the app would route it. Any app can
+ * open a nokaru:// link, and an explicit https intent looks like a verified App
+ * Link, so no entry may verify without a tap.
  */
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
@@ -12,8 +12,10 @@ import Storage from 'expo-sqlite/kv-store';
 
 import AuthStackLayout from '@/app/(auth)/_layout';
 import Login from '@/app/(auth)/login';
-import * as nativeIntent from '@/app/+native-intent';
+import Reset from '@/app/(auth)/reset';
+import ApiReset from '@/app/api/auth/reset-password/[token]';
 import ApiVerify from '@/app/api/auth/verify-email';
+import NativeReset from '@/app/reset-password/[token]';
 import NativeVerify from '@/app/verify-email';
 import { USER_ID_KEY } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
@@ -67,11 +69,13 @@ function Root() {
 }
 const routes = {
   _layout: Root,
-  '+native-intent': nativeIntent,
   '(auth)/_layout': AuthStackLayout,
   '(auth)/login': Login,
   'api/auth/verify-email': ApiVerify,
   'verify-email': NativeVerify,
+  '(auth)/reset': Reset,
+  'api/auth/reset-password/[token]': ApiReset,
+  'reset-password/[token]': NativeReset,
   '(tabs)/index': () => <Text>Today screen</Text>,
 };
 
@@ -97,45 +101,73 @@ async function openUrl(url: string) {
   });
 }
 
-describe('SEC-019: incoming links', () => {
-  it.each([
-    'nokaru://api/auth/verify-email?token=abc',
-    'nokaru:///api/auth/verify-email?token=abc',
-    'exp+nokaru://api/auth/verify-email?token=abc',
-  ])('%s lands on tap-to-verify; no verify request before the tap', async (url) => {
+/** Entries that reach a verify route: each shows the tap screen. */
+const ROUTED = [
+  'https://api.nokaru.app/api/auth/verify-email?token=abc',
+  'nokaru://verify-email?token=abc',
+  'nokaru://api/auth/verify-email?token=abc',
+  'nokaru:///api/auth/verify-email?token=abc',
+  'exp+nokaru://api/auth/verify-email?token=abc',
+  'exp+nokaru://verify-email?token=abc',
+];
+/** Odd spellings expo-router doesn't match to any route (Unmatched): nothing to verify, nothing called. */
+const UNMATCHED = ['nokaru://--/api/auth/verify-email?token=abc', 'nokaru://API//auth//verify-email?token=abc'];
+
+/** Lets any effect that would call verify run, then reports the verify calls so far. */
+async function settledVerifyCalls() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return verifyCalls().length;
+}
+
+describe('SEC-019: every verify link needs a tap', () => {
+  it.each(ROUTED)('%s: no verify request before the tap, exactly one after', async (url) => {
     await openUrl(url);
-    expect(await screen.findByRole('button', { name: 'Verify email' })).toBeOnTheScreen();
-    expect(screen).toHavePathname('/verify-email');
-    expect(verifyCalls()).toHaveLength(0);
+    expect(await screen.findByRole('header', { name: 'Verify your email' })).toBeOnTheScreen();
+    expect(await settledVerifyCalls()).toBe(0);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Verify email' }));
     await waitFor(() => expect(verifyCalls()).toHaveLength(1));
     expect(new URLSearchParams(verifyCalls()[0].search).get('token')).toBe('abc');
-  });
-
-  it('the https App Link still verifies at once', async () => {
-    await openUrl('https://api.nokaru.app/api/auth/verify-email?token=abc');
-    await waitFor(() => expect(verifyCalls()).toHaveLength(1));
-    expect(new URLSearchParams(verifyCalls()[0].search).get('token')).toBe('abc');
     expect(await screen.findByText('Email verified, sign in')).toBeOnTheScreen();
+    expect(verifyCalls()).toHaveLength(1);
   });
 
-  it('the cold-start path (initial: true) is rewritten the same way', () => {
-    expect(nativeIntent.redirectSystemPath({ path: 'nokaru://api/auth/verify-email?token=a', initial: true })).toBe(
-      '/verify-email?token=a',
-    );
+  it.each(UNMATCHED)('%s: reaches no verify route and calls nothing', async (url) => {
+    await openUrl(url);
+    expect(await settledVerifyCalls()).toBe(0);
+    expect(screen.queryByRole('header', { name: 'Verifying your email' })).toBeNull();
+    // If a later expo-router maps it to a verify route, it must still be the tap screen.
+    const tap = screen.queryByRole('button', { name: 'Verify email' });
+    if (tap) {
+      await fireEvent.press(tap);
+      await waitFor(() => expect(verifyCalls()).toHaveLength(1));
+    } else {
+      expect(screen.getByTestId('expo-router-unmatched')).toBeOnTheScreen();
+    }
   });
 
-  it('toTapToVerify rewrites only non-https verify links', () => {
-    const { toTapToVerify } = nativeIntent;
-    expect(toTapToVerify('nokaru://api/auth/verify-email?token=a')).toBe('/verify-email?token=a');
-    expect(toTapToVerify('nokaru:///api/auth/verify-email/?token=a#x')).toBe('/verify-email?token=a');
-    expect(toTapToVerify('NOKARU://API/auth/verify-email?token=a')).toBe('/verify-email?token=a');
-    expect(toTapToVerify('http://localhost:1337/api/auth/verify-email?token=a')).toBe('/verify-email?token=a');
-    expect(toTapToVerify('/api/auth/verify-email?token=a')).toBe('/verify-email?token=a');
-    const https = 'https://api.nokaru.app/api/auth/verify-email?token=a';
-    expect(toTapToVerify(https)).toBe(https);
-    expect(toTapToVerify('nokaru://reset-password/abc')).toBe('nokaru://reset-password/abc');
-    expect(toTapToVerify('nokaru://api/auth/verify-emailx?token=a')).toBe('nokaru://api/auth/verify-emailx?token=a');
+  it('no route auto-verifies when rendered directly either', async () => {
+    for (const initialUrl of ['/api/auth/verify-email?token=abc', '/verify-email?token=abc']) {
+      calls.length = 0;
+      await renderRouter(routes, { initialUrl });
+      expect(await screen.findByRole('button', { name: 'Verify email' })).toBeOnTheScreen();
+      expect(await settledVerifyCalls()).toBe(0);
+    }
   });
+});
+
+describe('SEC-019: reset links only prefill', () => {
+  it.each(['https://api.nokaru.app/api/auth/reset-password/abc', 'nokaru://reset-password/abc', 'nokaru://api/auth/reset-password/abc'])(
+    '%s opens the reset form and calls nothing',
+    async (url) => {
+      await openUrl(url);
+      expect(await screen.findByRole('button', { name: 'Set new password' })).toBeOnTheScreen();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(calls.filter((c) => c.path.startsWith('/api/auth/'))).toHaveLength(0);
+    },
+  );
 });

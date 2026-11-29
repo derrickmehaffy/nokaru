@@ -118,7 +118,7 @@ describe('reset link', () => {
 
 describe('verify link', () => {
   it.each([
-    ['/api/auth/verify-email?token=abc', false],
+    ['/api/auth/verify-email?token=abc', true],
     ['/verify-email?token=abc', true],
   ])(
     '%s verifies then routes via gate (tap first: %s)',
@@ -162,6 +162,7 @@ describe('verify link', () => {
     handlers['GET /api/auth/verify-email'] = () => json(401, { code: 'INVALID_TOKEN', message: 'Invalid token' });
     handlers['POST /api/auth/send-verification-email'] = () => json(200, { status: true });
     await renderRouter(routes, { initialUrl: '/api/auth/verify-email?token=old' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
 
     expect(await screen.findByText(/link has expired/i)).toBeOnTheScreen();
     expect(screen).toHavePathname('/api/auth/verify-email');
