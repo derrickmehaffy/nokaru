@@ -36,6 +36,12 @@ Then, under **Show advanced settings**:
 then starts the app. `prebuild` and `prestart` build the vendored end-users plugin, and its build
 tools are in `dependencies`.
 
+**The build needs none of the variables in step 3** (with server PR #18 merged). `strapi build`
+loads the config, so before #18 a build without `EMAIL_PROVIDER` failed. Now the check runs when the
+server starts: a missing or invalid `EMAIL_PROVIDER` fails the **start**, with a log line that names
+it, and never the build. Checked: a production build with no variables at all succeeds. If #18
+isn't merged yet, add the variables before the first build (at project creation), not after.
+
 ## 3. Environment variables
 
 Add these under **Environment variables** while creating the project (or later in **Settings →
@@ -93,7 +99,8 @@ curl https://YOUR-PROJECT.strapiapp.com/.well-known/assetlinks.json
 That should answer a JSON array with `"package_name":"app.nokaru"` and your fingerprint(s).
 
 If either fails, look at **Deployments → the latest one → Logs**. A missing `END_USERS_SECRET` or
-`EMAIL_PROVIDER` stops the boot there, with a message that names the variable.
+`EMAIL_PROVIDER` stops the start there, with a message that names the variable. So does a
+`PUBLIC_URL` that isn't a full URL (with #18: `PUBLIC_URL is not a URL`).
 
 ## 6. Create the admin
 
