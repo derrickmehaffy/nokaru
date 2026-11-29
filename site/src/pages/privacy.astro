@@ -14,7 +14,7 @@ const updated = '2026-11-28';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>28 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    <!-- PM: this policy follows the design spec, docs/contracts/ and server/README.md on main as of 2026-11-28. Health Connect sync, the Claude connector (MCP) and the in-app updater are specified but not merged yet; recheck those sections as each one ships. -->
+    {/* PM: this policy follows the design spec, docs/contracts/ and server/README.md on main as of 2026-11-28. Health Connect sync, the Claude connector (MCP) and the in-app updater are specified but not merged yet; recheck those sections as each one ships. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -23,7 +23,7 @@ const updated = '2026-11-28';
         <li>To estimate a meal, the server sends the meal's text or photo to Anthropic (Claude). Photo metadata is removed first, and only a small thumbnail of a meal photo is kept.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
         <li>Health Connect data goes only to your phone and your server.</li>
-        <li>You can delete entries in the app, and ask for your whole account to be deleted.</li>
+        <li>You can delete entries in the app, and ask for your whole account and its data to be deleted.</li>
       </ul>
     </section>
 
@@ -73,7 +73,7 @@ const updated = '2026-11-28';
       Anthropic processes these requests under its
       <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> and
       <a href="https://www.anthropic.com/legal/privacy">privacy policy</a>.
-      <!-- PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. -->
+      {/* PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. */}
     </p>
 
     <h2 id="health-connect">Health Connect</h2>
@@ -124,17 +124,15 @@ const updated = '2026-11-28';
 
     <h2 id="deletion">Deleting your data</h2>
     <ul>
-      <li><strong>An entry:</strong> delete it in the app (with undo). It is hidden everywhere straight away, and a meal's photo thumbnail is removed. <!-- PM: deletes are tombstones (deletedAt) that stay as rows so other devices learn about the delete; the spec and contracts don't say when, or whether, tombstoned rows are purged. Please confirm the retention, or add a purge job, before this sentence promises more. --></li>
+      <li><strong>An entry:</strong> delete it in the app (with undo). It is hidden everywhere straight away, and a meal's photo thumbnail is removed. {/* PM: deletes are tombstones (deletedAt) that stay as rows so other devices learn about the delete; the spec and contracts don't say when, or whether, tombstoned rows are purged. Please confirm the retention, or add a purge job, before this sentence promises more. */}</li>
       <li><strong>Saved meals</strong> can be deleted in Settings.</li>
       <li><strong>The Claude connector:</strong> disconnect it in Settings › Connections.</li>
       <li><strong>Health Connect:</strong> revoke Nokaru's permissions in Android's Health Connect settings.</li>
       <li>
-        <strong>Your whole account:</strong> there is no in-app button for this yet. On the default
-        server, ask the author by opening an issue on the <a href={`${REPO}/issues`}>GitHub repository</a>
-        that says only that you want your account deleted (don't post your email address there), and
-        the author will get in touch to confirm. Deleting the account removes your sign-in, sessions
-        and profile, and your entries with them.
-        <!-- PM: two things to confirm. (1) A private contact for deletion requests: a public issue is a weak channel; a privacy@nokaru.app address would be better once email on the domain exists. (2) The vendored end-users plugin's cascade-user-delete removes the user's auth rows (sessions, accounts, two-factor) and profile; I couldn't confirm that the per-user Nokaru types (meal-entry, weight-entry, etc., which relate via `owner`) and meal-photo thumbnails are deleted with the user rather than left orphaned. Until that's checked, the operator should delete them explicitly. -->
+        <strong>Your whole account:</strong> you can ask for your account and all your data to
+        be deleted by emailing <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the
+        address you signed up with. Automatic deletion is still being finished; until it ships,
+        requests are handled by hand, and the author confirms by email once everything is gone.
       </li>
       <li>On a server you host yourself, you can delete anything directly in the Strapi admin.</li>
     </ul>
@@ -154,8 +152,8 @@ const updated = '2026-11-28';
 
     <h2 id="contact">Contact</h2>
     <p>
-      Questions about privacy: open an issue on the <a href={`${REPO}/issues`}>GitHub repository</a>.
-      Please don't include personal or health details in a public issue.
+      Questions about privacy, or a request to see or delete your data: email
+      <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a>.
     </p>
   </article>
 </Base>

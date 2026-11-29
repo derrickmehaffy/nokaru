@@ -49,7 +49,8 @@ npm run preview    # serves dist/
 
 `.github/workflows/site.yml` runs on every push to `main` that touches `site/**` (or the workflow
 itself), and on demand from the Actions tab (**Run workflow**). It builds `site/`, uploads `dist/`
-with `actions/upload-pages-artifact`, and publishes it with `actions/deploy-pages`. Pull requests
+with `actions/upload-pages-artifact`, and publishes it with `actions/deploy-pages`. Actions are pinned
+by commit SHA, with the version in a comment; update both together. Pull requests
 don't deploy.
 
 ## One-time setup (the owner, by hand)
