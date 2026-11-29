@@ -127,7 +127,8 @@ export function topWorkingWeight(sets: LoggedSet[], load: ExerciseLoad = 'extern
  *
  * `load` (the exercise's `exerciseLoad`, `external` when left out) changes the direction:
  * - `assisted`: the weight is help, so the top is the least help, progress takes one increment of
- *   help off (never below 0), and the back-off follows a cut in help. The 10% rule (A9) doesn't
+ *   help off, or `unassisted` when that leaves no help (never "0 lb of help"), and the back-off
+ *   follows a cut in help. The 10% rule (A9) doesn't
  *   apply: one step of help is a small share of the body's weight, which this rule doesn't know.
  * - `bodyweight` and `band`: no weight is ever suggested. Under 12 on any working set → repsTo12;
  *   12 on every set → harder (a lower bench, a stronger band).
@@ -175,8 +176,10 @@ export function progressionHint({
   if (reps.every((r) => r >= 12)) {
     const incrementKg = toKg(increment.value, increment.unit);
     if (assisted) {
-      if (topKg < SAME_WEIGHT_KG) return { type: 'unassisted', copyKey: 'hint.unassisted' };
-      return { type: 'reduceAssist', nextWeight: at(Math.max(0, topKg - incrementKg)), unit, copyKey: 'hint.reduceAssist' };
+      const nextKg = topKg - incrementKg;
+      // Help at most one increment (+ 0.05 kg) leaves none to take off: never "0 lb of help"
+      if (nextKg <= SAME_WEIGHT_KG) return { type: 'unassisted', copyKey: 'hint.unassisted' };
+      return { type: 'reduceAssist', nextWeight: at(nextKg), unit, copyKey: 'hint.reduceAssist' };
     }
     // Exactly 10% is not "more than 10%" (A9)
     if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < 15)) {
