@@ -123,6 +123,19 @@ code instead.
   either way it's harmless, because a response that already carries `Content-Encoding` isn't
   encoded twice by standard proxies.
 
+## Response cache (recipes only)
+
+`@strapi-community/plugin-rest-cache` caches `GET /api/recipes` and `/api/recipes/:id`:
+
+- **What:** anonymous requests only. Recipes are public read, and the app sends no token for them.
+  A request with a token or a cookie passes through (`X-Cache: HITPASS`).
+- **Never cached:** per-user types, `/api/me`, `/api/auth/*`, health and assetlinks.
+- **Store:** the memory provider, at most 500 entries, kept for one hour. It's **per instance and
+  lost on restart**. With several instances, each could serve a stale recipe for up to an hour
+  after an edit; Strapi Cloud runs one.
+- **Invalidation:** editing a recipe in the admin purges it.
+- **Plugin issues:** `docs/rest-cache-feedback.md` (RC-NNN).
+
 ## Layout
 
 | Path | What |

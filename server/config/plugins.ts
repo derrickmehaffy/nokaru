@@ -46,6 +46,20 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       }),
     },
   },
+  // Response cache for the public recipe library only (memory store: per instance, lost on
+  // restart). Requests with an Authorization header or a cookie pass through uncached (hitpass).
+  'rest-cache': {
+    config: {
+      provider: { name: 'memory', options: { maxSize: 500 } },
+      strategy: {
+        maxAge: 3_600_000,
+        enableEtag: true,
+        enableXCacheHeaders: true,
+        keys: { useQueryParams: true },
+        contentTypes: ['api::recipe.recipe'],
+      },
+    },
+  },
   upload: {
     config: {
       security: {

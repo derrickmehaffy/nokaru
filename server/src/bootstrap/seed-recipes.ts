@@ -16,5 +16,11 @@ export async function seedRecipes(strapi: Core.Strapi): Promise<number> {
   const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Array<Record<string, unknown>>;
   for (const recipe of data) await recipes.create({ data: recipe } as never);
   strapi.log.info(`[seed] created ${data.length} recipes`);
+  // Document Service writes purge the REST cache already; clear it outright anyway, so nothing
+  // cached before the seed can survive it
+  const cache = strapi.plugin('rest-cache')?.service('cacheStore') as
+    | { clearByUid(uid: string, params: object, wildcard: boolean): Promise<void> }
+    | undefined;
+  await cache?.clearByUid('api::recipe.recipe', {}, true);
   return data.length;
 }

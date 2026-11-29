@@ -8,9 +8,10 @@ Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/
 **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
-token, and with any token (Pending included). The app should call them **without**
-`Authorization`, so the server's response cache can serve them (server PR #9). Writes are
-admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API.
+token, and with any token (Pending included). The app calls them **without** `Authorization`, so
+the server's response cache serves them (`X-Cache: HIT`); a request with a token still works but
+bypasses the cache (`HITPASS`). Writes are admin-only: `POST`, `PUT` and `DELETE` are refused (403)
+for everyone on the API.
 
 ## Writes
 
@@ -100,7 +101,8 @@ GET /api/<type>
   profile's own fields). Recipes default to the fields the app shows, and a request's own
   `fields` narrows them further.
 - **Responses** over 1 KB are compressed (`strapi::compression`, gzip/br, when the client sends
-  `Accept-Encoding`). Recipes send `Cache-Control: public, max-age=300` on success (never on an error).
+  `Accept-Encoding`). Recipes send `Cache-Control: public, max-age=300` on success (never on an
+  error), plus an `ETag`, and are cached server-side for an hour (rest-cache, memory store).
 - **Auth first:** authentication, the route permission and ownership are checked before any write,
   validation or model work.
 ## Errors at a glance
