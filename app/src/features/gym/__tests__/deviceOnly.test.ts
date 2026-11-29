@@ -15,7 +15,8 @@ import { listOps } from '@/data/outbox';
 import { ENTITY_PATHS, resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer, type RecordedRequest } from '@/data/__tests__/fakeServer';
 import { BANDS_TIP_KEY, dismissBandsTip } from '@/features/gyms/bandsTip';
-import { createGym } from '@/features/gyms/data';
+import { CHECK_IN_REMINDER_KEY, checkInReminderOn, resetCheckInReminderCache, setCheckInReminder } from '@/features/gyms/checkInReminder';
+import { createGym, updateGym } from '@/features/gyms/data';
 import { FIRST_GYM_ASKED_KEY, markFirstGymAsked } from '@/features/gyms/firstRun';
 import { useGymChoice } from '@/state/gymChoice';
 import { useSession } from '@/state/session';
@@ -86,7 +87,10 @@ beforeEach(() => {
   useSession.setState({ role: 'Member', expired: false });
   db = createDb('memory');
   server = createFakeServer();
-  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY]) Storage.removeItemSync(k);
+  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, CHECK_IN_REMINDER_KEY]) {
+    Storage.removeItemSync(k);
+  }
+  resetCheckInReminderCache();
 });
 
 afterEach(() => {
@@ -98,6 +102,8 @@ afterEach(() => {
 function writeDeviceOnlyState(): { draft: GymDraft } {
   const gym = createGym(db, { name: 'Hotel', preset: 'hotel', isDefault: true });
   const home = createGym(db, { name: 'Home', preset: 'bodyweight' });
+  updateGym(db, gym.clientId, { checkIn: 'key-fob' });
+  setCheckInReminder(true);
   saveTrip({ gymClientId: gym.clientId, until: '2026-12-06' });
   dismissBandsTip(home.clientId);
   markFirstGymAsked();
@@ -187,6 +193,10 @@ describe('device-only gym state', () => {
       expect(Storage.getItemSync(k)).toBeNull();
     }
     expect(useGymChoice.getState().gymClientId).toBeUndefined();
+    // The check-in reminder is a device preference, not account data.
+    expect(Storage.getItemSync(CHECK_IN_REMINDER_KEY)).toBe('1');
+    resetCheckInReminderCache();
+    expect(checkInReminderOn()).toBe(true);
   });
 
   it('wipeTables empties gyms and incline_feedback', () => {

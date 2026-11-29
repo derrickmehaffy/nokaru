@@ -9,6 +9,9 @@
  * open (Resume), the chip shows that session's gym as plain text: it is changed in the
  * logger, before the first set.
  *
+ * With the check-in reminder on (Settings › Gym, J2), a line under the chip says how you
+ * check in at that gym: "Check in: key fob".
+ *
  * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
  * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
  * `move.recent.walk` in Recent sessions.
@@ -19,6 +22,7 @@ import { AppState, Pressable, Text, View } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { checkInReminderLine, useCheckInReminder } from '@/features/gyms/checkInReminder';
 import { gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, type GymRefLabel } from '@/features/gyms/data';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
@@ -174,6 +178,9 @@ export function MoveSummary({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
     [db, version, refreshKey],
   );
+  // Opt-in (Settings › Gym): how you check in at the session's gym (brief §1.8).
+  const reminderOn = useCheckInReminder();
+  const reminder = reminderOn ? checkInReminderLine(gym) : null;
   // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
   const bonusMin = useMemo(() => {
     if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek)) return null;
@@ -248,6 +255,7 @@ export function MoveSummary({
           onPress={resuming ? undefined : () => setPicker({ open: true, ask: null })}
           onAnchor={setAnchor}
         />
+        {reminder ? <Muted testID="checkin-reminder">{reminder}</Muted> : null}
         {trip && !resuming ? <TripLine name={trip.gym.name} until={trip.trip.until} onEnd={endTrip} /> : null}
         <GymButton
           testID="move-start"

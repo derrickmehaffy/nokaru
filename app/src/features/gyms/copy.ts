@@ -174,6 +174,9 @@ export const gymsCopy = {
   'gyms.preview.possible': 'Possible here',
   'gyms.preview.incline': 'Incline walk',
   'gyms.preview.incline.cap': 'Treadmill, up to {n}%',
+  // added (J2): the Settings › Gym switch for gyms.checkIn.reminder (brief §1.8, D12)
+  'gyms.checkIn.reminder.setting': 'Check-in reminder',
+  'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;
