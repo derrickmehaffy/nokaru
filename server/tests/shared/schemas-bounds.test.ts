@@ -34,8 +34,11 @@ describe('calorieTarget is never below the floor for the sex', () => {
     ['female', 1499, true],
     ['male', 6000, true],
     ['male', 6001, false],
-  ] as const)('%s %d → %s', (sex, calorieTarget, ok) => {
-    const r = ProfileInput.safeParse({ ...profile, sex, calorieTarget });
+    ['average', 1350, true],
+    ['average', 1349, false],
+  ] as const)('%s %d → %s', (basis, calorieTarget, ok) => {
+    const { sex: _sex, ...rest } = profile;
+    const r = ProfileInput.safeParse({ ...rest, formulaBasis: basis, calorieTarget });
     expect(r.success).toBe(ok);
     if (!ok) expect(issuePaths(r)).toContain('calorieTarget');
   });
@@ -48,8 +51,10 @@ describe('calorieTarget is never below the floor for the sex', () => {
 
   it('the Profile response schema applies the same rule', () => {
     const meta = { documentId: 'p9o8i7u6y5t4r3e2w1q0a1s2', updatedAt: '2026-11-28T14:05:01.000Z' };
-    expect(Profile.safeParse({ ...profile, ...meta, calorieTarget: 1499 }).success).toBe(false);
-    expect(Profile.safeParse({ ...profile, ...meta, calorieTarget: 1500 }).success).toBe(true);
+    const { sex: _sex, ...rest } = profile;
+    const answer = { ...rest, formulaBasis: 'male' as const, ...meta };
+    expect(Profile.safeParse({ ...answer, calorieTarget: 1499 }).success).toBe(false);
+    expect(Profile.safeParse({ ...answer, calorieTarget: 1500 }).success).toBe(true);
   });
 });
 
@@ -140,5 +145,34 @@ describe('names and descriptions are trimmed before min(1)', () => {
   it('the 500-character limit applies after trimming', () => {
     expect(MealEntryInput.safeParse({ ...meal, description: ` ${'x'.repeat(500)} ` }).success).toBe(true);
     expect(MealEntryInput.safeParse({ ...meal, description: 'x'.repeat(501) }).success).toBe(false);
+  });
+});
+
+describe("ProfileInput keeps the app's current writes working (deprecated `sex`, one release)", () => {
+  const { sex: _sex, ...base } = profile;
+
+  it('a Partial<ProfileInput> with `sex` compiles, and safeParse keeps `sex` as sent (no remapping)', () => {
+    // Mirrors app/src/setup/profile.ts buildProfileInput + saveProfile on main
+    const draft: Partial<ProfileInput> = { ...base, sex: 'male' };
+    const parsed = ProfileInput.safeParse(draft);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject({ sex: 'male' });
+    expect(parsed.data).not.toHaveProperty('formulaBasis');
+  });
+
+  it('formulaBasis alone, or both, are accepted and kept', () => {
+    expect(ProfileInput.parse({ ...base, formulaBasis: 'average' })).toMatchObject({ formulaBasis: 'average' });
+    expect(ProfileInput.parse({ ...base, formulaBasis: 'average', sex: 'male' })).toMatchObject({ formulaBasis: 'average', sex: 'male' });
+  });
+
+  it('neither is refused, on formulaBasis', () => {
+    const r = ProfileInput.safeParse(base);
+    expect(r.success).toBe(false);
+    expect(issuePaths(r)).toContain('formulaBasis');
+  });
+
+  it('the floor follows formulaBasis, else sex', () => {
+    expect(ProfileInput.safeParse({ ...base, sex: 'female', calorieTarget: 1199 }).success).toBe(false);
+    expect(ProfileInput.safeParse({ ...base, sex: 'male', formulaBasis: 'average', calorieTarget: 1350 }).success).toBe(true);
   });
 });

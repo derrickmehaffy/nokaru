@@ -4,7 +4,7 @@ import type { Profile } from '../shared/schemas';
 export const PROFILE_FIELDS = [
   'heightCm',
   'birthDate',
-  'sex',
+  'formulaBasis',
   'activityLevel',
   'goalWeightKg',
   'startWeightKg',
@@ -22,7 +22,7 @@ export const PROFILE_FIELDS = [
 export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', ...PROFILE_FIELDS];
 
 /** Fields that must be set before a profile counts as set up (setup steps 1–2). */
-const REQUIRED = ['heightCm', 'birthDate', 'sex', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
+const REQUIRED = ['heightCm', 'birthDate', 'formulaBasis', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
 
 type Row = Record<string, unknown> | null | undefined;
 
@@ -41,7 +41,9 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     documentId: row.documentId as string,
     heightCm: num(row.heightCm) as number,
     birthDate: day(row.birthDate),
-    sex: row.sex as Profile['sex'],
+    formulaBasis: row.formulaBasis as Profile['formulaBasis'],
+    // Deprecated mirror for one release (apps that still read `sex`)
+    sex: row.formulaBasis as Profile['formulaBasis'],
     activityLevel: row.activityLevel as Profile['activityLevel'],
     goalWeightKg: num(row.goalWeightKg) as number,
     startWeightKg: num(row.startWeightKg) as number,

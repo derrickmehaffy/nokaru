@@ -1,0 +1,50 @@
+# Profile contract: `/api/me` and the starting targets
+
+Status: **confirmed** by `server/tests/api/me.test.ts`, `tests/shared/targets.test.ts`,
+`tests/shared/schemas*.test.ts` and `tests/api/migration-formula-basis.test.ts` (SQLite and
+Postgres). Owner: Server session; changes go through the PM. Schemas are in `@nokaru/shared`:
+`ProfileInput`, `Profile`, `MeResponse`, `computeTargets`.
+
+## Endpoints
+
+- `GET /api/me` (signed in, any role) answers `{ user, role, profile }`. `profile` is null until
+  setup steps 1–2 are saved.
+- `PUT /api/me/profile` (Member) takes the whole `ProfileInput`, bare or in `{ data }`, and answers
+  the saved `Profile`. A mismatch is 400 with `error.details.issues[]`.
+
+## `formulaBasis` (was `sex`)
+
+`formulaBasis` is `male`, `female` or `average`. It's **the basis of the calorie formula, not an
+identity**: it only picks the Mifflin–St Jeor constant and the calorie floor. `average` is the
+midpoint, for anyone the other two don't fit.
+
+| Basis | BMR constant | Calorie floor |
+|---|---|---|
+| `male` | +5 | 1,500 |
+| `female` | −161 | 1,200 |
+| `average` | **−78**, the midpoint of the other two | **1,350** |
+
+The `average` numbers are named constants in `targets.ts` (`BMR_CONSTANT`, `CALORIE_FLOOR`), from
+`docs/research/library/20-inclusive-energy.md`.
+
+- **Never sent to a model.** No estimator prompt, meal estimate or photo estimate carries it, nor
+  any other profile field. Tests check the prompts and the request sent.
+- **The deprecated alias, for one release:** `sex` is still accepted on write, as the old name of
+  `formulaBasis` (`formulaBasis` wins when both are sent). The answer carries `formulaBasis`, plus
+  a `sex` mirror for apps that still read it. Both aliases go in a later release, once the app has
+  switched.
+- **Storage:** the column is `formula_basis`. Existing values were kept by the migration
+  `server/database/migrations/2026.11.29T12.00.00.profile-sex-to-formula-basis.js`, which renames
+  `sex` in place before the schema sync. It's safe to run twice and does nothing on a fresh
+  database.
+
+## Starting targets (`computeTargets`)
+
+- **BMR:** `10 × weightKg + 6.25 × heightCm − 5 × age + BMR_CONSTANT[formulaBasis]`.
+- **TDEE:** BMR × **1.2, always** (spec §10). The starting target is deliberately conservative,
+  and the week-4 adaptive target corrects it. `activityLevel` ("your usual day") is stored as
+  context only and doesn't change the target.
+- **Calories:** max(TDEE − 500, the basis's floor), rounded to the nearest 10. A manual
+  `calorieTarget` is never below the floor (400 otherwise).
+- **Protein:** 0.8 g per lb of goal weight, rounded to 5. The "protein day" threshold is 85% of
+  that, rounded down to 5.

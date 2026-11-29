@@ -5,6 +5,9 @@
 import { z } from 'zod';
 
 import { CALORIE_FLOOR } from './targets';
+
+/** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
+export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
 import { lbToKg } from './units';
 
 /** A calendar date, `YYYY-MM-DD`, that exists. */
@@ -292,10 +295,10 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
   }
 });
 
-const ProfileFields = z.object({
+const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  sex: z.enum(['male', 'female']),
+  /** Context only: the starting target always uses ×1.2 (spec §10). */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
@@ -311,24 +314,59 @@ const ProfileFields = z.object({
   favoriteRecipes: z.array(DocumentId).optional(),
 });
 
-/** A calorie target, when set, is at least the floor for the user's sex (1,500 male, 1,200 female). */
-const calorieTargetAboveFloor = (p: { sex: 'male' | 'female'; calorieTarget?: number | null }, ctx: z.RefinementCtx) => {
-  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.sex]) {
+/** The stored profile's fields: `formulaBasis` is always set. */
+const ProfileFields = ProfileBase.extend({ formulaBasis: FormulaBasisSchema });
+
+/** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
+const calorieTargetAboveFloor = (
+  p: { formulaBasis: 'male' | 'female' | 'average'; calorieTarget?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.formulaBasis]) {
     ctx.addIssue({
       code: 'custom',
       path: ['calorieTarget'],
-      message: `Calorie target must be at least ${CALORIE_FLOOR[p.sex]} for ${p.sex}`,
+      message: `Calorie target must be at least ${CALORIE_FLOOR[p.formulaBasis]}`,
     });
   }
 };
 
-export const ProfileInput = ProfileFields.superRefine(calorieTargetAboveFloor);
+/** The formula basis a profile write carries: `formulaBasis`, else the deprecated `sex`. */
+export const formulaBasisOfInput = (p: { formulaBasis?: FormulaBasis | null; sex?: FormulaBasis | null }): FormulaBasis | undefined =>
+  p.formulaBasis ?? p.sex ?? undefined;
+type FormulaBasis = z.infer<typeof FormulaBasisSchema>;
+
+/**
+ * What `PUT /api/me/profile` takes. The formula basis is `formulaBasis`, or, for one release, the
+ * deprecated `sex` (the app's group C code still sends it); one of them is required, and
+ * `formulaBasis` wins when both are sent. The parsed value keeps whichever was sent, unchanged:
+ * the server maps `sex` to `formulaBasis` when it stores it.
+ */
+export const ProfileInput = ProfileBase.extend({
+  formulaBasis: FormulaBasisSchema.optional(),
+  /**
+   * @deprecated Use `formulaBasis`. Accepted on write for one release; removed once the app sends
+   * `formulaBasis` (docs/contracts/profile.md).
+   */
+  sex: FormulaBasisSchema.optional(),
+}).superRefine((p, ctx) => {
+  const basis = formulaBasisOfInput(p);
+  if (!basis) {
+    ctx.addIssue({ code: 'custom', path: ['formulaBasis'], message: 'Required' });
+    return;
+  }
+  calorieTargetAboveFloor({ formulaBasis: basis, calorieTarget: p.calorieTarget }, ctx);
+});
 export type ProfileInput = z.infer<typeof ProfileInput>;
+/** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
+export type ProfileWriteInput = ProfileInput;
 
 export const Profile = ProfileFields.extend({
   documentId: DocumentId,
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
+  /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
+  sex: FormulaBasisSchema.optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
