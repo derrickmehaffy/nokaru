@@ -172,6 +172,12 @@ export const copy = {
   'cardio.rate.ask': 'How did that feel?',
   'cardio.rate.options': 'Easy · Moderate · Hard · Very hard',
   'cardio.cap': "You're at 45 minutes. From here, only the incline goes up.",
+  // Copy deck (PM ruling, PR 10): after the rating; incline.ts nextTimeLine picks the half of {…}.
+  'cardio.rate.next.up': 'Next time: {+5 min / +1% on the steepest part}',
+  'cardio.rate.next.hold': 'Next time: same as today',
+  'cardio.rate.next.back': "Next time: back to last week's version",
+  // Copy deck: the heads-up in the last 10 s of a block.
+  'cardio.next': 'Next: {incline}% at {speed} mph in {s} s',
   // Plan I2, open question 11: asked at the next walk, about the last one.
   'cardio.pain.ask': 'Did anything hurt for more than a day after your last walk?',
   'cardio.pain.yes': 'Yes',

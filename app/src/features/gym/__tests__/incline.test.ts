@@ -271,6 +271,18 @@ describe('feedback', () => {
     expect(feedbackRows()).toEqual([]);
   });
 
+  // Pending a shared fix (PM-confirmed; Server is changing inclineStep): pain or a hard walk must
+  // step back even after this week's change. Today inclineStep checks changedThisWeek first and
+  // holds. Un-skip when @nokaru/shared ships the fix.
+  it.skip('a hard walk after this week\'s progress steps back in the same plan week (pending the shared inclineStep fix)', () => {
+    strength(12);
+    db.insert(inclineFeedback)
+      .values({ sessionClientId: uuid(1), planWeek: 5, action: 'progress', durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: 'hard', painOverADay: false, recordedAt: '2026-12-08T17:30:00.000Z' })
+      .run();
+    expect(inclineInputs(db, { planWeek: 5 }).changedThisWeek).toBe(true);
+    expect(planWalk(db, { sequenceNo: 13, equipment: BIG_BOX }).step).toMatchObject({ action: 'stepBack', durationMin: 25, peakInclinePct: 4 });
+  });
+
   it('an unrated walk asks nothing and holds next time', () => {
     strength(12);
     doWalk(1, BIG_BOX, null);

@@ -33,7 +33,7 @@ import {
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
-import { fmt } from './copy';
+import { copy, fmt } from './copy';
 import { saveSession } from './data';
 import { inclineFeedback, type InclineFeedbackRow } from './inclineSchema';
 import { FINISHER_MINUTES } from './library';
@@ -176,6 +176,26 @@ export function planWalk(db: Db, a: { sequenceNo: number; equipment: EquipmentPr
   const cap = inclineCap(a.equipment);
   const step = inclineStep({ ...inclineInputs(db, { planWeek, now: a.now }), cap });
   return { step, at: atThisGym(step, cap), cap };
+}
+
+/**
+ * The rating screen's "Next time" line (copy deck): what the next walk's own plan will do. Up
+ * fills the deck's `{+5 min / +1% on the steepest part}` with the change inclineStep makes; a
+ * hold, repeat or maxed walk reads "same as today"; a step back "back to last week's version".
+ */
+export function nextTimeLine(step: InclineStep): string {
+  if (step.action === 'progress') {
+    return copy['cardio.rate.next.up'].replace(/\{(.+) \/ (.+)\}/, (_m, more: string, steeper: string) =>
+      step.lastChange === 'incline' ? steeper : more,
+    );
+  }
+  return step.action === 'stepBack' ? copy['cardio.rate.next.back'] : copy['cardio.rate.next.hold'];
+}
+
+/** Noon on the device-local day after `now`: when "next time" is planned for. */
+export function nextLocalDay(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime();
 }
 
 // --- blocks --------------------------------------------------------------------------------------

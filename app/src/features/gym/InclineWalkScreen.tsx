@@ -38,6 +38,8 @@ import {
   endWalk,
   loadWalk,
   pauseWalk,
+  nextLocalDay,
+  nextTimeLine,
   pendingPainAsk,
   walkedUnderHalf,
   planWalk,
@@ -99,7 +101,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     else clearWalk();
     setDraftState(d);
   }, []);
-  const [saved, setSaved] = useState<{ minutes: number } | null>(null);
+  const [saved, setSaved] = useState<{ minutes: number; next: string | null } | null>(null);
   const [painTick, bumpPain] = useReducer((n: number) => n + 1, 0);
 
   // The walk a Start now would be: this gym's treadmill, the next session's plan week.
@@ -145,14 +147,21 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   const save = useCallback(
     (d: WalkDraft, rating: WalkRating | null) => {
       try {
-        const row = saveWalk(db, { draft: d, rating, now: clockNow() });
+        const n = clockNow();
+        const row = saveWalk(db, { draft: d, rating, now: n });
+        // "Next time": the next walk's own plan (planWalk, as the walk screen will run it),
+        // for the next day at this gym. Same-day walks hold (the pain question waits a day).
+        const next =
+          d.kind === 'walk'
+            ? nextTimeLine(planWalk(db, { sequenceNo: nextSequenceNo(db), equipment, now: nextLocalDay(n) }).step)
+            : null;
         update(null);
-        setSaved({ minutes: row.cardio[0]?.minutes ?? 0 });
+        setSaved({ minutes: row.cardio[0]?.minutes ?? 0, next });
       } catch {
         Alert.alert(copy['lift.saveFailed']);
       }
     },
-    [db, update],
+    [db, update, equipment],
   );
 
   // The end of the last block: the walk asks for its rating; the finisher just saves.
@@ -238,6 +247,11 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             {copy['cardio.saved']}
           </Text>
           <Text style={[title, { color: t.text }]}>{fmt('cardio.doneLabel', { min: saved.minutes })}</Text>
+          {saved.next ? (
+            <Text testID="walk-next-time" style={[body, { color: t.text }]}>
+              {saved.next}
+            </Text>
+          ) : null}
           <GymButton testID="walk-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -317,6 +331,11 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     const controls = (
       <View testID="walk-bottom" style={{ gap: 12, flex: wide ? 1 : undefined, justifyContent: 'flex-end' }}>
         <BlocksStrip blocks={draft.blocks} current={pos.blockIndex} />
+        {soon && next && next.inclinePct !== null && next.speed !== null ? (
+          <Text testID="walk-next-soon" accessibilityLiveRegion="polite" style={[title, { color: t.accent }]}>
+            {fmt('cardio.next', { incline: next.inclinePct, speed: next.speed.toFixed(1), s: Math.ceil(pos.blockLeftMs / 1000) })}
+          </Text>
+        ) : null}
         {next ? (
           <View style={{ gap: 2 }}>
             <Text testID="walk-next" style={[title, { color: t.text }]}>

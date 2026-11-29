@@ -436,6 +436,63 @@ describe('the walk screen', () => {
     expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus finisher · Dec 15 · 10 min/);
   });
 
+  describe('"next time" after the rating (copy deck), from the next walk\'s own plan', () => {
+    async function walkAndRate(rating: 'easy' | 'hard') {
+      await openWalk();
+      await fireEvent.press(screen.getByTestId('walk-start'));
+      await advance(31 * MIN);
+      await fireEvent.press(screen.getByTestId(`walk-rate-${rating}`));
+    }
+
+    it('up: an easy first walk says +5 min next time', async () => {
+      strength(12);
+      await walkAndRate('easy');
+      expect(screen.getByTestId('walk-next-time')).toHaveTextContent('Next time: +5 min');
+    });
+
+    it('up after a duration step: +1% on the steepest part', async () => {
+      strength(15);
+      // Last week's walk went unrated after a +5 min step: this one holds at 30 min with that step as its last change.
+      feedback({ durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: null, painOverADay: null, planWeek: 5 });
+      await walkAndRate('easy');
+      expect(screen.getByTestId('walk-next-time')).toHaveTextContent('Next time: +1% on the steepest part');
+    });
+
+    it('hold: a hard walk with no change to undo says same as today', async () => {
+      strength(12);
+      await walkAndRate('hard');
+      expect(screen.getByTestId('walk-next-time')).toHaveTextContent('Next time: same as today');
+    });
+
+    it('back: a hard walk after a +5 min step says back to last week\'s version', async () => {
+      strength(15);
+      feedback({ durationMin: 30, peakInclinePct: 4, lastChange: 'duration', rating: null, painOverADay: null, planWeek: 5 });
+      await walkAndRate('hard');
+      expect(screen.getByTestId('walk-next-time')).toHaveTextContent("Next time: back to last week's version");
+    });
+
+    it('a walk ended early and unrated says same as today', async () => {
+      strength(12);
+      await openWalk();
+      await fireEvent.press(screen.getByTestId('walk-start'));
+      await advance(5 * MIN);
+      await fireEvent.press(screen.getByTestId('walk-end'));
+      expect(screen.getByTestId('walk-next-time')).toHaveTextContent('Next time: same as today');
+    });
+  });
+
+  it('10 s before a block change the deck\'s heads-up shows: "Next: 3% at 3.1 mph in 10 s"', async () => {
+    strength(12);
+    await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(4 * MIN + 50_000);
+    expect(screen.getByTestId('walk-next-soon')).toHaveTextContent('Next: 3% at 3.1 mph in 10 s');
+    await advance(5_000);
+    expect(screen.getByTestId('walk-next-soon')).toHaveTextContent('Next: 3% at 3.1 mph in 5 s');
+    await advance(10_000);
+    expect(screen.queryByTestId('walk-next-soon')).toBeNull();
+  });
+
   it('copy: the bonus card and the pain answers are the plan\'s words', () => {
     expect(fmt('gym.today.bonus', { min: 30 })).toBe('Optional: incline walk · ~30 min');
     expect([copy['cardio.pain.yes'], copy['cardio.pain.no']]).toEqual(['Yes', 'No']);
