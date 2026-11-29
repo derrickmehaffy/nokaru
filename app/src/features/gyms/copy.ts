@@ -103,6 +103,18 @@ export const gymsCopy = {
   'hours.chip.24h': 'Open 24 hours',
   'hours.holiday.label': 'Holiday hours',
   'hours.holiday.placeholder': 'e.g. "Closed Thanksgiving, short hours Dec 24"',
+  // added (F2): the time steppers' labels and buttons; "+ Add hours" said without the
+  // plus; removing an interval; the Holiday hours prompt on the detail; the list row's ⓘ.
+  'hours.open.label': 'Opens',
+  'hours.close.label': 'Closes',
+  'hours.open.earlier': 'Earlier opening',
+  'hours.open.later': 'Later opening',
+  'hours.close.earlier': 'Earlier closing',
+  'hours.close.later': 'Later closing',
+  'hours.add.spoken': 'Add hours',
+  'hours.remove': 'Remove these hours',
+  'hours.holiday.add': 'Add holiday hours',
+  'hours.holiday.for': 'Holiday hours, {gym}',
 
   // §4.3 Equipment
   'equip.title': 'Equipment',

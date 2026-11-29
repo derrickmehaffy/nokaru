@@ -1,6 +1,8 @@
 /**
  * Settings › My gyms, the list (brief §1.2). One row per live gym: the name, the
- * equipment summary and a ★ on the default (said in words to screen readers too).
+ * equipment summary with today's hours chip when hours are known ("Big-box gym · Open
+ * until 10 pm", with ⓘ for holiday notes), and a ★ on the default (said in words to
+ * screen readers too).
  * Long-press a row, or its overflow button, for Make default and Delete. Add gym is the
  * last row on the cover screen and a FAB in the list pane on the inner screen; at 20
  * live gyms it is disabled with gyms.limit.
@@ -25,6 +27,7 @@ import { useIsWide } from '@/ui/layout';
 import { gfmt, gymsCopy } from './copy';
 import { effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
 import { DeleteGymSheet } from './DeleteGymSheet';
+import { HolidayInfoButton, useHoursChipText } from './HoursChip';
 import { noticeDefaultSet, useGymsNotice, type GymsToast as ToastState } from './notice';
 import type { GymRow } from './schema';
 import { presetSummary } from './summary';
@@ -68,6 +71,7 @@ export function GymsList({
   const [menu, setMenu] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
   const [confirm, setConfirm] = useState<{ gym: GymRow; anchor: Anchor } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [holiday, setHoliday] = useState<GymRow | null>(null);
 
   // Leaving My gyms drops any toast still showing.
   useEffect(() => () => useGymsNotice.getState().hide(), []);
@@ -108,6 +112,7 @@ export function GymsList({
               last={wide && i === list.length - 1}
               onOpen={() => open(g)}
               onMenu={(anchor) => setMenu({ gym: g, anchor })}
+              onHoliday={() => setHoliday(g)}
             />
           ))}
           {wide ? null : (
@@ -189,6 +194,21 @@ export function GymsList({
           ))}
         </View>
       </AdaptiveSheet>
+      <AdaptiveSheet
+        open={holiday !== null}
+        onClose={() => setHoliday(null)}
+        cover="bottom"
+        inner="side"
+        title={gymsCopy['hours.holiday.label']}
+        testID="gym-holiday"
+      >
+        {holiday ? (
+          <>
+            <Text style={[label, { color: t.muted }]}>{holiday.name}</Text>
+            <Text style={[body, { color: t.text }]}>{holiday.holidayNotes}</Text>
+          </>
+        ) : null}
+      </AdaptiveSheet>
       <GymsToastView onChange={() => setPicking(true)} aboveFab={fab !== null} />
     </>
   );
@@ -203,6 +223,7 @@ function GymListRow({
   last,
   onOpen,
   onMenu,
+  onHoliday,
 }: {
   gym: GymRow;
   isDefault: boolean;
@@ -210,9 +231,11 @@ function GymListRow({
   last: boolean;
   onOpen: () => void;
   onMenu: (anchor: Anchor) => void;
+  onHoliday: () => void;
 }) {
   const { t } = useTheme();
-  const summary = presetSummary(gym);
+  const chip = useHoursChipText(gym);
+  const summary = chip ? `${presetSummary(gym)} · ${chip}` : presetSummary(gym);
   return (
     <Pressable
       testID={`gym-row-${gym.clientId}`}
@@ -240,6 +263,7 @@ function GymListRow({
         </Text>
         <Text style={[label, { color: t.muted }]}>{summary}</Text>
       </View>
+      {chip && gym.holidayNotes ? <HolidayInfoButton label={gfmt('hours.holiday.for', { gym: gym.name })} onPress={onHoliday} /> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gfmt('gyms.row.more', { gym: gym.name })}
