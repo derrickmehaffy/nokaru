@@ -8,7 +8,14 @@ import { clientIdConflictMiddleware } from './middlewares/document/client-id-con
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
-import { DEFAULT_TEXT_EFFORT, DEFAULT_TEXT_MODEL, createAnthropicEstimator } from './services/estimator/anthropic';
+import {
+  DEFAULT_PHOTO_EFFORT,
+  DEFAULT_PHOTO_MODEL,
+  DEFAULT_TEXT_EFFORT,
+  DEFAULT_TEXT_MODEL,
+  createAnthropicEstimator,
+  createAnthropicPhotoEstimator,
+} from './services/estimator/anthropic';
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
@@ -38,8 +45,18 @@ export default {
             onError: ({ name, status }) => strapi.log.warn(`[estimator] model call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
           })
         );
+      strapi
+        .service('api::estimator.estimator')
+        .usePhoto(
+          createAnthropicPhotoEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
+            effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
     } else if (process.env.NODE_ENV !== 'test') {
-      strapi.log.warn('[estimator] ANTHROPIC_API_KEY is not set: meal estimates will fail (estimateStatus "failed").');
+      strapi.log.warn('[estimator] ANTHROPIC_API_KEY is not set: meal and photo estimates will fail (estimateStatus "failed").');
     }
   },
 };
