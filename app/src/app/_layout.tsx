@@ -58,6 +58,7 @@ export default function RootLayout() {
   if (!ready) return null;
   return (
     <ThemeProvider>
+      {/* Slot: db provider arrives with B1; the auth gate (group C) wraps here. */}
       <ThemedStack />
     </ThemeProvider>
   );
