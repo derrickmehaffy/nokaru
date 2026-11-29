@@ -220,7 +220,7 @@ function useGymKeepAwake(active: boolean) {
  */
 export function GymDayScreen({ db, onDone, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment }: GymDayScreenProps) {
   return (
-    <ReadinessGate onExit={onExit ?? onDone}>
+    <ReadinessGate onExit={onExit ?? onDone} db={db}>
       <GymDay
         db={db}
         onDone={onDone}
