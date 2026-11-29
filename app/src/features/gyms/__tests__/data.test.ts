@@ -313,6 +313,43 @@ describe('gym data API', () => {
     expect(gymRefLabel(db, 'doc-elsewhere')).toEqual({ kind: 'removed' });
   });
 
+  it('an explicit isDefault: false is kept, even for the first gym after the pull (the Add switch turned off)', () => {
+    const a = gym('Northside', { isDefault: false });
+    expect(a.isDefault).toBe(false);
+    expect(opsFor(a.clientId)[0].payload).toMatchObject({ isDefault: false });
+  });
+
+  it("gymRefLabel and lastUsedAt fall back to a session's gymClientId while its backfill is pending", () => {
+    const a = gym('Northside');
+    const b = gym('Garage');
+    // Synced with gymId null because the gym's create had failed: only gymClientId names it.
+    db.insert(workoutSessions)
+      .values({
+        clientId: UUID(500),
+        updatedAt: '2026-11-27T18:00:00.000Z',
+        localDate: '2026-11-27',
+        startedAt: '2026-11-27T18:00:00.000Z',
+        sequenceNo: 1,
+        planWeek: 1,
+        sets: [],
+        cardio: [],
+        gymId: null,
+        gymClientId: a.clientId,
+      })
+      .run();
+    trainAt(b.clientId, '2026-11-20T18:00:00.000Z');
+    expect(gymRefLabel(db, null, a.clientId)).toEqual({ kind: 'live', name: 'Northside' });
+    // A gymId always wins over the fallback.
+    expect(gymRefLabel(db, b.clientId, a.clientId)).toEqual({ kind: 'live', name: 'Garage' });
+    // The fallback only names a live local gym; anything else is still "none".
+    expect(gymRefLabel(db, null, UUID(404))).toEqual({ kind: 'none' });
+    expect(lastUsedAt(db)).toEqual({
+      [a.clientId]: '2026-11-27T18:00:00.000Z',
+      [b.clientId]: '2026-11-20T18:00:00.000Z',
+    });
+    expect(listGyms(db).map((g) => g.name)).toEqual(['Northside', 'Garage']);
+  });
+
   it('gymRefLabel: a local tombstone is removed even before the first pull', () => {
     gym('A');
     const b = gym('B');

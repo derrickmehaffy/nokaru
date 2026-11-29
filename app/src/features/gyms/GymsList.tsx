@@ -10,7 +10,7 @@
  */
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/auth/ui/kit';
@@ -28,8 +28,7 @@ import type { GymRow } from './schema';
 import { presetSummary } from './summary';
 
 export const GYMS_PATH = '/settings/gyms';
-// Add a gym is its own route (task D3); typed as a plain Href until that route exists.
-export const ADD_GYM_PATH = '/settings/gyms/add' as Href;
+export const ADD_GYM_PATH = '/settings/gyms/add';
 
 export interface GymsListParts {
   list: ReactNode;

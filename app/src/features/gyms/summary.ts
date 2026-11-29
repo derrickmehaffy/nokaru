@@ -17,6 +17,15 @@ export const PRESET_LABELS: Record<PresetId, string> = {
   'bodyweight-bands': 'Bodyweight + bands',
 };
 
+/** Brief §2.1, verbatim: what each preset has (the preset cards' second line). */
+export const PRESET_DESCRIPTIONS: Record<PresetId, string> = {
+  'big-box': 'Machines, cables, dumbbells, cardio',
+  hotel: 'Dumbbells, a flat bench, a bike or treadmill',
+  'home-dumbbells': 'Dumbbells and an adjustable bench',
+  bodyweight: 'Floor and a sturdy chair or wall',
+  'bodyweight-bands': 'Resistance bands with a door anchor',
+};
+
 /** JSON with sorted keys, so two profiles compare by value and not by key order. */
 function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;

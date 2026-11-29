@@ -98,6 +98,13 @@ export const gymsCopy = {
   'equip.notHere.confirm.no': 'Keep',
   'equip.notHere.done': 'Updated {gym}.',
   'equip.notHere.addGym': 'Set up your gym so Nokaru remembers this.',
+  // added (D3, plan open question 11): the plan line under each preset card. The first
+  // three and `some` are the brief §2.1 table's lines; `mixed` is new (a custom profile).
+  'equip.plan.allMain': 'All 6 lifts on their usual machines',
+  'equip.plan.dumbbells': 'All 6 lifts, using dumbbell versions',
+  'equip.plan.bodyweightBands': 'All 6 lifts, using bodyweight and bands',
+  'equip.plan.mixed': 'All 6 lifts; some use other equipment',
+  'equip.plan.some': '{n} of 6 lifts; the rest are skipped',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;
