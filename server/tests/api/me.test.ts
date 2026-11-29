@@ -1,0 +1,94 @@
+import { MeResponse, Profile } from '../../src/shared/schemas';
+import { as, createUser } from '../helpers/users';
+import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+
+/** The fictional sample user's profile. */
+const profileInput = {
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  goalWeightKg: 82,
+  startWeightKg: 100.244,
+  startDate: '2026-11-28',
+  calorieTarget: null,
+  proteinTargetG: 150,
+  stepsTarget: 8000,
+  units: 'imperial',
+  timezone: 'America/Chicago',
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+beforeAll(async () => {
+  await setupStrapi();
+});
+
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+it("Pending user: GET /api/me → role 'Pending', profile null", async () => {
+  const { token, documentId, email } = await createUser({ role: 'Pending' });
+  const res = await request().get('/api/me').set(as(token));
+  expect(res.status).toBe(200);
+  expect(MeResponse.parse(res.body)).toEqual({
+    user: { documentId, name: 'Sam Sample', email },
+    role: 'Pending',
+    profile: null,
+  });
+});
+
+it('GET /api/me without a token → 403 (Public role); with a bad token → 401', async () => {
+  expect((await request().get('/api/me')).status).toBe(403);
+  expect((await request().get('/api/me').set(as('not-a-real-token.sig'))).status).toBe(401);
+});
+
+it('Member: PUT /api/me/profile with a valid ProfileInput → 200 and GET /api/me returns it', async () => {
+  const { token } = await createUser({ role: 'Member' });
+
+  const put = await request().put('/api/me/profile').set(as(token)).send(profileInput);
+  expect(put.status).toBe(200);
+  const saved = Profile.parse(put.body);
+  expect(saved).toMatchObject(profileInput);
+
+  const me = await request().get('/api/me').set(as(token));
+  expect(me.status).toBe(200);
+  const body = MeResponse.parse(me.body);
+  expect(body.role).toBe('Member');
+  expect(body.profile).toEqual(saved);
+  expect(body.profile?.startWeightKg).toBe(100.244);
+});
+
+it('PUT accepts the body wrapped in { data } too', async () => {
+  const { token } = await createUser({ role: 'Member' });
+  const put = await request().put('/api/me/profile').set(as(token)).send({ data: { ...profileInput, theme: 'light' } });
+  expect(put.status).toBe(200);
+  expect(put.body.theme).toBe('light');
+});
+
+it('PUT with invalid body → 400 with zod issues', async () => {
+  const { token } = await createUser({ role: 'Member' });
+  const res = await request()
+    .put('/api/me/profile')
+    .set(as(token))
+    .send({ ...profileInput, goalWeightKg: 0, timezone: 'Nowhere/Nope' });
+  expect(res.status).toBe(400);
+  expect(res.body.error.name).toBe('ValidationError');
+  const paths = res.body.error.details.issues.map((i: { path: string[] }) => i.path.join('.'));
+  expect(paths).toEqual(expect.arrayContaining(['goalWeightKg', 'timezone']));
+});
+
+it('Pending user PUT /api/me/profile → 403', async () => {
+  const { token } = await createUser({ role: 'Pending' });
+  const res = await request().put('/api/me/profile').set(as(token)).send(profileInput);
+  expect(res.status).toBe(403);
+});
+
+it("one user's profile is not another's", async () => {
+  const a = await createUser({ role: 'Member' });
+  const b = await createUser({ role: 'Member' });
+  await request().put('/api/me/profile').set(as(a.token)).send({ ...profileInput, heightCm: 190 });
+  const me = await request().get('/api/me').set(as(b.token));
+  expect(me.body.profile).toBeNull();
+});

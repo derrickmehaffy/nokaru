@@ -1,0 +1,62 @@
+{
+  "kind": "collectionType",
+  "collectionName": "day_offs",
+  "info": {
+    "singularName": "day-off",
+    "pluralName": "day-offs",
+    "displayName": "Day off",
+    "description": "A day the user takes off tracking."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "note": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "day_offs_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "day_offs_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

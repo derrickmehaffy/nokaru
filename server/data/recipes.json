@@ -1,0 +1,1060 @@
+[
+  {
+    "title": "Steak and eggs",
+    "summary": "A diner classic at home: a seared, trimmed filet with two eggs. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "7 oz",
+        "name": "trimmed filet mignon (beef tenderloin steak), raw weight"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Pat the steak dry and season well.",
+      "Sear in a hot pan 3–4 minutes a side; rest 5 minutes.",
+      "Fry the eggs in the butter in the same pan.",
+      "Slice the steak and serve with the eggs."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 56,
+    "tags": [
+      "breakfast",
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Vanilla Greek yogurt protein bowl",
+    "summary": "Thick, sweet and done in two minutes. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "mixed berries"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "slivered almonds"
+      }
+    ],
+    "steps": [
+      "Stir the protein powder into the yogurt until smooth.",
+      "Top with the berries and almonds."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 340,
+    "proteinPerServing": 51,
+    "tags": [
+      "breakfast",
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Banana peanut butter protein shake",
+    "summary": "A blender shake that works as breakfast or a snack. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1",
+        "name": "banana"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "peanut butter"
+      },
+      {
+        "qty": "4–5",
+        "name": "ice cubes"
+      }
+    ],
+    "steps": [
+      "Blend everything until smooth, about 30 seconds.",
+      "No blender: shake the powder and milk, then eat the banana with the peanut butter."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 37,
+    "tags": [
+      "breakfast",
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Overnight protein oats",
+    "summary": "Make it at night, eat it cold in the morning. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1/2 cup",
+        "name": "rolled oats"
+      },
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "nonfat Greek yogurt"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "milk"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "berries"
+      }
+    ],
+    "steps": [
+      "Mix the oats, powder, yogurt and milk in a jar.",
+      "Refrigerate overnight.",
+      "Top with berries before eating."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 47,
+    "tags": [
+      "breakfast",
+      "meal-prep",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Garlic beef and broccoli rice bowl",
+    "summary": "Takeout flavour with lean beef and plenty of broccoli. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6.5 oz",
+        "name": "flank steak, raw weight, thinly sliced"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cooked rice"
+      },
+      {
+        "qty": "1 cup",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "honey"
+      }
+    ],
+    "steps": [
+      "Stir-fry the beef in the oil over high heat, 2 minutes; set aside.",
+      "Steam-fry the broccoli with a splash of water, 3 minutes.",
+      "Add the garlic, soy and honey, return the beef, toss.",
+      "Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 600,
+    "proteinPerServing": 48,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Egg and cheese breakfast burrito",
+    "summary": "Scrambled eggs, cheddar and salsa in a warm tortilla.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1",
+        "name": "flour tortilla, 8-inch"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, grated"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil, for the eggs"
+      }
+    ],
+    "steps": [
+      "Scramble the eggs softly.",
+      "Warm the tortilla, add the eggs, cheese and salsa.",
+      "Roll up; toast seam-side down for a minute."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 520,
+    "proteinPerServing": 29,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Lemon garlic chicken thighs with rice",
+    "summary": "Crispy, lemony and nothing like plain meal-prep chicken.",
+    "ingredients": [
+      {
+        "qty": "8 oz",
+        "name": "boneless, skinless chicken thighs, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "lemon, zest and juice"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "dried oregano"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cooked rice"
+      }
+    ],
+    "steps": [
+      "Toss the chicken with the zest, juice, garlic, oil, oregano and salt.",
+      "Pan-sear skin-side down 7 minutes, flip, 5 more.",
+      "Spoon the pan juices over the rice and chicken."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 50,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Chili-lime chicken tacos",
+    "summary": "Bright, spicy and quick.",
+    "ingredients": [
+      {
+        "qty": "6.5 oz",
+        "name": "chicken breast, raw weight, sliced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1",
+        "name": "lime"
+      },
+      {
+        "qty": "2",
+        "name": "corn tortillas"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded cabbage"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "light sour cream"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      }
+    ],
+    "steps": [
+      "Season the chicken with chili powder, salt and half the lime.",
+      "Sear 3–4 minutes a side, slice.",
+      "Fill the warm tortillas with chicken, cabbage, sour cream and salsa; squeeze over the rest of the lime."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 47,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Ground beef taco rice bowl",
+    "summary": "Cook a batch on Sunday and eat it all week.",
+    "ingredients": [
+      {
+        "qty": "6.5 oz",
+        "name": "90% lean ground beef, raw weight"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked rice"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "black beans"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "shredded cheese"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "taco seasoning"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      }
+    ],
+    "steps": [
+      "Brown the beef with the seasoning and a splash of water.",
+      "Layer rice, beans and beef.",
+      "Top with cheese and salsa."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 620,
+    "proteinPerServing": 46,
+    "tags": [
+      "lunch",
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Steak salad with feta",
+    "summary": "A big salad that actually fills you up, with ribeye kept to a modest portion. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "boneless ribeye steak, raw weight"
+      },
+      {
+        "qty": "3 cups",
+        "name": "mixed greens"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes"
+      },
+      {
+        "qty": "1 oz",
+        "name": "feta"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "balsamic vinaigrette"
+      }
+    ],
+    "steps": [
+      "Sear and rest the steak, then slice thinly.",
+      "Toss the greens and tomatoes with the vinaigrette.",
+      "Top with the steak and feta."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 39,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Banana protein pancakes",
+    "summary": "Three ingredients plus oats, cooked like regular pancakes. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1/2",
+        "name": "banana, mashed"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "rolled oats"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      }
+    ],
+    "steps": [
+      "Mix the powder, egg, banana and oats into a thick batter (a splash of milk if needed).",
+      "Cook small pancakes in the butter over medium heat, 2 minutes a side."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 350,
+    "proteinPerServing": 33,
+    "tags": [
+      "breakfast",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Beef and egg fried rice",
+    "summary": "The best use of leftover rice.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "90% lean ground beef, raw weight"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cold cooked rice"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "frozen peas and carrots"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1",
+        "name": "green onion"
+      }
+    ],
+    "steps": [
+      "Brown the beef; push to one side.",
+      "Scramble the eggs in the oil.",
+      "Add the rice and vegetables, fry 3 minutes.",
+      "Season with soy and green onion."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 690,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Steak fajita bowl",
+    "summary": "Peppers, onions and skirt steak over rice. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6.5 oz",
+        "name": "inside skirt steak, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "bell pepper, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "onion, sliced"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked rice"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "guacamole"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fajita seasoning"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      }
+    ],
+    "steps": [
+      "Season and sear the steak, rest and slice.",
+      "Char the peppers and onion in the same pan.",
+      "Serve over rice with guacamole and salsa."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 660,
+    "proteinPerServing": 44,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Shakshuka for one",
+    "summary": "Eggs poached in spiced tomato, with toast for dipping.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "crushed tomatoes"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "cumin"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "paprika"
+      },
+      {
+        "qty": "1 oz",
+        "name": "feta"
+      },
+      {
+        "qty": "1 slice",
+        "name": "toast"
+      }
+    ],
+    "steps": [
+      "Simmer the tomatoes with the oil and spices, 5 minutes.",
+      "Make three wells, crack in the eggs, cover and cook 5–6 minutes.",
+      "Crumble over the feta; serve with the toast."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 30,
+    "tags": [
+      "breakfast",
+      "dinner"
+    ]
+  },
+  {
+    "title": "Peanut butter protein bites",
+    "summary": "No-bake bites to keep in the fridge. One serving is three bites. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "2 scoops",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "rolled oats"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "peanut butter"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "honey"
+      }
+    ],
+    "steps": [
+      "Mix everything into a stiff dough.",
+      "Roll into 12 balls.",
+      "Chill 30 minutes; keeps a week in the fridge."
+    ],
+    "prepMinutes": 15,
+    "servings": 4,
+    "caloriesPerServing": 390,
+    "proteinPerServing": 22,
+    "tags": [
+      "snack",
+      "meal-prep",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Cheeseburger lettuce wraps with grapes",
+    "summary": "All the burger, lighter on the bun.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "90% lean ground beef patty, raw weight"
+      },
+      {
+        "qty": "1 slice",
+        "name": "cheddar"
+      },
+      {
+        "qty": "4",
+        "name": "large lettuce leaves"
+      },
+      {
+        "qty": "",
+        "name": "tomato, pickles, mustard"
+      },
+      {
+        "qty": "1 cup",
+        "name": "grapes"
+      }
+    ],
+    "steps": [
+      "Grill or pan-fry the patty, 4 minutes a side; melt the cheese on top.",
+      "Wrap in the lettuce with tomato, pickles and mustard.",
+      "Grapes on the side."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 38,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Greek yogurt parfait with walnuts",
+    "summary": "Layers of yogurt, berries and a little crunch.",
+    "ingredients": [
+      {
+        "qty": "1 1/2 cups",
+        "name": "nonfat Greek yogurt"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "granola"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "berries"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "honey"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "chopped walnuts"
+      }
+    ],
+    "steps": [
+      "Layer the yogurt, berries and granola in a glass.",
+      "Drizzle with honey and top with walnuts."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 510,
+    "proteinPerServing": 43,
+    "tags": [
+      "breakfast",
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Veggie egg muffin cups",
+    "summary": "Bake a tray, grab three on busy mornings.",
+    "ingredients": [
+      {
+        "qty": "12",
+        "name": "large eggs"
+      },
+      {
+        "qty": "2 cups",
+        "name": "chopped spinach, peppers and onion"
+      },
+      {
+        "qty": "4 oz",
+        "name": "shredded cheese"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 350 °F (175 °C) and grease a 12-cup muffin tin.",
+      "Whisk the eggs, stir in the vegetables and cheese.",
+      "Fill the cups and bake 20 minutes.",
+      "One serving is three cups; keeps 4 days in the fridge."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 340,
+    "proteinPerServing": 26,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Sirloin steak and rice bowl",
+    "summary": "Well-trimmed sirloin with rice and plenty of broccoli: simple, filling, high protein. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "7 oz",
+        "name": "top sirloin steak, well trimmed, raw weight"
+      },
+      {
+        "qty": "150 g",
+        "name": "cooked rice"
+      },
+      {
+        "qty": "200 g",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, garlic"
+      }
+    ],
+    "steps": [
+      "Trim the steak, pat it dry and season well.",
+      "Sear in the oil over high heat, 3–4 minutes a side; rest 5 minutes.",
+      "Steam the broccoli, 4 minutes.",
+      "Slice the steak over the rice and broccoli."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 54,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Cottage cheese egg scramble on toast",
+    "summary": "Soft scrambled eggs with cottage cheese folded in at the end for extra protein and creaminess, on crisp toast with tomatoes.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup (226 g)",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "2 slices",
+        "name": "bread, toasted"
+      },
+      {
+        "qty": "½ cup",
+        "name": "cherry tomatoes"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, everything-bagel seasoning or hot sauce"
+      }
+    ],
+    "steps": [
+      "Whisk the eggs with a pinch of salt and pepper.",
+      "Melt the butter in a non-stick pan over medium-low heat and add the eggs, stirring slowly.",
+      "When the eggs are almost set, take the pan off the heat and fold in the cottage cheese.",
+      "Serve on the toast with the tomatoes, and season to taste."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 600,
+    "proteinPerServing": 48,
+    "tags": [
+      "breakfast",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Protein fruit smoothie",
+    "summary": "A thick vanilla-berry smoothie that turns a fruit smoothie into a 30 g protein snack.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen strawberries or mixed berries (or ½ banana)"
+      },
+      {
+        "qty": "",
+        "name": "ice, optional"
+      }
+    ],
+    "steps": [
+      "Add the milk first, then the protein powder and the frozen fruit.",
+      "Blend until smooth, adding ice or a splash of water to adjust the thickness."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 300,
+    "proteinPerServing": 33,
+    "tags": [
+      "snack",
+      "protein-powder",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sirloin with air-fryer potatoes and garlic-butter green beans",
+    "summary": "A steakhouse plate at home: seared sirloin, crispy air-fryer potatoes and green beans tossed in garlic butter. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "7 oz (raw weight)",
+        "name": "top sirloin steak, fat cap trimmed"
+      },
+      {
+        "qty": "250 g",
+        "name": "potatoes, cut into 2 cm cubes"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "150 g",
+        "name": "green beans, trimmed"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, garlic powder, paprika"
+      }
+    ],
+    "steps": [
+      "Toss the potatoes with the oil, salt, garlic powder and paprika, and air-fry at 400°F (200°C) for 18–20 minutes, shaking halfway.",
+      "Pat the steak dry, season it well, and sear it in a very hot pan or on the grill for 3–4 minutes a side for medium-rare. Rest it for 5 minutes.",
+      "Meanwhile, steam or boil the green beans for 4 minutes, then toss them in the pan with the butter and garlic for 1 minute.",
+      "Slice the steak and serve it with the potatoes and beans."
+    ],
+    "prepMinutes": 30,
+    "servings": 1,
+    "caloriesPerServing": 720,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Turkey bolognese spaghetti",
+    "summary": "A quick, lean bolognese with ground turkey, marinara and parmesan over spaghetti, with a crisp side salad.",
+    "ingredients": [
+      {
+        "qty": "6.5 oz (raw weight)",
+        "name": "93% lean ground turkey"
+      },
+      {
+        "qty": "55 g dry (about 150 g cooked)",
+        "name": "spaghetti"
+      },
+      {
+        "qty": "½ cup",
+        "name": "marinara sauce"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "½ tsp each",
+        "name": "garlic powder, onion powder (or ¼ onion, finely chopped) and Italian herbs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "lettuce and cucumber for a side salad"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Italian dressing"
+      }
+    ],
+    "steps": [
+      "Cook the spaghetti in salted water according to the packet.",
+      "Brown the turkey in a non-stick pan, breaking it up, with the garlic powder, onion powder (or chopped onion) and herbs.",
+      "Stir in the marinara and simmer for 5 minutes.",
+      "Toss with the drained spaghetti, then top with the parmesan. Serve with the dressed salad."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 680,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Turkey and mozzarella tortilla pizza",
+    "summary": "Thin, crispy pizza on a flour tortilla, loaded with Italian-seasoned turkey and mozzarella. Ready in 15 minutes.",
+    "ingredients": [
+      {
+        "qty": "1 large (10-inch)",
+        "name": "flour tortilla"
+      },
+      {
+        "qty": "¼ cup",
+        "name": "marinara sauce"
+      },
+      {
+        "qty": "1.5 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "6 oz (raw weight)",
+        "name": "93% lean ground turkey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "Italian seasoning, plus chili flakes to taste"
+      },
+      {
+        "qty": "1 cup",
+        "name": "side salad with 1 tbsp dressing"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the Italian seasoning.",
+      "Bake or air-fry the plain tortilla for 2–3 minutes until it starts to crisp.",
+      "Spread the marinara, then add the turkey and mozzarella.",
+      "Bake at 425°F (220°C) or air-fry at 375°F (190°C) for 5–6 minutes until the cheese bubbles. Slice it and serve with the salad."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 660,
+    "proteinPerServing": 49,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Spicy salmon rice bowl",
+    "summary": "A sushi-style bowl from pantry staples: canned salmon, rice, cucumber, soy and a creamy sriracha drizzle.",
+    "ingredients": [
+      {
+        "qty": "5 oz (drained)",
+        "name": "canned pink salmon, skinless and boneless"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cooked rice, warm"
+      },
+      {
+        "qty": "½ cucumber",
+        "name": "sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "sriracha"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "plain Greek yogurt or light mayo, for the spicy sauce"
+      },
+      {
+        "qty": "",
+        "name": "sesame seeds or nori strips, optional"
+      }
+    ],
+    "steps": [
+      "Mix the yogurt (or mayo) with the sriracha to make the spicy sauce.",
+      "Flake the salmon over the warm rice and add the cucumber.",
+      "Drizzle with the soy sauce and the spicy sauce, and top with sesame seeds or nori if you like."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 43,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  }
+]

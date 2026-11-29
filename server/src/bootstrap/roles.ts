@@ -1,5 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
+import { PER_USER_UIDS } from '../lib/per-user';
+
 export const PENDING = 'Pending';
 export const MEMBER = 'Member';
 
@@ -16,16 +18,82 @@ const ROLES = [
   },
 ] as const;
 
-/**
- * The Content API permissions of Member, as code (filled in by tasks C2 and C3). Each start sets
- * the role to exactly this list.
- */
-export const memberPermissions = (): Array<{
+type PermissionRow = {
   action: string;
   subject: string | null;
   properties: Record<string, unknown>;
   conditions: Array<{ name: string; params?: Record<string, unknown> }>;
-}> => [];
+};
+
+/** A grant on a per-user type, limited to the caller's own entries ("is the owner" on `owner`). */
+const owned = (uid: string, action: string): PermissionRow => ({
+  action: `${uid}.${action}`,
+  subject: null,
+  properties: {},
+  conditions: [{ name: 'plugin::end-users.is-owner', params: { field: 'owner' } }],
+});
+
+/** An unconditioned read of a shared type. */
+const read = (uid: string, action: string): PermissionRow => ({
+  action: `${uid}.${action}`,
+  subject: null,
+  properties: {},
+  conditions: [],
+});
+
+/** A route-level grant (a custom route: no subject, no fields, no conditions). */
+const route = (action: string): PermissionRow => ({ action, subject: null, properties: {}, conditions: [] });
+
+/**
+ * Pending may ask who it is (GET /api/me), so the app can show the Pending screen, and read the
+ * public recipe library. Nothing else: no own content, no profile writes, no estimates. (A signed-in
+ * user holds only their own roles' permissions, not Public's, so the recipe reads are granted here too.)
+ */
+export const pendingPermissions = (): PermissionRow[] => [
+  route('api::me.me.find'),
+  read('api::recipe.recipe', 'find'),
+  read('api::recipe.recipe', 'findOne'),
+];
+
+/**
+ * The Content API permissions of Member, as code (C2 and C3 add the collections). Each start sets
+ * the role to exactly this list.
+ */
+export const memberPermissions = (): PermissionRow[] => [
+  route('api::me.me.find'),
+  route('api::me.me.updateProfile'),
+  ...PER_USER_UIDS.flatMap((uid) =>
+    (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
+  ),
+  read('api::recipe.recipe', 'find'),
+  read('api::recipe.recipe', 'findOne'),
+];
+
+/**
+ * What a caller without a token may do: read the shared recipe library (generic seed content),
+ * so recipe responses can be cached once for everyone (rest-cache). Nothing per-user, ever.
+ */
+export const publicPermissions = (): PermissionRow[] => [
+  read('api::recipe.recipe', 'find'),
+  read('api::recipe.recipe', 'findOne'),
+];
+
+/**
+ * Adds `wanted` to the plugin's built-in Public role where missing. Only adds: the Public role's
+ * other rows are the plugin's and an administrator's.
+ */
+async function ensurePublicGrants(strapi: Core.Strapi, wanted: PermissionRow[]): Promise<void> {
+  const publicRole = (await strapi.db
+    .query('plugin::end-users.role')
+    .findOne({ where: { type: 'public' }, select: ['documentId'] })) as { documentId: string } | null;
+  if (!publicRole) return;
+  const roleService = strapi.plugin('end-users').service('role');
+  const role = (await roleService.get(publicRole.documentId)) as { revision: number; permissions: Stored[] };
+  const have = new Set(role.permissions.map((p) => keyOf(normalise(p))));
+  const create = wanted.filter((p) => !have.has(keyOf(p)));
+  if (create.length === 0) return;
+  await roleService.update(publicRole.documentId, { revision: role.revision, permissions: { create, update: [], delete: [] } });
+}
 
 const findRole = async (strapi: Core.Strapi, name: string): Promise<Row | null> =>
   (await strapi.db.query('plugin::end-users.role').findOne({ where: { name } })) as Row | null;
@@ -54,8 +122,10 @@ export async function ensureRoles(strapi: Core.Strapi): Promise<{ pending: strin
     ids[name] = role.documentId;
   }
 
-  await syncPermissions(strapi, ids[PENDING], []);
+  await syncPermissions(strapi, ids[PENDING], pendingPermissions());
   await syncPermissions(strapi, ids[MEMBER], memberPermissions());
+
+  await ensurePublicGrants(strapi, publicPermissions());
 
   const settings = plugin.service('settings');
   const current = await settings.get();

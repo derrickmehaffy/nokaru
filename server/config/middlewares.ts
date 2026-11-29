@@ -3,6 +3,8 @@ import type { Core } from '@strapi/strapi';
 const config: Core.Config.Middlewares = [
   'strapi::logger',
   'strapi::errors',
+  // gzip/br for JSON over 1 KB (harmless if Strapi Cloud's proxy also compresses)
+  { name: 'strapi::compression', config: { threshold: 1024 } },
   'strapi::security',
   'strapi::cors',
   'strapi::poweredBy',

@@ -1,0 +1,150 @@
+{
+  "kind": "collectionType",
+  "collectionName": "meal_entries",
+  "info": {
+    "singularName": "meal-entry",
+    "pluralName": "meal-entries",
+    "displayName": "Meal entry",
+    "description": "A meal the user ate."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "eatenAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "slot": {
+      "type": "enumeration",
+      "enum": [
+        "breakfast",
+        "lunch",
+        "dinner",
+        "snack"
+      ],
+      "required": true
+    },
+    "description": {
+      "type": "text",
+      "required": true,
+      "maxLength": 500
+    },
+    "items": {
+      "type": "json"
+    },
+    "calories": {
+      "type": "integer",
+      "min": 0
+    },
+    "proteinG": {
+      "type": "decimal",
+      "min": 0,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          7,
+          1
+        ]
+      }
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "ai",
+        "recipe",
+        "saved",
+        "manual"
+      ],
+      "required": true
+    },
+    "recipe": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "savedMeal": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "servings": {
+      "type": "decimal",
+      "default": 1,
+      "min": 0,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          6,
+          2
+        ]
+      }
+    },
+    "restaurantPortion": {
+      "type": "boolean",
+      "default": false
+    },
+    "estimateStatus": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "done",
+        "low",
+        "failed"
+      ],
+      "default": "done"
+    },
+    "estimateError": {
+      "type": "enumeration",
+      "enum": [
+        "daily_limit",
+        "budget",
+        "model"
+      ]
+    },
+    "notes": {
+      "type": "text"
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "meal_entries_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "meal_entries_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

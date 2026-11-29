@@ -49,6 +49,10 @@ export const MealItem = z.object({
 });
 export type MealItem = z.infer<typeof MealItem>;
 
+/** At most this many items in one meal or saved meal. */
+export const MAX_ITEMS = 50;
+export const MealItems = z.array(MealItem).max(MAX_ITEMS);
+
 export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual']);
 
 export const MealEntryInput = z.object({
@@ -57,7 +61,7 @@ export const MealEntryInput = z.object({
   localDate: LocalDate,
   slot: SlotSchema,
   description: z.string().trim().min(1).max(500),
-  items: z.array(MealItem).optional(),
+  items: MealItems.optional(),
   calories: Nullable(z.int().min(0)),
   proteinG: Nullable(z.number().min(0)),
   source: MealSource,
@@ -73,7 +77,7 @@ export const EstimateError = z.enum(['daily_limit', 'budget', 'model']);
 
 export const MealEntry = MealEntryInput.extend({
   ...Synced,
-  items: z.array(MealItem).nullable().optional(),
+  items: MealItems.nullable().optional(),
   estimateStatus: EstimateStatus,
   estimateError: Nullable(EstimateError),
   notes: Nullable(z.string()),
@@ -99,7 +103,7 @@ export const SavedMealInput = z.object({
   clientId: ClientId,
   name: z.string().trim().min(1).max(120),
   description: z.string().max(500),
-  items: z.array(MealItem),
+  items: MealItems,
   calories: z.int().min(0),
   proteinG: z.number().min(0),
 });
@@ -107,6 +111,16 @@ export type SavedMealInput = z.infer<typeof SavedMealInput>;
 
 export const SavedMeal = SavedMealInput.extend(Synced);
 export type SavedMeal = z.infer<typeof SavedMeal>;
+
+export const DayOffInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  note: Nullable(z.string().trim().max(500)),
+});
+export type DayOffInput = z.infer<typeof DayOffInput>;
+
+export const DayOff = DayOffInput.extend(Synced);
+export type DayOff = z.infer<typeof DayOff>;
 
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
 
