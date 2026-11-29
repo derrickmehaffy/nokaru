@@ -248,8 +248,13 @@ function MealEditor({
 
           <View style={styles.itemRow}>
             <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
-            <Text style={[caption, styles.colHead, { color: t.muted }]}>kcal</Text>
-            <Text style={[caption, styles.colHead, { color: t.muted }]}>protein g</Text>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+              kcal
+            </Text>
+            {/* Column heads stay unscaled: 64 dp is too narrow for "protein g" at 200%. */}
+            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+              protein g
+            </Text>
           </View>
           {hasItems ? (
             <>
