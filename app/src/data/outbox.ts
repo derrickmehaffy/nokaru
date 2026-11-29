@@ -14,17 +14,28 @@
  *
  * An op being sent while a new op coalesces into it is safe: flush compares the
  * op against what it sent before removing it (see sync.ts).
+ *
+ * Failed ops (status 'failed': a 400, or a clientId that collides twice) are skipped
+ * by flush, and later ops on the same clientId wait behind them. A new local edit
+ * still coalesces into a failed op, and that re-arms it (status back to 'pending'):
+ *  - update into a failed create/update → merged, pending again (the edit may fix it);
+ *  - delete onto a failed update        → becomes a pending delete;
+ *  - delete onto a failed create        → both removed: a 400 or a foreign-clientId
+ *                                         collision means the server never stored it.
+ * listFailedOps / failedCount / retryFailedOp / discardFailedOp are the D1 banner's API.
  */
-import { and, asc, desc, eq, getTableColumns } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns } from 'drizzle-orm';
 
 import { ApiError } from '../api/client';
 import { nowIso } from './clock';
 import type { Db } from './db';
+import { validateInput } from './inputValidators';
 import {
   dayOffs,
   mealEntries,
   outbox,
   savedMeals,
+  syncState,
   weightEntries,
   type EntityName,
   type OutboxOpKind,
@@ -63,9 +74,10 @@ export type OutboxValidator = (
   op: Exclude<OutboxOpKind, 'delete'>,
 ) => unknown[] | null | undefined;
 
+/** Overrides; every entity falls back to validateInput (the zod *Input schemas, inputValidators.ts). */
 const validators = new Map<PushEntity, OutboxValidator>();
 
-/** Register the validator for an entity (the shared *Input schemas get wired here later). Returns unregister. */
+/** Override the validator for an entity (the default is validateInput). Returns unregister (restores it). */
 export function registerValidator(entity: PushEntity, fn: OutboxValidator): () => void {
   validators.set(entity, fn);
   return () => {
@@ -123,7 +135,7 @@ export async function enqueue(db: Db, input: OutboxOp, opts: { validate?: Outbox
   const payload = normalizePayload(input, stamp);
 
   if (op !== 'delete') {
-    const validate = opts.validate ?? validators.get(entity);
+    const validate = opts.validate ?? validators.get(entity) ?? validateInput;
     const issues = validate?.(entity, payload, op);
     if (issues && issues.length > 0) throw invalid(`Invalid ${entity} ${op}`, issues);
   }
@@ -188,24 +200,28 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
   const append = () => tx.insert(outbox).values({ entity, clientId, op, payload, createdAt: stamp }).run();
 
   if (!last || op === 'create') return void append();
+  const failed = last.status === 'failed';
+  // A new local edit re-arms a failed op it coalesces into.
+  const rearm = failed ? { status: 'pending' as const, failedAt: null, issues: null, nextAttemptAt: null } : {};
   if (op === 'update') {
     if (last.op === 'delete') return void append(); // unreachable: the row is tombstoned
     tx.update(outbox)
-      .set({ payload: { ...last.payload, ...payload } })
+      .set({ payload: { ...last.payload, ...payload }, ...rearm })
       .where(eq(outbox.id, last.id))
       .run();
     return;
   }
   // op === 'delete'
   if (last.op === 'create') {
-    if (last.sentAt) return void append();
+    // A failed create was refused (400) or collided with another account: never stored.
+    if (last.sentAt && !failed) return void append();
     tx.delete(outbox)
       .where(and(eq(outbox.entity, entity), eq(outbox.clientId, clientId)))
       .run();
     return;
   }
   if (last.op === 'update') {
-    tx.update(outbox).set({ op: 'delete', payload }).where(eq(outbox.id, last.id)).run();
+    tx.update(outbox).set({ op: 'delete', payload, ...rearm }).where(eq(outbox.id, last.id)).run();
   }
   // last.op === 'delete': already deleting; unreachable (row tombstoned)
 }
@@ -213,4 +229,81 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
 /** Pending ops, oldest first (the order flush sends them in): autoincrement id order, never wall clock. */
 export function listOps(db: Db) {
   return db.select().from(outbox).orderBy(asc(outbox.id)).all();
+}
+
+// ---------------------------------------------------------------------------
+// Failed ops (the D1 banner reads these; no UI here)
+
+/** Failed ops, oldest first. */
+export function listFailedOps(db: Db) {
+  return db.select().from(outbox).where(eq(outbox.status, 'failed')).orderBy(asc(outbox.id)).all();
+}
+
+/** The failed-op count as a query builder, for drizzle's useLiveQuery: `useLiveQuery(failedCountQuery(db))`. */
+export function failedCountQuery(db: Db) {
+  return db.select({ n: count() }).from(outbox).where(eq(outbox.status, 'failed'));
+}
+
+/** How many ops are failed right now. */
+export function failedCount(db: Db): number {
+  return failedCountQuery(db).get()?.n ?? 0;
+}
+
+/** Puts a failed op back in the queue (pending, due now), then triggers a flush. False if it isn't failed. */
+export function retryFailedOp(db: Db, id: number): boolean {
+  const res = db
+    .update(outbox)
+    .set({ status: 'pending', failedAt: null, issues: null, nextAttemptAt: null })
+    .where(and(eq(outbox.id, id), eq(outbox.status, 'failed')))
+    .run() as { changes?: number };
+  const ok = (res.changes ?? 0) > 0;
+  if (ok) emitEnqueued();
+  return ok;
+}
+
+/**
+ * Drops a failed op, in one transaction. False if it isn't failed.
+ *  - create, no documentId: the local row and every op on that clientId are removed
+ *    (the server never stored it).
+ *  - create with a documentId (the server has the row): the row is tombstoned locally
+ *    and its ops are replaced by one pending delete, so the server converges too.
+ *  - update/delete: the op is removed and the entity's pull cursor is reset, so the next
+ *    pull restores the server's version of the row (we don't keep the old values).
+ */
+export function discardFailedOp(db: Db, id: number): boolean {
+  let enqueued = false;
+  const ok = db.transaction((txRaw) => {
+    const tx = txRaw as unknown as Db;
+    const o = tx
+      .select()
+      .from(outbox)
+      .where(and(eq(outbox.id, id), eq(outbox.status, 'failed')))
+      .get();
+    if (!o) return false;
+    const table = ENTITY_TABLES[o.entity];
+    const sameRow = and(eq(outbox.entity, o.entity), eq(outbox.clientId, o.clientId));
+    if (o.op === 'create') {
+      const row = tx.select({ documentId: table.documentId }).from(table).where(eq(table.clientId, o.clientId)).get();
+      tx.delete(outbox).where(sameRow).run();
+      if (row?.documentId) {
+        const stamp = nowIso();
+        tx.update(table)
+          .set({ deletedAt: stamp, updatedAt: stamp } as never)
+          .where(eq(table.clientId, o.clientId))
+          .run();
+        tx.insert(outbox)
+          .values({ entity: o.entity, clientId: o.clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp })
+          .run();
+        enqueued = true;
+      } else {
+        tx.delete(table).where(eq(table.clientId, o.clientId)).run();
+      }
+    } else {
+      tx.delete(outbox).where(eq(outbox.id, id)).run();
+      tx.delete(syncState).where(eq(syncState.entity, o.entity)).run();
+    }
+    return true;
+  });
+  if (enqueued) emitEnqueued();
+  return ok;
 }

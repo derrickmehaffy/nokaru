@@ -1,11 +1,12 @@
-import { and, eq, getTableColumns } from 'drizzle-orm';
+import { eq, getTableColumns } from 'drizzle-orm';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
 import { useSession } from '../../state/session';
 import { setClock } from '../clock';
 import { createDb, type Db } from '../db';
-import { enqueue, onEnqueued, registerValidator } from '../outbox';
+import { setIdSource } from '../ids';
+import { discardFailedOp, enqueue, failedCount, listFailedOps, onEnqueued, registerValidator } from '../outbox';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../schema';
 import {
   type Api,
@@ -284,7 +285,7 @@ describe('flush', () => {
     expect([1, 2, 3, 8, 9, 20].map(backoffMs)).toEqual([2_000, 4_000, 8_000, 256_000, 300_000, 300_000]);
   });
 
-  it('400 records issues on the op and continues with the next op', async () => {
+  it('400 moves the op to failed with its issues, and continues with the next op', async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
     await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
     const issues = [{ path: ['weightKg'], message: 'Too large' }];
@@ -292,10 +293,22 @@ describe('flush', () => {
 
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 1 });
     const [bad] = ops();
-    expect(bad.clientId).toBe(cid(1));
-    expect(bad.attempts).toBe(1);
+    expect(bad).toMatchObject({
+      clientId: cid(1),
+      status: 'failed',
+      failedAt: new Date(T0).toISOString(),
+      attempts: 1,
+      issues,
+      nextAttemptAt: null,
+    });
     expect(JSON.parse(bad.lastError ?? '{}')).toMatchObject({ kind: 'invalid', status: 400, issues });
     expect(server.liveRows('weight-entries').map((r) => r.clientId)).toEqual([cid(2)]);
+
+    // Not retried with backoff: later flushes never send it, however much time passes.
+    server.clearRequests();
+    advance(3_600_000);
+    expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1 });
+    expect(server.requests).toHaveLength(0);
   });
 
   it('update without documentId waits', async () => {
@@ -378,8 +391,8 @@ describe('flush', () => {
         localDate: '2026-11-28',
         slot: 'lunch',
         description: 'Chicken rice bowl',
-        source: 'label',
-        label: { calories: 480 },
+        source: 'manual',
+        label: { servingSize: '1 bowl', kcalPerServing: 480, proteinPerServing: 32, servingsEaten: 1 },
       },
     });
     await flush(db, server.api);
@@ -747,15 +760,20 @@ describe('review round 1', () => {
     expect(server.liveRows('weight-entries')).toHaveLength(0);
   });
 
-  it('M2: a 409 whose GET by clientId finds nothing is recorded and skipped, not retried as 5xx', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
-    server.failNext('conflict', 409);
+  it('M2 (replaced in B4): a 409 whose GET by clientId finds nothing re-keys the row and retries', async () => {
+    setIdSource(() => cid(50));
+    try {
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+      server.failNext('conflict', 409);
 
-    expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 1 });
-    expect(ops()[0]).toMatchObject({ clientId: cid(1), attempts: 1 });
-    expect(JSON.parse(ops()[0].lastError ?? '{}')).toMatchObject({ kind: 'invalid', status: 409 });
-    expect(server.liveRows('weight-entries').map((r) => r.clientId)).toEqual([cid(2)]);
+      expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
+      expect(localWeight(cid(1))).toBeUndefined();
+      expect(localWeight(cid(50))?.documentId).toBeTruthy();
+      expect(server.liveRows('weight-entries').map((r) => r.clientId).sort()).toEqual([cid(2), cid(50)].sort());
+    } finally {
+      setIdSource(null);
+    }
   });
 });
 
@@ -766,7 +784,8 @@ describe('review round 1', () => {
 /** An update may change weightKg, set externalId, clear it to null, or any mix. */
 type ExtChange = 'keep' | 'set' | 'clear';
 type Action =
-  | { t: 'create'; w: number; ext: boolean }
+  /** foreign: another account already owns this clientId on the server (409 → re-key). */
+  | { t: 'create'; w: number; ext: boolean; foreign: boolean }
   | { t: 'update'; pick: number; w?: number; ext: ExtChange }
   | { t: 'delete'; pick: number }
   | { t: 'flush' }
@@ -775,13 +794,23 @@ type Action =
   | { t: 'restart' }
   | { t: 'tick'; ms: number }
   | { t: 'raceUpdate'; pick: number; w?: number; ext: ExtChange }
-  | { t: 'raceDelete'; pick: number };
+  | { t: 'raceDelete'; pick: number }
+  /** The next POST/PUT gets a 400: that op moves to failed. */
+  | { t: 'reject' };
 
 const weightArb = fc.integer({ min: 400, max: 1500 }).map((n) => n / 10);
 const extArb = fc.constantFrom<ExtChange>('keep', 'set', 'clear');
 const updateFields = { pick: fc.nat(), w: fc.option(weightArb, { nil: undefined }), ext: extArb };
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
-  { weight: 4, arbitrary: fc.record({ t: fc.constant('create' as const), w: weightArb, ext: fc.boolean() }) },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      t: fc.constant('create' as const),
+      w: weightArb,
+      ext: fc.boolean(),
+      foreign: fc.integer({ min: 0, max: 3 }).map((n) => n === 0),
+    }),
+  },
   { weight: 4, arbitrary: fc.record({ t: fc.constant('update' as const), ...updateFields }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant('delete' as const), pick: fc.nat() }) },
   { weight: 3, arbitrary: fc.constant({ t: 'flush' as const }) },
@@ -791,24 +820,34 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
   { weight: 1, arbitrary: fc.integer({ min: 0, max: 400_000 }).map((ms) => ({ t: 'tick' as const, ms })) },
   { weight: 4, arbitrary: fc.record({ t: fc.constant('raceUpdate' as const), ...updateFields }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant('raceDelete' as const), pick: fc.nat() }) },
+  { weight: 2, arbitrary: fc.constant({ t: 'reject' as const }) },
 );
 
+const MEASURED_BASE = Date.parse('2026-11-28T07:00:00.000Z');
+/** Each created row gets a unique measuredAt: its identity in the model, since a re-key changes the clientId. */
+const tagIso = (tag: number) => new Date(MEASURED_BASE + tag).toISOString();
+
 describe('sync property', () => {
-  it('for any interleaving of enqueue/flush/crash, server ends with exactly the intended rows', async () => {
+  it('for any interleaving of enqueue/flush/crash/400/foreign clientId, the server ends with exactly the intended rows', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(actionArb, { maxLength: 30 }), async (actions) => {
         clockMs = T0;
         resetSyncRuntime();
         const pdb = createDb('memory');
         const srv = createFakeServer();
-        // clientId → intended live state, null = deleted
-        const intended = new Map<string, { w: number; ext: string | null } | null>();
+        // tag → intended live state, null = deleted
+        const intended = new Map<number, { w: number; ext: string | null } | null>();
+        // tags that ever had a failed op: their final state is only required to converge
+        const tainted = new Set<number>();
         let next = 0;
         let extSeq = 0; // externalIds are unique per write (they're live-unique locally)
-        const alive = () => [...intended].filter(([, v]) => v !== null).map(([id]) => id);
+        const tagOfMeasured = (m: string) => Date.parse(m) - MEASURED_BASE;
+        const cidOf = (tag: number) =>
+          pdb.select().from(weightEntries).where(eq(weightEntries.measuredAt, tagIso(tag))).get()?.clientId;
+        const alive = () => [...intended].filter(([, v]) => v !== null).map(([tag]) => tag);
         const pickAlive = (pick: number) => {
-          const ids = alive();
-          return ids.length ? ids[pick % ids.length] : null;
+          const tags = alive();
+          return tags.length ? tags[pick % tags.length] : null;
         };
         const tryFlush = async () => {
           try {
@@ -817,46 +856,54 @@ describe('sync property', () => {
             if (!(e instanceof CrashError)) throw e;
           }
         };
-        const doUpdate = async (id: string, w: number | undefined, ext: ExtChange) => {
-          const cur = intended.get(id)!;
+        const doUpdate = async (tag: number, w: number | undefined, ext: ExtChange) => {
+          const cur = intended.get(tag)!;
           const payload: Record<string, unknown> = {};
           if (w !== undefined) payload.weightKg = w;
           if (ext === 'set') payload.externalId = `ext-${extSeq++}`;
           if (ext === 'clear') payload.externalId = null;
-          await enqueue(pdb, { entity: 'weight_entries', clientId: id, op: 'update', payload });
-          intended.set(id, {
+          await enqueue(pdb, { entity: 'weight_entries', clientId: cidOf(tag)!, op: 'update', payload });
+          intended.set(tag, {
             w: w ?? cur.w,
             ext: ext === 'keep' ? cur.ext : (payload.externalId as string | null),
           });
         };
-        const doDelete = async (id: string) => {
-          await enqueue(pdb, { entity: 'weight_entries', clientId: id, op: 'delete' });
-          intended.set(id, null);
+        const doDelete = async (tag: number) => {
+          await enqueue(pdb, { entity: 'weight_entries', clientId: cidOf(tag)!, op: 'delete' });
+          intended.set(tag, null);
+        };
+        const noteFailures = () => {
+          for (const o of listFailedOps(pdb)) {
+            const row = pdb.select().from(weightEntries).where(eq(weightEntries.clientId, o.clientId)).get();
+            if (row) tainted.add(tagOfMeasured(row.measuredAt));
+          }
         };
 
         for (const a of actions) {
           advance(1);
           switch (a.t) {
             case 'create': {
-              const id = cid(next++);
+              const tag = next++;
+              const id = cid(tag);
+              if (a.foreign) srv.seedForeign('weight-entries', { clientId: id, ...weight(70) });
               const ext = a.ext ? `ext-${extSeq++}` : null;
               await enqueue(pdb, {
                 entity: 'weight_entries',
                 clientId: id,
                 op: 'create',
-                payload: { ...weight(a.w), externalId: ext },
+                payload: { ...weight(a.w), measuredAt: tagIso(tag), externalId: ext },
               });
-              intended.set(id, { w: a.w, ext });
+              intended.set(tag, { w: a.w, ext });
               break;
             }
             case 'update': {
-              const id = pickAlive(a.pick);
-              if (id) await doUpdate(id, a.w, a.ext);
+              const tag = pickAlive(a.pick);
+              if (tag !== null) await doUpdate(tag, a.w, a.ext);
               break;
             }
             case 'delete': {
-              const id = pickAlive(a.pick);
-              if (id) await doDelete(id);
+              const tag = pickAlive(a.pick);
+              if (tag !== null) await doDelete(tag);
               break;
             }
             case 'flush':
@@ -877,62 +924,88 @@ describe('sync property', () => {
             case 'tick':
               advance(a.ms);
               break;
+            case 'reject':
+              srv.failNextWrite('invalid', 400, [{ path: ['weightKg'], message: 'Rejected' }]);
+              await tryFlush();
+              break;
             case 'raceUpdate':
             case 'raceDelete': {
               // Enqueue while a flush is mid-request.
               const running = tryFlush();
-              const id = pickAlive(a.pick);
-              if (id) {
-                if (a.t === 'raceUpdate') await doUpdate(id, a.w, a.ext);
-                else await doDelete(id);
+              const tag = pickAlive(a.pick);
+              if (tag !== null) {
+                if (a.t === 'raceUpdate') await doUpdate(tag, a.w, a.ext);
+                else await doDelete(tag);
               }
               await running;
               break;
             }
           }
-          srv.disarmCrash(); // a crash that found no write to hit must not leak into the next action
+          srv.disarmCrash(); // a crash/400 that found no write to hit must not leak into the next action
+          noteFailures();
         }
 
-        // Final clean flush: online, every backoff elapsed.
+        // Final clean flush: online, every backoff elapsed, until only failed ops (and what waits behind them) remain.
         resetSyncRuntime();
-        let remaining = -1;
-        for (let i = 0; i < 5 && remaining !== 0; i++) {
-          advance(3_600_000);
-          remaining = (await flush(pdb, srv.api)).remaining;
-        }
-        expect(remaining).toBe(0);
+        const flushUntilStable = async () => {
+          let before = -1;
+          for (let i = 0; i < 8; i++) {
+            advance(3_600_000);
+            const { remaining } = await flush(pdb, srv.api);
+            if (remaining === before) break;
+            before = remaining;
+          }
+        };
+        await flushUntilStable();
+        noteFailures();
         expect(srv.violations).toEqual([]);
+        // Every op left is failed or held behind a failed op on the same row.
+        const failedKeys = new Set(listFailedOps(pdb).map((o) => o.clientId));
+        for (const o of ops2(pdb)) expect(failedKeys.has(o.clientId)).toBe(true);
 
+        // 1. Nothing else is lost: rows never touched by a failure are exactly as intended.
+        const byTag = (rows: Record<string, unknown>[]) =>
+          new Map(rows.map((r) => [tagOfMeasured(r.measuredAt as string), { w: r.weightKg, ext: r.externalId ?? null }]));
+        const serverLive = byTag(srv.liveRows('weight-entries'));
+        for (const tag of intended.keys()) {
+          if (tainted.has(tag)) continue;
+          expect(serverLive.get(tag)).toEqual(intended.get(tag) ?? undefined);
+        }
         const all = srv.rows('weight-entries');
-        const ids = all.map((r) => r.clientId);
-        expect(new Set(ids).size).toBe(ids.length); // no duplicates
-        const live = new Map(
-          srv.liveRows('weight-entries').map((r) => [r.clientId as string, { w: r.weightKg, ext: r.externalId ?? null }]),
-        );
-        const want = new Map(alive().map((id) => [id, intended.get(id)]));
-        expect(live).toEqual(want);
+        for (const tag of alive().filter((t) => !tainted.has(t))) {
+          const row = pdb.select().from(weightEntries).where(eq(weightEntries.measuredAt, tagIso(tag))).get();
+          expect(row?.documentId).toBe(all.find((r) => r.measuredAt === tagIso(tag))?.documentId);
+        }
 
-        // and the local db agrees: every live intended row has its documentId
-        for (const id of alive()) {
-          const row = pdb
+        // 2. Failed ops' effects are excluded: discard every one, sync, and local and server converge.
+        for (const o of listFailedOps(pdb)) discardFailedOp(pdb, o.id);
+        expect(failedCount(pdb)).toBe(0);
+        await flushUntilStable();
+        expect(ops2(pdb)).toEqual([]);
+        await pull(pdb, srv.api, 'weight_entries');
+        const ids = srv.rows('weight-entries').map((r) => r.clientId);
+        expect(new Set(ids).size).toBe(ids.length); // no duplicates
+        const localLive = byTag(
+          pdb
             .select()
             .from(weightEntries)
-            .where(and(eq(weightEntries.clientId, id)))
-            .get();
-          expect(row?.documentId).toBe(all.find((r) => r.clientId === id)?.documentId);
-        }
+            .all()
+            .filter((r) => !r.deletedAt),
+        );
+        expect(localLive).toEqual(byTag(srv.liveRows('weight-entries')));
+        expect(srv.violations).toEqual([]);
       }),
       {
         numRuns: 300,
         // Hand-picked interleavings that must always be covered, whatever the seed.
         examples: [
-          [[{ t: 'create', w: 50, ext: false }, { t: 'raceUpdate', pick: 0, w: 51, ext: 'keep' }]],
-          [[{ t: 'create', w: 50, ext: false }, { t: 'raceDelete', pick: 0 }]],
-          [[{ t: 'create', w: 50, ext: false }, { t: 'crash' }, { t: 'update', pick: 0, w: 51, ext: 'keep' }]],
-          [[{ t: 'create', w: 50, ext: false }, { t: 'crash' }, { t: 'delete', pick: 0 }]],
+          [[{ t: 'create', w: 50, ext: false, foreign: false }, { t: 'raceUpdate', pick: 0, w: 51, ext: 'keep' }]],
+          [[{ t: 'create', w: 50, ext: false, foreign: false }, { t: 'raceDelete', pick: 0 }]],
+          [[{ t: 'create', w: 50, ext: false, foreign: false }, { t: 'crash' }, { t: 'update', pick: 0, w: 51, ext: 'keep' }]],
+          [[{ t: 'create', w: 50, ext: false, foreign: false }, { t: 'crash' }, { t: 'delete', pick: 0 }]],
           [
             [
-              { t: 'create', w: 50, ext: false },
+              { t: 'create', w: 50, ext: false, foreign: false },
               { t: 'flush' },
               { t: 'update', pick: 0, w: 51, ext: 'keep' },
               { t: 'raceUpdate', pick: 0, w: 52, ext: 'keep' },
@@ -940,7 +1013,7 @@ describe('sync property', () => {
           ],
           [
             [
-              { t: 'create', w: 50, ext: false },
+              { t: 'create', w: 50, ext: false, foreign: false },
               { t: 'flush' },
               { t: 'update', pick: 0, w: 51, ext: 'keep' },
               { t: 'raceDelete', pick: 0 },
@@ -949,10 +1022,42 @@ describe('sync property', () => {
           // I1: clear a nullable field while a PUT of another field is in flight
           [
             [
-              { t: 'create', w: 50, ext: true },
+              { t: 'create', w: 50, ext: true, foreign: false },
               { t: 'flush' },
               { t: 'update', pick: 0, w: 51, ext: 'keep' },
               { t: 'raceUpdate', pick: 0, ext: 'clear' },
+            ],
+          ],
+          // B4: a foreign clientId re-keyed, then edited and deleted
+          [
+            [
+              { t: 'create', w: 50, ext: false, foreign: true },
+              { t: 'update', pick: 0, w: 51, ext: 'keep' },
+              { t: 'flush' },
+              { t: 'delete', pick: 0 },
+              { t: 'flush' },
+            ],
+          ],
+          // B4: a rejected create, then a rejected update on another row, an untouched third row
+          [
+            [
+              { t: 'create', w: 50, ext: false, foreign: false },
+              { t: 'reject' },
+              { t: 'create', w: 60, ext: false, foreign: false },
+              { t: 'flush' },
+              { t: 'update', pick: 1, w: 61, ext: 'keep' },
+              { t: 'reject' },
+              { t: 'create', w: 70, ext: true, foreign: false },
+            ],
+          ],
+          // B4: crash (the row landed), then the re-POST is rejected; a held delete waits behind it
+          [
+            [
+              { t: 'create', w: 50, ext: false, foreign: false },
+              { t: 'crash' },
+              { t: 'restart' },
+              { t: 'delete', pick: 0 },
+              { t: 'reject' },
             ],
           ],
         ],
@@ -960,3 +1065,7 @@ describe('sync property', () => {
     );
   });
 });
+
+function ops2(d: Db) {
+  return d.select().from(outbox).all();
+}

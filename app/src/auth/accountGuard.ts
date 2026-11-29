@@ -11,7 +11,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '../data/db';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../data/schema';
-import { resetSyncRuntime } from '../data/sync';
+import { resetSyncRuntime, withSyncStopped } from '../data/sync';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
@@ -48,12 +48,18 @@ export function readStoredUserId(): StoredUserId {
 
 const DATA_TABLES = [mealEntries, weightEntries, savedMeals, dayOffs, syncState] as const;
 
-function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): void {
-  db.transaction((tx) => {
-    for (const table of DATA_TABLES) tx.delete(table).run();
-    if (includeOutbox) tx.delete(outbox).run();
+/**
+ * Cancels and awaits any in-flight sync first (and holds new passes off), so a
+ * response from the previous account can never be written after the wipe.
+ */
+async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Promise<void> {
+  await withSyncStopped(() => {
+    db.transaction((tx) => {
+      for (const table of DATA_TABLES) tx.delete(table).run();
+      if (includeOutbox) tx.delete(outbox).run();
+    });
+    resetSyncRuntime();
   });
-  resetSyncRuntime();
 }
 
 function countRows(db: Db, table: (typeof DATA_TABLES)[number] | typeof outbox): number {
@@ -75,7 +81,7 @@ export function createAccountGuard(db: Db): AccountGuard {
           if (hasData) return { ok: false, reason: 'otherAccount', pending };
         } else {
           if (pending > 0) return { ok: false, reason: 'otherAccount', pending };
-          wipe(db, { includeOutbox: false });
+          await wipe(db, { includeOutbox: false });
         }
         Storage.setItemSync(USER_ID_KEY, userId);
         return { ok: true };
@@ -85,7 +91,7 @@ export function createAccountGuard(db: Db): AccountGuard {
       }
     },
     async discard(userId) {
-      wipe(db, { includeOutbox: true });
+      await wipe(db, { includeOutbox: true });
       Storage.setItemSync(USER_ID_KEY, userId);
     },
   };

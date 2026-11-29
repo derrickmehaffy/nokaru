@@ -15,6 +15,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 import { ApiError, AUTH_TOKEN_KEY, resetUnauthorized } from '../api/client';
+import { withSyncStopped } from '../data/sync';
 import { useSession } from '../state/session';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
@@ -220,13 +221,20 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
   return refreshAuth();
 }
 
-/** Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept. */
+/**
+ * Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept.
+ * Any in-flight sync is cancelled and awaited first: a flush started under this account
+ * must not keep sending its ops (or writing acks) once the session is gone.
+ */
 export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
   newGeneration();
-  await deleteToken();
-  writeCachedMe(null);
   useSession.getState().setRole(null);
-  useAuth.setState({ status: 'signedOut', notice, offline: false, accountSwitch: null });
+  await withSyncStopped(async () => {
+    await deleteToken();
+    writeCachedMe(null);
+    useSession.getState().setRole(null);
+    useAuth.setState({ status: 'signedOut', notice, offline: false, accountSwitch: null });
+  });
 }
 
 /** A 401: the token is invalid or expired. Sign in again; the outbox is kept. */

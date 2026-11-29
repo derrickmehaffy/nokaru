@@ -20,6 +20,14 @@ export type MealSource = 'ai' | 'photo' | 'label' | 'recipe' | 'saved' | 'manual
 export type WeightSource = 'manual' | 'photo' | 'health_connect';
 export type OutboxOpKind = 'create' | 'update' | 'delete';
 /**
+ * pending: flush sends it (subject to backoff).
+ * failed: the server (or the payload) rejected it for good (a 400, or a clientId that
+ * collides again after a re-key). Flush skips it, and every later op on the same
+ * clientId waits behind it, until retryFailedOp / discardFailedOp (outbox.ts) or a new
+ * local edit that coalesces into it.
+ */
+export type OutboxStatus = 'pending' | 'failed';
+/**
  * Synced per-user entities. Recipes are NOT here: read-only shared data is
  * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
  */
@@ -123,7 +131,19 @@ export const outbox = sqliteTable(
     op: text('op').$type<OutboxOpKind>().notNull(),
     payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
     attempts: integer('attempts').notNull().default(0),
+    status: text('status').$type<OutboxStatus>().notNull().default('pending'),
+    /** ISO-8601; when the op moved to 'failed' (null while pending). */
+    failedAt: text('failedAt'),
+    /** JSON {kind,status,message,issues}: the last error seen (kept on pending ops too, e.g. offline). */
     lastError: text('lastError'),
+    /** zod-style issues from the 400 that failed the op (the D1 banner / field errors read these). */
+    issues: text('issues', { mode: 'json' }).$type<unknown[]>(),
+    /**
+     * How many times a create was re-keyed to a fresh clientId after a 409 whose
+     * clientId belongs to another account (the server's clientId is globally unique).
+     * One re-key is allowed; a second collision fails the op.
+     */
+    rekeys: integer('rekeys').notNull().default(0),
     /** ISO-8601; null = due now. B3 sets it for backoff. */
     nextAttemptAt: text('nextAttemptAt'),
     /**
@@ -134,7 +154,7 @@ export const outbox = sqliteTable(
     sentAt: text('sentAt'),
     createdAt: text('createdAt').notNull(),
   },
-  (t) => [index('outbox_entity_clientId_idx').on(t.entity, t.clientId)],
+  (t) => [index('outbox_entity_clientId_idx').on(t.entity, t.clientId), index('outbox_status_idx').on(t.status)],
 );
 
 /** Pull cursor per entity: the (updatedAt, documentId) of the last row received (roadmap §3.4). */
