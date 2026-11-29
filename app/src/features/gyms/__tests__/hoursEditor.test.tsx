@@ -20,6 +20,7 @@ import { setDbChangeSource } from '@/data/live';
 import { listOps } from '@/data/outbox';
 import { outbox, syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
+import { weekSummary } from '@/features/gyms/HoursEditor';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
@@ -445,6 +446,26 @@ describe('Hours editor', () => {
     expect(row(g.clientId).holidayNotes).toBe('Closed Dec 25');
     expect(opsFor(g.clientId)).toHaveLength(1);
     expect(await screen.findByRole('button', { name: /^Holiday hours, Closed Dec 25/ })).toBeOnTheScreen();
+  });
+});
+
+describe('The week summary', () => {
+  it('hours past midnight show joined on the opening day; the next day lists only its own hours (PM, QA)', () => {
+    const h = {
+      sat: [iv('08:00', '20:00')],
+      sun: [iv('06:00', '24:00')],
+      mon: [iv('00:00', '02:00'), iv('06:00', '22:00')],
+      tue: [iv('06:00', '22:00')],
+    };
+    expect(weekSummary(h, 1, false)).toEqual(['Mon–Tue 6:00 am – 10:00 pm', 'Sat 8:00 am – 8:00 pm', 'Sun 6:00 am – 2:00 am']);
+  });
+
+  it("a day holding only yesterday's early part isn't listed as a day of its own", () => {
+    expect(weekSummary({ sun: [iv('18:00', '24:00')], mon: [iv('00:00', '02:00')] }, 1, false)).toEqual(['Sun 6:00 pm – 2:00 am']);
+  });
+
+  it('a midnight close with nothing after it still reads Midnight', () => {
+    expect(weekSummary({ fri: [iv('18:00', '24:00')], sat: [] }, 1, false)).toEqual(['Fri 6:00 pm – Midnight', 'Sat Closed']);
   });
 });
 

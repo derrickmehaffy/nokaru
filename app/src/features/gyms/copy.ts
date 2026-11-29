@@ -119,6 +119,8 @@ export const gymsCopy = {
   'hours.holiday.for': 'Holiday hours, {gym}',
   // added (F2 review): a 24:00 close in interval labels and the week summary.
   'hours.midnight.short': 'Midnight',
+  // added (PM, QA): the chip for a 24:00 close with nothing carrying on past midnight.
+  'hours.chip.untilMidnight': 'Open until midnight',
 
   // §4.3 Equipment
   'equip.title': 'Equipment',

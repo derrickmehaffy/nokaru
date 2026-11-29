@@ -50,6 +50,7 @@ import {
   type DayError,
   type DayKey,
   type DayState,
+  summaryIntervals,
   type Interval,
 } from './hours';
 import { firstWeekday, uses24hClock } from './locale';
@@ -73,17 +74,20 @@ export function intervalText(iv: Interval, uses24h: boolean): string {
 
 /**
  * The detail's week summary: runs of days with the same hours, from the locale's first
- * day ("Mon–Fri 6:00 am – 10:00 pm", "Sat Closed"). Unknown days are left out.
+ * day ("Mon–Fri 6:00 am – 10:00 pm", "Sat Closed", "Sun 6:00 pm – 2:00 am" for hours past
+ * midnight). Unknown days are left out.
  */
 export function weekSummary(h: WeeklyHours | null, first: number, uses24h: boolean): string[] {
   if (!h) return [];
   const lines: string[] = [];
   const days = orderedDays(first);
+  // Hours past midnight show joined on the opening day, never split across two (PM, QA).
+  const shown = days.map((d) => summaryIntervals(h, d));
   let i = 0;
   while (i < days.length) {
-    const day = h[days[i]];
+    const day = shown[i];
     let j = i;
-    while (j + 1 < days.length && day && canonicalEqual(h[days[j + 1]], day)) j += 1;
+    while (j + 1 < days.length && day && canonicalEqual(shown[j + 1], day)) j += 1;
     if (day) {
       const range = j > i ? `${dayName(days[i], 'short')}–${dayName(days[j], 'short')}` : dayName(days[i], 'short');
       const text = day.length === 0 ? gymsCopy['hours.state.closed'] : day.map((iv) => intervalText(iv, uses24h)).join(', ');

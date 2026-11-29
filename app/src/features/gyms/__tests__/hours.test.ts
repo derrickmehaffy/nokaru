@@ -9,6 +9,7 @@ import { WeeklyHours } from '@nokaru/shared';
 
 import {
   addInterval,
+  chipText,
   copyTo,
   dayState,
   formatTime,
@@ -329,9 +330,23 @@ describe('the chip', () => {
     expect(hoursChip(weekday, at('wed', '10:00'))).toBeNull();
   });
 
-  it('00:00–24:00 is Open 24 hours when tomorrow also opens at 00:00', () => {
+  it('Open 24 hours only when open without a break for the whole next 24 hours', () => {
     expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '24:00')] }, at('mon', '03:00'))).toEqual({ key: 'hours.chip.24h' });
-    expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '02:00')] }, at('mon', '23:30'))).toEqual({ key: 'hours.chip.24h' });
+    // PM (QA): all of Monday, then Tuesday only to 2 am: the close is in view, so it's "Open until 2 am".
+    expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '02:00')] }, at('mon', '03:00'))).toEqual({
+      key: 'hours.chip.openUntil',
+      time: '02:00',
+    });
+    expect(hoursChip({ mon: [iv('00:00', '24:00')], tue: [iv('00:00', '02:00')] }, at('mon', '23:30'))).toEqual({
+      key: 'hours.chip.openUntil',
+      time: '02:00',
+    });
+    // Exactly 24 hours ahead, unbroken: Mon 06:00 on to Tue 06:00.
+    expect(hoursChip({ mon: [iv('06:00', '24:00')], tue: [iv('00:00', '06:00')] }, at('mon', '06:00'))).toEqual({ key: 'hours.chip.24h' });
+    expect(hoursChip({ mon: [iv('06:00', '24:00')], tue: [iv('00:00', '06:00')] }, at('mon', '06:01'))).toEqual({
+      key: 'hours.chip.openUntil',
+      time: '06:00',
+    });
     // Every day round the clock.
     const always = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [iv('00:00', '24:00')]]));
     expect(hoursChip(always, at('sun', '23:59'))).toEqual({ key: 'hours.chip.24h' });
@@ -341,6 +356,9 @@ describe('the chip', () => {
     for (const tue of [[], undefined]) {
       const h: Hours = tue ? { mon: [iv('00:00', '24:00')], tue } : { mon: [iv('00:00', '24:00')] };
       expect(hoursChip(h, at('mon', '10:00'))).toEqual({ key: 'hours.chip.openUntil', time: '24:00' });
+      // PM (QA): that reads "Open until midnight", never "Open 24 hours" or "12 am".
+      expect(chipText(hoursChip(h, at('mon', '10:00')), false)).toBe('Open until midnight');
+      expect(chipText(hoursChip(h, at('mon', '10:00')), true)).toBe('Open until midnight');
       expect(hoursChip(h, at('mon', '23:30'))).toEqual({ key: 'hours.chip.closingSoon', n: 30 });
     }
     // Tomorrow opening later isn't a carry-on either.
@@ -350,9 +368,11 @@ describe('the chip', () => {
     });
   });
 
-  it('hours past midnight chain across several days: Mon 22:00 to Wed 02:00 reads Open until 2 am', () => {
+  it('hours past midnight chain across several days: Mon 22:00 to Wed 02:00', () => {
     const h: Hours = { mon: [iv('22:00', '24:00')], tue: [iv('00:00', '24:00')], wed: [iv('00:00', '02:00')] };
-    expect(hoursChip(h, at('mon', '23:00'))).toEqual({ key: 'hours.chip.openUntil', time: '02:00' });
+    // 27 unbroken hours ahead on Monday night: Open 24 hours (PM, QA); from Tuesday 03:00, 23 left.
+    expect(hoursChip(h, at('mon', '23:00'))).toEqual({ key: 'hours.chip.24h' });
+    expect(hoursChip(h, at('tue', '03:00'))).toEqual({ key: 'hours.chip.openUntil', time: '02:00' });
     expect(formatTime('02:00', false)).toBe('2 am');
     // Wednesday itself counts down.
     expect(hoursChip(h, at('wed', '01:30'))).toEqual({ key: 'hours.chip.closingSoon', n: 30 });
