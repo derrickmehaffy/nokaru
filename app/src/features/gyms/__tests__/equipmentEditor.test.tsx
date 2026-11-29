@@ -145,7 +145,7 @@ describe('Equipment editor', () => {
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order[0]).toBeLessThan(order[1]);
     expect(card('Hotel gym').props.accessibilityState).toMatchObject({ checked: true });
-    for (const l of ['Dumbbells', 'Weight bench', 'Exercise bike', 'Treadmill']) expect(ticked(l)).toBe(true);
+    for (const l of ['Dumbbells', 'Weight bench', 'Bike', 'Treadmill']) expect(ticked(l)).toBe(true);
     for (const l of ['Leg press machine', 'Cable station', 'Elliptical', 'Resistance bands']) expect(ticked(l)).toBe(false);
     expect(screen.getAllByRole('checkbox')).toHaveLength(14);
     // The cover screen has no side preview.
@@ -180,7 +180,7 @@ describe('Equipment editor', () => {
     const g = addGym('Home', { preset: 'bodyweight', equipment: {} });
     await openEditor(g);
     for (const f of ['leg-curl', 'dumbbells', 'bench', 'treadmill']) expect(screen.queryByTestId(`attr-${f}`)).toBeNull();
-    for (const l of ['Leg curl machine', 'Dumbbells', 'Weight bench', 'Treadmill', 'Exercise bike', 'Cable station']) {
+    for (const l of ['Leg curl machine', 'Dumbbells', 'Weight bench', 'Treadmill', 'Bike', 'Cable station']) {
       await fireEvent.press(box(l));
     }
     expect(screen.getAllByTestId(/^attr-/).map((n) => n.props.testID)).toEqual(['attr-leg-curl', 'attr-dumbbells', 'attr-bench', 'attr-treadmill']);
@@ -299,7 +299,7 @@ describe('Equipment editor', () => {
     // One unknown family: the heading names it once; the card holds only the caption.
     expect(within(screen.getByTestId('equipment-other')).getAllByText('Other equipment')).toHaveLength(1);
     expect(screen.getByText('Kept as it is when you save')).toBeOnTheScreen();
-    await fireEvent.press(box('Exercise bike'));
+    await fireEvent.press(box('Bike'));
     await fireEvent.press(saveButton());
     expect(row(g.clientId).equipment).toEqual({ dumbbells: { maxLb: 50 }, bench: { adjustable: false }, treadmill: { maxInclinePct: 12 }, rower: {} });
     const update = opsFor(g.clientId).find((o) => o.op === 'update')!;
@@ -333,7 +333,7 @@ describe('Equipment editor', () => {
     for (const id of ids) expect(within(p).getByTestId(`preview-${id}`)).toBeOnTheScreen();
     expect(within(screen.getByTestId('preview-leg-press')).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(p).queryByText(/^Leg press$/)).toBeNull();
-    expect(within(screen.getByTestId('preview-warmup')).getByText('Exercise bike')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('preview-warmup')).getByText('Bike')).toBeOnTheScreen();
     expect(within(screen.getByTestId('preview-incline')).getByText('Treadmill, up to 8%')).toBeOnTheScreen();
   });
 

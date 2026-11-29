@@ -16,18 +16,14 @@ import { body, caption, fonts } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { ExerciseImage } from '@/ui/ExerciseImage';
 import { gfmt, gymsCopy } from './copy';
-import { FAMILY_LABELS } from './equipment';
+import { cardioName, equipmentName } from './equipmentNames';
 import { previewFor } from './preview';
 import type { EquipmentProfileValue } from './schema';
 
 const machineName = (slot: SlotId) => exerciseInfo(slot)?.name ?? slot;
 
-/** A cardio pick's words: the family's label, or the brisk-walk fallback (cardio.fallback). */
-function cardioText(c: CardioSelection): string {
-  if (c.equipment === null) return '—';
-  if (c.equipment === 'brisk-walk-or-march') return fmt('cardio.fallback');
-  return FAMILY_LABELS[c.equipment as keyof typeof FAMILY_LABELS] ?? c.equipment;
-}
+/** A cardio pick's words, as the gym day names it (equipmentNames: never a raw id). */
+const cardioText = (c: CardioSelection): string => cardioName(c);
 
 /** One slot's row: what is done there, and why when it isn't the usual machine. */
 export function slotLine(slot: SlotId, exercise: string | null, status: string): { title: string; sub?: string } {
@@ -75,7 +71,7 @@ function needsText(exerciseId: string): string {
     if (family === 'leg-curl' && typeof need.variant === 'string') {
       return gfmt('equip.needs.legCurl', { variant: gymsCopy[need.variant === 'seated' ? 'equip.legCurl.seated' : 'equip.legCurl.lying'].toLowerCase() });
     }
-    return FAMILY_LABELS[family as keyof typeof FAMILY_LABELS] ?? family;
+    return equipmentName(family);
   });
   return fmt('lift.swap.needs', { equipment: words.join(', ') });
 }
