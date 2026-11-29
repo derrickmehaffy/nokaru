@@ -11,10 +11,11 @@ import { Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
+import { dateOfTrackingDay, type LossRateResult, type Profile } from '@nokaru/shared';
 import { eq } from 'drizzle-orm';
 
 import CheckInRoute from '@/app/checkin';
+import { useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
@@ -27,9 +28,11 @@ import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
 import * as inputsModule from '@/features/checkin/inputs';
 import { buildCheckInWeek, resetCheckInWeekCache } from '@/features/checkin/model';
 import { areaSuggestion } from '@/features/checkin/cards/IfThenCard';
+import { rateLine } from '@/features/checkin/cards/HeroStats';
 import { OfferCard } from '@/features/checkin/cards/OfferCard';
 import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
+import { gyms } from '@/features/gyms/schema';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -179,6 +182,11 @@ function seedWeeks(o: { kgPerWeek: number; weeks?: number; kcal?: number; logged
   }
 }
 
+/** A saved gym (synced: no op): the gym-session cue is offered with one (QA). */
+function gym() {
+  db.insert(gyms).values({ clientId: uuid(), updatedAt: NOW_ISO, name: 'A gym', equipment: {} as never }).run();
+}
+
 /** A past check-in row (synced: no op), as `check_ins` holds it. */
 function pastCheckIn(weekNo: number, fields: Record<string, unknown>, start = START) {
   completeCheckIn(db, { weekOf: day(7 * weekNo + 1, start), weekNo, ...fields });
@@ -287,6 +295,7 @@ beforeEach(() => {
   useLogDraft.getState().reset();
   useNetwork.setState({ online: true });
   useSession.setState({ role: 'Member', expired: false });
+  useAuth.setState({ status: 'member' });
   setDims({ width: 360, fontScale: 1 });
   setServerUrl('http://localhost:1337');
   calls.length = 0;
@@ -319,6 +328,7 @@ describe('the check-in sheet: order and safety', () => {
 
   it('a slow week orders hero and stats, if-then, then the offer', async () => {
     seedWeeks({ kgPerWeek: 0.1, kcal: 1800 });
+    gym(); // the protein suggestion (the gym cue) fills the if-then card
     await openSheet();
     const order = ['card-hero', 'card-stats', 'card-ifthen', 'card-offer'].map(at);
     expect(order.every((i) => i >= 0)).toBe(true);
@@ -458,10 +468,26 @@ describe('hero and stats', () => {
     expect(screen.getByText(checkinCopy['checkin.rate.notEnough'])).toBeOnTheScreen();
   });
 
+  it('the rate shows one decimal: "1.7%", "0.5%", "1.0%"', () => {
+    const ok = (lossPctPerWeek: number) => rateLine({ status: 'ok', lossPctPerWeek, lossKgPerWeek: 0.8 } as LossRateResult, 'metric');
+    expect(ok(1.6667)).toBe('About 1.7% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(0.51)).toBe('About 0.5% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(1)).toBe('About 1.0% a week (0.8 kg a week) over the last 3 weeks');
+    expect(ok(0.04)).toMatch(/^About 0\.0% a week/);
+  });
+
+  it('a rate that rounds to zero has no sign: "0.0%", never "−0.0%"', () => {
+    const line = (lossPctPerWeek: number, lossKgPerWeek: number) =>
+      rateLine({ status: 'ok', lossPctPerWeek, lossKgPerWeek } as LossRateResult, 'metric');
+    expect(line(-0.04, -0.03)).toBe('About 0.0% a week (0.0 kg a week) over the last 3 weeks');
+    expect(line(-0.06, -0.06)).toBe('About −0.1% a week (−0.1 kg a week) over the last 3 weeks');
+    expect(line(-0.3, -0.02)).toBe('About −0.3% a week (0.0 kg a week) over the last 3 weeks');
+  });
+
   it('with an ok rate, the rate line and the hero read the trend', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
     await openSheet();
-    expect(screen.getByText(/^About 0\.\d+% a week \(1\.\d lb a week\) over the last 3 weeks$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^About 0\.\d% a week \(1\.\d lb a week\) over the last 3 weeks$/)).toBeOnTheScreen();
     expect(screen.getByText(/^Trend down \d\.\d lb this week$/)).toBeOnTheScreen();
     expect(screen.getByText(/^−\d\.\d lb since you started$/)).toBeOnTheScreen();
     expect(screen.getByText(checkinCopy['offer.onTrack'])).toBeOnTheScreen();
@@ -662,6 +688,7 @@ describe('the adaptive offer', () => {
 });
 
 describe('if-then plans', () => {
+  beforeEach(gym);
   const plannedAtWeek3 = () =>
     pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
 
@@ -775,6 +802,200 @@ describe('if-then plans', () => {
   });
 });
 
+describe('removing a plan (the plan menu)', () => {
+  beforeEach(gym);
+  const SHAKE = "After my gym session, I'll have a shake";
+  const menuOf = (plan: string) => screen.getByRole('button', { name: `Plan options for "${plan}"` });
+  const plannedAtWeek3 = () =>
+    pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' }] });
+  const removeVia = async (plan: string) => {
+    await fireEvent.press(menuOf(plan));
+    await press('Remove plan');
+    expect(screen.getByText(`Remove "${plan}"? Nokaru won't ask about it again.`)).toBeOnTheScreen();
+    await press('Remove');
+  };
+
+  it('a pending plan has a menu (48 dp, labelled); Remove asks first, then records a remove event and the plan is gone', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    const menu = menuOf(SHAKE);
+    const style = StyleSheet.flatten(menu.props.style);
+    expect(style.minHeight).toBeGreaterThanOrEqual(48);
+    expect(style.minWidth).toBeGreaterThanOrEqual(48);
+    await fireEvent.press(menu);
+    await press('Remove plan');
+    expect(screen.getByText(`Remove "${SHAKE}"? Nokaru won't ask about it again.`)).toBeOnTheScreen();
+    // Nothing is written before the confirm
+    expect(thisWeek()).toBeUndefined();
+    await press('Remove');
+    expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
+    // Gone now: no stick question, no menu
+    expect(screen.queryByText(`Did "${SHAKE}" stick?`)).toBeNull();
+    expect(screen.queryByRole('button', { name: `Plan options for "${SHAKE}"` })).toBeNull();
+    // Through the check-in write path: the row (not completed: an unanswered week) and one op
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1, area: 'protein', kind: 'plan' }]);
+    expect(thisWeek()?.completedAt).toBeNull();
+    expect(weekOps()).toHaveLength(1);
+  });
+
+  it('Keep it closes the confirm and records nothing', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    await fireEvent.press(menuOf(SHAKE));
+    await press('Remove plan');
+    await press('Keep it');
+    expect(screen.queryByText(`Remove "${SHAKE}"? Nokaru won't ask about it again.`)).toBeNull();
+    expect(screen.getByText(`Did "${SHAKE}" stick?`)).toBeOnTheScreen();
+    expect(thisWeek()).toBeUndefined();
+  });
+
+  it('a removed plan stays gone after a reload, and its stick question never shows next week', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    await openSheet();
+    await removeVia(SHAKE);
+    expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
+    // Reload: close the sheet, forget the memoised week, open it again from the banner
+    await press('Later');
+    await screen.findByTestId('today');
+    resetCheckInWeekCache();
+    await fireEvent.press(await screen.findByTestId('checkin-banner'));
+    await screen.findByTestId('checkin-sheet');
+    expect(screen.queryByText(`Did "${SHAKE}" stick?`)).toBeNull();
+    expect(screen.queryByRole('button', { name: `Plan options for "${SHAKE}"` })).toBeNull();
+    await press('Done');
+    // Week 5 (the 2nd ask) and week 6 (when it would drop): never asked, never listed
+    for (const today of ['2026-12-07', '2026-12-14']) {
+      const next = buildCheckInWeek(db, { today, profile: SAM });
+      expect(next?.ifThen.askDidItStick).toEqual([]);
+      expect(next?.ifThen.plans).toEqual([expect.objectContaining({ id: 1, status: 'removed' })]);
+    }
+  });
+
+  it('an active plan is listed under "Your plans" with a menu, and can be removed', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    pastCheckIn(2, { ifThenEvents: [{ week: 2, type: 'checkIn' }, { week: 2, type: 'tryIt', area: 'logging', cue: 'I sit down to eat', action: "type what's on the plate" }] });
+    pastCheckIn(3, { ifThenEvents: [{ week: 3, type: 'checkIn' }, { week: 3, type: 'stuckYes', id: 1 }] });
+    await openSheet();
+    const plan = "After I sit down to eat, I'll type what's on the plate";
+    expect(screen.getByText(checkinCopy['ifthen.plans'])).toBeOnTheScreen();
+    expect(screen.getByText(plan)).toBeOnTheScreen();
+    await removeVia(plan);
+    expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
+    expect(screen.queryByText(plan)).toBeNull();
+    expect(screen.queryByText(checkinCopy['ifthen.plans'])).toBeNull();
+    expect(thisWeek()?.ifThenEvents).toEqual([{ week: 4, type: 'checkIn' }, { week: 4, type: 'remove', id: 1, area: 'logging', kind: 'plan' }]);
+  });
+
+  it('a plan added this week can be removed: "Added." gives way to "Removed."', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    await openSheet();
+    await press('Try it');
+    expect(await screen.findByText(checkinCopy['ifthen.added'])).toBeOnTheScreen();
+    await removeVia(SHAKE);
+    expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
+    expect(screen.queryByText(checkinCopy['ifthen.added'])).toBeNull();
+    expect(screen.queryByText(SHAKE)).toBeNull();
+    expect(thisWeek()?.ifThenEvents).toEqual([
+      { week: 4, type: 'checkIn' },
+      { week: 4, type: 'tryIt', area: 'protein', kind: 'plan', cue: 'my gym session', action: 'have a shake' },
+      { week: 4, type: 'remove', id: 1, area: 'protein', kind: 'plan' },
+    ]);
+    await press('Done');
+    expect(buildCheckInWeek(db, { today: '2026-12-07', profile: SAM })?.ifThen.askDidItStick).toEqual([]);
+  });
+
+  it('removing one of 3 plans frees a slot: ifthen.full no longer shows', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    pastCheckIn(3, {
+      ifThenEvents: [
+        { week: 3, type: 'checkIn' },
+        { week: 3, type: 'tryIt', area: 'protein', cue: 'my gym session', action: 'have a shake' },
+        { week: 3, type: 'tryIt', area: 'logging', cue: 'I sit down to eat', action: "type what's on the plate" },
+        { week: 3, type: 'tryIt', area: 'steps', cue: 'lunch', action: 'walk for 10 minutes' },
+      ],
+    });
+    await openSheet();
+    expect(screen.getByText(checkinCopy['ifthen.full'])).toBeOnTheScreen();
+    await removeVia("After lunch, I'll walk for 10 minutes");
+    expect(await screen.findByText(checkinCopy['ifthen.removed'])).toBeOnTheScreen();
+    expect(screen.queryByText(checkinCopy['ifthen.full'])).toBeNull();
+    await press('Done');
+    expect(buildCheckInWeek(db, { today: '2026-12-07', profile: SAM })?.ifThen.canSuggest).toBe(true);
+  });
+
+  it('the menu and confirm keep 48 dp buttons and wrap at fontScale 2, with no red', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    plannedAtWeek3();
+    setDims({ width: 360, fontScale: 2 });
+    await openSheet();
+    await fireEvent.press(menuOf(SHAKE));
+    await press('Remove plan');
+    const card = screen.getByTestId('card-ifthen');
+    for (const b of within(card).getAllByRole('button')) {
+      expect(StyleSheet.flatten(b.props.style)?.minHeight ?? 0).toBeGreaterThanOrEqual(48);
+    }
+    for (const t of within(card).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+    expect(colours(screen.toJSON()).filter(isRed)).toEqual([]);
+    for (const w of AVOID) expect(checkinCopy['ifthen.remove.confirm']).not.toMatch(w);
+  });
+});
+
+describe('the gym-session cue needs a gym (QA)', () => {
+  const GYM_CUE = /my gym session/;
+  const shownTexts = () => screen.getAllByText(/./).map((t) => String(t.props.children));
+  const seesGymCue = async () => {
+    // The first suggestion and every one Another cycles through
+    const seen: string[] = [...shownTexts()];
+    for (let i = 0; i < 6 && screen.queryByRole('button', { name: 'Another' }); i++) {
+      await press('Another');
+      seen.push(...shownTexts());
+    }
+    return seen.some((t) => GYM_CUE.test(t));
+  };
+
+  it('no strength session ever logged and no gym saved: never offered, and no first suggestion outside the gap', async () => {
+    seedWeeks({ kgPerWeek: 0.5 }); // protein is the only gap, the gym cue's area
+    await openSheet();
+    // Not the gym cue, and not another area's plan in its place (logging isn't a gap here)
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(screen.queryByText(checkinCopy['ifthen.title'])).toBeNull();
+    expect(screen.queryByText(/^After .*, I'll .*\.$/)).toBeNull();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('a bonus walk alone is not a gym plan: still not offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    session(day(10), false, 30);
+    await openSheet();
+    expect(screen.queryByRole('button', { name: 'Try it' })).toBeNull();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('protein and logging gaps with no gym: the first suggestion is the logging gap, and Another never brings the gym cue', async () => {
+    seedWeeks({ kgPerWeek: 0.5, logged: 4 }); // under 5 logged days: the logging gap too
+    await openSheet();
+    expect(screen.getByText(checkinCopy['ifthen.example.logging'])).toBeOnTheScreen();
+    expect(await seesGymCue()).toBe(false);
+  });
+
+  it('a strength session logged (any week): offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    session(day(3), true, 0);
+    await openSheet();
+    expect(screen.getByText("After my gym session, I'll have a shake.")).toBeOnTheScreen();
+  });
+
+  it('a gym saved: offered', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    gym();
+    await openSheet();
+    expect(screen.getByText("After my gym session, I'll have a shake.")).toBeOnTheScreen();
+  });
+});
+
 describe('completing, layout and copy', () => {
   it('completing works offline: the check-in row is queued and the banner goes', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
@@ -837,6 +1058,7 @@ describe('completing, layout and copy', () => {
 
   it('752: the right pane per CheckInSheet-inner, two columns', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
+    gym();
     setDims({ width: 752, fontScale: 1 });
     await openSheet();
     expect(screen.getByTestId('checkin-pane')).toBeOnTheScreen();
@@ -939,6 +1161,7 @@ describe('review fixes', () => {
 
   it('Another never offers steps without a steps source, nor workouts without a plan', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
+    gym();
     await openSheet();
     const seen = new Set<string>();
     for (let i = 0; i < 6; i++) {

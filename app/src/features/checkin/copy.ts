@@ -118,6 +118,12 @@ export const checkinCopy = {
   'ifthen.full': "You have 3 plans going. That's plenty for now.",
   'ifthen.remove': 'Remove plan',
   'ifthen.removed': 'Removed.',
+  // added (CP): the plan list, the plan menu's label, and Remove's confirm
+  'ifthen.plans': 'Your plans',
+  'ifthen.menu': 'Plan options for "{plan}"',
+  'ifthen.remove.confirm': 'Remove "{plan}"? Nokaru won\'t ask about it again.',
+  'ifthen.remove.yes': 'Remove',
+  'ifthen.remove.keep': 'Keep it',
   // added: the area-specific suggestion examples (A31)
   'ifthen.example.logging': "After I sit down to eat, I'll type what's on the plate.",
   'ifthen.example.protein': "After my gym session, I'll have a shake.",

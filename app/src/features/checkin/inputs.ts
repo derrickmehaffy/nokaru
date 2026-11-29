@@ -176,20 +176,44 @@ function toEvent(r: IfThenEventRecord): IfThenEvent | null {
 
 /** The plan list rebuilt by replaying every stored event through `ifThenReduce`, with each plan's words. */
 export function replayPlans(past: readonly PastCheckIn[]): PlanWithWords[] {
-  let plans: IfThenPlan[] = [];
+  return applyIfThenEvents(
+    [],
+    past.flatMap((c) => c.ifThenEvents),
+  );
+}
+
+/**
+ * `records` applied in order to `start` through `ifThenReduce` (records it can't read are
+ * skipped); a plan created on the way gets its record's words. Pure.
+ *
+ * A `remove` that names the plan's `area` / `kind` is skipped (not found) when the plan with that
+ * id has another area or kind: a crossed merge can renumber a week's new plans (merge.ts), and the
+ * remove must never take another device's plan. A remove without them (stored before they were
+ * written) applies by id as before. `createdWeek` isn't carried: the shared IfThenEventRecord has
+ * no such field and the server would drop it.
+ */
+function removeMatches(plans: readonly IfThenPlan[], r: IfThenEventRecord): boolean {
+  const target = plans.find((p) => p.id === r.id);
+  if (!target) return false;
+  if (r.area !== undefined && target.area !== r.area) return false;
+  if (r.kind !== undefined && target.kind !== r.kind) return false;
+  return true;
+}
+
+export function applyIfThenEvents(start: readonly PlanWithWords[], records: readonly IfThenEventRecord[]): PlanWithWords[] {
+  let plans: IfThenPlan[] = [...start];
   const words = new Map<number, { cue?: string; action?: string }>();
-  for (const c of past) {
-    for (const record of c.ifThenEvents) {
-      const event = toEvent(record);
-      if (!event) continue;
-      const out = ifThenReduce(plans, event);
-      plans = out.plans;
-      if ('created' in out.result) {
-        const w: { cue?: string; action?: string } = {};
-        if (record.cue) w.cue = record.cue;
-        if (record.action) w.action = record.action;
-        words.set(out.result.created, w);
-      }
+  for (const record of records) {
+    const event = toEvent(record);
+    if (!event) continue;
+    if (record.type === 'remove' && !removeMatches(plans, record)) continue;
+    const out = ifThenReduce(plans, event);
+    plans = out.plans;
+    if ('created' in out.result) {
+      const w: { cue?: string; action?: string } = {};
+      if (record.cue) w.cue = record.cue;
+      if (record.action) w.action = record.action;
+      words.set(out.result.created, w);
     }
   }
   return plans.map((p) => ({ ...p, ...words.get(p.id) }));

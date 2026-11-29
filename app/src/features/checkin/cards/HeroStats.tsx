@@ -22,17 +22,17 @@ const SAME_UNDER = 0.1;
 
 const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), units).split(' ')[0]);
 
-/** "0.51" from 0.512: two decimals at most, no trailing zeros. */
-const pct = (x: number) => String(Number(x.toFixed(2)));
+/** One decimal, always (QA): "1.7" from 1.667, "1.0" from 1. */
+const pct = (x: number) => x.toFixed(1);
 
 export function rateLine(rate: LossRateResult, units: Units): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
   if (rate.status === 'notEnoughData') return checkinCopy['checkin.rate.notEnough'];
-  const sign = rate.lossPctPerWeek < 0 ? '−' : '';
-  return cfmt('checkin.rate.value', {
-    pct: `${sign}${pct(Math.abs(rate.lossPctPerWeek))}`,
-    w: `${sign}${formatWeight(Math.abs(rate.lossKgPerWeek), units)}`,
-  });
+  // Each sign comes from its rounded value: a rate that rounds to zero reads "0.0", never "−0.0"
+  const p = pct(Math.abs(rate.lossPctPerWeek));
+  const w = formatWeight(Math.abs(rate.lossKgPerWeek), units);
+  const signed = (text: string, value: number) => (value < 0 && !/^0\.0\b/.test(text) ? `−${text}` : text);
+  return cfmt('checkin.rate.value', { pct: signed(p, rate.lossPctPerWeek), w: signed(w, rate.lossKgPerWeek) });
 }
 
 export function HeroCard({
