@@ -4,8 +4,8 @@ import type { EstimateResult, Estimator } from '../services/estimator';
 import { MAX_TOKENS } from '../services/estimator';
 import createError from 'http-errors';
 
-import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { costUsd } from '../services/estimator/prices';
+import { DEFAULT_TEXT_MODEL, hasFallbacks } from '../services/estimator/anthropic';
+import { callCostUsd, costUsd, dearestCostUsd } from '../services/estimator/prices';
 import { totalsOf } from './validate-input';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -175,7 +175,10 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
           localDate: utcDay(),
           inputTokens: 0,
           outputTokens: 0,
-          costUsd: costUsd(model, RESERVED_INPUT_TOKENS, MAX_TOKENS),
+          // Worst case: a full answer, plus, where a fallback can run, a full rescue at the dearest price
+          costUsd:
+            costUsd(model, RESERVED_INPUT_TOKENS, MAX_TOKENS) +
+            (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, MAX_TOKENS) : 0),
           model,
         },
       })) as { id: number };
@@ -201,7 +204,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
         data: {
           inputTokens: result.usage.inputTokens,
           outputTokens: result.usage.outputTokens,
-          costUsd: costUsd(model, result.usage.inputTokens, result.usage.outputTokens),
+          costUsd: callCostUsd(model, result.usage),
+          model: result.usage.fallback && result.usage.servedBy ? result.usage.servedBy : model,
         },
       });
     }

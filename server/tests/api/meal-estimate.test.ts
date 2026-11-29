@@ -73,6 +73,32 @@ it('records one ai-usage row with the cost of the call', async () => {
   expect(rows[0].owner.documentId).toBe(member.documentId);
 });
 
+it('a server-side fallback is charged for both runs, the rescue at the serving model\'s price', async () => {
+  fake = fakeAnthropic({ kind: 'ok', output: burgerEstimate, fallbackTo: 'claude-opus-4-8' });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-sonnet-5-5' }));
+  const res = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+  expect(res.body.data.estimateStatus).toBe('done');
+  const [row] = await usageRows().findMany({});
+  // 900 in / 300 out: Sonnet 5.5 ($2/$10) + Opus 4.8 ($5/$25)
+  expect(Number(row.costUsd)).toBeCloseTo(0.0048 + 0.012, 8);
+  expect(row.model).toBe('claude-opus-4-8');
+});
+
+it('a reservation for a model with fallbacks covers a full rescue at the dearest price', async () => {
+  const slow = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: slow.client, model: 'claude-sonnet-5-5' }));
+  const pending = request().post(MEALS).set(as(member.token)).send({ data: meal() }).then((r) => r);
+  await new Promise((r) => setTimeout(r, 150));
+  const [reserved] = await usageRows().findMany({});
+  // 4,000 in / 8,000 out at Sonnet 5.5 ($0.088) + the same at the dearest listed ($0.22)
+  expect(Number(reserved.costUsd)).toBeCloseTo(0.088 + 0.22, 6);
+  await pending;
+});
+
 it('ai-usage has no public routes', async () => {
   expect((await request().get('/api/ai-usages').set(as(member.token))).status).toBe(404);
 });

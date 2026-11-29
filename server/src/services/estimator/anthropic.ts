@@ -16,6 +16,9 @@ export const DEFAULT_TEXT_EFFORT: Effort = 'low';
 const WITH_FALLBACKS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
+/** Whether calls to `model` may be re-run on a fallback model (and so may bill twice). */
+export const hasFallbacks = (model: string): boolean => WITH_FALLBACKS.has(model);
+
 /** What the adapter needs of the SDK client (the real one, or a fake in tests). */
 export interface SdkLike {
   messages: { parse(params: unknown): Promise<unknown> };

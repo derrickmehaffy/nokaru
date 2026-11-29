@@ -31,7 +31,9 @@ export interface AnthropicLike {
     parse(params: ParseParams): Promise<{
       stop_reason: string | null;
       parsed_output: ModelEstimate | null;
-      usage: { input_tokens: number; output_tokens: number };
+      usage: { input_tokens: number; output_tokens: number; iterations?: Array<{ type: string }> | null };
+      /** The model that served the answer (a fallback model, when one ran) */
+      model?: string;
     }>;
   };
 }
@@ -47,7 +49,8 @@ export interface EstimateResult {
   items: MealItem[];
   notes?: string;
   error?: 'model' | 'model_output_invalid';
-  usage?: { inputTokens: number; outputTokens: number };
+  /** `fallback`: a server-side fallback ran, and `servedBy` answered */
+  usage?: { inputTokens: number; outputTokens: number; servedBy?: string; fallback?: boolean };
 }
 
 export interface Estimator {
@@ -132,7 +135,12 @@ export function createEstimator(deps: {
         return { status: 'failed', items: [], error: 'model' };
       }
 
-      const usage = { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+      const fallback = (response.usage.iterations ?? []).some((entry) => entry.type === 'fallback_message');
+      const usage = {
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
+        ...(fallback ? { fallback: true, servedBy: response.model } : {}),
+      };
       const output = response.stop_reason === 'refusal' ? null : response.parsed_output;
       const checked = output ? ModelEstimate.safeParse(output) : null;
       if (!checked?.success) return { status: 'failed', items: [], error: 'model', usage };
