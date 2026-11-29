@@ -64,3 +64,43 @@ it('Member can list (every item matches the shared Recipe schema); Member POST /
   const put = await request().put(`/api/recipes/${list.body.data[0].documentId}`).set(as(token)).send({ data: { title: 'x' } });
   expect(put.status).toBe(403);
 });
+
+describe('seed data conventions', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const seed = require('../../data/recipes.json') as Array<{
+    title: string;
+    summary: string;
+    caloriesPerServing: number;
+    proteinPerServing: number;
+    ingredients: Array<{ qty: string; name: string }>;
+  }>;
+  const MEAT = /(steak|beef|chicken|sirloin|ribeye|filet|flank|skirt)/i;
+
+  it('kcal are rounded to 10 and protein to 5 g, like the targets', () => {
+    for (const r of seed) {
+      expect(r.caloriesPerServing % 10).toBe(0);
+      expect(r.proteinPerServing % 5).toBe(0);
+    }
+  });
+
+  it('every meat ingredient states its raw weight', () => {
+    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock/i.test(i.name)));
+    expect(lines.length).toBeGreaterThan(5);
+    for (const line of lines) expect(line.name).toMatch(/raw weight/);
+  });
+
+  it('the steak recipes use different cuts, and each says the cut can be swapped', () => {
+    const cuts = ['filet mignon', 'ribeye', 'flank', 'skirt', 'sirloin'];
+    for (const cut of cuts) expect(seed.some((r) => r.ingredients.some((i) => i.name.includes(cut)))).toBe(true);
+    const steak = seed.filter((r) => r.ingredients.some((i) => /steak/.test(i.name)));
+    for (const r of steak) expect(r.summary).toMatch(/Swap the cut/);
+  });
+
+  it('the protein powder is given per 31 g scoop with a label check, and is not marked unverified', () => {
+    const powder = seed.filter((r) => r.ingredients.some((i) => /protein powder/.test(i.name)));
+    for (const r of powder) {
+      expect(r.summary).toMatch(/120 kcal and 24 g protein per 31 g scoop/);
+      expect(r.summary).not.toMatch(/unverified|assume/i);
+    }
+  });
+});

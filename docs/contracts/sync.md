@@ -30,7 +30,9 @@ Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs` (all under `/
   - on update, `clientId` is ignored as well. It's fixed at create, and changing it answers no
     differently whether or not the value exists.
 - **Idempotent create.** `clientId` (uuid v4) is globally unique. A duplicate gets **409**
-  `ConflictError` with no detail, including when the existing row is someone else's. The client
+  `ConflictError` with no detail. When the existing row is someone else's, the 409 body is identical
+  to a duplicate of the caller's own row, and the clientId lookup then finds nothing. In that case
+  the app regenerates the clientId and retries once. The client
   treats 409 as success and fetches the row with `filters[clientId][$eq]=<clientId>`.
 - **The clientId lookup includes tombstones.** `filters[clientId][$eq]=<id>` returns the caller's
   row even when `deletedAt` is set, so a 409 can always be resolved.
@@ -60,8 +62,9 @@ GET /api/<type>
 ```
 
 - The first pull omits the three `filters` parameters.
-- After each page, set `(t, id)` to the last row's `updatedAt` and `documentId`. A page shorter than
-  200 is the last one: 250 rows come back as 200 + 50.
+- After each page, set `(t, id)` to the last row's `updatedAt` and `documentId`. **Stop on a page
+  with fewer than 200 rows**; that's the last page (250 rows come back as 200 + 50).
+- `rest.maxLimit` is pinned at **200** on the server, so a page never holds more than that.
 - Tombstoned rows (`deletedAt` set) are included.
 - The response is Strapi's `{ data: Entity[], meta: { pagination: { start, limit } } }`. With
   `withCount=false` there is no `total`. A `limit` above 200 is capped at 200.
@@ -80,7 +83,9 @@ GET /api/<type>
   | `meal_entries`, `weight_entries`, `day_offs` | `local_date`: `<table>_local_date_idx` | day views |
   | `<table>_owner_lnk` | `user_id` (Strapi's own `…_owner_lnk_ifk`) | the "is the owner" filter |
 
-  Strapi 5 stores a relation in a link table (`<table>_owner_lnk`), not a column, so no single index
+  **Why there are no `(owner, …)` compound indexes:** Strapi 5 stores every relation, including a
+  one-way `manyToOne` like `owner`, in a link table (`<table>_owner_lnk`: `<entity>_id`, `user_id`),
+  not as a column of the main table. A database index can't span two tables, so no single index
   can combine `owner` with `updated_at` or `client_id`. The owner filter uses the link table's
   `user_id` index, and the cursor uses the main table's index. `clientId` is unique globally, which
   is stronger than unique per owner.

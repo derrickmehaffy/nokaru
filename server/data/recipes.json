@@ -1,11 +1,11 @@
 [
   {
     "title": "Steak and eggs",
-    "summary": "A diner classic at home: seared sirloin with two eggs.",
+    "summary": "A diner classic at home: a seared, trimmed filet with two eggs. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
     "ingredients": [
       {
-        "qty": "6 oz",
-        "name": "sirloin steak"
+        "qty": "7 oz",
+        "name": "trimmed filet mignon (beef tenderloin steak), raw weight"
       },
       {
         "qty": "2",
@@ -28,8 +28,8 @@
     ],
     "prepMinutes": 15,
     "servings": 1,
-    "caloriesPerServing": 530,
-    "proteinPerServing": 60,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 55,
     "tags": [
       "breakfast",
       "dinner",
@@ -38,7 +38,7 @@
   },
   {
     "title": "Vanilla Greek yogurt protein bowl",
-    "summary": "Thick, sweet and done in two minutes. Macros assume 24 g protein and 120 kcal per scoop of the vanilla powder; check your tub's label.",
+    "summary": "Thick, sweet and done in two minutes. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
     "ingredients": [
       {
         "qty": "1 cup",
@@ -63,8 +63,8 @@
     ],
     "prepMinutes": 3,
     "servings": 1,
-    "caloriesPerServing": 325,
-    "proteinPerServing": 48,
+    "caloriesPerServing": 340,
+    "proteinPerServing": 50,
     "tags": [
       "breakfast",
       "snack",
@@ -74,7 +74,7 @@
   },
   {
     "title": "Banana peanut butter protein shake",
-    "summary": "A blender shake that works as breakfast or a snack. Macros assume 24 g protein and 120 kcal per scoop of the vanilla powder; check your tub's label.",
+    "summary": "A blender shake that works as breakfast or a snack. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
     "ingredients": [
       {
         "qty": "1 scoop",
@@ -104,7 +104,7 @@
     "prepMinutes": 5,
     "servings": 1,
     "caloriesPerServing": 440,
-    "proteinPerServing": 37,
+    "proteinPerServing": 35,
     "tags": [
       "breakfast",
       "snack",
@@ -114,7 +114,7 @@
   },
   {
     "title": "Overnight protein oats",
-    "summary": "Make it at night, eat it cold in the morning. Macros assume 24 g protein and 120 kcal per scoop of the vanilla powder; check your tub's label.",
+    "summary": "Make it at night, eat it cold in the morning. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
     "ingredients": [
       {
         "qty": "1/2 cup",
@@ -144,8 +144,8 @@
     ],
     "prepMinutes": 5,
     "servings": 1,
-    "caloriesPerServing": 435,
-    "proteinPerServing": 44,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 45,
     "tags": [
       "breakfast",
       "meal-prep",
@@ -154,11 +154,11 @@
   },
   {
     "title": "Garlic beef and broccoli rice bowl",
-    "summary": "Takeout flavour with lean beef and plenty of broccoli.",
+    "summary": "Takeout flavour with lean beef and plenty of broccoli. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
     "ingredients": [
       {
-        "qty": "5 oz",
-        "name": "flank steak, thinly sliced"
+        "qty": "6.5 oz",
+        "name": "flank steak, raw weight, thinly sliced"
       },
       {
         "qty": "1 cup",
@@ -193,8 +193,8 @@
     ],
     "prepMinutes": 20,
     "servings": 1,
-    "caloriesPerServing": 565,
-    "proteinPerServing": 47,
+    "caloriesPerServing": 600,
+    "proteinPerServing": 50,
     "tags": [
       "dinner",
       "lunch",
@@ -211,7 +211,7 @@
       },
       {
         "qty": "1",
-        "name": "large flour tortilla"
+        "name": "flour tortilla, 8-inch"
       },
       {
         "qty": "1 oz",
@@ -220,6 +220,10 @@
       {
         "qty": "2 tbsp",
         "name": "salsa"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil, for the eggs"
       }
     ],
     "steps": [
@@ -229,8 +233,8 @@
     ],
     "prepMinutes": 10,
     "servings": 1,
-    "caloriesPerServing": 480,
-    "proteinPerServing": 29,
+    "caloriesPerServing": 520,
+    "proteinPerServing": 30,
     "tags": [
       "breakfast",
       "quick"
@@ -241,8 +245,8 @@
     "summary": "Crispy, lemony and nothing like plain meal-prep chicken.",
     "ingredients": [
       {
-        "qty": "6 oz",
-        "name": "boneless chicken thighs"
+        "qty": "8 oz",
+        "name": "boneless, skinless chicken thighs, raw weight"
       },
       {
         "qty": "1",
@@ -272,8 +276,8 @@
     ],
     "prepMinutes": 25,
     "servings": 1,
-    "caloriesPerServing": 550,
-    "proteinPerServing": 42,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 50,
     "tags": [
       "dinner"
     ]
@@ -283,8 +287,8 @@
     "summary": "Bright, spicy and quick.",
     "ingredients": [
       {
-        "qty": "5 oz",
-        "name": "chicken breast, sliced"
+        "qty": "6.5 oz",
+        "name": "chicken breast, raw weight, sliced"
       },
       {
         "qty": "1 tsp",
@@ -318,8 +322,8 @@
     ],
     "prepMinutes": 20,
     "servings": 1,
-    "caloriesPerServing": 400,
-    "proteinPerServing": 47,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 45,
     "tags": [
       "dinner",
       "lunch",
@@ -331,8 +335,8 @@
     "summary": "Cook a batch on Sunday and eat it all week.",
     "ingredients": [
       {
-        "qty": "5 oz",
-        "name": "90% lean ground beef"
+        "qty": "6.5 oz",
+        "name": "90% lean ground beef, raw weight"
       },
       {
         "qty": "3/4 cup",
@@ -353,6 +357,10 @@
       {
         "qty": "1 tsp",
         "name": "taco seasoning"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
       }
     ],
     "steps": [
@@ -362,8 +370,8 @@
     ],
     "prepMinutes": 20,
     "servings": 1,
-    "caloriesPerServing": 565,
-    "proteinPerServing": 43,
+    "caloriesPerServing": 620,
+    "proteinPerServing": 45,
     "tags": [
       "lunch",
       "dinner",
@@ -372,11 +380,11 @@
   },
   {
     "title": "Steak salad with feta",
-    "summary": "A big salad that actually fills you up.",
+    "summary": "A big salad that actually fills you up, with ribeye kept to a modest portion. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
     "ingredients": [
       {
-        "qty": "5 oz",
-        "name": "sirloin steak"
+        "qty": "6 oz",
+        "name": "boneless ribeye steak, raw weight"
       },
       {
         "qty": "3 cups",
@@ -402,8 +410,8 @@
     ],
     "prepMinutes": 15,
     "servings": 1,
-    "caloriesPerServing": 460,
-    "proteinPerServing": 48,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 40,
     "tags": [
       "lunch",
       "quick"
@@ -411,7 +419,7 @@
   },
   {
     "title": "Banana protein pancakes",
-    "summary": "Three ingredients plus oats, cooked like regular pancakes. Macros assume 24 g protein and 120 kcal per scoop of the vanilla powder; check your tub's label.",
+    "summary": "Three ingredients plus oats, cooked like regular pancakes. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
     "ingredients": [
       {
         "qty": "1 scoop",
@@ -441,7 +449,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 350,
-    "proteinPerServing": 33,
+    "proteinPerServing": 35,
     "tags": [
       "breakfast",
       "protein-powder"
@@ -452,8 +460,8 @@
     "summary": "The best use of leftover rice.",
     "ingredients": [
       {
-        "qty": "4 oz",
-        "name": "lean ground beef"
+        "qty": "5 oz",
+        "name": "90% lean ground beef, raw weight"
       },
       {
         "qty": "2",
@@ -488,8 +496,8 @@
     ],
     "prepMinutes": 15,
     "servings": 1,
-    "caloriesPerServing": 645,
-    "proteinPerServing": 48,
+    "caloriesPerServing": 690,
+    "proteinPerServing": 50,
     "tags": [
       "dinner",
       "quick"
@@ -497,11 +505,11 @@
   },
   {
     "title": "Steak fajita bowl",
-    "summary": "Peppers, onions and flank steak over rice.",
+    "summary": "Peppers, onions and skirt steak over rice. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
     "ingredients": [
       {
-        "qty": "5 oz",
-        "name": "flank steak"
+        "qty": "6.5 oz",
+        "name": "inside skirt steak, raw weight"
       },
       {
         "qty": "1",
@@ -526,6 +534,10 @@
       {
         "qty": "1 tsp",
         "name": "fajita seasoning"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
       }
     ],
     "steps": [
@@ -535,7 +547,7 @@
     ],
     "prepMinutes": 25,
     "servings": 1,
-    "caloriesPerServing": 515,
+    "caloriesPerServing": 660,
     "proteinPerServing": 45,
     "tags": [
       "dinner"
@@ -581,7 +593,7 @@
     ],
     "prepMinutes": 20,
     "servings": 1,
-    "caloriesPerServing": 485,
+    "caloriesPerServing": 490,
     "proteinPerServing": 30,
     "tags": [
       "breakfast",
@@ -590,7 +602,7 @@
   },
   {
     "title": "Peanut butter protein bites",
-    "summary": "No-bake bites to keep in the fridge. One serving is three bites. Macros assume 24 g protein and 120 kcal per scoop of the vanilla powder; check your tub's label.",
+    "summary": "No-bake bites to keep in the fridge. One serving is three bites. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
     "ingredients": [
       {
         "qty": "2 scoops",
@@ -617,7 +629,7 @@
     "prepMinutes": 15,
     "servings": 4,
     "caloriesPerServing": 390,
-    "proteinPerServing": 22,
+    "proteinPerServing": 20,
     "tags": [
       "snack",
       "meal-prep",
@@ -630,7 +642,7 @@
     "ingredients": [
       {
         "qty": "5 oz",
-        "name": "90% lean ground beef patty"
+        "name": "90% lean ground beef patty, raw weight"
       },
       {
         "qty": "1 slice",
@@ -657,7 +669,7 @@
     "prepMinutes": 15,
     "servings": 1,
     "caloriesPerServing": 490,
-    "proteinPerServing": 37,
+    "proteinPerServing": 40,
     "tags": [
       "lunch",
       "quick"
@@ -694,8 +706,8 @@
     ],
     "prepMinutes": 5,
     "servings": 1,
-    "caloriesPerServing": 465,
-    "proteinPerServing": 39,
+    "caloriesPerServing": 510,
+    "proteinPerServing": 45,
     "tags": [
       "breakfast",
       "snack",
@@ -731,10 +743,51 @@
     ],
     "prepMinutes": 30,
     "servings": 4,
-    "caloriesPerServing": 335,
-    "proteinPerServing": 26,
+    "caloriesPerServing": 340,
+    "proteinPerServing": 25,
     "tags": [
       "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Sirloin steak and rice bowl",
+    "summary": "Well-trimmed sirloin with rice and plenty of broccoli: simple, filling, high protein. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "7 oz",
+        "name": "top sirloin steak, well trimmed, raw weight"
+      },
+      {
+        "qty": "150 g",
+        "name": "cooked rice"
+      },
+      {
+        "qty": "200 g",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper, garlic"
+      }
+    ],
+    "steps": [
+      "Trim the steak, pat it dry and season well.",
+      "Sear in the oil over high heat, 3–4 minutes a side; rest 5 minutes.",
+      "Steam the broccoli, 4 minutes.",
+      "Slice the steak over the rice and broccoli."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 55,
+    "tags": [
+      "dinner",
+      "lunch",
       "meal-prep"
     ]
   }

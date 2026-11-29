@@ -49,6 +49,17 @@ it("another user's clientId is still a 409 (clientId is globally unique) and lea
   const res = await request().post(weights.path).set(as(B.token)).send({ data });
   expect(res.status).toBe(409);
   expect(JSON.stringify(res.body)).not.toContain('90.9');
+
+  // Byte for byte the answer B gets for a duplicate of B's own row: nothing about A's row
+  const own = weights.input();
+  await request().post(weights.path).set(as(B.token)).send({ data: own });
+  const ownDup = await request().post(weights.path).set(as(B.token)).send({ data: own });
+  expect(ownDup.status).toBe(409);
+  expect(res.text).toBe(ownDup.text);
+
+  // and B's clientId lookup finds nothing of A's
+  const lookup = await request().get(weights.path).set(as(B.token)).query({ filters: { clientId: { $eq: data.clientId } } });
+  expect(lookup.body.data).toEqual([]);
 });
 
 it('tombstone via PUT deletedAt appears in updatedAt-cursor pull', async () => {

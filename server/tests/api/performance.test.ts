@@ -26,7 +26,7 @@ const indexesOf = async (table: string): Promise<string[]> => {
     const rows = await knex.raw(`select name from sqlite_master where type = 'index' and tbl_name = ?`, [table]);
     return (rows as Array<{ name: string }>).map((r) => r.name);
   }
-  const rows = await knex.raw(`select indexname as name from pg_indexes where tablename = ?`, [table]);
+  const rows = await knex.raw(`select indexname as name from pg_indexes where tablename = ? and schemaname = current_schema()`, [table]);
   return (rows.rows as Array<{ name: string }>).map((r) => r.name);
 };
 
