@@ -18,6 +18,7 @@ import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { DevServerFrame } from '@/features/settings/ui';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SystemBars } from '@/ui/SystemBars';
@@ -79,9 +80,11 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <DbProvider>
-        <AuthGate accountGuard={accountGuard}>
-          <ThemedStack />
-        </AuthGate>
+        <DevServerFrame>
+          <AuthGate accountGuard={accountGuard}>
+            <ThemedStack />
+          </AuthGate>
+        </DevServerFrame>
         <MemberSync />
       </DbProvider>
     </ThemeProvider>

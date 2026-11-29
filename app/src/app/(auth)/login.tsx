@@ -163,6 +163,7 @@ export default function Login() {
             router.push({ pathname: '/code', params: looksLikeEmail(email) ? { email: email.trim() } : {} })
           }
         />
+        <TextLink title="About this app" onPress={() => router.push('/settings/about')} align="center" />
       </View>
     </AuthScreen>
   );

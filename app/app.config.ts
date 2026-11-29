@@ -50,6 +50,15 @@ export function appLinkFilters(serverUrl: string | undefined): IntentFilter[] {
 // the manifest). Dev builds (http or unset) get the nokaru:// scheme only.
 const intentFilters = appLinkFilters(process.env.EXPO_PUBLIC_SERVER_URL);
 
+/**
+ * Dev-host http (localhost, 127.0.0.1, 10.0.2.2) is opt-in per build: the
+ * network security plugin reads NOKARU_ALLOW_DEV_HTTP at prebuild time, and the
+ * JS reads EXPO_PUBLIC_ALLOW_DEV_HTTP (inlined) or this `extra` mirror. Release
+ * builds set neither: no cleartext at all.
+ */
+export const allowDevHttp =
+  process.env.NOKARU_ALLOW_DEV_HTTP === '1' || process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP === '1';
+
 const config: ExpoConfig = {
   name: 'Nokaru',
   slug: 'nokaru',
@@ -66,11 +75,14 @@ const config: ExpoConfig = {
       backgroundColor: '#131917',
     },
     predictiveBackGestureEnabled: false,
+    // Never back up the token, outbox or caches (also forced in the manifest by withNetworkSecurity).
+    allowBackup: false,
     ...(intentFilters.length ? { intentFilters } : {}),
   },
   plugins: [
     'expo-router',
     './plugins/withReleaseSigning',
+    './plugins/withNetworkSecurity',
     [
       'expo-splash-screen',
       {
@@ -98,6 +110,7 @@ const config: ExpoConfig = {
     'expo-font',
     'expo-secure-store',
   ],
+  extra: { allowDevHttp },
   experiments: {
     typedRoutes: true,
     reactCompiler: true,

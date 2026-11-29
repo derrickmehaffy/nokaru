@@ -1,0 +1,61 @@
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
+import { computeTargets, localDateOf } from '@nokaru/shared';
+
+import { groupThousands } from '../../setup/targets';
+
+/** "1.0.0 (12)" from the installed APK; the app.config version when native info is missing. */
+export function appVersionLabel(
+  app: { nativeApplicationVersion: string | null; nativeBuildVersion: string | null } = Application,
+): string {
+  const name = app.nativeApplicationVersion ?? Constants.expoConfig?.version ?? 'unknown';
+  return app.nativeBuildVersion ? `${name} (${app.nativeBuildVersion})` : name;
+}
+
+/** The build's commit (EXPO_PUBLIC_GIT_SHA, shortened), or "dev". */
+export function buildCommit(sha: string | undefined = process.env.EXPO_PUBLIC_GIT_SHA): string {
+  const s = sha?.trim();
+  return s ? s.slice(0, 7) : 'dev';
+}
+
+export interface TargetSummary {
+  calories: string;
+  caloriesSource: 'auto' | 'override';
+  protein: string;
+  proteinSource: 'auto' | 'override';
+  proteinDay: string;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/**
+ * Current daily targets from the /api/me profile: an override when set, else
+ * the computed value. Null when the profile lacks what the formula needs.
+ */
+export function targetSummary(profile: Record<string, unknown> | null | undefined, at: Date = new Date()): TargetSummary | null {
+  if (!profile) return null;
+  const sex = profile.sex === 'male' || profile.sex === 'female' ? profile.sex : null;
+  const activity = str(profile.activityLevel) as 'sedentary' | 'light' | 'moderate' | 'active' | null;
+  const heightCm = num(profile.heightCm);
+  const weightKg = num(profile.startWeightKg);
+  const goalWeightKg = num(profile.goalWeightKg);
+  const birthDate = str(profile.birthDate);
+  if (!sex || !activity || heightCm == null || weightKg == null || goalWeightKg == null || !birthDate) return null;
+  let asOf: string;
+  try {
+    asOf = localDateOf(at, str(profile.timezone) ?? 'UTC');
+  } catch {
+    asOf = at.toISOString().slice(0, 10);
+  }
+  const computed = computeTargets({ sex, birthDate, heightCm, weightKg, activityLevel: activity, goalWeightKg }, asOf);
+  const calOverride = num(profile.calorieTarget);
+  const proteinOverride = num(profile.proteinTargetG);
+  return {
+    calories: groupThousands(calOverride ?? computed.calories),
+    caloriesSource: calOverride != null ? 'override' : 'auto',
+    protein: `${proteinOverride ?? computed.proteinG} g`,
+    proteinSource: proteinOverride != null ? 'override' : 'auto',
+    proteinDay: `${computed.proteinDayG} g`,
+  };
+}

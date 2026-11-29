@@ -21,7 +21,7 @@ import { createAuthClient } from 'better-auth/react';
 
 import { AUTH_TOKEN_KEY, REQUEST_TIMEOUT_MS } from '../api/client';
 import { isAllowedServerUrl } from '../api/guardUrl';
-import { getServerUrl } from '../state/serverUrl';
+import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
 
@@ -100,7 +100,7 @@ export function toAuthError(err: FetchError, { signIn = false }: { signIn?: bool
 }
 
 function serverBase(): string {
-  return (getServerUrl() ?? process.env.EXPO_PUBLIC_SERVER_URL ?? '').trim().replace(/\/+$/, '');
+  return resolveServerUrl();
 }
 
 const originOf = (url: string) => /^(https?:\/\/[^/?#]+)/i.exec(url)?.[1].toLowerCase() ?? null;

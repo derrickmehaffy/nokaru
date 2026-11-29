@@ -27,7 +27,7 @@ config.resolver.extraNodeModules = {
 };
 
 // drizzle migrations are .sql files inlined by babel-plugin-inline-import.
-config.resolver.sourceExts.push('sql');
+config.resolver.sourceExts.push('sql', 'md');
 
 // db.memory.ts (better-sqlite3, tests only) is require()d lazily by db.ts. Metro
 // resolves requires statically, so stub it out of the app bundle.
