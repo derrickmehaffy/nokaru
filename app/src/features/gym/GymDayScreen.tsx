@@ -40,6 +40,7 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { cardioFor, cardioLine, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -335,6 +336,10 @@ function GymDay({
       ? gymLabelText(gymRefLabel(db, draft.gymClientId))
       : gymsCopy['gyms.none.label'];
   const lifts = possibleSlots(draft).length;
+  // The warm-up and finisher follow this session's snapshot (brief §3.5).
+  const cardio = cardioFor(draft);
+  const warmupSets = warmupSetsLine(draft);
+  const warmupLines = [cardioLine('warmup', cardio.warmup), ...(warmupSets ? [warmupSets] : [])];
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
@@ -634,7 +639,7 @@ function GymDay({
         <CardioCard
           testID="warmup-card"
           title={copy['warmup.title']}
-          lines={[copy['warmup.body'], copy['warmup.sets']]}
+          lines={warmupLines}
           timer={draft.warmup}
           planned={PLANNED_MINUTES.warmup}
           now={now}
@@ -706,7 +711,7 @@ function GymDay({
 
         <CardioCard
           testID="finisher-card"
-          title={copy['cardio.finisher']}
+          title={cardioLine('finisher', cardio.finisher)}
           lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
           timer={draft.finisher}
           planned={PLANNED_MINUTES.finisher}
@@ -772,13 +777,6 @@ function GymDay({
 
 // --- pieces -------------------------------------------------------------------
 
-/**
- * "Saved on your phone. It'll sync when you're back online.", only while it's true: the
- * device is offline, or a pass that STARTED after the save has finished and the session is
- * still queued. Online with the push accepted (or not attempted yet, or only a pass that was
- * already running at the save, e.g. mid-pull): no line. Re-read on every network change
- * and finished sync pass.
- */
 /**
  * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
  * still in the outbox AND either the device is offline or a send was tried and didn't land.
