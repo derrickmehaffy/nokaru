@@ -70,6 +70,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    './plugins/withReleaseSigning',
     [
       'expo-splash-screen',
       {
