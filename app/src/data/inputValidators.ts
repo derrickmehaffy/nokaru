@@ -1,0 +1,57 @@
+/**
+ * The outbox validator registry's default: the shared `*Input` schemas from
+ * @nokaru/shared (server/src/shared/schemas.ts), checked at enqueue time. An invalid
+ * payload throws to the caller and nothing is written. The server validates `data`
+ * against the same schemas (docs/contracts/sync.md, "Validation"), so a payload that
+ * passes here should never get a 400 there.
+ *
+ * Only app-side extensions live here, each an explicit `.extend()` / `.strict()`:
+ *  - strict: an unknown key is an error locally. The server drops unknown keys
+ *    silently, so without this a typo would be stored on the device and lost upstream.
+ *  - meal `label` (LOCAL_ONLY_FIELDS in sync.ts): allowed and shape-checked locally,
+ *    stripped from every request (the phase-1 server has no such attribute).
+ *  - meal `notes` is NOT accepted: the contract lists it as server-owned and ignored
+ *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
+ *  - updates: the create schema without clientId, `.partial()` (the contract's update
+ *    schema). clientId and owner are immutable and stripped before validation.
+ */
+import { DayOffInput, MealEntryInput, SavedMealInput, WeightEntryInput } from '@nokaru/shared';
+import { z } from 'zod';
+
+import type { OutboxValidator, PushEntity } from './outbox';
+
+export { MAX_ITEMS } from '@nokaru/shared';
+
+/** Local-only: stored on the device, never sent until the server has the attribute. */
+export const MealLabel = z.strictObject({
+  servingSize: z.string(),
+  kcalPerServing: z.number().min(0),
+  proteinPerServing: z.number().min(0),
+  servingsEaten: z.number().positive(),
+});
+
+/**
+ * Local extension: the nutrition-label scan (never sent).
+ * `notes` is deliberately NOT added: the contract (docs/contracts/sync.md, "Ignored,
+ * never refused") makes it server-owned and ignored on writes, so .strict() refuses it
+ * at enqueue rather than store an edit the server would drop (PM ruling, B4 follow-up).
+ */
+const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional() }).strict();
+const WeightCreate = WeightEntryInput.strict();
+const SavedMealCreate = SavedMealInput.strict();
+const DayOffCreate = DayOffInput.strict();
+
+const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
+
+export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
+  meal_entries: { create: MealCreate, update: updateOf(MealCreate) },
+  weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
+  saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
+  day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },
+};
+
+/** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */
+export const validateInput: OutboxValidator = (entity, payload, op) => {
+  const result = INPUT_SCHEMAS[entity][op].safeParse(payload);
+  return result.success ? null : result.error.issues;
+};

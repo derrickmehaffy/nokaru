@@ -41,13 +41,18 @@ CREATE TABLE `outbox` (
 	`op` text NOT NULL,
 	`payload` text NOT NULL,
 	`attempts` integer DEFAULT 0 NOT NULL,
+	`status` text DEFAULT 'pending' NOT NULL,
+	`failedAt` text,
 	`lastError` text,
+	`issues` text,
+	`rekeys` integer DEFAULT 0 NOT NULL,
 	`nextAttemptAt` text,
 	`sentAt` text,
 	`createdAt` text NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX `outbox_entity_clientId_idx` ON `outbox` (`entity`,`clientId`);--> statement-breakpoint
+CREATE INDEX `outbox_status_idx` ON `outbox` (`status`);--> statement-breakpoint
 CREATE TABLE `saved_meals` (
 	`clientId` text PRIMARY KEY NOT NULL,
 	`documentId` text,

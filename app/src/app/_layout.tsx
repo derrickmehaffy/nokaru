@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,7 +14,10 @@ import {
   MaterialSymbolsRounded_400Regular_Filled,
 } from '@expo-google-fonts/material-symbols-rounded';
 
-import { DbProvider, useDbMigrations } from '@/data/DbProvider';
+import { createAccountGuard } from '@/auth/accountGuard';
+import { AuthGate } from '@/auth/gate';
+import { MemberSync } from '@/auth/memberSync';
+import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SystemBars } from '@/ui/SystemBars';
@@ -49,6 +52,8 @@ export default function RootLayout() {
   const { ready: dbReady, error: dbError } = useDbMigrations();
   const fontsDone = loaded || error != null;
   const ready = fontsDone && hydrated && (dbReady || dbError != null);
+  // Only used once migrations have run (the gate renders after `ready`).
+  const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
 
   useEffect(() => {
     if (error) console.warn('Font load failed; falling back to system fonts', error);
@@ -74,8 +79,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <DbProvider>
-        {/* Slot: the auth gate (group C) wraps here. */}
-        <ThemedStack />
+        <AuthGate accountGuard={accountGuard}>
+          <ThemedStack />
+        </AuthGate>
+        <MemberSync />
       </DbProvider>
     </ThemeProvider>
   );

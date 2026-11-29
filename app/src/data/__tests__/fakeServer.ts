@@ -16,9 +16,15 @@
  * Failure injection (none of these apply the write unless stated):
  *  - offline = true          → every request throws ApiError('offline')
  *  - failNext(kind, status)  → the next request throws that ApiError
+ *  - failNextWrite(kind, status) → the next POST/PUT throws that ApiError (GETs pass)
  *  - crashNextWrite()        → the next POST/PUT IS applied, then throws CrashError
  *                              (the client never sees the response: a kill after send, before ack)
  *  - freezeTime(iso)         → every write gets exactly this updatedAt (same-millisecond ties)
+ *
+ * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
+ * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
+ * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
+ * plants such rows; rows()/liveRows() show only the caller's rows (allRows() shows all).
  */
 import { ApiError, type ApiErrorKind } from '../../api/client';
 import type { Api } from '../sync';
@@ -112,6 +118,7 @@ export function createFakeServer() {
   let frozen: string | null = null;
   let pendingFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
   let crashWrite = false;
+  let pendingWriteFailure: { kind: ApiErrorKind; status?: number; issues?: unknown[] } | null = null;
 
   const table = (type: string) => {
     let t = tables.get(type);
@@ -120,7 +127,7 @@ export function createFakeServer() {
   };
   const stamp = () => frozen ?? new Date(++ms).toISOString();
 
-  function insert(type: string, data: Record<string, unknown>): ServerRow {
+  function insert(type: string, data: Record<string, unknown>, owner: string = server.user): ServerRow {
     const id = ++seq;
     const ts = stamp();
     const row: ServerRow = {
@@ -129,7 +136,7 @@ export function createFakeServer() {
       documentId: makeDocumentId(id),
       createdAt: ts,
       updatedAt: ts,
-      owner: 'user-1',
+      owner,
       deletedAt: (data.deletedAt as string | null | undefined) ?? null,
     };
     // Server-side meal estimate (§3.4): calories null + description → estimate inline.
@@ -172,7 +179,7 @@ export function createFakeServer() {
     });
 
     if (method === 'GET' && !docId) {
-      let result = rows.filter((r) => !nested.filters || matches(r, nested.filters as Tree));
+      let result = rows.filter((r) => r.owner === server.user && (!nested.filters || matches(r, nested.filters as Tree)));
       const sorts = Object.values((nested.sort as Tree | undefined) ?? {}) as string[];
       result = [...result].sort((a, b) => {
         for (const s of sorts) {
@@ -202,7 +209,7 @@ export function createFakeServer() {
     }
 
     if (method === 'PUT' && docId) {
-      const row = rows.find((r) => r.documentId === docId);
+      const row = rows.find((r) => r.documentId === docId && r.owner === server.user);
       if (!row) throw new ApiError('server', { status: 404 });
       const data = { ...(body?.data ?? {}) };
       for (const k of ['clientId', 'owner']) {
@@ -233,6 +240,11 @@ export function createFakeServer() {
       pendingFailure = null;
       throw new ApiError(f.kind, { status: f.status, issues: f.issues });
     }
+    if (pendingWriteFailure && method !== 'GET') {
+      const f = pendingWriteFailure;
+      pendingWriteFailure = null;
+      throw new ApiError(f.kind, { status: f.status, issues: f.issues });
+    }
     const result = handle(method, path, query, body);
     if (crashWrite && method !== 'GET') {
       crashWrite = false;
@@ -247,14 +259,21 @@ export function createFakeServer() {
     /** PUT bodies that contained clientId/owner. Tests assert this stays empty. */
     violations,
     offline: false,
+    /** The account requests act as. */
+    user: 'user-1',
     failNext(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
       pendingFailure = { kind, status, issues };
+    },
+    /** The next POST/PUT throws this ApiError without being applied (GETs pass). */
+    failNextWrite(kind: ApiErrorKind, status?: number, issues?: unknown[]) {
+      pendingWriteFailure = { kind, status, issues };
     },
     crashNextWrite() {
       crashWrite = true;
     },
     disarmCrash() {
       crashWrite = false;
+      pendingWriteFailure = null;
     },
     freezeTime(iso: string | null) {
       frozen = iso;
@@ -264,6 +283,10 @@ export function createFakeServer() {
     seed(type: string, data: Record<string, unknown>): ServerRow {
       return clone(insert(type, data));
     },
+    /** Insert a row owned by another account (its clientId then collides globally). */
+    seedForeign(type: string, data: Record<string, unknown>, owner = 'user-2'): ServerRow {
+      return clone(insert(type, data, owner));
+    },
     /** Update a row as if edited elsewhere. */
     edit(type: string, documentId: string, data: Record<string, unknown>): ServerRow {
       const row = table(type).find((r) => r.documentId === documentId);
@@ -271,11 +294,16 @@ export function createFakeServer() {
       Object.assign(row, data, { updatedAt: stamp() });
       return clone(row);
     },
+    /** The caller's rows (server.user). */
     rows(type: string): ServerRow[] {
-      return clone(table(type));
+      return clone(table(type).filter((r) => r.owner === server.user));
     },
     liveRows(type: string): ServerRow[] {
-      return clone(table(type).filter((r) => !r.deletedAt));
+      return clone(table(type).filter((r) => r.owner === server.user && !r.deletedAt));
+    },
+    /** Every owner's rows. */
+    allRows(type: string): ServerRow[] {
+      return clone(table(type));
     },
     clearRequests() {
       requests.length = 0;

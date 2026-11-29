@@ -104,13 +104,21 @@ function extractIssues(body: unknown): unknown[] | undefined {
 /**
  * JSON fetch against the configured server. Throws ApiError:
  * a base URL failing isAllowedServerUrl (or missing) → kind 'invalid' without any network call.
- * Never clears the token; sign-out is owned by the caller reacting to onUnauthorized.
+ * A 401 deletes the stored token (SecureStore `auth.token`) before onUnauthorized fires;
+ * the listener routes to sign-in. Outbox ops are never touched here.
  */
 export async function apiFetch<T = unknown>(
   path: string,
-  init: RequestInit & { schema?: ZodType<T> } = {},
+  init: RequestInit & {
+    schema?: ZodType<T>;
+    /**
+     * Default true. false: no Authorization header and SecureStore isn't read.
+     * Public reads (recipes) must go without a token so the server's response cache serves them.
+     */
+    auth?: boolean;
+  } = {},
 ): Promise<T> {
-  const { schema, headers: initHeaders, signal: callerSignal, ...rest } = init;
+  const { schema, auth = true, headers: initHeaders, signal: callerSignal, ...rest } = init;
   const base = baseUrl();
   if (!base || !isAllowedServerUrl(base)) {
     throw new ApiError('invalid', { message: 'Server URL is missing or not allowed' });
@@ -121,13 +129,18 @@ export async function apiFetch<T = unknown>(
   if (rest.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  let token: string | null = null;
-  try {
-    token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
-  } catch (e) {
-    console.warn('apiFetch: could not read auth token', e);
+  if (auth) {
+    let token: string | null = null;
+    try {
+      token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+    } catch (e) {
+      console.warn('apiFetch: could not read auth token', e);
+    }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } else {
+    // Never forward a caller-supplied token on a public request either.
+    headers.delete('Authorization');
   }
-  if (token) headers.set('Authorization', `Bearer ${token}`);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -143,6 +156,8 @@ export async function apiFetch<T = unknown>(
       headers,
       // Honoured by fetch implementations that support it; see redirect check below.
       redirect: 'manual',
+      // Never send cookies (OkHttp keeps a cookie jar); auth is the Bearer header only.
+      credentials: 'omit',
       signal: controller.signal,
     });
   } catch {
@@ -183,7 +198,17 @@ export async function apiFetch<T = unknown>(
   }
 
   const status = res.status;
+  // A public request sent no token: its 401/403 says nothing about the session.
+  if (!auth && (status === 401 || status === 403)) {
+    throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
+  }
   if (status === 401) {
+    // The token is invalid or expired: forget it here, so no later request re-sends it.
+    try {
+      await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+    } catch (e) {
+      console.warn('apiFetch: could not delete auth token after 401', e);
+    }
     if (!unauthorizedFired) {
       unauthorizedFired = true;
       emit(unauthorizedListeners);

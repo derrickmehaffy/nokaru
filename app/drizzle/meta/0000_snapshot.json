@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "deefd467-0bc3-4720-869b-c95beeca03ec",
+  "id": "1af342ec-d324-40a7-a523-12ada2b41a3c",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "day_offs": {
@@ -286,12 +286,42 @@
           "autoincrement": false,
           "default": 0
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "failedAt": {
+          "name": "failedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "lastError": {
           "name": "lastError",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "issues": {
+          "name": "issues",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rekeys": {
+          "name": "rekeys",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "nextAttemptAt": {
           "name": "nextAttemptAt",
@@ -321,6 +351,13 @@
           "columns": [
             "entity",
             "clientId"
+          ],
+          "isUnique": false
+        },
+        "outbox_status_idx": {
+          "name": "outbox_status_idx",
+          "columns": [
+            "status"
           ],
           "isUnique": false
         }

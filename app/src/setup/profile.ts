@@ -1,0 +1,118 @@
+/**
+ * Building and saving the profile at the end of setup (roadmap §3.3):
+ * `PUT /api/me/profile` with `{ data: ProfileInput }`, which answers the Profile.
+ */
+import { localDateOf, Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
+
+import { apiFetch, ApiError } from '../api/client';
+import { now } from '../data/clock';
+import type { ThemePreference } from '../state/settings';
+import type { SetupDraft, SetupField } from '../state/setupDraft';
+
+/** The raw device zone; an object so tests can stub it (jest's Intl isn't the module's). */
+export const device = {
+  resolvedTimeZone: (): string | undefined => Intl.DateTimeFormat().resolvedOptions().timeZone,
+};
+
+/**
+ * The device's IANA timezone, from Hermes' Intl (ICU-backed on Android). Intl
+ * rather than expo-localization: no extra native module, and it is the same
+ * Intl that `localDateOf` and the shared `TimeZone` check use, so the zone we
+ * save is one this runtime can compute days in. 'UTC' only if Intl has none.
+ */
+export function deviceTimeZone(): string {
+  try {
+    const tz = device.resolvedTimeZone();
+    if (tz) {
+      // Throws on a zone this runtime can't use.
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return tz;
+    }
+  } catch {
+    // fall through
+  }
+  return 'UTC';
+}
+
+/** The ProfileInput for a complete draft (steps 1–2). Targets are left computed (no overrides). */
+export function buildProfileInput(
+  d: SetupDraft,
+  opts: { theme: ThemePreference; timezone?: string; at?: number },
+): Partial<ProfileInputT> {
+  const timezone = opts.timezone ?? deviceTimeZone();
+  return {
+    heightCm: d.heightCm ?? undefined,
+    birthDate: d.birthDate ?? undefined,
+    sex: d.sex ?? undefined,
+    activityLevel: d.activityLevel ?? undefined,
+    startWeightKg: d.startWeightKg ?? undefined,
+    goalWeightKg: d.goalWeightKg ?? undefined,
+    startDate: localDateOf(new Date(opts.at ?? now()), timezone),
+    units: d.units,
+    timezone,
+    theme: opts.theme,
+  };
+}
+
+const FIELD_NAMES: Record<Exclude<SetupField, 'form'>, true> = {
+  heightCm: true,
+  birthDate: true,
+  sex: true,
+  activityLevel: true,
+  startWeightKg: true,
+  goalWeightKg: true,
+};
+
+/** zod issues (client-side or a 400's `error.details.issues`) → one message per setup field. */
+export function issuesToFieldErrors(issues: readonly unknown[]): Partial<Record<SetupField, string>> {
+  const out: Partial<Record<SetupField, string>> = {};
+  for (const raw of issues) {
+    const issue = raw as { path?: unknown[]; message?: unknown };
+    const key = Array.isArray(issue.path) ? issue.path[0] : undefined;
+    const message = typeof issue.message === 'string' && issue.message ? issue.message : 'Check this value';
+    const field: SetupField = typeof key === 'string' && key in FIELD_NAMES ? (key as SetupField) : 'form';
+    if (!out[field]) out[field] = message;
+  }
+  if (Object.keys(out).length === 0) out.form = 'Check your details and try again.';
+  return out;
+}
+
+export type SaveResult =
+  /** Saved. `profile` is the server's answer, or null if it didn't match the shared Profile schema. */
+  | { ok: true; profile: Profile | null }
+  /** Validation failed here or on the server: fix the fields. */
+  | { ok: false; kind: 'invalid'; fieldErrors: Partial<Record<SetupField, string>> }
+  /** Offline, server error, 403…: keep the inputs and offer Retry. */
+  | { ok: false; kind: 'retry' }
+  /** 401: the gate signs out; nothing to show here. */
+  | { ok: false; kind: 'signedOut' };
+
+/** Validates with the shared ProfileInput, then PUTs it. Never throws. */
+export async function saveProfile(input: Partial<ProfileInputT>): Promise<SaveResult> {
+  const parsed = ProfileInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
+  }
+  try {
+    const profile = await apiFetch('/api/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ data: parsed.data }),
+      schema: Profile,
+    });
+    return { ok: true, profile };
+  } catch (e) {
+    if (e instanceof ApiError) {
+      if (e.kind === 'unauthorized') return { ok: false, kind: 'signedOut' };
+      if (e.kind === 'invalid' && e.status != null && e.status >= 200 && e.status < 300) {
+        // Saved, but the answer has a shape we didn't expect: don't make the person save again.
+        console.warn('setup: profile saved; the response failed the Profile schema');
+        return { ok: true, profile: null };
+      }
+      // A 400 from the server (status set); a response that fails the schema has a 2xx status.
+      if (e.kind === 'invalid' && e.status === 400) {
+        return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(e.issues ?? []) };
+      }
+    }
+    return { ok: false, kind: 'retry' };
+  }
+}

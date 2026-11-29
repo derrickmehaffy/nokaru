@@ -1,0 +1,350 @@
+import * as SecureStore from 'expo-secure-store';
+import { Stack } from 'expo-router';
+import { Text } from 'react-native';
+import { act, renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
+import Storage from 'expo-sqlite/kv-store';
+
+import Setup1 from '@/app/setup/1';
+import Setup2 from '@/app/setup/2';
+import { AuthGate } from '@/auth/gate';
+import { ME_CACHE_KEY, useAuth } from '@/auth/state';
+import { setClock } from '@/data/clock';
+import { device, deviceTimeZone } from '@/setup/profile';
+import { setServerUrl } from '@/state/serverUrl';
+import { useSession } from '@/state/session';
+import { useSetupDraft } from '@/state/setupDraft';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+// The fictional sample user (constraints.md); never a real person's stats.
+const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
+const SAMPLE = {
+  sex: 'male',
+  birthDate: '1990-03-10',
+  heightCm: 178,
+  weightKg: 100,
+  activityLevel: 'sedentary',
+  goalWeightKg: 82,
+} as const;
+
+type Handler = (body: unknown) => Response | Promise<Response>;
+let handlers: Record<string, Handler>;
+const calls: { method: string; path: string; body: unknown }[] = [];
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = new URL(typeof input === 'string' ? input : input.toString());
+  const method = (init.method ?? 'GET').toUpperCase();
+  const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : undefined;
+  calls.push({ method, path: url.pathname, body });
+  const h = handlers[`${method} ${url.pathname}`];
+  return h ? h(body) : json(404, {});
+});
+
+const putCalls = () => calls.filter((c) => c.method === 'PUT' && c.path === '/api/me/profile');
+/** What the fake server holds; GET /api/me answers it. */
+let serverProfile: object | null = null;
+const savedProfile = (body: unknown) => {
+  serverProfile = {
+    ...(body as { data: object }).data,
+    documentId: 'prof1',
+    favoriteRecipes: [],
+    updatedAt: '2026-11-28T12:00:00.000Z',
+  };
+  return serverProfile;
+};
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <AuthGate>
+        <Stack screenOptions={{ headerShown: false }} />
+      </AuthGate>
+    </ThemeProvider>
+  );
+}
+
+const routes = {
+  _layout: Root,
+  '(tabs)/index': () => <Text>Today screen</Text>,
+  'setup/1': Setup1,
+  'setup/2': Setup2,
+};
+
+/** Signed in as a Member without a profile: the gate sends us to setup. */
+async function startSetup(initialUrl = '/setup/1') {
+  await renderRouter(routes, { initialUrl });
+  await waitFor(() => expect(useAuth.getState().status).toBe('needsSetup'));
+}
+
+const continueButton = () => screen.getByRole('button', { name: 'Continue' });
+
+async function pickBirthDate(month: string, day: string, year: string) {
+  await fireEvent.press(screen.getByRole('button', { name: /^Birth date/ }));
+  await fireEvent.press(await screen.findByRole('radio', { name: month }));
+  await fireEvent.changeText(screen.getByLabelText('Day'), day);
+  await fireEvent.changeText(screen.getByLabelText('Year'), year);
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+}
+
+/** The sample user's values in metric, so they're exact (178 cm, 100 kg, 82 kg). */
+async function fillSampleUser() {
+  await fireEvent.press(screen.getByRole('radio', { name: 'Metric units' }));
+  await fireEvent.changeText(screen.getByLabelText('Height in centimetres'), String(SAMPLE.heightCm));
+  await pickBirthDate('March', '10', '1990');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
+  await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+  await fireEvent.press(continueButton());
+  await waitFor(() => expect(screen).toHavePathname('/setup/2'));
+  await fireEvent.changeText(screen.getByLabelText('Starting weight in kilograms'), String(SAMPLE.weightKg));
+  await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), String(SAMPLE.goalWeightKg));
+}
+
+/** Seeds a complete step 1 straight into the draft (for the step 2 tests). */
+function seedAboutYou() {
+  useSetupDraft.setState({
+    units: 'metric',
+    heightCmText: '178',
+    heightCm: SAMPLE.heightCm,
+    birthDate: SAMPLE.birthDate,
+    sex: SAMPLE.sex,
+    activityLevel: SAMPLE.activityLevel,
+  });
+}
+
+let tzSpy: jest.SpyInstance | null = null;
+
+beforeEach(() => {
+  secure.__store.clear();
+  secure.__store.set('auth.token', 'test-token');
+  Storage.removeItemSync(ME_CACHE_KEY);
+  calls.length = 0;
+  handlers = {
+    'GET /api/me': () => json(200, { user: SAM, role: 'Member', profile: serverProfile }),
+  };
+  serverProfile = null;
+  fetchMock.mockClear();
+  (globalThis as { fetch: unknown }).fetch = fetchMock;
+  setServerUrl('http://localhost:1337');
+  // Noon UTC on 2026-11-28: the same calendar day in every zone from −11 to +11.
+  setClock(() => Date.parse('2026-11-28T12:00:00.000Z'));
+  useSession.setState({ role: null, expired: false });
+  useAuth.getState().reset();
+  useSetupDraft.getState().reset();
+});
+
+afterEach(() => {
+  setClock(null);
+  tzSpy?.mockRestore();
+  tzSpy = null;
+});
+
+describe('setup', () => {
+  it('Continue disabled until height, birth date, sex and activity are set', async () => {
+    await startSetup();
+    expect(await screen.findByText('About you')).toBeOnTheScreen();
+    // Imperial is the default.
+    expect(screen.getByRole('radio', { name: 'Imperial units' })).toBeChecked();
+
+    expect(continueButton()).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    expect(continueButton()).toBeDisabled();
+    await pickBirthDate('March', '10', '1990');
+    expect(screen.getByRole('button', { name: /^Birth date, 10 March 1990/ })).toBeOnTheScreen();
+    expect(continueButton()).toBeDisabled();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
+    expect(continueButton()).toBeDisabled();
+    await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+    expect(continueButton()).toBeEnabled();
+
+    // Stored metric, whole cm (ruling I1): 5′ 10″ is 178 cm.
+    expect(useSetupDraft.getState()).toMatchObject({
+      heightCm: 178,
+      birthDate: '1990-03-10',
+      sex: 'male',
+      activityLevel: 'sedentary',
+    });
+
+    // An out-of-range height disables it again.
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '2');
+    expect(continueButton()).toBeDisabled();
+  });
+
+  it("with the sample user's values the reveal shows 1,830 kcal and 145 g", async () => {
+    await startSetup();
+    await screen.findByText('About you');
+    await fillSampleUser();
+
+    expect(await screen.findByText('1,830')).toBeOnTheScreen();
+    expect(screen.getByText('145')).toBeOnTheScreen();
+    // proteinDayFor(145) = floor5(0.85 × 145) = 120.
+    expect(screen.getByText(/120 g counts as a protein day/)).toBeOnTheScreen();
+    expect(screen.getByText(/A moderate deficit below what a desk day burns/)).toBeOnTheScreen();
+    // Steps have no number yet: "Your baseline" (cover) or "Baseline" (inner panel).
+    expect(screen.getByText(/Baseline$/i)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+  });
+
+  it('imperial input 5′10″ shows 1,830 kcal and 145 g', async () => {
+    await startSetup();
+    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await pickBirthDate('March', '10', '1990');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Male' }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^Desk job/ }));
+    await fireEvent.press(continueButton());
+    await waitFor(() => expect(screen).toHavePathname('/setup/2'));
+    // 100 kg and 82 kg in pounds, as a person would type them.
+    await fireEvent.changeText(screen.getByLabelText('Starting weight in pounds'), '220.5');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '180.8');
+
+    expect(await screen.findByText('1,830')).toBeOnTheScreen();
+    expect(screen.getByText('145')).toBeOnTheScreen();
+  });
+
+  it('a goal at or above the start weight shows a note and Finish stays enabled', async () => {
+    seedAboutYou();
+    await startSetup('/setup/2');
+    const note = 'Your goal is at or above your start weight. Targets here are for losing weight.';
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '80');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    expect(screen.getByText(note)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '80');
+    expect(screen.getByText(note)).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '75');
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it('timezone is saved from the device', async () => {
+    // The device's Intl reports Pacific/Auckland.
+    tzSpy = jest.spyOn(device, 'resolvedTimeZone').mockReturnValue('Pacific/Auckland');
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(screen.getByText('Today screen')).toBeOnTheScreen();
+    expect(putCalls()).toHaveLength(1);
+    expect(putCalls()[0].body).toEqual({
+      data: {
+        heightCm: 178,
+        birthDate: '1990-03-10',
+        sex: 'male',
+        activityLevel: 'sedentary',
+        startWeightKg: 100,
+        goalWeightKg: 82,
+        // Noon UTC on the 28th is already the 29th in Auckland.
+        startDate: '2026-11-29',
+        units: 'metric',
+        timezone: 'Pacific/Auckland',
+        theme: 'dark',
+      },
+    });
+    // The gate's cached /api/me now has a profile, and the draft is cleared.
+    expect(JSON.parse(Storage.getItemSync(ME_CACHE_KEY) ?? 'null')).toEqual({ role: 'Member', hasProfile: true });
+    expect(useAuth.getState().status).toBe('member');
+    expect(useSetupDraft.getState().startWeightKg).toBeNull();
+    // The background /api/me refresh agrees: still on the tabs.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/me').length).toBeGreaterThanOrEqual(2));
+    expect(screen).toHavePathname('/');
+  });
+
+  it('profile save failure keeps inputs and shows retry', async () => {
+    handlers['PUT /api/me/profile'] = () => json(500, { error: { status: 500 } });
+
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+
+    expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/setup/2');
+    expect(screen.getByLabelText('Starting weight in kilograms')).toHaveDisplayValue('100');
+    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
+    expect(screen.getByText('1,830')).toBeOnTheScreen();
+
+    // Retry once the server is back.
+    handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(putCalls()).toHaveLength(2);
+    expect(putCalls()[1].body).toEqual(putCalls()[0].body);
+  });
+
+  it("a 400 maps the server's issues to field errors", async () => {
+    handlers['PUT /api/me/profile'] = () =>
+      json(400, {
+        error: {
+          status: 400,
+          name: 'ValidationError',
+          message: 'Invalid profile',
+          details: { issues: [{ path: ['goalWeightKg'], message: 'Too small', code: 'too_small' }] },
+        },
+      });
+
+    seedAboutYou();
+    await startSetup('/setup/2');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+
+    expect(await screen.findByText('Too small')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen).toHavePathname('/setup/2');
+    // Editing the field clears its error.
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '83');
+    expect(screen.queryByText('Too small')).toBeNull();
+  });
+
+  it('step 2 without a finished step 1 goes back to step 1', async () => {
+    await startSetup('/setup/2');
+    await waitFor(() => expect(screen).toHavePathname('/setup/1'));
+  });
+
+  it('the draft survives a remount (fold/unfold)', async () => {
+    await startSetup();
+    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Female' }));
+    await act(async () => screen.unmount());
+
+    await startSetup();
+    expect(await screen.findByLabelText('Height, feet')).toHaveDisplayValue('5');
+    expect(screen.getByLabelText('Height, inches')).toHaveDisplayValue('10');
+    expect(screen.getByRole('radio', { name: 'Female' })).toBeChecked();
+  });
+});
+
+describe('deviceTimeZone', () => {
+  it('uses the zone Intl reports, or UTC when it has none or an unknown one', () => {
+    const spy = jest.spyOn(device, 'resolvedTimeZone');
+    spy.mockReturnValue('America/Chicago');
+    expect(deviceTimeZone()).toBe('America/Chicago');
+    spy.mockReturnValue(undefined);
+    expect(deviceTimeZone()).toBe('UTC');
+    spy.mockReturnValue('Not/AZone');
+    expect(deviceTimeZone()).toBe('UTC');
+    spy.mockRestore();
+  });
+});

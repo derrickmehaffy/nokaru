@@ -8,6 +8,13 @@
  * committed write). Each op's result is applied in one transaction after the
  * response; a kill in between leaves the op in place, and the re-sent create
  * gets 409 → GET by clientId → treated as success.
+ *
+ * Account switches (B4): every run (flush, pull, syncAll) captures the sync epoch
+ * when it starts. Before each request and before writing each response it re-checks
+ * the epoch and gate(); if either changed, the pass aborts without writing. Sign-out,
+ * discard and wipe go through withSyncStopped(), which bumps the epoch, aborts the
+ * in-flight request (AbortSignal), waits for every running pass to settle, and holds
+ * new passes off until the tables have been touched.
  */
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -15,6 +22,7 @@ import { ApiError, type ApiErrorKind } from '../api/client';
 import { useSession } from '../state/session';
 import { now, nowIso } from './clock';
 import type { Db } from './db';
+import { newClientId } from './ids';
 import {
   emitEnqueued,
   enqueueInTx,
@@ -44,13 +52,35 @@ export const PULL_ENTITIES: readonly EntityName[] = ['meal_entries', 'weight_ent
 export const PULL_PAGE_SIZE = 200;
 
 /**
+ * Local columns the phase-1 server doesn't have yet (the meal `label` from a
+ * nutrition-label scan arrives with camera capture, roadmap 1b). They are never
+ * requested in `fields[]` nor sent in bodies: the server answers 400
+ * "Invalid key" for unknown attributes. Remove an entry once the server has it.
+ */
+export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
+  meal_entries: ['label'],
+};
+
+/**
  * `fields[]` sent on every request (roadmap §3.6): exactly the attributes the
- * local table stores — derived from the drizzle columns so it cannot drift.
- * Never `populate`.
+ * local table stores — derived from the drizzle columns so it cannot drift —
+ * minus LOCAL_ONLY_FIELDS. Never `populate`.
  */
 export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromEntries(
-  (Object.keys(ENTITY_PATHS) as EntityName[]).map((e) => [e, Object.keys(getTableColumns(ENTITY_TABLES[e]))]),
+  (Object.keys(ENTITY_PATHS) as EntityName[]).map((e) => [
+    e,
+    Object.keys(getTableColumns(ENTITY_TABLES[e])).filter((c) => !LOCAL_ONLY_FIELDS[e]?.includes(c)),
+  ]),
 ) as unknown as Record<EntityName, readonly string[]>;
+
+/** A push body without the local-only keys. */
+function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+  const localOnly = LOCAL_ONLY_FIELDS[entity];
+  if (!localOnly) return data;
+  const out = { ...data };
+  for (const k of localOnly) delete out[k];
+  return out;
+}
 
 type Params = [string, string][];
 const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
@@ -58,13 +88,37 @@ const encode = (params: Params) =>
   params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const MAX_BACKOFF_MS = 300_000;
 
+/**
+ * Iteration guards (resource safety): a loop that should end on its own stops instead
+ * of spinning. One flush runs at most this many op sends, then returns
+ * `stoppedBy: 'limit'` (what ran is committed; syncAll re-arms for the rest). One pull
+ * runs at most this many pages (200 000 rows), then throws SyncLoopGuardError.
+ */
+export const MAX_FLUSH_STEPS = 1000;
+export const MAX_PULL_PAGES = 1000;
+const loopLimits = { flush: MAX_FLUSH_STEPS, pull: MAX_PULL_PAGES };
+
+/** Tests: lower the iteration guards (null restores the defaults). */
+export function setLoopLimitsForTests(limits: Partial<typeof loopLimits> | null): void {
+  loopLimits.flush = limits?.flush ?? MAX_FLUSH_STEPS;
+  loopLimits.pull = limits?.pull ?? MAX_PULL_PAGES;
+}
+
+/** Thrown when an iteration guard trips: a bug (or an absurd queue), never a normal stop. */
+export class SyncLoopGuardError extends Error {
+  constructor(what: string, limit: number) {
+    super(`sync: ${what} exceeded ${limit} iterations`);
+    this.name = 'SyncLoopGuardError';
+  }
+}
+
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
 };
-/** Never re-sent after a 409: the server alone sets these. */
+/** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
-  meal_entries: ['estimateStatus', 'estimateError'],
+  meal_entries: ['estimateStatus', 'estimateError', 'notes'],
 };
 
 export interface FlushResult {
@@ -75,8 +129,12 @@ export interface FlushResult {
   /**
    * Why the run stopped early, if it did. 'not_member' / 'expired' = gated
    * (role isn't Member, or the session got a 401 and hasn't signed in again): nothing sent.
+   * Also set when the gate closes mid-run. 'aborted' = stopSync/withSyncStopped
+   * (sign-out, account discard, wipe) cancelled the run; nothing after that was written.
+   * 'limit' = the flush hit MAX_FLUSH_STEPS op sends; what ran is committed, and syncAll
+   * still pulls and re-arms one more run for the rest.
    */
-  stoppedBy?: ApiErrorKind | 'not_member' | 'expired';
+  stoppedBy?: ApiErrorKind | 'not_member' | 'expired' | 'aborted' | 'limit';
 }
 
 export interface SyncOptions {
@@ -105,6 +163,88 @@ function gate(): 'not_member' | 'expired' | null {
   if (expired) return 'expired';
   return null;
 }
+// ---------------------------------------------------------------------------
+// Owner epoch: cancelling sync across sign-out / account switch
+
+/** Bumped by stopSync: a run from an older epoch must not send or write anything. */
+let epoch = 0;
+/** >0 while withSyncStopped runs its callback: new runs abort at once. */
+let holds = 0;
+let controller = new AbortController();
+/** Every flush / pull / syncAll run that hasn't settled yet. */
+const running = new Set<Promise<unknown>>();
+
+/** Thrown at a checkpoint when the run may no longer touch the network or the tables. */
+class SyncAborted extends Error {
+  constructor(readonly reason: 'aborted' | 'not_member' | 'expired') {
+    super(`sync ${reason}`);
+    this.name = 'SyncAborted';
+  }
+}
+
+interface Run {
+  epoch: number;
+  signal: AbortSignal;
+}
+
+function startRun(): Run {
+  return { epoch, signal: controller.signal };
+}
+
+/** Throws SyncAborted when the run's owner changed (epoch / hold) or the gate closed. */
+function checkpoint(run: Run): void {
+  if (holds > 0 || run.epoch !== epoch) throw new SyncAborted('aborted');
+  const g = gate();
+  if (g) throw new SyncAborted(g);
+}
+
+/** A request with checkpoints before it goes out and before its result (or error) is used. */
+async function call<T>(run: Run, api: Api, path: string, init: RequestInit = {}): Promise<T> {
+  checkpoint(run);
+  let res: T;
+  try {
+    res = await api<T>(path, { ...init, signal: run.signal });
+  } catch (e) {
+    checkpoint(run); // an error after an abort is the abort, not the op's fault
+    throw e;
+  }
+  checkpoint(run);
+  return res;
+}
+
+function track<T>(p: Promise<T>): Promise<T> {
+  running.add(p);
+  const done = () => void running.delete(p);
+  p.then(done, done);
+  return p;
+}
+
+/**
+ * Cancels sync: in-flight requests are aborted, running passes stop at their next
+ * checkpoint without writing, and this resolves once every one has settled.
+ * New passes started afterwards run normally (use withSyncStopped to hold them off).
+ */
+export async function stopSync(): Promise<void> {
+  epoch++;
+  controller.abort();
+  controller = new AbortController();
+  await Promise.allSettled([...running]);
+}
+
+/**
+ * Runs `fn` with sync stopped and held off: no pass is running while it runs, and
+ * any pass started meanwhile aborts at once. For sign-out, discard and wipe.
+ */
+export async function withSyncStopped<T>(fn: () => T | Promise<T>): Promise<T> {
+  holds++;
+  try {
+    await stopSync();
+    return await fn();
+  } finally {
+    holds--;
+  }
+}
+
 const json = (v: unknown) => JSON.stringify(v);
 const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clientId}`;
 
@@ -122,20 +262,24 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId'>> = {
 
 type Clash =
   | { kind: 'none' }
-  /** The local rival was never on the server: it's gone; maybe carry its note over. */
-  | { kind: 'replaced'; note?: string }
-  /** The local rival may be on the server and is older: it was tombstoned (+ delete op). */
-  | { kind: 'serverWins' }
-  /** The local rival is newer: the server row is stored tombstoned and deleted on the server. */
-  | { kind: 'localWins' };
+  /**
+   * A live local rival was removed in favour of the server row (dropped if never sent,
+   * else tombstoned with a delete op). `note`: a day-off note to carry over.
+   */
+  | { kind: 'serverKept'; note?: string };
 
 /**
- * Merge by natural key, server wins (policy confirmed by the server):
- *  (a) a rival without documentId whose create was never put on the wire is
- *      dropped (row and ops); a day-off's differing non-null note is re-applied
- *      as an update on the server row;
- *  (b) otherwise the newer updatedAt wins (ties → server) and the loser is
- *      tombstoned locally with a delete op, so the server converges.
+ * Natural-key clash: the server has no uniqueness on day-offs.localDate or
+ * weight-entries.externalId, and "the app merges clashes on its side and keeps the
+ * server's row" (docs/contracts/sync.md, Writes). For a live local rival with the
+ * same key and a different clientId:
+ *  - the server row is always kept;
+ *  - day-offs: a non-null rival note that differs is carried over as an update op on
+ *    the server row (applyServerRow enqueues it once the row is stored);
+ *  - the rival is removed: if it was never sent (no documentId, no create with
+ *    sentAt) its row and ops are dropped; otherwise it is tombstoned locally and its
+ *    delete enqueued (appended after its create when that has sentAt), so the server
+ *    converges on the single kept row.
  */
 function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
   const key = NATURAL_KEY[entity];
@@ -148,7 +292,7 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .select()
     .from(table)
     .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
-    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null; updatedAt: string }) | undefined;
+    .get() as (Record<string, unknown> & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
   const rivalOps = db
@@ -161,19 +305,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
       .where(and(eq(outbox.entity, entity), eq(outbox.clientId, rival.clientId)))
       .run();
     db.delete(table).where(eq(table.clientId, rival.clientId)).run();
-    const note = rival.note;
-    if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'replaced', note };
-    return { kind: 'replaced' };
-  }
-  // Last-writer-wins on updatedAt (device clock vs server clock; ties → server).
-  // Clock skew can only pick the "wrong" winner; it never corrupts data: the
-  // loser is tombstoned (never hard-deleted once it may be on the server) and
-  // both devices converge on the same single live row.
-  if (srv.updatedAt >= rival.updatedAt) {
+  } else {
+    // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
-    return { kind: 'serverWins' };
   }
-  return { kind: 'localWins' };
+  const note = rival.note;
+  if (entity === 'day_offs' && typeof note === 'string' && note !== srv.note) return { kind: 'serverKept', note };
+  return { kind: 'serverKept' };
 }
 
 /**
@@ -205,8 +343,6 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
-  const stamp = nowIso();
-  if (clash.kind === 'localWins') fields.deletedAt = stamp;
 
   if (!local) {
     db.insert(table)
@@ -219,12 +355,7 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
       .run();
   }
 
-  if (clash.kind === 'localWins') {
-    db.insert(outbox)
-      .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp })
-      .run();
-  }
-  if (clash.kind === 'replaced' && clash.note !== undefined) {
+  if (clash.kind === 'serverKept' && clash.note !== undefined) {
     enqueueInTx(db, { entity: entity as PushEntity, clientId, op: 'update', payload: { note: clash.note } });
   }
   return clash.kind !== 'none';
@@ -253,9 +384,10 @@ function diffKeys(
 // ---------------------------------------------------------------------------
 // flush
 
-type Outcome = 'acked' | 'requeued' | 'wait' | 'skip' | { stop: ApiErrorKind };
+/** retry: not acked, but run the op again in this flush (it was re-keyed). */
+type Outcome = 'acked' | 'requeued' | 'retry' | 'wait' | 'skip' | { stop: ApiErrorKind };
 
-const flights = new Map<Db, Promise<FlushResult>>();
+const flights = new Map<Db, { epoch: number; promise: Promise<FlushResult> }>();
 
 /** Drops in-memory runtime state (single-flight bookkeeping). Tests use it to simulate a restart. */
 export function resetSyncRuntime(): void {
@@ -272,40 +404,68 @@ export function resetSyncRuntime(): void {
  *  - offline: stop; op kept, attempts/backoff untouched (not the op's fault; the
  *    reconnect trigger retries at once)
  *  - server (5xx): stop; op kept with attempts+1 and backoff
+ *  - 404 on PUT (the row is gone or not the caller's): the op moves to 'failed'; continue
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
- *  - invalid (400) / unexpected conflict: lastError (+issues) recorded, attempts+1
- *    and backoff, then continue with the next op (the queue is never blocked)
- * Later ops for a clientId whose earlier op was skipped wait too (order per row).
+ *  - invalid (400) / unexpected conflict on PUT: the op moves to 'failed' (lastError,
+ *    issues, failedAt); it isn't retried until retryFailedOp or a new local edit, and the
+ *    flush continues with the next op (the queue is never blocked)
+ *  - invalid without a status (no request was made: e.g. the server URL is missing or
+ *    not allowed): stop; op kept as is (not the op's fault)
+ *  - POST 409 whose clientId belongs to another account: re-key once, then 'failed'
+ * Later ops for a clientId whose earlier op was skipped or failed wait too (order per row).
  * Non-ApiErrors (bugs, a simulated crash) propagate; the op stays in place.
  */
 export function flush(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushResult> {
-  const existing = flights.get(db);
-  if (existing) return existing;
-  const run = runFlush(db, api, opts).finally(() => {
-    if (flights.get(db) === run) flights.delete(db);
-  });
-  flights.set(db, run);
-  return run;
+  return flushIn(db, api, opts, startRun());
 }
 
-async function runFlush(db: Db, api: Api, opts: SyncOptions): Promise<FlushResult> {
+function flushIn(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
+  const existing = flights.get(db);
+  // Never join a run from an older epoch: it is aborting.
+  if (existing && existing.epoch === run.epoch) return existing.promise;
+  const promise = track(
+    runFlush(db, api, opts, run).finally(() => {
+      if (flights.get(db)?.promise === promise) flights.delete(db);
+    }),
+  );
+  flights.set(db, { epoch: run.epoch, promise });
+  return promise;
+}
+
+async function runFlush(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
   const remaining = () => db.select({ id: outbox.id }).from(outbox).all().length;
-  const gated = gate();
-  if (gated) return { sent: 0, remaining: remaining(), stoppedBy: gated };
+  let sent = 0;
+  try {
+    checkpoint(run);
+    return await flushOps(db, api, opts, run, (n) => (sent = n));
+  } catch (e) {
+    if (!(e instanceof SyncAborted)) throw e;
+    return { sent, remaining: remaining(), stoppedBy: e.reason };
+  }
+}
+
+async function flushOps(
+  db: Db,
+  api: Api,
+  opts: SyncOptions,
+  run: Run,
+  progress: (sent: number) => void,
+): Promise<FlushResult> {
+  const remaining = () => db.select({ id: outbox.id }).from(outbox).all().length;
 
   const processed = new Set<number>();
   let sent = 0;
   let stoppedBy: ApiErrorKind | undefined;
 
-  for (;;) {
+  for (let step = 0; ; step++) {
     const blocked = new Set<string>();
     const t = now();
     let next: OpRow | undefined;
     for (const o of listOps(db)) {
       const key = opKey(o);
       if (blocked.has(key)) continue;
-      if (processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t)) {
+      if (o.status === 'failed' || processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t)) {
         blocked.add(key);
         continue;
       }
@@ -313,12 +473,15 @@ async function runFlush(db: Db, api: Api, opts: SyncOptions): Promise<FlushResul
       break;
     }
     if (!next) break;
+    // Iteration guard: stop gracefully; syncAll re-arms a run while it makes progress.
+    if (step >= loopLimits.flush) return { sent, remaining: remaining(), stoppedBy: 'limit' };
 
+    checkpoint(run);
     processed.add(next.id);
-    const outcome = await sendOp(db, api, next, opts);
-    if (outcome === 'acked' || outcome === 'requeued') sent++;
-    // The op changed while in flight (or a 409 left edits to send): run it again.
-    if (outcome === 'requeued') processed.delete(next.id);
+    const outcome = await sendOp(db, api, next, opts, run);
+    if (outcome === 'acked' || outcome === 'requeued') progress(++sent);
+    // The op changed while in flight (or a 409 left edits to send, or it was re-keyed): run it again.
+    if (outcome === 'requeued' || outcome === 'retry') processed.delete(next.id);
     if (typeof outcome === 'object') {
       stoppedBy = outcome.stop;
       break;
@@ -332,7 +495,7 @@ function localDocumentId(db: Db, entity: PushEntity, clientId: string): string |
   return db.select({ d: table.documentId }).from(table).where(eq(table.clientId, clientId)).get()?.d ?? null;
 }
 
-async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Outcome> {
+async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions, run: Run): Promise<Outcome> {
   const entity = o.entity as PushEntity;
   const base = `/api/${ENTITY_PATHS[entity]}`;
   const sentSnapshot = { op: o.op, payload: json(o.payload) };
@@ -343,10 +506,13 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
       if (!o.sentAt) db.update(outbox).set({ sentAt: nowIso() }).where(eq(outbox.id, o.id)).run();
       let res: One;
       try {
-        res = await api<One>(`${base}?${encode(fieldParams(entity))}`, { method: 'POST', body: json({ data: o.payload }) });
+        res = await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
+          method: 'POST',
+          body: json({ data: serverData(entity, o.payload) }),
+        });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
-        return await resolveConflict(db, api, o, base);
+        return await resolveConflict(db, api, o, base, run);
       }
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
     }
@@ -354,9 +520,9 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
     const documentId = localDocumentId(db, entity, o.clientId);
     if (!documentId) return 'wait'; // its create hasn't been acked yet
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
-    const res = await api<One>(`${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
+    const res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
       method: 'PUT',
-      body: json({ data }),
+      body: json({ data: serverData(entity, data) }),
     });
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {
@@ -364,8 +530,13 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
   }
 }
 
-/** POST got 409: the row exists (an earlier send landed). Fetch it and treat as success. */
-async function resolveConflict(db: Db, api: Api, o: OpRow, base: string): Promise<Outcome> {
+/**
+ * POST got 409: the clientId exists on the server. If the GET by clientId finds it,
+ * it's ours (an earlier send landed): treat as success. If it finds nothing, the
+ * clientId belongs to another account (clientId is globally unique, server #4):
+ * re-key the row and its ops to a fresh uuid and retry, once.
+ */
+async function resolveConflict(db: Db, api: Api, o: OpRow, base: string, run: Run): Promise<Outcome> {
   const entity = o.entity as PushEntity;
   // limit=1 + withCount=false: one row, and no COUNT query on the server (§3.6).
   const q = encode([
@@ -375,10 +546,15 @@ async function resolveConflict(db: Db, api: Api, o: OpRow, base: string): Promis
     ['pagination[withCount]', 'false'],
     ...fieldParams(entity),
   ]);
-  const res = await api<Many>(`${base}?${q}`);
+  const res = await call<Many>(run, api, `${base}?${q}`);
   const srv = res.data[0];
-  // Not retryable as-is: record and skip (failOp maps 'invalid' to skip + backoff).
-  if (!srv) throw new ApiError('invalid', { status: 409, message: '409 but no row for clientId' });
+  if (!srv) {
+    if (o.rekeys >= 1) {
+      throw new ApiError('conflict', { status: 409, message: 'clientId collides with another account after a re-key' });
+    }
+    rekey(db, entity, o.clientId, newClientId());
+    return 'retry';
+  }
 
   return db.transaction((tx) => {
     const cur = tx.select().from(outbox).where(eq(outbox.id, o.id)).get();
@@ -396,6 +572,39 @@ async function resolveConflict(db: Db, api: Api, o: OpRow, base: string): Promis
     }
     applyServerRow(tx as unknown as Db, entity, srv);
     return outcome;
+  });
+}
+
+/**
+ * Moves a local row and all its outbox ops to a new clientId (the PK) in one
+ * transaction. The create's sentAt is cleared (the new id was never on the wire) and
+ * its re-key count bumped.
+ * NOTE: a screen holding the old clientId will no longer find the row.
+ */
+function rekey(db: Db, entity: PushEntity, from: string, to: string): void {
+  const table = ENTITY_TABLES[entity];
+  db.transaction((tx) => {
+    tx.update(table)
+      .set({ clientId: to } as never)
+      .where(eq(table.clientId, from))
+      .run();
+    const ops = tx
+      .select()
+      .from(outbox)
+      .where(and(eq(outbox.entity, entity), eq(outbox.clientId, from)))
+      .all();
+    for (const op of ops) {
+      const isCreate = op.op === 'create';
+      tx.update(outbox)
+        .set({
+          clientId: to,
+          ...(isCreate
+            ? { payload: { ...op.payload, clientId: to }, sentAt: null, rekeys: op.rekeys + 1 }
+            : {}),
+        })
+        .where(eq(outbox.id, op.id))
+        .run();
+    }
   });
 }
 
@@ -462,12 +671,31 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       .run();
   };
   const describe = () => json({ kind: e.kind, status: e.status ?? null, message: e.message, issues: e.issues ?? null });
+  const fail = () => {
+    db.update(outbox)
+      .set({
+        status: 'failed',
+        failedAt: nowIso(),
+        attempts: o.attempts + 1,
+        lastError: describe(),
+        issues: e.issues ?? null,
+        nextAttemptAt: null,
+      })
+      .where(eq(outbox.id, o.id))
+      .run();
+  };
 
   switch (e.kind) {
     case 'offline':
       db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
       return { stop: 'offline' };
     case 'server':
+      // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
+      // stopping would block the whole queue behind it: fail this op, carry on.
+      if (e.status === 404) {
+        fail();
+        return 'skip';
+      }
       bump(describe());
       return { stop: e.kind };
     case 'unauthorized':
@@ -477,8 +705,15 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       opts.onForbidden?.();
       return { stop: 'forbidden' };
     case 'invalid':
+      // No status: no request was made (server URL missing / not allowed). Not the op's fault.
+      if (e.status === undefined) {
+        db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
+        return { stop: 'invalid' };
+      }
+      fail();
+      return 'skip';
     case 'conflict':
-      bump(describe());
+      fail();
       return 'skip';
   }
 }
@@ -530,15 +765,25 @@ function reportError(e: unknown, opts: SyncOptions): void {
  * transaction. Stops on a page with fewer than 200 rows.
  * Throws on failure (after setting session.expired on 401 / calling onForbidden on 403).
  */
-export async function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {}): Promise<void> {
-  if (gate()) return;
+export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {}): Promise<void> {
+  return track(
+    pullIn(db, api, entity, opts, startRun()).catch((e: unknown) => {
+      if (!(e instanceof SyncAborted)) throw e; // aborted / gated: nothing to report
+    }),
+  );
+}
+
+/** Throws SyncAborted when the run is cancelled or the gate closes. */
+async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, run: Run): Promise<void> {
+  checkpoint(run);
   const base = `/api/${ENTITY_PATHS[entity]}`;
-  for (;;) {
+  for (let pages = 0; ; pages++) {
+    if (pages >= loopLimits.pull) throw new SyncLoopGuardError(`pull ${entity}`, loopLimits.pull);
     let page: Many;
     try {
-      page = await api<Many>(`${base}?${pullQuery(entity, readCursor(db, entity))}`);
+      page = await call<Many>(run, api, `${base}?${pullQuery(entity, readCursor(db, entity))}`);
     } catch (e) {
-      reportError(e, opts);
+      if (!(e instanceof SyncAborted)) reportError(e, opts);
       throw e;
     }
     const rows = page.data;
@@ -565,11 +810,13 @@ export async function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptio
 // flush + pull everything
 
 interface SyncFlight {
+  epoch: number;
   promise: Promise<FlushResult>;
   /** Another trigger arrived while running: do one more pass before resolving. */
   dirty: boolean;
 }
 const syncFlights = new Map<Db, SyncFlight>();
+const outboxSize = (db: Db) => db.select({ id: outbox.id }).from(outbox).all().length;
 const MAX_SYNC_PASSES = 3;
 
 /** Kinds that affect every entity: no point pulling the rest. */
@@ -581,14 +828,16 @@ export function getPullErrors(): ReadonlyMap<EntityName, string> {
   return pullErrors;
 }
 
-async function syncPass(db: Db, api: Api, opts: SyncOptions): Promise<FlushResult> {
-  const result = await flush(db, api, opts);
-  if (result.stoppedBy) return result;
+async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
+  const result = await flushIn(db, api, opts, run);
+  // 'limit' isn't an error: pull anyway (syncAll re-arms the rest of the flush).
+  if (result.stoppedBy && result.stoppedBy !== 'limit') return result;
   for (const entity of PULL_ENTITIES) {
     try {
-      await pull(db, api, entity, opts);
+      await pullIn(db, api, entity, opts, run);
       pullErrors.delete(entity);
     } catch (e) {
+      if (e instanceof SyncAborted) return { ...result, stoppedBy: e.reason };
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);
@@ -606,23 +855,29 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions): Promise<FlushResul
  * so an enqueue during the pull phase is flushed now, not at the next trigger.
  */
 export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<FlushResult> {
+  const run = startRun();
   const existing = syncFlights.get(db);
-  if (existing) {
+  if (existing && existing.epoch === run.epoch) {
     existing.dirty = true;
     return existing.promise;
   }
-  const flight: SyncFlight = { dirty: false, promise: Promise.resolve({ sent: 0, remaining: 0 }) };
+  const flight: SyncFlight = { epoch: run.epoch, dirty: false, promise: Promise.resolve({ sent: 0, remaining: 0 }) };
   let rearm = false;
   flight.promise = (async () => {
     let result: FlushResult;
     let passes = 0;
+    let progressed = false;
     do {
       flight.dirty = false;
-      result = await syncPass(db, api, opts);
+      const before = outboxSize(db);
+      result = await syncPass(db, api, opts, run);
+      progressed = result.remaining < before;
       passes++;
     } while (flight.dirty && !result.stoppedBy && passes < MAX_SYNC_PASSES);
     // Pass cap hit while still dirty: don't strand that work until the 5-min interval.
-    rearm = flight.dirty && !result.stoppedBy;
+    // Flush limit hit: one more run for the rest, but only while the outbox shrinks
+    // (a run that makes no progress must not re-arm forever).
+    rearm = (flight.dirty && !result.stoppedBy) || (result.stoppedBy === 'limit' && progressed);
     return result;
   })().finally(() => {
     if (syncFlights.get(db) === flight) syncFlights.delete(db);
@@ -632,6 +887,7 @@ export function syncAll(db: Db, api: Api, opts: SyncOptions = {}): Promise<Flush
       }, 0);
     }
   });
+  track(flight.promise);
   syncFlights.set(db, flight);
   return flight.promise;
 }

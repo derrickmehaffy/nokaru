@@ -1,0 +1,272 @@
+/**
+ * Where the signed-in user stands, and the transitions between states.
+ *
+ *   no token                       → signedOut  (auth screens)
+ *   token, /api/me role Pending    → pending
+ *   token, Member, profile null    → needsSetup (setup/1)
+ *   token, Member, profile         → member     (tabs)
+ *   token, /api/me unreachable     → the cached result if there is one, else unreachable
+ *   another account's ops pending  → accountSwitch (discard them or sign out)
+ *
+ * The session store (role, expired) stays the source of truth for sync gating.
+ */
+import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
+import { create } from 'zustand';
+
+import { ApiError, AUTH_TOKEN_KEY, resetUnauthorized } from '../api/client';
+import { withSyncStopped } from '../data/sync';
+import { useSession } from '../state/session';
+import { useSetupDraft } from '../state/setupDraft';
+import type { AccountGuard } from './accountGuard';
+import { getMe } from './me';
+import { CachedMeSchema, type CachedMe, type Role } from './schemas';
+
+export type AuthStatus =
+  | 'loading'
+  | 'signedOut'
+  | 'pending'
+  | 'needsSetup'
+  | 'member'
+  | 'unreachable'
+  /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
+  | 'accountSwitch';
+export type AuthNotice = 'passwordChanged' | 'emailVerified' | 'guardError' | null;
+
+/** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
+export const ME_CACHE_KEY = 'auth.me';
+export const LOCKOUT_MS = 15 * 60_000;
+/** A 403 re-fetches /api/me at most once per this window (and never while one is in flight). */
+export const FORBIDDEN_REFETCH_COOLDOWN_MS = 5_000;
+
+interface AuthState {
+  status: AuthStatus;
+  notice: AuthNotice;
+  /** The last refresh couldn't reach /api/me and used the cached answer (or none). */
+  offline: boolean;
+  /** ACCOUNT_LOCKED seen for this email until this time (ms epoch). */
+  lockout: { email: string; until: number } | null;
+  /** Set with status 'accountSwitch': how many unsynced ops the previous account left. */
+  accountSwitch: { pending: number; userId: string } | null;
+  setLockout: (lockout: AuthState['lockout']) => void;
+  reset: () => void;
+}
+
+let refreshFlight: Promise<AuthStatus> | null = null;
+/**
+ * Bumped by sign-in and sign-out. A refresh started under an older generation
+ * drops its result, so a slow /api/me can't overwrite a newer session state.
+ */
+let generation = 0;
+let accountGuard: AccountGuard | null = null;
+
+/** The gate installs the DB-backed guard (tests may install one or none). */
+export function setAccountGuard(guard: AccountGuard | null): void {
+  accountGuard = guard;
+}
+let forbiddenInFlight = false;
+let lastForbiddenAt = -Infinity;
+
+export const useAuth = create<AuthState>()((set) => ({
+  status: 'loading',
+  notice: null,
+  offline: false,
+  lockout: null,
+  accountSwitch: null,
+  setLockout: (lockout) => set({ lockout }),
+  reset: () => {
+    refreshFlight = null;
+    generation++;
+    forbiddenInFlight = false;
+    lastForbiddenAt = -Infinity;
+    set({ status: 'loading', notice: null, offline: false, lockout: null, accountSwitch: null });
+  },
+}));
+
+const setStatus = (status: AuthStatus, offline = false) => {
+  useAuth.setState({ status, offline, accountSwitch: null });
+  return status;
+};
+
+export function statusFor(role: Role, hasProfile: boolean): AuthStatus {
+  if (role === 'Pending') return 'pending';
+  return hasProfile ? 'member' : 'needsSetup';
+}
+
+export async function readToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  } catch (e) {
+    console.warn('auth: could not read token', e);
+    return null;
+  }
+}
+
+async function deleteToken(): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+  } catch (e) {
+    console.warn('auth: could not delete token', e);
+  }
+}
+
+function readCachedMe(): CachedMe | null {
+  try {
+    const raw = Storage.getItemSync(ME_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = CachedMeSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedMe(me: CachedMe | null): void {
+  try {
+    if (me) Storage.setItemSync(ME_CACHE_KEY, JSON.stringify(me));
+    else Storage.removeItemSync(ME_CACHE_KEY);
+  } catch (e) {
+    console.warn('auth: could not write the /api/me cache', e);
+  }
+}
+
+async function doRefresh(gen: number): Promise<AuthStatus> {
+  const stale = () => gen !== generation;
+  const token = await readToken();
+  if (stale()) return useAuth.getState().status;
+  if (!token) {
+    useSession.getState().setRole(null);
+    return setStatus('signedOut');
+  }
+  try {
+    const me = await getMe();
+    if (stale()) return useAuth.getState().status;
+    if (accountGuard) {
+      const verdict = await accountGuard.check(me.user.documentId);
+      if (stale()) return useAuth.getState().status;
+      if (!verdict.ok && verdict.reason === 'error') {
+        // Fail closed: never sign in over local data we couldn't check.
+        await clearLocalSession('guardError');
+        return 'signedOut';
+      }
+      if (!verdict.ok) {
+        // Hold everything (no role → no sync) until the user discards or signs out.
+        useSession.getState().setRole(null);
+        useAuth.setState({
+          status: 'accountSwitch',
+          offline: false,
+          accountSwitch: { pending: verdict.pending, userId: me.user.documentId },
+        });
+        return 'accountSwitch';
+      }
+    }
+    const cached = { role: me.role, hasProfile: me.profile != null };
+    writeCachedMe(cached);
+    useSession.getState().setRole(me.role);
+    return setStatus(statusFor(cached.role, cached.hasProfile));
+  } catch (e) {
+    if (stale()) return useAuth.getState().status;
+    if (e instanceof ApiError && e.kind === 'unauthorized') {
+      await expireSession();
+      return 'signedOut';
+    }
+    // Offline, server error or an unexpected 403: fall back to the last known answer.
+    // (A cached answer only exists for the account that passed the guard.)
+    const cached = readCachedMe();
+    if (cached) {
+      useSession.getState().setRole(cached.role);
+      return setStatus(statusFor(cached.role, cached.hasProfile), true);
+    }
+    return setStatus('unreachable', true);
+  }
+}
+
+/** Re-reads the token and /api/me and updates status and role. Single-flight per generation. */
+export function refreshAuth(): Promise<AuthStatus> {
+  if (!refreshFlight) {
+    const flight: Promise<AuthStatus> = doRefresh(generation).finally(() => {
+      if (refreshFlight === flight) refreshFlight = null;
+    });
+    refreshFlight = flight;
+  }
+  return refreshFlight;
+}
+
+/** Start a new session generation: in-flight refreshes become stale and the next one is fresh. */
+function newGeneration(): void {
+  generation++;
+  refreshFlight = null;
+}
+
+/** After a token was stored by a sign-in: re-arm the 401 handler, then route by /api/me (fresh flight). */
+export async function afterSignIn(): Promise<AuthStatus> {
+  newGeneration();
+  resetUnauthorized();
+  useSession.getState().setExpired(false);
+  useAuth.setState({ notice: null, lockout: null });
+  return refreshAuth();
+}
+
+/**
+ * Setup saved the profile: the cached /api/me now says there is one and the
+ * status is member (the gate routes to the tabs, even if the refresh below
+ * can't reach the server). Then /api/me is re-fetched in a fresh generation.
+ */
+export function profileSaved(): Promise<AuthStatus> {
+  const cached = readCachedMe();
+  writeCachedMe({ role: cached?.role ?? 'Member', hasProfile: true });
+  newGeneration();
+  setStatus('member');
+  return refreshAuth();
+}
+
+/** The user chose to discard the previous account's unsynced ops: wipe, then continue as this account. */
+export async function discardOtherAccountData(): Promise<AuthStatus> {
+  const pendingSwitch = useAuth.getState().accountSwitch;
+  if (!pendingSwitch || !accountGuard) return useAuth.getState().status;
+  try {
+    await accountGuard.discard(pendingSwitch.userId);
+  } catch (e) {
+    console.warn('auth: could not discard the other account\'s data', e);
+    await clearLocalSession('guardError');
+    return 'signedOut';
+  }
+  newGeneration();
+  return refreshAuth();
+}
+
+/**
+ * Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept.
+ * Any in-flight sync is cancelled and awaited first: a flush started under this account
+ * must not keep sending its ops (or writing acks) once the session is gone.
+ */
+export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
+  newGeneration();
+  useSession.getState().setRole(null);
+  await withSyncStopped(async () => {
+    await deleteToken();
+    writeCachedMe(null);
+    // A half-finished setup belongs to this session only.
+    useSetupDraft.getState().reset();
+    useSession.getState().setRole(null);
+    useAuth.setState({ status: 'signedOut', notice, offline: false, accountSwitch: null });
+  });
+}
+
+/** A 401: the token is invalid or expired. Sign in again; the outbox is kept. */
+export async function expireSession(): Promise<void> {
+  useSession.getState().setExpired(true);
+  await clearLocalSession();
+}
+
+/** A 403 with a token: the role may have changed, so re-fetch /api/me (debounced). Never signs out. */
+export function handleForbidden(now: number = Date.now()): void {
+  if (forbiddenInFlight || now - lastForbiddenAt < FORBIDDEN_REFETCH_COOLDOWN_MS) return;
+  lastForbiddenAt = now;
+  forbiddenInFlight = true;
+  void readToken()
+    .then((token) => (token ? refreshAuth() : undefined))
+    .finally(() => {
+      forbiddenInFlight = false;
+    });
+}
