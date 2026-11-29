@@ -10,7 +10,7 @@
  *  6. otherwise hold at W, aiming for 12.
  * Weights compare in kg; answers are in the increment's unit, rounded to 0.1 (A10).
  */
-import type { WeightUnit } from './plan';
+import type { WeightUnit } from '@nokaru/shared';
 
 const KG_PER_LB = 0.45359237;
 const EPS_KG = 0.05;

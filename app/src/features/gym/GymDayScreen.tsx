@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { setsFor, weekOf } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Db } from '@/data/db';
@@ -44,14 +45,12 @@ import {
 } from './draft';
 import { newId } from './ids';
 import { installForegroundHandler, setRestNotification } from './notify';
-import { candidatesFor, SLOT_EXERCISES } from './library';
+import { candidatesFor, rirFor, SLOT_EXERCISES } from './library';
 import {
   formatClock,
   formatWeight,
-  planWeek,
   weekLabel,
   SESSION_MINUTES,
-  setPlan,
   weightStep,
 } from './plan';
 import { progressionHint } from './progression';
@@ -252,7 +251,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
   }, [bumpNow]);
 
   // --- sets ----------------------------------------------------------------
-  const week = planWeek(draft.sequenceNo);
+  const week = weekOf(draft.sequenceNo).planWeek;
 
   const patchExercise = (id: string, fn: (e: DraftExercise) => DraftExercise) =>
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
@@ -644,9 +643,10 @@ function MachineCard({
   const { t } = useTheme();
   const e = SLOT_EXERCISES[index];
   const swaps = candidatesFor(e.slot).filter((x) => !x.isMain);
-  const plan = setPlan(week, e);
+  const plan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
-  const canAdd = working < plan.base + plan.optional;
+  const canAdd = working < plan.maxSets;
   const hint = last
     ? progressionHint({
         lastSessionSets: last.sets,
@@ -655,7 +655,7 @@ function MachineCard({
       })
     : null;
   const target =
-    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir, setsWord: plural(plan.base, 'set', 'sets') });
+    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
   const swap = draft.swapId ? swaps.find((x) => x.id === draft.swapId) : undefined;
   const cues = swap ? swap.cues : e.cues;
@@ -770,7 +770,7 @@ function MachineCard({
           >
             <Text style={[label, { color: t.muted }]}>
               {setName}
-              {!s.warmup && s.setIndex > plan.base ? ` · ${optionalLabel}` : ''}
+              {!s.warmup && s.setIndex > plan.requiredSets ? ` · ${optionalLabel}` : ''}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               <View style={{ flexGrow: 1, minWidth: 180 }}>
