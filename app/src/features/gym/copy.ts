@@ -58,6 +58,8 @@ export const copy = {
   'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
   // added (I1)
   'warmup.sets.and': '{a} and {b}',
+  // Bodyweight, band and assisted picks: no "half weight" (copy deck, PM 2026-11-29).
+  'warmup.sets.easy': 'Then one easy practice set before {lifts}.',
 
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',

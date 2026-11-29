@@ -7,7 +7,7 @@
  * A machine fills `{machine}` into the deck's lines. With no cardio machine the line uses
  * the shared label (`cardio.fallback`) and names no machine at all.
  */
-import { selectCardio, type CardioSelection } from '@nokaru/shared';
+import { exerciseLoad, selectCardio, type CardioSelection } from '@nokaru/shared';
 
 import { copy, fmt, type CopyKey } from './copy';
 import { exerciseInfo } from './library';
@@ -54,11 +54,18 @@ export function cardioLine(kind: CardioCardKind, s: CardioSelection): string {
  */
 export function warmupSetsLine(d: GymDraft): string | null {
   const open = possibleSlots(d);
-  const names = slotOrder(d)
+  const slots = slotOrder(d)
     .filter((slot) => open.includes(slot))
-    .filter((slot) => exerciseInfo(slot)?.warmupSet && d.exercises[slot].sets.some((s) => s.warmup))
-    .map((slot) => midSentence(slotName(d, slot)));
-  if (names.length === 0) return null;
-  const lifts = names.reduce((a, b) => fmt('warmup.sets.and', { a, b }));
-  return fmt('warmup.sets', { lifts });
+    .filter((slot) => exerciseInfo(slot)?.warmupSet && d.exercises[slot].sets.some((s) => s.warmup));
+  if (slots.length === 0) return null;
+  // "About half weight" only for loaded picks; bodyweight, band and assisted get an easy
+  // practice set (shared exercise load, #76).
+  const loaded = slots.filter((slot) => exerciseLoad(d.exercises[slot].exercise ?? slot) === 'external');
+  const easy = slots.filter((slot) => !loaded.includes(slot));
+  const join = (group: typeof slots) =>
+    group.map((slot) => midSentence(slotName(d, slot))).reduce((a, b) => fmt('warmup.sets.and', { a, b }));
+  const lines: string[] = [];
+  if (loaded.length) lines.push(fmt('warmup.sets', { lifts: join(loaded) }));
+  if (easy.length) lines.push(fmt('warmup.sets.easy', { lifts: join(easy) }));
+  return lines.join(' ');
 }
