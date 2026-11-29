@@ -3,7 +3,7 @@
 // The Gradle release build (assemble/bundle/package…Release, and the JS bundle task)
 // fails before anything is built or bundled when:
 //   - EXPO_PUBLIC_SERVER_URL in the build environment is not exactly https://api.nokaru.app;
-//   - any dev flag is set: NOKARU_ALLOW_DEV_HTTP, EXPO_PUBLIC_ALLOW_DEV_HTTP, NOKARU_DEV_CLIENT;
+//   - any dev flag is set: NOKARU_ALLOW_DEV_HTTP, EXPO_PUBLIC_ALLOW_DEV_HTTP, NOKARU_DEV_CLIENT, NOKARU_HC_DEV_WRITE;
 //   - any app/.env*.local file exists. Expo's bundler reads .env.local itself, so the
 //     environment check alone would miss a dev server URL or dev flag kept there.
 // Each case has its own message. Debug builds are unchanged (the check only runs when a
@@ -12,7 +12,7 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 
 const MARKER = '// nokaru: release guard';
 const RELEASE_SERVER_URL = 'https://api.nokaru.app';
-const DEV_FLAGS = ['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT'];
+const DEV_FLAGS = ['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE'];
 
 // Groovy. No `${…}` here (this is a JS template literal), and regex backslashes are doubled.
 const guard = `

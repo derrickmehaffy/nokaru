@@ -34,8 +34,8 @@ describe('withReleaseGuard', () => {
   });
 
   it('refuses each dev flag when it is set, naming it', () => {
-    expect(DEV_FLAGS).toEqual(['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT']);
-    expect(guard).toContain("['NOKARU_ALLOW_DEV_HTTP','EXPO_PUBLIC_ALLOW_DEV_HTTP','NOKARU_DEV_CLIENT'].each { flag ->");
+    expect(DEV_FLAGS).toEqual(['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE']);
+    expect(guard).toContain("['NOKARU_ALLOW_DEV_HTTP','EXPO_PUBLIC_ALLOW_DEV_HTTP','NOKARU_DEV_CLIENT','NOKARU_HC_DEV_WRITE'].each { flag ->");
     expect(guard).toContain('if (System.getenv(flag) != null)');
     expect(guard).toContain('flag + " is set: it is a dev-only flag. Unset it for a release build."');
   });
