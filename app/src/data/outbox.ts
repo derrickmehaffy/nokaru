@@ -64,6 +64,16 @@ export const ENTITY_TABLES = {
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 
+/**
+ * entity → { ref field → the local-only column that keeps the target's clientId when
+ * the ref went out as null because the target's create had failed } (refs.ts, backfill).
+ * Every column here is in LOCAL_ONLY_FIELDS (sync.ts): never requested, never sent,
+ * never pulled over. Defined here (re-exported by refs.ts) because writeOp clears it.
+ */
+export const REF_KEEP_COLUMNS: Partial<Record<EntityName, Record<string, string>>> = {
+  workout_sessions: { gymId: 'gymClientId' },
+};
+
 /** Fields the server owns after create; never sent in PUT bodies (roadmap §3.4). */
 export const IMMUTABLE_FIELDS = ['clientId', 'owner'] as const;
 
@@ -189,13 +199,19 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
   if (op !== 'create' && (!row || row.deletedAt)) throw invalid(`${entity} ${clientId} is missing or deleted`);
 
   // 1. The local row (the UI reads this immediately; never awaits the network).
+  //    A local write of a ref field is the user's choice: it clears the field's keep
+  //    column, so a later backfill (refs.ts) can never undo it.
+  const cleared: Record<string, null> = {};
+  for (const [field, col] of Object.entries(REF_KEEP_COLUMNS[entity] ?? {})) {
+    if (op !== 'delete' && field in payload) cleared[col] = null;
+  }
   if (op === 'create') {
     tx.insert(table)
-      .values({ ...pickColumns(table, payload), clientId, updatedAt: stamp, deletedAt: null } as never)
+      .values({ ...pickColumns(table, payload), ...cleared, clientId, updatedAt: stamp, deletedAt: null } as never)
       .run();
   } else {
     tx.update(table)
-      .set({ ...pickColumns(table, payload), updatedAt: stamp } as never)
+      .set({ ...pickColumns(table, payload), ...cleared, updatedAt: stamp } as never)
       .where(eq(table.clientId, clientId))
       .run();
   }

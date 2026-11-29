@@ -15,8 +15,9 @@ import { EXACT_ASK_KEY } from '../exactAlarm';
 import { setImageSourcesForTests } from '../images';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
-import { READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
+import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
 import type { WorkoutSet } from '../schema';
+import V1_DRAFT from './fixtures/draft-v1.json';
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -437,7 +438,8 @@ describe('MoveSummary while held', () => {
     expect(screen.getByTestId('move-start')).toBeTruthy();
     expect(onStart).not.toHaveBeenCalled();
     const stored = JSON.parse(Storage.getItemSync(READINESS_KEY)!);
-    expect(stored).toMatchObject({ tier: 'refer', cleared: true, date: '2026-11-29' });
+    // The device-local date (T0 is already Nov 30 east of UTC+6).
+    expect(stored).toMatchObject({ tier: 'refer', cleared: true, date: localToday(T0) });
   });
 });
 
@@ -821,7 +823,8 @@ describe('stale countdown (app swiped away mid-rest)', () => {
 
   it('app launch reads the persisted draft: a backgrounded launch mid-rest keeps it', () => {
     const rest = { endAt: T0 + 60_000, durationMs: 90_000, nextLabel: 'Leg press' };
-    Storage.setItemSync(DRAFT_KEY, JSON.stringify({ v: 1, clientId: 'x', sequenceNo: 1, rest }));
+    // A phase 1 (v1) draft, as the APK stored it: it loads as v2 and keeps its rest.
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify({ ...V1_DRAFT, rest }));
     expect(clearStaleRestCountdown('background')).toBe(false);
     expect(clearStaleRestCountdown('active')).toBe(true);
   });

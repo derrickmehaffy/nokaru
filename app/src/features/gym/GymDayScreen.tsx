@@ -19,7 +19,9 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { progressionHint, setsFor, weekOf, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { useGymChoice } from '@/state/gymChoice';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
@@ -32,6 +34,7 @@ import {
   createDraft,
   doneSetCount,
   loadDraft,
+  possibleSlots,
   MAX_WEIGHT,
   parseWeight,
   PLANNED_MINUTES,
@@ -40,12 +43,14 @@ import {
   setsLeft,
   toSessionInput,
   type CardioTimer,
-  type DraftExercise,
   type GymDraft,
+  type SlotDraft,
 } from './draft';
+import { gymForSession } from './gymToday';
 import { newId } from './ids';
+import { lastUsedBySlot } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
-import { candidatesFor, rirFor, SLOT_EXERCISES } from './library';
+import { candidatesFor, exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import {
   formatClock,
   formatWeight,
@@ -82,20 +87,30 @@ export function deviceLocalDate(now: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Load the persisted draft, or start session N. A stale draft (already saved) is replaced. */
-function initDraft(db: Db): GymDraft {
+/**
+ * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
+ * A new session is at today's gym (gymForSession: the "This session" pick, else the
+ * trip, the default, the most recently used), with that gym's equipment frozen into the
+ * draft; the pick is then consumed.
+ */
+export function initDraft(db: Db): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
-  const now = Date.now();
+  const now = clockNow();
+  const localDate = deviceLocalDate(now);
+  const gym = gymForSession(db, localDate);
   const draft = createDraft({
     clientId: newId(),
     sequenceNo: next,
-    localDate: deviceLocalDate(now),
+    localDate,
     now,
+    gym,
+    lastUsed: lastUsedBySlot(db, gym),
     last: lastWeights(db),
   });
   saveDraft(draft);
+  useGymChoice.getState().clear();
   return draft;
 }
 
@@ -233,20 +248,23 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
   // --- sets ----------------------------------------------------------------
   const week = weekOf(draft.sequenceNo).planWeek;
 
-  const patchExercise = (id: string, fn: (e: DraftExercise) => DraftExercise) =>
+  const patchExercise = (id: SlotId, fn: (e: SlotDraft) => SlotDraft) =>
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
 
   const toggleSet = (exIdx: number, setIdx: number) => {
     const e = SLOT_EXERCISES[exIdx];
-    const cur = draftRef.current.exercises[e.id].sets[setIdx];
+    const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
-    patchExercise(e.id, (x) => ({
+    patchExercise(e.slot, (x) => ({
       ...x,
       sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
     }));
     if (nowDone) {
-      const remainingHere = draftRef.current.exercises[e.id].sets.some((s) => !s.done);
-      const nextName = remainingHere ? e.name : (SLOT_EXERCISES[exIdx + 1]?.name ?? copy['finisher.short']);
+      const remainingHere = draftRef.current.exercises[e.slot].sets.some((s) => !s.done);
+      // The next slot done this session (skipped ones are passed over).
+      const open = possibleSlots(draftRef.current);
+      const after = SLOT_EXERCISES.slice(exIdx + 1).find((x) => open.includes(x.slot));
+      const nextName = remainingHere ? e.name : (after?.name ?? copy['finisher.short']);
       startRest(nextName);
     }
   };
@@ -383,35 +401,37 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
             wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
           }
         >
-          {SLOT_EXERCISES.map((e, exIdx) => (
+          {/* A slot not possible here (or skipped for this session) has no machine card; G3 adds its row. */}
+          {SLOT_EXERCISES.map((e, exIdx) => (possibleSlots(draft).includes(e.slot) ? (
             <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
               <MachineCard
                 index={exIdx}
                 week={week}
-                draft={draft.exercises[e.id]}
-                last={last[draft.exercises[e.id].swapId ?? e.id]}
-                onWeightText={(text) => patchExercise(e.id, (x) => ({ ...x, weightText: text }))}
+                draft={draft.exercises[e.slot]}
+                last={last[draft.exercises[e.slot].exercise ?? e.id]}
+                onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
                 onStepWeight={(dir) =>
-                  patchExercise(e.id, (x) => {
+                  patchExercise(e.slot, (x) => {
                     const cur = parseWeight(x.weightText);
                     const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
                     return { ...x, weightText: formatWeight(nextW) };
                   })
                 }
                 onSwap={(swapId) =>
-                  patchExercise(e.id, (x) => {
+                  patchExercise(e.slot, (x) => {
                     // Each variant has its own history: prefill from the last session that used it.
                     const prev = last[swapId ?? e.id];
                     return {
                       ...x,
-                      swapId,
+                      exercise: swapId ?? e.slot,
+                      status: swapId ? 'swap' : 'main',
                       weightText: prev ? formatWeight(prev.weight) : '',
                       unit: prev?.unit ?? x.unit,
                     };
                   })
                 }
                 onStepReps={(setIdx, dir) =>
-                  patchExercise(e.id, (x) => ({
+                  patchExercise(e.slot, (x) => ({
                     ...x,
                     sets: x.sets.map((s, i) =>
                       i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
@@ -420,7 +440,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
                 }
                 onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
                 onAddSet={() =>
-                  patchExercise(e.id, (x) => {
+                  patchExercise(e.slot, (x) => {
                     const working = x.sets.filter((s) => !s.warmup);
                     return {
                       ...x,
@@ -433,7 +453,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
                 }
               />
             </View>
-          ))}
+          ) : null))}
         </View>
 
         <CardioCard
@@ -627,7 +647,7 @@ function MachineCard({
 }: {
   index: number;
   week: number;
-  draft: DraftExercise;
+  draft: SlotDraft;
   last: LastWeight | undefined;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
@@ -647,7 +667,8 @@ function MachineCard({
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
-  const swap = draft.swapId ? swaps.find((x) => x.id === draft.swapId) : undefined;
+  // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
+  const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [swapOpen, setSwapOpen] = useState(false);
   const [capNote, setCapNote] = useState(false);
@@ -683,7 +704,7 @@ function MachineCard({
         exerciseId={e.id}
         machineName={e.name}
         swaps={swaps}
-        selected={draft.swapId ?? null}
+        selected={swap ? swap.id : null}
         onClose={() => setSwapOpen(false)}
         onPick={(id) => {
           setSwapOpen(false);
