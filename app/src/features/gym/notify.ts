@@ -87,6 +87,9 @@ async function ensureChannel(): Promise<void> {
     // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 400, 200, 400],
+    // The lock screen shows only that a notification exists, like the rest countdown's channel.
+    // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
   });
   channelReady = true;
 }

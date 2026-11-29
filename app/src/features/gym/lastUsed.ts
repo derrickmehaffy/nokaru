@@ -19,14 +19,25 @@ import { workoutSessions } from './schema';
 /** How many sessions at the gym to look back through for a slot not found yet. */
 const LOOKBACK = 30;
 
-export function lastUsedBySlot(db: Db, gym: Pick<GymRow, 'clientId' | 'documentId'> | null): Record<SlotId, string | null> {
-  const out = Object.fromEntries(SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
+/** A gym as a session names it: by its clientId, or its documentId once synced. */
+export type GymKey = Pick<GymRow, 'clientId' | 'documentId'>;
+
+/**
+ * The SQL condition for "a session at this gym" (see the file comment); null is the null
+ * gym. lastWeights uses it too.
+ */
+export function atGymWhere(gym: GymKey | null) {
   const ref = sql`coalesce(${workoutSessions.gymId}, ${workoutSessions.gymClientId})`;
-  const atGym = gym
+  return gym
     ? gym.documentId
       ? or(sql`${ref} = ${gym.clientId}`, sql`${ref} = ${gym.documentId}`)
       : sql`${ref} = ${gym.clientId}`
     : and(isNull(workoutSessions.gymId), isNull(workoutSessions.gymClientId));
+}
+
+export function lastUsedBySlot(db: Db, gym: GymKey | null): Record<SlotId, string | null> {
+  const out = Object.fromEntries(SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
+  const atGym = atGymWhere(gym);
   const rows = db
     .select({ sets: workoutSessions.sets })
     .from(workoutSessions)

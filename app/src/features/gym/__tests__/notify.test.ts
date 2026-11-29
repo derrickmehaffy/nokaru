@@ -25,6 +25,7 @@ jest.mock('expo-notifications', () => ({
   addNotificationReceivedListener: jest.fn(),
   setNotificationHandler: jest.fn(),
   AndroidImportance: { HIGH: 4 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 const notif = jest.requireMock<Record<string, jest.Mock>>('expo-notifications');
@@ -76,6 +77,16 @@ describe('rest notification delivery', () => {
     notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: true });
     await setRestNotification(Date.now() + 90_000);
     expect(lastTrigger()).not.toHaveProperty('delivery');
+  });
+});
+
+describe('the Gym timers channel', () => {
+  it('is private on the lock screen, like the rest countdown', async () => {
+    await setRestNotification(Date.now() + 90_000, 'Rest done', 'Next: Leg press');
+    expect(notif.setNotificationChannelAsync).toHaveBeenCalledWith(
+      'gym-timer',
+      expect.objectContaining({ name: 'Gym timers', lockscreenVisibility: 2 }),
+    );
   });
 });
 

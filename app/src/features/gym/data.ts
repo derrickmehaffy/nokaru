@@ -11,6 +11,8 @@ import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
+import { gyms } from '@/features/gyms/schema';
+import { atGymWhere, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -149,19 +151,24 @@ function topWorking(sets: WorkoutSet[]): WorkoutSet | null {
   return working.reduce((a, b) => (kg(b) > kg(a) ? b : a));
 }
 
+/** Per variant, the last session's sets, plus `ref`: the gym that session was at (see refOf). */
+type Found = LastWeight & { ref: string | null };
+
 /**
- * Per variant: the last session with a done working set. The key is the swap
- * id for a swapped set, otherwise the machine's exercise id, so each variant
- * prefills from its own history (A5). The weight is the top working weight (A7).
+ * Per variant: the newest of `rows` with a done working set. The key is the swap id for a
+ * swapped set, otherwise the machine's exercise id, so each variant prefills from its own
+ * history (A5). The weight is the top working weight (A7). `previousTop` is the top of the
+ * next older session with one; with `refOf`, only an older session at the same gym counts.
  */
-export function lastWeights(db: Db): Record<string, LastWeight> {
-  const out: Record<string, LastWeight> = {};
-  for (const s of listSessions(db, LOOKBACK)) {
+function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => string | null): Record<string, Found> {
+  const out: Record<string, Found> = {};
+  for (const s of rows) {
     const byVariant = new Map<string, WorkoutSet[]>();
     for (const set of s.sets) {
       const key = set.swapId ?? set.exerciseId;
       byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
     }
+    const ref = refOf ? refOf(s) : null;
     for (const [key, sets] of byVariant) {
       const top = topWorking(sets);
       if (!top) continue;
@@ -175,11 +182,71 @@ export function lastWeights(db: Db): Record<string, LastWeight> {
           sequenceNo: s.sequenceNo,
           sets,
           previousTop: null,
+          ref,
         };
-      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo) {
+      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo && (!refOf || ref === found.ref)) {
         found.previousTop = { weight: top.weight, unit: top.unit };
       }
     }
+  }
+  return out;
+}
+
+const plain = ({ ref: _ref, ...w }: Found): LastWeight => w;
+
+/** Last time for one variant, by gym (brief §3.2, D8). */
+export interface LastWeightAt {
+  /** At this gym (the null gym included), when it has any. */
+  here: LastWeight | null;
+  /**
+   * Only when `here` is null: the newest at any gym, and that gym (its clientId when this
+   * device knows it, else the ref the session stored; null for the null gym).
+   */
+  elsewhere: (LastWeight & { gymRef: string | null }) | null;
+}
+
+/**
+ * Per variant: its last session with a done working set (any gym). With `gym`, by gym:
+ * the last sets at that gym when there are any, else the newest anywhere; each one's
+ * previousTop comes from the same gym as its sets (the back-off rule).
+ */
+export function lastWeights(db: Db): Record<string, LastWeight>;
+export function lastWeights(db: Db, opts: { gym: GymKey | null }): Record<string, LastWeightAt>;
+export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<string, LastWeight> | Record<string, LastWeightAt> {
+  const any = listSessions(db, LOOKBACK);
+  if (!opts) return Object.fromEntries(Object.entries(collect(any)).map(([k, v]) => [k, plain(v)]));
+  const here = collect(
+    db
+      .select()
+      .from(workoutSessions)
+      .where(and(isNull(workoutSessions.deletedAt), atGymWhere(opts.gym)))
+      .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+      .limit(LOOKBACK)
+      .all(),
+  );
+  // One gym can be named by its clientId or its documentId: compare by clientId.
+  const byDoc = new Map<string, string>();
+  for (const g of db.select({ c: gyms.clientId, d: gyms.documentId }).from(gyms).all()) if (g.d) byDoc.set(g.d, g.c);
+  const refOf = (s: WorkoutSessionRow) => {
+    const r = s.gymId ?? s.gymClientId ?? null;
+    return r ? (byDoc.get(r) ?? r) : null;
+  };
+  const anywhere = collect(any, refOf);
+  const out: Record<string, LastWeightAt> = {};
+  for (const key of new Set([...Object.keys(here), ...Object.keys(anywhere)])) {
+    const h = here[key];
+    const e = anywhere[key];
+    out[key] = h ? { here: plain(h), elsewhere: null } : { here: null, elsewhere: { ...plain(e), gymRef: e.ref } };
+  }
+  return out;
+}
+
+/** The sets a prefill or hint uses: here, else elsewhere (brief §3.2). */
+export function nearestLast(at: Record<string, LastWeightAt>): Record<string, LastWeight> {
+  const out: Record<string, LastWeight> = {};
+  for (const [k, v] of Object.entries(at)) {
+    const w = v.here ?? v.elsewhere;
+    if (w) out[k] = w;
   }
   return out;
 }
