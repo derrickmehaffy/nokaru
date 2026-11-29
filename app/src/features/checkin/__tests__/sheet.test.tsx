@@ -475,6 +475,14 @@ describe('hero and stats', () => {
     expect(ok(0.04)).toMatch(/^About 0\.0% a week/);
   });
 
+  it('a rate that rounds to zero has no sign: "0.0%", never "−0.0%"', () => {
+    const line = (lossPctPerWeek: number, lossKgPerWeek: number) =>
+      rateLine({ status: 'ok', lossPctPerWeek, lossKgPerWeek } as LossRateResult, 'metric');
+    expect(line(-0.04, -0.03)).toBe('About 0.0% a week (0.0 kg a week) over the last 3 weeks');
+    expect(line(-0.06, -0.06)).toBe('About −0.1% a week (−0.1 kg a week) over the last 3 weeks');
+    expect(line(-0.3, -0.02)).toBe('About −0.3% a week (0.0 kg a week) over the last 3 weeks');
+  });
+
   it('with an ok rate, the rate line and the hero read the trend', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
     await openSheet();
