@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d92e81ca-4b20-4c91-980f-7ba417337bd8",
+  "id": "2c3789eb-8323-4256-91ad-f829fc66ec7b",
   "prevId": "994a10eb-e51d-494d-8267-8be8bbb29d56",
   "tables": {
     "day_offs": {
@@ -818,6 +818,13 @@
         },
         "recordedAt": {
           "name": "recordedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "localDate": {
+          "name": "localDate",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

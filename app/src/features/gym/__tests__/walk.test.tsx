@@ -24,7 +24,7 @@ import { loadWalk, WALK_KEY } from '../incline';
 import { inclineFeedback } from '../inclineSchema';
 import { InclineWalkScreen } from '../InclineWalkScreen';
 import { MoveSummary } from '../MoveSummary';
-import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
+import { localToday, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
 jest.mock('expo-keep-awake', () => ({
@@ -109,6 +109,7 @@ function feedback(row: Partial<typeof inclineFeedback.$inferInsert>) {
       rating: 'easy',
       painOverADay: false,
       recordedAt: new Date(T0 - 2 * 86_400_000).toISOString(),
+      localDate: localToday(T0 - 2 * 86_400_000),
       ...row,
     })
     .run();

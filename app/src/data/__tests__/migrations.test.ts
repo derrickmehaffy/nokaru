@@ -110,7 +110,7 @@ describe('migrations (append-only)', () => {
 
   it('0005 is exactly the incline_feedback table and its index', () => {
     expect(statements('0005_incline_feedback.sql')).toEqual([
-      'CREATE TABLE `incline_feedback` (\n\t`sessionClientId` text PRIMARY KEY NOT NULL,\n\t`planWeek` integer NOT NULL,\n\t`action` text NOT NULL,\n\t`durationMin` integer NOT NULL,\n\t`peakInclinePct` integer NOT NULL,\n\t`lastChange` text,\n\t`rating` text,\n\t`painOverADay` integer,\n\t`recordedAt` text NOT NULL\n);',
+      'CREATE TABLE `incline_feedback` (\n\t`sessionClientId` text PRIMARY KEY NOT NULL,\n\t`planWeek` integer NOT NULL,\n\t`action` text NOT NULL,\n\t`durationMin` integer NOT NULL,\n\t`peakInclinePct` integer NOT NULL,\n\t`lastChange` text,\n\t`rating` text,\n\t`painOverADay` integer,\n\t`recordedAt` text NOT NULL,\n\t`localDate` text NOT NULL\n);',
       'CREATE INDEX `incline_feedback_recordedAt_idx` ON `incline_feedback` (`recordedAt`);',
     ]);
   });

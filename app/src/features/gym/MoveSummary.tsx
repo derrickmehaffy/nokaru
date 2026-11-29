@@ -157,7 +157,7 @@ export function MoveSummary({
   const hours = useHoursChipText(gym);
   // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
   const bonusMin = useMemo(() => {
-    if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek)) return null;
+    if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek, db)) return null;
     const p = planWalk(db, { sequenceNo: next, equipment: walkEquipment(gym) });
     return p.at.kind === 'walk' ? p.at.durationMin : p.step.durationMin;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
