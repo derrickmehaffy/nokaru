@@ -126,3 +126,21 @@ describe('stored if-then events (check-ins.ifThenEvents)', () => {
     }
   });
 });
+
+/**
+ * The fixture is a verbatim copy of the research file. Where the research folder is available (the
+ * main checkout, or NOKARU_RESEARCH_DIR), any difference fails: copy a new version in deliberately,
+ * never by drift. In CI the folder is absent (git-ignored), so this is skipped there.
+ */
+describe('the fixture matches the research library', () => {
+  const candidates = [process.env.NOKARU_RESEARCH_DIR, path.join(__dirname, '..', '..', '..', 'docs', 'research', 'library')].filter(
+    (d): d is string => !!d,
+  );
+  const dir = candidates.find((d) => fs.existsSync(path.join(d, 'checkin-vectors.json')));
+
+  (dir ? it : it.skip)('checkin-vectors.json is unchanged', () => {
+    expect(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'checkin', 'checkin-vectors.json'), 'utf8')).toBe(
+      fs.readFileSync(path.join(dir!, 'checkin-vectors.json'), 'utf8'),
+    );
+  });
+});
