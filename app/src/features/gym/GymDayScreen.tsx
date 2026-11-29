@@ -36,7 +36,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { copy, fmt, liftWord, plural } from './copy';
-import { lastWeights, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight } from './data';
+import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   changeGym,
   clearDraft,
@@ -63,7 +63,7 @@ import { gymForSession, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
-import { lastUsedBySlot } from './lastUsed';
+import { lastUsedBySlot, type GymKey } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
 import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
@@ -123,10 +123,31 @@ export function initDraft(db: Db): GymDraft {
     now,
     gym,
     lastUsed: lastUsedBySlot(db, gym),
-    last: lastWeights(db),
+    last: nearestLast(lastWeights(db, { gym })),
   });
   saveDraft(draft);
   return draft;
+}
+
+/** The session's gym as its sessions name it; a removed gym still matches its own history. */
+function gymKeyOf(db: Db, ref: string | null): GymKey | null {
+  return ref ? (findGym(db, ref) ?? { clientId: ref, documentId: null }) : null;
+}
+
+/**
+ * "at {gym}" for last time's sets from another gym (brief §3.2, §6.1): its name, or "a gym
+ * you removed"; nothing for the null gym, or a gym this device hasn't pulled yet.
+ */
+function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
+  const ref = at && !at.here ? (at.elsewhere?.gymRef ?? null) : null;
+  if (!ref) return null;
+  const l = gymRefLabel(db, ref);
+  if (l.kind === 'live') return l.name;
+  if (l.kind === 'removed') {
+    const removed = gymsCopy['gyms.deleted.label'];
+    return removed.charAt(0).toLowerCase() + removed.slice(1);
+  }
+  return null;
 }
 
 /** Re-render every TICK_MS while something is counting down. `bump` resyncs at once. */
@@ -227,8 +248,13 @@ function GymDay({
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
-  const last = useMemo(() => lastWeights(db), [db, sessionsVersion]);
+  // By gym (brief §3.2): this gym's last sets when there are any, else any gym's.
+  const lastAt = useMemo(
+    () => lastWeights(db, { gym: gymKeyOf(db, draft.gymClientId) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+    [db, sessionsVersion, draft.gymClientId],
+  );
+  const last = useMemo(() => nearestLast(lastAt), [lastAt]);
   const draftRef = useRef(draft);
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
@@ -431,7 +457,7 @@ function GymDay({
     if (hasLoggedSet(draftRef.current)) return;
     if (p.gymClientId === draftRef.current.gymClientId) return;
     const next = p.gymClientId ? findGym(db, p.gymClientId) : null;
-    update((d) => changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: lastWeights(db) }));
+    update((d) => changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })) }));
   };
   const addGym = () => {
     closePicker();
@@ -579,6 +605,7 @@ function GymDay({
                 week={week}
                 draft={draft.exercises[e.slot]}
                 last={last[draft.exercises[e.slot].exercise ?? e.id]}
+                atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
                 onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
                 onStepWeight={(dir) =>
                   patchExercise(e.slot, (x) => {
@@ -821,6 +848,7 @@ function MachineCard({
   week,
   draft,
   last,
+  atGym,
   onWeightText,
   onStepWeight,
   onStepReps,
@@ -832,6 +860,8 @@ function MachineCard({
   week: number;
   draft: SlotDraft;
   last: LastWeight | undefined;
+  /** Last time's sets are from another gym: its words for "at {gym}". */
+  atGym: string | null;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
   onOpenSwap: () => void;
@@ -887,9 +917,10 @@ function MachineCard({
       ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
-          {fmt('lift.last', {
+          {fmt(atGym ? 'lift.last.otherGym' : 'lift.last', {
             weight: `${formatWeight(last.weight)} ${last.unit}`,
             reps: last.reps.map((r) => r ?? '–').join('/'),
+            gym: atGym ?? '',
           })}
         </Muted>
       ) : (
