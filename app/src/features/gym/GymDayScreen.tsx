@@ -40,7 +40,7 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
-import { cardioFor, cardioLine, warmupSetsLine } from './cardio';
+import { cardioFor, cardioLine, finisherCard, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -711,8 +711,8 @@ function GymDay({
 
         <CardioCard
           testID="finisher-card"
-          title={cardioLine('finisher', cardio.finisher)}
-          lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
+          title={finisherCard(cardio.finisher).title}
+          lines={finisherCard(cardio.finisher).lines}
           timer={draft.finisher}
           planned={PLANNED_MINUTES.finisher}
           now={now}

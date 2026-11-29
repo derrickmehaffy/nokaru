@@ -139,7 +139,10 @@ export interface LastWeight {
   previousTop: { weight: number; unit: WeightUnit } | null;
 }
 
-/** How far back lastWeights looks for a variant it hasn't found yet. */
+/** A session with sets (not a bonus walk). */
+export const hasSets = sql`json_array_length(${workoutSessions.sets}) > 0`;
+
+/** How far back lastWeights looks for a variant it hasn't found yet (sessions with sets). */
 const LOOKBACK = 30;
 
 const KG_PER_LB = 0.45359237;
@@ -213,13 +216,20 @@ export interface LastWeightAt {
 export function lastWeights(db: Db): Record<string, LastWeight>;
 export function lastWeights(db: Db, opts: { gym: GymKey | null }): Record<string, LastWeightAt>;
 export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<string, LastWeight> | Record<string, LastWeightAt> {
-  const any = listSessions(db, LOOKBACK);
+  // Sessions with sets only: a run of bonus walks (no sets) never pushes lifts out of the lookback.
+  const any = db
+    .select()
+    .from(workoutSessions)
+    .where(and(isNull(workoutSessions.deletedAt), hasSets))
+    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .limit(LOOKBACK)
+    .all();
   if (!opts) return Object.fromEntries(Object.entries(collect(any)).map(([k, v]) => [k, plain(v)]));
   const here = collect(
     db
       .select()
       .from(workoutSessions)
-      .where(and(isNull(workoutSessions.deletedAt), atGymWhere(opts.gym)))
+      .where(and(isNull(workoutSessions.deletedAt), hasSets, atGymWhere(opts.gym)))
       .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
       .limit(LOOKBACK)
       .all(),

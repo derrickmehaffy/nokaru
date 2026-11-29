@@ -1,7 +1,7 @@
 /**
  * Gym state kept in kv storage that belongs to the signed-in account: the readiness
- * result (health-related), the in-progress draft, the stop-signs flag, the trip, the
- * bands tip dismissals, and the in-memory "This session" gym pick. Cleared with
+ * result (health-related), the in-progress draft and bonus walk, the stop-signs flag, the trip,
+ * the bands tip dismissals, and the in-memory "This session" gym pick. Cleared with
  * the local tables whenever another account's data is wiped (auth/accountGuard.ts,
  * features/settings/serverSwitch.ts), after the tables. Device-level keys (the notification permission
  * ask, the scheduled rest notification id) are not account data and stay.
@@ -14,12 +14,13 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { notifySessionsChanged } from './data';
 import { clearDraft } from './draft';
 import { TRIP_KEY } from './gymToday';
+import { WALK_KEY } from './incline';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
   clearDraft();
-  for (const key of [STOP_SIGNS_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY]) {
+  for (const key of [STOP_SIGNS_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY]) {
     try {
       Storage.removeItemSync(key);
     } catch {

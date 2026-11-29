@@ -143,8 +143,9 @@ export const copy = {
   // Cardio
   // Phase 2 brief §3.5 / plan I1: {machine} is cardio.machine.*.
   'cardio.finisher': 'Finisher · easy {machine} · 10:00',
-  // added (I1): the finisher at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
-  'cardio.finisher.move': 'Finisher · {move} · 10:00',
+  // added (I1; shortened by PM decision for PR 10): the finisher at a gym with no cardio
+  // machine. The card's first line is then cardio.fallback, word for word (cardio.ts).
+  'cardio.finisher.move': 'Finisher · 10:00',
   'cardio.machine.bike': 'bike',
   'cardio.machine.elliptical': 'elliptical',
   'cardio.machine.treadmill': 'treadmill',
@@ -160,6 +161,44 @@ export const copy = {
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
   'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
+  // added (I2 review): the capped line when the time changed this walk (no "Same time").
+  'cardio.incline.cappedOnly': '{n} % today, the most this treadmill goes',
+  // Copy deck, "Cardio timer": the walk timer (spec §9.2)
+  'cardio.block': '{incline}% · {speed} mph',
+  'cardio.rail': 'A light hand for balance is fine. If you have to grip to keep up, ease off.',
+  'cardio.pause': 'Pause',
+  'cardio.skip': 'Skip block (long-press)',
+  'cardio.end': 'End early and save',
+  'cardio.rate.ask': 'How did that feel?',
+  'cardio.rate.options': 'Easy · Moderate · Hard · Very hard',
+  'cardio.cap': "You're at 45 minutes. From here, only the incline goes up.",
+  // Copy deck (PM ruling, PR 10): after the rating; incline.ts nextTimeLine picks the half of {…}.
+  'cardio.rate.next.up': 'Next time: {+5 min / +1% on the steepest part}',
+  'cardio.rate.next.hold': 'Next time: same as today',
+  'cardio.rate.next.back': "Next time: back to last week's version",
+  // Copy deck: the heads-up in the last 10 s of a block.
+  'cardio.next': 'Next: {incline}% at {speed} mph in {s} s',
+  // Plan I2, open question 11: asked at the next walk, about the last one.
+  'cardio.pain.ask': 'Did anything hurt for more than a day after your last walk?',
+  'cardio.pain.yes': 'Yes',
+  'cardio.pain.no': 'No',
+  // added (I2): the walk screen, from the Cardio mockups
+  'cardio.walk.title': 'Rolling incline walk',
+  'cardio.walk.sub': 'Week {w} · bonus',
+  'cardio.walk.plan': '{min} min · up to {pct} %',
+  'cardio.block.warm': 'Warm-up',
+  'cardio.block.climb': 'Climb {n}',
+  'cardio.block.cool': 'Cool-down',
+  'cardio.now': 'Now · {block}',
+  'cardio.progress': '{elapsed} / {total}',
+  'cardio.unit.incline': 'incline',
+  'cardio.unit.speed': 'mph',
+  'cardio.left': 'left in this block',
+  'cardio.next.block': 'Next · {block} · {min} min',
+  'cardio.next.last': 'Last block',
+  'cardio.resume': 'Resume',
+  'cardio.paused': 'Paused',
+  'cardio.saved': 'Walk saved',
 
   // Stop signs
   'stop.title': 'Stop signs',
@@ -202,6 +241,12 @@ export const copy = {
   'move.resume': 'Resume session {n}',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
+  // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
+  'gym.today.bonus': 'Optional: incline walk · ~{min} min',
+  // added (I2): a bonus walk or finisher in Recent sessions (it has no sets).
+  'move.recent.walk': 'Bonus walk · {date} · {min} min',
+  // added (I2 review): the no-treadmill fallback in Recent sessions.
+  'move.recent.finisher': 'Bonus finisher · {date} · {min} min',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
