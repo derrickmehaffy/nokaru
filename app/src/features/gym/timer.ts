@@ -15,7 +15,7 @@ export function isRunning(endAt: number | null, now: number): boolean {
 
 export function newRest(now: number, nextLabel: string, seconds = REST_SECONDS): RestState {
   const durationMs = seconds * 1000;
-  return { endAt: now + durationMs, durationMs, nextLabel, notificationId: null };
+  return { endAt: now + durationMs, durationMs, nextLabel };
 }
 
 export function extendRest(rest: RestState, now: number, seconds: number): RestState {

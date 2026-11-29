@@ -18,10 +18,65 @@ export const MAX_WEEK = 12;
 /** Honest session length shown in headers (spec §9.1: about 50 minutes). */
 export const SESSION_MINUTES = 50;
 
+export interface SequencePosition {
+  planWeek: number;
+  rawWeek: number;
+  slotInWeek: number;
+  /** Past session 36: weeks 2+ rules continue, shown as "Week 12+" (A2). */
+  beyondPlan: boolean;
+}
+
+/**
+ * Where session N sits in the plan. Only strength sessions advance the
+ * sequence (A1); missed calendar days don't matter.
+ */
+export function sequencePosition(sequenceNo: number): SequencePosition {
+  const seq = Math.max(1, Math.floor(sequenceNo));
+  const rawWeek = Math.floor((seq - 1) / 3) + 1;
+  return {
+    planWeek: Math.min(rawWeek, MAX_WEEK),
+    rawWeek,
+    slotInWeek: ((seq - 1) % 3) + 1,
+    beyondPlan: rawWeek > MAX_WEEK,
+  };
+}
+
 /** Plan week from the session's sequence number: 3 sessions per week, capped at 12. */
 export function planWeek(sequenceNo: number): number {
-  const seq = Math.max(1, Math.floor(sequenceNo));
-  return Math.min(MAX_WEEK, Math.ceil(seq / 3));
+  return sequencePosition(sequenceNo).planWeek;
+}
+
+/** The week label for headers: "12+" once past the 12-week plan. */
+export function weekLabel(sequenceNo: number): string {
+  const p = sequencePosition(sequenceNo);
+  return p.beyondPlan ? `${MAX_WEEK}+` : String(p.planWeek);
+}
+
+export interface SetPrescription {
+  requiredSets: number;
+  optionalSets: number;
+  maxSets: number;
+}
+
+/**
+ * Sets for an exercise in a plan week (library volumeRamp; never indexed by
+ * week): week 1 is 1 + 1 optional, weeks 2+ are 2 + 1 optional, and the
+ * shoulder press stays at 2 from week 2 (A4). A lighter week drops one set and
+ * the optional one (A3).
+ */
+export function setPrescription(
+  week: number,
+  exercise: Pick<StrengthExercise, 'sets'>,
+  lighterWeek = false,
+): SetPrescription {
+  const p = setPlan(week, exercise);
+  let requiredSets = p.base;
+  let optionalSets = p.optional;
+  if (lighterWeek) {
+    requiredSets = Math.max(1, requiredSets - 1);
+    optionalSets = 0;
+  }
+  return { requiredSets, optionalSets, maxSets: requiredSets + optionalSets };
 }
 
 export interface SetPlan {
@@ -61,17 +116,6 @@ export function weightStep(unit: WeightUnit): number {
 export function warmupWeight(weight: number, unit: WeightUnit): number {
   const step = weightStep(unit);
   return Math.max(0, Math.floor(weight / 2 / step) * step);
-}
-
-/** The "add weight" hint: every done working set last time reached the top of the range. */
-export function nextWeightHint(
-  last: { weight: number; unit: WeightUnit; reps: (number | null)[] } | undefined,
-  exercise: Pick<StrengthExercise, 'repRange'>,
-): number | null {
-  if (!last || last.reps.length === 0) return null;
-  const top = exercise.repRange[1];
-  if (!last.reps.every((r) => r !== null && r >= top)) return null;
-  return last.weight + weightStep(last.unit);
 }
 
 /** m:ss for a millisecond count (rounded up so 0:01 shows until the end). */

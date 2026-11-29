@@ -29,8 +29,10 @@ export interface DraftSet {
 }
 
 export interface DraftExercise {
-  /** Kept as typed so "92.5" shows exactly as entered. */
+  /** Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). */
   weightText: string;
+  /** The library swap done instead of the machine, or null/absent for the machine. */
+  swapId?: string | null;
   unit: WeightUnit;
   sets: DraftSet[];
 }
@@ -49,7 +51,6 @@ export interface RestState {
   durationMs: number;
   /** Name of what comes next (exercise or finisher), for the panel and notification. */
   nextLabel: string;
-  notificationId: string | null;
 }
 
 export interface GymDraft {
@@ -102,10 +103,34 @@ export function createDraft(args: {
   };
 }
 
+export const MAX_WEIGHT = 2000;
+
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
   // Contract cap: 0-2000.
-  return Number.isFinite(n) && n >= 0 ? Math.min(2000, n) : 0;
+  return Number.isFinite(n) && n >= 0 ? Math.min(MAX_WEIGHT, n) : 0;
+}
+
+/**
+ * Clean typed weight so what's shown is exactly what's saved: digits, one
+ * decimal point (a comma becomes a point), at most 2 decimals, at most 2000.
+ * `capped` is true when the input was cut, so the UI can say so.
+ */
+export function sanitizeWeightText(raw: string): { text: string; capped: boolean } {
+  let text = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  let capped = false;
+  const dot = text.indexOf('.');
+  if (dot !== -1) {
+    const whole = text.slice(0, dot);
+    let frac = text.slice(dot + 1).replace(/\./g, '');
+    if (frac.length > 2) {
+      frac = frac.slice(0, 2);
+      capped = true;
+    }
+    text = `${whole}.${frac}`;
+  }
+  if (Number.parseFloat(text) > MAX_WEIGHT) return { text: String(MAX_WEIGHT), capped: true };
+  return { text, capped };
 }
 
 /** Working sets shown but not ticked done. */
@@ -117,9 +142,10 @@ export function setsLeft(draft: GymDraft): number {
   return n;
 }
 
+/** Done working sets (warm-up sets don't count). */
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
-  for (const e of Object.values(draft.exercises)) n += e.sets.filter((s) => s.done).length;
+  for (const e of Object.values(draft.exercises)) n += e.sets.filter((s) => s.done && !s.warmup).length;
   return n;
 }
 
@@ -132,6 +158,7 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
     for (const s of d.sets) {
       sets.push({
         exerciseId: e.id,
+        ...(d.swapId ? { swapId: d.swapId } : {}),
         setIndex: s.setIndex,
         warmup: s.warmup,
         weight: s.warmup ? warmupWeight(weight, d.unit) : weight,

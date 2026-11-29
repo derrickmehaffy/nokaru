@@ -16,6 +16,7 @@ import {
   isCleared,
   localToday,
   questions,
+  markStopSignsSeen,
   setReadiness,
   useReadiness,
   type Answers,
@@ -114,7 +115,16 @@ function YesNo({
  * The readiness questions, result and one-time stop signs. `confirm` starts at
  * the stop-signs step for a held user who now says they've checked.
  */
-export function ReadinessFlow({ onDone, confirm }: { onDone?: () => void; confirm?: Readiness }) {
+export function ReadinessFlow({
+  onDone,
+  confirm,
+  onExit,
+}: {
+  onDone?: () => void;
+  confirm?: Readiness;
+  /** Shows a Back button on the questions screen. */
+  onExit?: () => void;
+}) {
   const { t } = useTheme();
   const [step, setStep] = useState<Step>(() =>
     confirm ? { kind: 'stops', record: { ...confirm, cleared: true } } : { kind: 'questions' },
@@ -161,6 +171,7 @@ export function ReadinessFlow({ onDone, confirm }: { onDone?: () => void; confir
           </Text>
         </Pressable>
         <Text style={[caption, { color: t.muted }]}>{copy['ready.learnMore.note']}</Text>
+        {onExit ? <GymButton testID="ready-back" label={copy['ready.back']} onPress={onExit} /> : null}
       </Shell>
     );
   }
@@ -215,6 +226,7 @@ export function ReadinessFlow({ onDone, confirm }: { onDone?: () => void; confir
         primary
         label={copy['ready.continue']}
         onPress={() => {
+          markStopSignsSeen();
           setReadiness(step.record);
           onDone?.();
         }}
@@ -223,8 +235,24 @@ export function ReadinessFlow({ onDone, confirm }: { onDone?: () => void; confir
   );
 }
 
-/** Renders children once the user may start the gym plan; otherwise the check or the hold notice. */
-export function ReadinessGate({ children }: { children: ReactNode }) {
+/** Walking stays available while the strength plan is held. */
+export function WalkingCard() {
+  const { t } = useTheme();
+  return (
+    <Card testID="walking-card">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Icon name="directions_walk" color={t.accent} />
+        <Text style={[body, { color: t.text, flex: 1 }]}>{copy['ready.walk.card']}</Text>
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * Renders children once the user may start the gym plan; otherwise the check
+ * or the held screen. `onExit` adds a Back to the host on those screens.
+ */
+export function ReadinessGate({ children, onExit }: { children: ReactNode; onExit?: () => void }) {
   const readiness = useReadiness();
   // Once the flow starts it stays up until it finishes, even though a
   // doctor-first result is stored part-way through.
@@ -235,6 +263,7 @@ export function ReadinessGate({ children }: { children: ReactNode }) {
       <ReadinessFlow
         confirm={flow === 'confirm' && readiness ? readiness : undefined}
         onDone={() => setFlow('off')}
+        onExit={onExit}
       />
     );
   }
@@ -246,12 +275,14 @@ export function ReadinessGate({ children }: { children: ReactNode }) {
         <Text style={[title, { color: t.text }]}>{copy[RESULT_TEXT[held].title]}</Text>
         <Text style={[body, { color: t.text }]}>{copy[RESULT_TEXT[held].body]}</Text>
       </View>
+      {held === 'refer' ? <WalkingCard /> : null}
       <GymButton
         testID="ready-held-checked"
         label={copy[held === 'hold' ? 'ready.result.hold.cta' : 'ready.result.refer.cta1']}
         onPress={() => setFlow('confirm')}
       />
       <GymButton testID="ready-redo" label={copy['ready.redo']} onPress={() => setFlow('check')} />
+      {onExit ? <GymButton testID="ready-held-back" label={copy['ready.back']} onPress={onExit} /> : null}
     </Shell>
   );
 }

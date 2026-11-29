@@ -76,38 +76,60 @@ export function nextSequenceNo(db: Db): number {
 }
 
 export interface LastWeight {
+  /** Top working weight of the last session that used this variant. */
   weight: number;
   unit: WeightUnit;
   /** Reps of the done working sets, in order. */
   reps: (number | null)[];
   sequenceNo: number;
+  /** All of that session's sets for this variant (for the progression hint). */
+  sets: WorkoutSet[];
+  /** Top done working weight of the session before that, if any (back-off rule). */
+  previousTop: { weight: number; unit: WeightUnit } | null;
 }
 
-/** How far back lastWeights looks for an exercise it hasn't found yet. */
+/** How far back lastWeights looks for a variant it hasn't found yet. */
 const LOOKBACK = 30;
 
+const KG_PER_LB = 0.45359237;
+const kg = (s: Pick<WorkoutSet, 'weight' | 'unit'>) => (s.unit === 'kg' ? s.weight : s.weight * KG_PER_LB);
+
+function topWorking(sets: WorkoutSet[]): WorkoutSet | null {
+  const working = sets.filter((x) => x.done && !x.warmup);
+  if (working.length === 0) return null;
+  return working.reduce((a, b) => (kg(b) > kg(a) ? b : a));
+}
+
 /**
- * Per exercise, the weight of its last done working set in the most recent
- * session that has one. Swapped sets don't count toward the machine.
+ * Per variant: the last session with a done working set. The key is the swap
+ * id for a swapped set, otherwise the machine's exercise id, so each variant
+ * prefills from its own history (A5). The weight is the top working weight (A7).
  */
 export function lastWeights(db: Db): Record<string, LastWeight> {
   const out: Record<string, LastWeight> = {};
   for (const s of listSessions(db, LOOKBACK)) {
-    const byExercise = new Map<string, WorkoutSet[]>();
+    const byVariant = new Map<string, WorkoutSet[]>();
     for (const set of s.sets) {
-      if (set.warmup || !set.done || set.swapId) continue;
-      byExercise.set(set.exerciseId, [...(byExercise.get(set.exerciseId) ?? []), set]);
+      const key = set.swapId ?? set.exerciseId;
+      byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
     }
-    for (const [exerciseId, sets] of byExercise) {
-      if (out[exerciseId]) continue;
-      const ordered = [...sets].sort((a, b) => a.setIndex - b.setIndex);
-      const last = ordered[ordered.length - 1];
-      out[exerciseId] = {
-        weight: last.weight,
-        unit: last.unit,
-        reps: ordered.map((x) => x.reps),
-        sequenceNo: s.sequenceNo,
-      };
+    for (const [key, sets] of byVariant) {
+      const top = topWorking(sets);
+      if (!top) continue;
+      const found = out[key];
+      if (!found) {
+        const working = sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+        out[key] = {
+          weight: top.weight,
+          unit: top.unit,
+          reps: working.map((x) => x.reps),
+          sequenceNo: s.sequenceNo,
+          sets,
+          previousTop: null,
+        };
+      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo) {
+        found.previousTop = { weight: top.weight, unit: top.unit };
+      }
     }
   }
   return out;

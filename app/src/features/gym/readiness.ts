@@ -13,6 +13,7 @@ import Storage from 'expo-sqlite/kv-store';
 import type { CopyKey } from './copy';
 
 export const READINESS_KEY = 'gym.readiness';
+export const STOP_SIGNS_SEEN_KEY = 'gym.stopSignsSeen';
 
 export type QuestionId = 'symptoms' | 'disease' | 'active' | 'joint' | 'other';
 
@@ -137,4 +138,21 @@ export function useReadiness(): Readiness | null {
     read,
     read,
   );
+}
+
+/** The full stop-signs list is shown once; after that the compact row and sheet are enough. */
+export function stopSignsSeen(): boolean {
+  try {
+    return Storage.getItemSync(STOP_SIGNS_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markStopSignsSeen(): void {
+  try {
+    Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+  } catch {
+    // ignore
+  }
 }

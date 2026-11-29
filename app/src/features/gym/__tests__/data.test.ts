@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 
 import { createDb } from '@/data/db';
 import { lastWeights, listSessions, nextSequenceNo, saveSession, type SessionDraftInput } from '../data';
-import { createDraft, toSessionInput } from '../draft';
+import { createDraft, doneSetCount, toSessionInput } from '../draft';
 import type { WorkoutSet } from '../schema';
 
 const UUID = (n: number) => `b0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -95,5 +95,12 @@ describe('gym data', () => {
     const input = toSessionInput(draft, Date.parse('2026-11-28T18:40:00Z'));
     expect(input.sets.length).toBeLessThanOrEqual(60);
     expect(() => saveSession(db, input)).not.toThrow();
+  });
+
+  it('summary set count excludes warm-up sets', () => {
+    const d = createDraft({ clientId: UUID(8), sequenceNo: 1, localDate: '2026-11-28', now: 0, last: {} });
+    d.exercises['leg-press'].sets = d.exercises['leg-press'].sets.map((x) => ({ ...x, done: true }));
+    expect(d.exercises['leg-press'].sets.filter((x) => x.done)).toHaveLength(2);
+    expect(doneSetCount(d)).toBe(1);
   });
 });

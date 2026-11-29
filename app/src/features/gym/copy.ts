@@ -35,6 +35,8 @@ export const copy = {
   'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
   'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
   // added
+  'ready.back': 'Back',
+  'ready.walk.card': 'For now: easy walks. Your steps still count, and the strength plan waits here.',
   'ready.continue': 'Continue',
   'ready.notNow': 'Not now',
   'ready.redo': 'Quick readiness check',
@@ -70,12 +72,22 @@ export const copy = {
   'lift.finish.yes': 'Finish',
   'lift.finish.no': 'Keep going',
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
+  'lift.swap': 'Machine busy? Swap',
+  'lift.swap.list': 'Same muscles, different equipment',
+  // added
+  'lift.swap.instead': 'Instead of {machine}',
+  'lift.swap.machine': '{machine} (the machine)',
+  'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
+  'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
+  'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
+  'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
+  'hint.none': 'Next time: same weight, see how it feels',
 
   // Rest timer
   'rest.title': 'Rest',
@@ -108,7 +120,7 @@ export const copy = {
     "Get care today for cola- or tea-coloured urine, or severe muscle pain, swelling or weakness after a session, or pain that keeps getting worse after 2–3 days. Skip workouts until you've been seen.",
   'stop.joint': 'Joint pain lasting more than a week: see a doctor.',
   'stop.statin':
-    "On a statin? Normal soreness is on both sides, in the muscles you trained, and fades in 1–3 days. Call your doctor about muscle pain that isn't from a workout, is one-sided or spreads, or new weakness.",
+    "If you take a statin: normal soreness is on both sides, in the muscles you trained, and fades in 1–3 days. Call your doctor about muscle pain that isn't from a workout, is one-sided or spreads, or new weakness.",
   'stop.soreness': "Some soreness for 1–3 days early on is normal. Sharp pain isn't.",
   // added
   'stop.close': 'Close',
@@ -133,6 +145,7 @@ export const copy = {
   // added
   'move.next.card': 'Next: Session {n} · Week {w} · Full body',
   'move.start': 'Start',
+  'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume session {n}',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} sets',

@@ -11,8 +11,9 @@ import { body, title } from '@/theme/type';
 import { copy, fmt } from './copy';
 import { listSessions, nextSequenceNo, onSessionsChanged } from './data';
 import { loadDraft } from './draft';
-import { planWeek } from './plan';
-import { isCleared, useReadiness } from './readiness';
+import { weekLabel } from './plan';
+import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
+import { WalkingCard } from './ReadinessGate';
 import { Card, GymButton, Muted, SectionLabel } from './ui';
 
 function shortDate(localDate: string): string {
@@ -44,17 +45,25 @@ export function MoveSummary({ db, onStart }: { db: Db; onStart: () => void }) {
       </>
     );
   } else if (!isCleared(readiness)) {
+    // Held: no Start. The user can confirm they've checked, which unlocks the plan directly.
     main = (
       <>
-        <Text style={[body, { color: t.text }]}>{copy['move.empty.held']}</Text>
-        <GymButton testID="move-start" label={copy['ready.redo']} onPress={onStart} />
+        <Text testID="move-held" style={[body, { color: t.text }]}>
+          {copy['move.empty.held']}
+        </Text>
+        {readiness.tier === 'refer' ? <WalkingCard /> : null}
+        <GymButton
+          testID="move-held-cleared"
+          label={copy['move.held.cleared']}
+          onPress={() => setReadiness({ ...readiness, cleared: true, date: localToday() })}
+        />
       </>
     );
   } else {
     main = (
       <>
         <Text testID="move-next" style={[title, { color: t.text }]}>
-          {fmt('move.next.card', { n: next, w: planWeek(next) })}
+          {fmt('move.next.card', { n: next, w: weekLabel(next) })}
         </Text>
         <GymButton
           testID="move-start"

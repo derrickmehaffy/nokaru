@@ -31,7 +31,10 @@ import {
   createDraft,
   doneSetCount,
   loadDraft,
+  MAX_WEIGHT,
+  parseWeight,
   PLANNED_MINUTES,
+  sanitizeWeightText,
   saveDraft,
   setsLeft,
   toSessionInput,
@@ -40,21 +43,33 @@ import {
   type GymDraft,
 } from './draft';
 import { newId } from './ids';
-import { cancelScheduled, installForegroundHandler, scheduleRestEnd } from './notify';
+import { installForegroundHandler, setRestNotification } from './notify';
 import {
   exercises,
   formatClock,
   formatWeight,
-  nextWeightHint,
   planWeek,
+  weekLabel,
   SESSION_MINUTES,
   setPlan,
   weightStep,
 } from './plan';
+import { progressionHint } from './progression';
 import { extendRest, newRest, remainingMs } from './timer';
-import { Card, GymButton, Muted, SectionLabel, Stepper, StopSignsIconButton, StopSignsRow } from './ui';
-import { localToday, needsRecheck, useReadiness } from './readiness';
-import { ReadinessFlow } from './ReadinessGate';
+import {
+  Card,
+  GYM_TARGET,
+  GymButton,
+  Muted,
+  SectionLabel,
+  Stepper,
+  StopSignsIconButton,
+  StopSignsRow,
+  StopSignsSheet,
+  SwapSheet,
+} from './ui';
+import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
 const TICK_MS = 250;
@@ -102,9 +117,23 @@ export interface GymDayScreenProps {
   db: Db;
   /** Called after the summary's Done, or after discarding. */
   onDone?: () => void;
+  /** "Back" from the readiness check or the held screen; defaults to onDone. */
+  onExit?: () => void;
 }
 
-export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
+/**
+ * The gym day, gated by the readiness check inside the screen itself, so no
+ * host wiring can open the plan while it's held.
+ */
+export function GymDayScreen({ db, onDone, onExit }: GymDayScreenProps) {
+  return (
+    <ReadinessGate onExit={onExit ?? onDone}>
+      <GymDay db={db} onDone={onDone} />
+    </ReadinessGate>
+  );
+}
+
+function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
   useKeepAwake('gym-day');
   const { t } = useTheme();
   const { width } = useWindowDimensions();
@@ -115,6 +144,8 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   const [saved, setSaved] = useState<{ minutes: number; sets: number } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
+  // Anyone who reached the plan without seeing the full list gets it once, here.
+  const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
   const last = useMemo(() => lastWeights(db), [db]);
   const draftRef = useRef(draft);
 
@@ -135,45 +166,33 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
 
   // --- rest timer --------------------------------------------------------
 
+  const notifyRest = (endAt: number | null, nextLabel = '') =>
+    void setRestNotification(endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
+
   const startRest = useCallback(
     (nextLabel: string) => {
-      const prev = draftRef.current.rest;
-      void cancelScheduled(prev?.notificationId);
       const rest = newRest(Date.now(), nextLabel);
       bumpNow();
       update((d) => ({ ...d, rest }));
-      void scheduleRestEnd(rest.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel })).then((id) => {
-        if (!id) return;
-        // Only keep the id if this rest is still the current one.
-        if (draftRef.current.rest?.endAt === rest.endAt) {
-          update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: id } } : d));
-        } else {
-          void cancelScheduled(id);
-        }
-      });
+      // The notifier cancels any previous rest notification first.
+      void setRestNotification(rest.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
     },
     [update, bumpNow],
   );
 
   const endRest = useCallback(() => {
-    const r = draftRef.current.rest;
-    if (!r) return;
-    void cancelScheduled(r.notificationId);
+    if (!draftRef.current.rest) return;
+    void setRestNotification(null);
     update((d) => ({ ...d, rest: null }));
   }, [update]);
 
   const addRest = () => {
     const r = draftRef.current.rest;
     if (!r) return;
-    void cancelScheduled(r.notificationId);
-    const extended = { ...extendRest(r, Date.now(), 30), notificationId: null };
+    const extended = extendRest(r, Date.now(), 30);
     bumpNow();
     update((d) => ({ ...d, rest: extended }));
-    void scheduleRestEnd(extended.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: extended.nextLabel })).then((id) => {
-      if (id && draftRef.current.rest?.endAt === extended.endAt) {
-        update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: id } } : d));
-      } else void cancelScheduled(id);
-    });
+    notifyRest(extended.endAt, extended.nextLabel);
   };
 
   // Timer ends: vibrate, clear the notification, credit cardio minutes.
@@ -194,27 +213,19 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   }, [now, saved, endRest, update]);
 
   // Foreground: the screen shows the timer, so drop the pending notification.
-  // Background: make sure one is scheduled for the rest end.
+  // Background: schedule one for the rest end.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       const r = draftRef.current.rest;
-      if (!r) return;
       if (state === 'active') {
         bumpNow();
-        if (r.notificationId) {
-          void cancelScheduled(r.notificationId);
-          update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: null } } : d));
-        }
-      } else if (state === 'background' && !r.notificationId && r.endAt > Date.now()) {
-        void scheduleRestEnd(r.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: r.nextLabel })).then((id) => {
-          if (id && draftRef.current.rest?.endAt === r.endAt) {
-            update((d) => (d.rest ? { ...d, rest: { ...d.rest, notificationId: id } } : d));
-          } else void cancelScheduled(id);
-        });
+        void setRestNotification(null);
+      } else if (state === 'background' && r && r.endAt > Date.now()) {
+        void setRestNotification(r.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: r.nextLabel }));
       }
     });
     return () => sub.remove();
-  }, [update, bumpNow]);
+  }, [bumpNow]);
 
   // --- sets ----------------------------------------------------------------
   const week = planWeek(draft.sequenceNo);
@@ -257,7 +268,6 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   // --- finish --------------------------------------------------------------
   const doSave = () => {
     const d = draftRef.current;
-    void cancelScheduled(d.rest?.notificationId);
     const n = Date.now();
     try {
       saveSession(db, toSessionInput(d, n));
@@ -266,6 +276,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
       Alert.alert(copy['lift.saveFailed']);
       return;
     }
+    void setRestNotification(null);
     clearDraft();
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
@@ -289,7 +300,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
         text: copy['lift.discard.yes'],
         style: 'destructive',
         onPress: () => {
-          void cancelScheduled(draftRef.current.rest?.notificationId);
+          void setRestNotification(null);
           clearDraft();
           onDone?.();
         },
@@ -322,7 +333,7 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
   const headerText =
     week === 1
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
-      : fmt('gym.header', { n: draft.sequenceNo, w: week });
+      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) });
 
   return (
     <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
@@ -373,13 +384,25 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
                 index={exIdx}
                 week={week}
                 draft={draft.exercises[e.id]}
-                last={last[e.id]}
+                last={last[draft.exercises[e.id].swapId ?? e.id]}
                 onWeightText={(text) => patchExercise(e.id, (x) => ({ ...x, weightText: text }))}
                 onStepWeight={(dir) =>
                   patchExercise(e.id, (x) => {
-                    const cur = Number.parseFloat(x.weightText) || 0;
-                    const nextW = Math.max(0, cur + dir * weightStep(x.unit));
+                    const cur = parseWeight(x.weightText);
+                    const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
                     return { ...x, weightText: formatWeight(nextW) };
+                  })
+                }
+                onSwap={(swapId) =>
+                  patchExercise(e.id, (x) => {
+                    // Each variant has its own history: prefill from the last session that used it.
+                    const prev = last[swapId ?? e.id];
+                    return {
+                      ...x,
+                      swapId,
+                      weightText: prev ? formatWeight(prev.weight) : '',
+                      unit: prev?.unit ?? x.unit,
+                    };
                   })
                 }
                 onStepReps={(setIdx, dir) =>
@@ -433,6 +456,13 @@ export function GymDayScreen({ db, onDone }: GymDayScreenProps) {
         </Pressable>
       </ScrollView>
 
+      <StopSignsSheet
+        open={firstStops}
+        onClose={() => {
+          markStopSignsSeen();
+          setFirstStops(false);
+        }}
+      />
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
         <ReadinessFlow onDone={() => setReadinessOpen(false)} />
       </Modal>
@@ -574,6 +604,7 @@ function MachineCard({
   onStepReps,
   onToggle,
   onAddSet,
+  onSwap,
 }: {
   index: number;
   week: number;
@@ -581,6 +612,7 @@ function MachineCard({
   last: LastWeight | undefined;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
+  onSwap: (swapId: string | null) => void;
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
@@ -590,18 +622,49 @@ function MachineCard({
   const plan = setPlan(week, e);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.base + plan.optional;
-  const hint = nextWeightHint(last, e);
+  const hint = last
+    ? progressionHint({
+        lastSessionSets: last.sets,
+        increment: { value: weightStep(last.unit), unit: last.unit },
+        previousTopWeight: last.previousTop,
+      })
+    : null;
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
+  const swap = draft.swapId ? e.swaps.find((x) => x.id === draft.swapId) : undefined;
+  const cues = swap ? swap.cues : e.cues;
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [capNote, setCapNote] = useState(false);
 
   return (
     <Card testID={`machine-${e.id}`}>
-      <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
-        {e.name}
+      <Text testID={`name-${e.id}`} accessibilityRole="header" style={[headline, { color: t.text }]}>
+        {swap ? swap.name : e.name}
       </Text>
+      {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
       <Muted>{target}</Muted>
-      {e.cues.map((c) => (
+      <Pressable
+        testID={`swap-open-${e.id}`}
+        accessibilityRole="button"
+        onPress={() => setSwapOpen(true)}
+        style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
+      >
+        <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['lift.swap']}</Text>
+      </Pressable>
+      <SwapSheet
+        open={swapOpen}
+        exerciseId={e.id}
+        machineName={e.name}
+        swaps={e.swaps}
+        selected={draft.swapId ?? null}
+        onClose={() => setSwapOpen(false)}
+        onPick={(id) => {
+          setSwapOpen(false);
+          onSwap(id);
+        }}
+      />
+      {cues.map((c) => (
         <Text key={c} style={[body, { color: t.text }]}>
           {c}
         </Text>
@@ -616,11 +679,14 @@ function MachineCard({
       ) : (
         <Muted>{copy['lift.firstTime']}</Muted>
       )}
-      {hint !== null && last ? (
+      {hint && hint.type !== 'firstTime' ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
           <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt('hint.addWeight', { nextWeight: `${formatWeight(hint)} ${last.unit}` })}
+            {fmt(hint.copyKey, {
+              nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
+              prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
+            })}
           </Text>
         </View>
       ) : null}
@@ -637,7 +703,11 @@ function MachineCard({
           testID={`weight-${e.id}`}
           accessibilityLabel={`${e.name} weight in ${draft.unit}`}
           value={draft.weightText}
-          onChangeText={(text) => onWeightText(text.replace(/[^0-9.,]/g, ''))}
+          onChangeText={(raw) => {
+            const { text, capped } = sanitizeWeightText(raw);
+            setCapNote(capped);
+            onWeightText(text);
+          }}
           keyboardType="decimal-pad"
           placeholder="0"
           placeholderTextColor={t.muted}
@@ -656,6 +726,9 @@ function MachineCard({
           ]}
         />
       </Stepper>
+      {capNote ? (
+        <Muted testID={`weight-cap-${e.id}`}>{fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}</Muted>
+      ) : null}
 
       {draft.sets.map((s, i) => {
         const setName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });

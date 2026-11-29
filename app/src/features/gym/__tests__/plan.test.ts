@@ -4,12 +4,12 @@ import {
   exercises,
   formatClock,
   formatWeight,
-  nextWeightHint,
   planWeek,
   setPlan,
   warmupWeight,
 } from '../plan';
 import { copy, stopSignKeys } from '../copy';
+import { parseWeight, sanitizeWeightText } from '../draft';
 import { extendRest, newRest, remainingMs } from '../timer';
 
 describe('exercise library', () => {
@@ -84,11 +84,12 @@ describe('weights', () => {
     expect(warmupWeight(40, 'kg')).toBe(20);
   });
 
-  it('suggests the next weight only when every set hit 12', () => {
-    const e = exercises[0];
-    expect(nextWeightHint({ weight: 90, unit: 'lb', reps: [12, 12] }, e)).toBe(95);
-    expect(nextWeightHint({ weight: 90, unit: 'lb', reps: [12, 11] }, e)).toBeNull();
-    expect(nextWeightHint(undefined, e)).toBeNull();
+  it('sanitizes typed weight so displayed equals saved', () => {
+    expect(sanitizeWeightText('92,5')).toEqual({ text: '92.5', capped: false });
+    expect(sanitizeWeightText('92.555')).toEqual({ text: '92.55', capped: true });
+    expect(sanitizeWeightText('2500')).toEqual({ text: '2000', capped: true });
+    expect(sanitizeWeightText('1.2.3')).toEqual({ text: '1.23', capped: false });
+    expect(parseWeight('92,5')).toBe(92.5);
   });
 });
 
