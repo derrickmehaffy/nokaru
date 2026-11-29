@@ -5,7 +5,7 @@
  * survives a remount and an unfold, then asks the rating. With no treadmill it is the
  * finisher, and the incline state doesn't move. Nothing here schedules a notification.
  */
-import { StyleSheet, Vibration } from 'react-native';
+import { Alert, StyleSheet, Vibration } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -18,7 +18,8 @@ import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { listSessions, nextSequenceNo, saveSession } from '../data';
-import { DRAFT_KEY } from '../draft';
+import { createDraft, DRAFT_KEY, saveDraft } from '../draft';
+import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
 import { loadWalk, WALK_KEY } from '../incline';
 import { inclineFeedback } from '../inclineSchema';
@@ -159,6 +160,29 @@ describe('Move offers the bonus walk', () => {
     expect(screen.getByTestId('move-bonus')).toHaveTextContent(/Optional: incline walk · ~25 min/);
     await fireEvent.press(screen.getByTestId('move-bonus'));
     expect(onWalk).toHaveBeenCalled();
+  });
+
+  it('QA #78: at a gym with no treadmill the card offers the finisher, not incline-walk minutes', async () => {
+    strength(12);
+    createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
+    await render(wrap(<MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />));
+    expect(screen.getByTestId('move-bonus')).toHaveTextContent(/Optional: easy finisher · 10 min/);
+    expect(screen.getByTestId('move-bonus')).not.toHaveTextContent(/incline walk/);
+  });
+
+  it('QA #78: a session open at a treadmill gym, default gym without one: card and walk both use the session\'s gym', async () => {
+    strength(12);
+    const cx = createGym(db, { name: 'CX big-box', preset: 'big-box' });
+    createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
+    saveDraft(createDraft({ clientId: 'e0000000-0000-4000-8000-000000000001', sequenceNo: 13, localDate: localToday(T0), now: T0, gym: cx, lastUsed: {} as Record<SlotId, string | null>, last: {} }));
+    const view = await render(wrap(<MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />));
+    expect(screen.getByTestId('move-bonus')).toHaveTextContent(/Optional: incline walk · ~25 min/);
+    await view.unmount();
+    await openWalk();
+    expect(screen.queryByTestId('walk-unavailable')).toBeNull();
+    expect(screen.getByTestId('walk-plan')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    expect(loadWalk()?.gymClientId).toBe(cx.clientId);
   });
 
   it('a saved walk shows in Recent sessions as a bonus walk, not as "0 sets"', async () => {
@@ -331,6 +355,21 @@ describe('the walk screen', () => {
     await openWalk();
     expect(screen.getByTestId('walk-plan')).toHaveTextContent('45 min · up to 7 %');
     expect(screen.getByTestId('walk-cap45')).toHaveTextContent(copy['cardio.cap']);
+  });
+
+  it('QA #78: End early before 5 minutes saves nothing, says so, and returns to the start', async () => {
+    strength(12);
+    createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(2 * MIN);
+    await fireEvent.press(screen.getByTestId('walk-end'));
+    expect(alert).toHaveBeenCalledWith(copy['cardio.tooShort']);
+    expect(listSessions(db, 5).filter((x) => x.sets.length === 0)).toHaveLength(0);
+    expect(loadWalk()).toBeNull();
+    expect(screen.getByTestId('walk-start')).toBeTruthy();
+    alert.mockRestore();
   });
 
   it('no treadmill: the finisher with cardio.incline.unavailable; no incline_walk block and no feedback row', async () => {

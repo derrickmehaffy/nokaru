@@ -35,7 +35,7 @@ import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
-import { bonusWalkOffered, planWalk, walkEquipment } from './incline';
+import { bonusWalkOffered, planWalk, walkGymNow } from './incline';
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
@@ -156,10 +156,11 @@ export function MoveSummary({
   const resuming = draft !== null && draft.sequenceNo >= next;
   const hours = useHoursChipText(gym);
   // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
-  const bonusMin = useMemo(() => {
+  const bonus = useMemo(() => {
     if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek, db)) return null;
-    const p = planWalk(db, { sequenceNo: next, equipment: walkEquipment(gym) });
-    return p.at.kind === 'walk' ? p.at.durationMin : p.step.durationMin;
+    // The same gym as the walk screen (walkGymNow): an open session's gym wins.
+    const p = planWalk(db, { sequenceNo: next, equipment: walkGymNow(db).equipment });
+    return p.at.kind === 'walk' ? { min: p.at.durationMin } : { min: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
   }, [db, next, gym, onWalk, version, refreshKey]);
 
@@ -248,7 +249,7 @@ export function MoveSummary({
   return (
     <View style={{ gap: 12 }} testID="move-summary">
       <Card active>{main}</Card>
-      {cleared && bonusMin !== null && onWalk ? <BonusCard min={bonusMin} onPress={onWalk} /> : null}
+      {cleared && bonus !== null && onWalk ? <BonusCard min={bonus.min} onPress={onWalk} /> : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
@@ -276,9 +277,10 @@ export function MoveSummary({
 }
 
 /** "Optional: incline walk · ~{min} min": the whole card opens the walk. */
-function BonusCard({ min, onPress }: { min: number; onPress: () => void }) {
+function BonusCard({ min, onPress }: { min: number | null; onPress: () => void }) {
   const { t } = useTheme();
-  const text = fmt('gym.today.bonus', { min });
+  // No treadmill at this gym: the walk is the finisher, so no incline-walk minutes (QA #78).
+  const text = min === null ? copy['gym.today.bonus.finisher'] : fmt('gym.today.bonus', { min });
   return (
     <Pressable
       testID="move-bonus"

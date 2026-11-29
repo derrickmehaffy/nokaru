@@ -243,6 +243,9 @@ export const copy = {
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
+  // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.
+  'gym.today.bonus.finisher': 'Optional: easy finisher · 10 min',
+  'cardio.tooShort': 'Under 5 minutes, so it wasn\'t saved.',
   // added (I2): a bonus walk or finisher in Recent sessions (it has no sets).
   'move.recent.walk': 'Bonus walk · {date} · {min} min',
   // added (I2 review): the no-treadmill fallback in Recent sessions.
