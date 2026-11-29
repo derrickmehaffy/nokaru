@@ -25,7 +25,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['providers/**/*.js'],
+    files: ['providers/**/*.js', 'src/plugins/*/strapi-server.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   }
