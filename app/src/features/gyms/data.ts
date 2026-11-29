@@ -173,6 +173,8 @@ export function setDefaultGym(db: Db, clientId: string): void {
  * creation time (no `createdAt` column, so none in the pull's `fields[]`); the server's
  * createdAt would take a migration and a contract change (the PM's call). For pulled gyms
  * the rowid is their updatedAt order, not their creation order.
+ * That only matters on a fresh install that pulls several gyms with none default; the PM
+ * accepted arrival order there (2026-11-29), so no createdAt migration.
  * Never overrides a default: any live default, local or pulled, means no change.
  */
 export function promoteDefaultAfterFirstPull(tx: Db): string | null {

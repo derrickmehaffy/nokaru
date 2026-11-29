@@ -379,6 +379,13 @@ describe('Equipment editor', () => {
     ).toBeOnTheScreen();
   });
 
+  it('the detail Equipment row says "No lifts on their usual machine here" at 0', async () => {
+    const g = addGym('Home', { preset: 'bodyweight' });
+    await openDetail(g);
+    expect(await screen.findByText('No lifts on their usual machine here')).toBeOnTheScreen();
+    expect(screen.queryByText(/^0 of 6 lifts/)).toBeNull();
+  });
+
   it("a bodyweight-only gym's detail shows equip.bandsTip; dismissing stores a device-only flag and writes no outbox op", async () => {
     const g = addGym('Home', { preset: 'bodyweight' });
     const other = addGym('Hotel', { preset: 'hotel' });

@@ -136,7 +136,8 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
 
   const membership = gym ? membershipParts(gym) : [];
   const equipSummary = gym ? presetSummary(gym) : '';
-  const equipLifts = gym ? gfmt('gyms.preview.lifts', { n: previewFor(gym.equipment).onMachine }) : '';
+  const onMachine = gym ? previewFor(gym.equipment).onMachine : 0;
+  const equipLifts = !gym ? '' : onMachine === 0 ? gfmt('gyms.preview.lifts.none') : gfmt('gyms.preview.lifts', { n: onMachine });
   const showTip =
     gym !== null && bandsTipApplies(gym.equipment) && !(tipDismissed[gym.clientId] ?? isBandsTipDismissed(gym.clientId));
   const dismissTip = (g: GymRow) => {
