@@ -312,13 +312,18 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
 
 type Row = Record<string, unknown>;
 /**
- * What a removed rival carries over onto the kept server row, as one update op (null: nothing).
- *  - day-offs: a non-null rival note that differs;
- *  - check-ins: the rival's answers the server row lacks and its if-then events not on the
- *    server row (features/checkin/merge.ts).
+ * What the losing row carries over onto the kept row, as one update op (null: nothing). Called
+ * as (lost, kept) in both directions: a local rival losing to the pulled row, or the pulled row
+ * losing to a lower-documentId rival (#83).
+ *  - day-offs: the lost note fills the kept row's empty note;
+ *  - check-ins: the lost row's answers the kept row lacks and its if-then events not on the
+ *    kept row (features/checkin/merge.ts).
  */
-const CLASH_CARRY: Partial<Record<EntityName, (rival: Row, srv: Row) => Row | null>> = {
-  day_offs: (rival, srv) => (typeof rival.note === 'string' && rival.note !== srv.note ? { note: rival.note } : null),
+const CLASH_CARRY: Partial<Record<EntityName, (lost: Row, kept: Row) => Row | null>> = {
+  // The losing note fills the kept row's empty note (fill-only, #83): the same rule whichever
+  // row is local, so two devices never flip it back and forth.
+  day_offs: (lost, kept) =>
+    typeof lost.note === 'string' && lost.note !== '' && (kept.note == null || kept.note === '') ? { note: lost.note } : null,
   check_ins: checkInCarryOver,
 };
 
@@ -328,16 +333,24 @@ type Clash =
    * A live local rival was removed in favour of the server row (dropped if never sent,
    * else tombstoned with a delete op). `carry`: an update to put on the server row.
    */
-  | { kind: 'serverKept'; carry: Row | null };
+  | { kind: 'serverKept'; carry: Row | null }
+  /**
+   * The local rival is on the server too and has the lower documentId: it is kept on every
+   * device, and the pulled row is stored tombstoned with its delete queued. `carry`: what
+   * the pulled row adds to the rival (CLASH_CARRY), sent as one update.
+   */
+  | { kind: 'rivalKept'; rivalClientId: string; carry: Row | null };
 
 /**
  * Natural-key clash: the server has no uniqueness on day-offs.localDate,
- * weight-entries.externalId or check-ins.weekOf, and "the app merges clashes on its side
- * and keeps the server's row" (docs/contracts/sync.md, Writes). For a live local rival
- * with the same key and a different clientId:
- *  - the server row is always kept;
- *  - what the rival holds that the server row lacks (CLASH_CARRY) is carried over as one
- *    update op on the server row (applyServerRow enqueues it once the row is stored);
+ * weight-entries.externalId or check-ins.weekOf (until server #84), and the app merges
+ * clashes on its side (docs/contracts/sync.md, Writes). For a live local rival with the
+ * same key and a different clientId:
+ *  - when both rows are on the server, the one with the lower documentId is kept, the same
+ *    choice on every device (two devices pulling each other's row in crossed order would
+ *    otherwise each delete the row they keep, leaving none); else the server row is kept;
+ *  - what the losing row holds that the kept row lacks (CLASH_CARRY, the same rule in both
+ *    directions) is carried over as one update op on the kept row;
  *  - the rival is removed: if it was never sent (no documentId, no create with
  *    sentAt) its row and ops are dropped; otherwise it is tombstoned locally and its
  *    delete enqueued (appended after its create when that has sentAt), so the server
@@ -358,6 +371,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
     .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
+
+  // Both rows are on the server: keep the lower documentId, the same choice on every device,
+  // so two devices pulling each other's row in crossed order can't each delete the one they
+  // keep (docs/contracts/sync.md; the clash is otherwise decided by which row is local).
+  if (rival.documentId && rival.documentId < srv.documentId) {
+    return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: CLASH_CARRY[entity]?.(srv, rival) ?? null };
+  }
 
   const rivalOps = db
     .select()
@@ -448,6 +468,22 @@ function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean 
   }
 
   const clash = resolveNaturalKeyClash(db, entity, srv, clientId);
+
+  if (clash.kind === 'rivalKept') {
+    // The pulled row loses: store it already tombstoned (the live natural-key index allows
+    // that) and queue its delete, so the server converges on the rival on every device.
+    const stamp = nowIso();
+    const tomb = { ...fields, deletedAt: stamp };
+    if (!local) db.insert(table).values({ ...tomb, clientId } as never).run();
+    else db.update(table).set(tomb as never).where(eq(table.clientId, clientId)).run();
+    db.insert(outbox)
+      .values({ entity, clientId, op: 'delete', payload: { deletedAt: stamp }, createdAt: stamp } as never)
+      .run();
+    if (clash.carry && Object.keys(clash.carry).length > 0) {
+      enqueueInTx(db, { entity: entity as PushEntity, clientId: clash.rivalClientId, op: 'update', payload: clash.carry });
+    }
+    return true;
+  }
 
   if (!local) {
     db.insert(table)
@@ -642,6 +678,8 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
         });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
+        const taken = alreadyExists(entity, e);
+        if (taken) return await adoptExisting(db, api, o, base, run, taken);
         return await resolveConflict(db, api, o, base, run);
       }
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
@@ -658,6 +696,49 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
   } catch (e) {
     return failOp(db, o, e, opts);
   }
+}
+
+/**
+ * Server #84: a POST of a second live row for an owner's natural key (a day-off's localDate,
+ * a weight entry's non-null externalId, a check-in's weekOf) is 409 with
+ * `details: { code: 'already_exists', field, documentId, clientId }`. Only for an entity
+ * with a NATURAL_KEY; any other 409 keeps the clientId path (resolveConflict).
+ */
+function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string } | null {
+  if (!NATURAL_KEY[entity]) return null;
+  const d = (e.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
+  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId } : null;
+}
+
+/**
+ * The server refused our create because it already holds a live row for this natural key:
+ * adopt that row instead of failing the op. Our create never reached the server, so its
+ * sentAt is cleared and the server row is applied like a pull: the clash code drops our
+ * never-sent row and its ops and carries our content into the server row (the same
+ * natural-key merge as a pull, e.g. a day-off note filling an empty one). Nothing is
+ * marked failed. If the row is gone again by the time we look (deleted meanwhile), the op
+ * backs off and the next POST succeeds.
+ */
+async function adoptExisting(db: Db, api: Api, o: OpRow, base: string, run: Run, taken: { documentId: string }): Promise<Outcome> {
+  const entity = o.entity as PushEntity;
+  const q = encode([
+    ['filters[documentId][$eq]', taken.documentId],
+    ['pagination[start]', '0'],
+    ['pagination[limit]', '1'],
+    ['pagination[withCount]', 'false'],
+    ...fieldParams(entity),
+  ]);
+  const res = await call<Many>(run, api, `${base}?${q}`);
+  const srv = res.data[0];
+  if (!srv || srv.deletedAt) throw new ApiError('server', { status: 409, message: 'already_exists row is gone; retrying' });
+  db.transaction((tx) => {
+    tx.update(outbox)
+      .set({ sentAt: null })
+      .where(and(eq(outbox.entity, entity), eq(outbox.clientId, o.clientId)))
+      .run();
+    applyServerRow(tx as unknown as Db, entity, srv);
+  });
+  return 'acked';
 }
 
 /**

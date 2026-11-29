@@ -495,3 +495,50 @@ describe('the account wipe', () => {
     expect(db.select().from(outbox).where(eq(outbox.entity, 'check_ins')).all()).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// #83 and #85 for check-ins: the lower documentId wins on every device; a 409 already_exists
+// adopts the server row. Answers merge with checkInCarryOver either way.
+
+describe('check-ins: crossed merges and 409 already_exists', () => {
+  const live = (d: Db) => d.select().from(checkIns).where(isNull(checkIns.deletedAt)).all();
+
+  it('two devices, both synced, pulling each other\'s week in crossed order: one live row everywhere, answers merged', async () => {
+    const dbB = createDb('memory');
+    saveCheckIn(db, { weekOf: W4, weekNo: 4, stats: { avgKcal: 1810 }, adjustmentOffered: { key: 'offer.slow', kcal: -100 }, adjustmentResponse: 'accepted' });
+    await flush(db, server.api);
+    saveCheckIn(dbB, { weekOf: W4, weekNo: 4, stats: { avgKcal: 1810 }, ifThenEvents: [{ week: 4, type: 'checkIn' }] });
+    await flush(dbB, server.api);
+    const rows = server.rows('check-ins');
+    expect(rows).toHaveLength(2);
+    const winnerDoc = [...rows].sort((a, b) => (a.documentId < b.documentId ? -1 : 1))[0].documentId;
+    // Crossed: each device pulls the other's row before either flushes its merge.
+    await pull(db, server.api, 'check_ins');
+    await pull(dbB, server.api, 'check_ins');
+    for (let i = 0; i < 2; i++) {
+      await syncAll(db, server.api);
+      await syncAll(dbB, server.api);
+    }
+    const kept = server.liveRows('check-ins');
+    expect(kept.map((r) => r.documentId)).toEqual([winnerDoc]);
+    // Both devices' answers are on the kept row.
+    expect(kept[0]).toMatchObject({ adjustmentResponse: 'accepted', ifThenEvents: [expect.objectContaining({ type: 'checkIn', week: 4 })] });
+    for (const d of [db, dbB]) {
+      expect(live(d).map((r) => r.documentId)).toEqual([winnerDoc]);
+      // The answers and if-then events survive on both devices, not just on the server.
+      expect(live(d)[0]).toMatchObject({ adjustmentResponse: 'accepted', ifThenEvents: [expect.objectContaining({ type: 'checkIn', week: 4 })] });
+      expect(d.select().from(outbox).all()).toHaveLength(0);
+    }
+  });
+
+  it('a create refused with 409 already_exists adopts the server\'s week with our answers merged, nothing failed', async () => {
+    server.enforceNaturalKeys = true;
+    const srv = server.seed('check-ins', serverCheckIn(9));
+    saveCheckIn(db, { weekOf: W4, weekNo: 4, adjustmentOffered: { key: 'offer.slow', kcal: -100 }, adjustmentResponse: 'declined' });
+    await flush(db, server.api);
+    expect(listOps(db).filter((o) => o.status === 'failed')).toHaveLength(0);
+    expect(live(db).map((r) => [r.clientId, r.documentId, r.adjustmentResponse])).toEqual([[UUID(9), srv.documentId, 'declined']]);
+    expect(server.liveRows('check-ins')).toEqual([expect.objectContaining({ documentId: srv.documentId, adjustmentResponse: 'declined' })]);
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+});

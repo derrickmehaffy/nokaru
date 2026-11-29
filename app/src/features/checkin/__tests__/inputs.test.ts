@@ -476,7 +476,7 @@ describe('steps', () => {
     };
     // week 3 check-in, no target yet: the baseline from the last 2 complete weeks (days 8–21)
     const a = assemble(day(22), { steps: source });
-    expect(a.steps.baseline).toEqual({ dailySteps: Array.from({ length: 14 }, (_, i) => days.get(day(8 + i)) ?? null) });
+    expect(a.steps.baseline).toEqual({ completeWeeks: 3, dailySteps: Array.from({ length: 21 }, (_, i) => (i < 7 ? null : (days.get(day(i + 1)) ?? null))) });
     expect(a.steps.ramp).toBeNull();
     expect(a.stats.avgSteps).toBe(6000);
     expect(a.decision.stepsTarget).toBeNull();
@@ -501,10 +501,9 @@ describe('steps', () => {
   });
 
   /**
-   * The 3 rolling `stepsBaseline` cases of checkin-vectors.json v1.1 (docs/research/library, outside
-   * this repo, so inlined; the server fixture is still v1.0). Their `dailySteps` are days 1…7n; the
-   * shared `stepsBaseline` (v1.0) takes no `completeWeeks`, so the rolling window is the app's
-   * selection (inputs.ts) and only the 14 window days reach it.
+   * The 3 rolling `stepsBaseline` cases of checkin-vectors.json v1.1 (also run against shared in
+   * vectors.test.ts), end to end through the app's inputs: `dailySteps` days 1…7n with only the
+   * last 2 complete weeks read, plus `completeWeeks: n`, reach shared `stepsBaseline`.
    */
   const ROLLING_V1_1 = [
     {
@@ -536,7 +535,9 @@ describe('steps', () => {
     };
     const a = assemble(day(7 * c.completeWeeks + 1), { steps: source });
     expect(a.week.completeWeeks).toBe(c.completeWeeks);
-    expect(stepsBaseline(a.steps.baseline as { dailySteps: (number | null)[] })).toEqual(c.expected);
+    expect(a.steps.baseline).toMatchObject({ completeWeeks: c.completeWeeks });
+    expect(a.steps.baseline!.dailySteps).toHaveLength(7 * c.completeWeeks);
+    expect(stepsBaseline(a.steps.baseline!)).toEqual(c.expected);
   });
 
   it('a short baseline at week 2 (steps.baseline.short) is set at week 3 from days 8–21', () => {
@@ -552,12 +553,12 @@ describe('steps', () => {
     };
     const week2 = assemble(day(15), { steps: source });
     expect(week2.steps.baseline?.dailySteps).toHaveLength(14);
-    expect(stepsBaseline(week2.steps.baseline as { dailySteps: (number | null)[] })).toEqual({ status: 'notEnoughData', daysWithData: 4 });
+    expect(stepsBaseline(week2.steps.baseline!)).toEqual({ status: 'notEnoughData', daysWithData: 4 });
 
     const week3 = assemble(day(22), { steps: source });
-    expect(week3.steps.baseline).toEqual({ dailySteps: Array.from({ length: 14 }, (_, i) => days.get(day(8 + i)) ?? null) });
+    expect(week3.steps.baseline).toEqual({ completeWeeks: 3, dailySteps: Array.from({ length: 21 }, (_, i) => (i < 7 ? null : (days.get(day(i + 1)) ?? null))) });
     const mean = (3000 * 2 + [15, 16, 17, 18, 19, 20, 21].reduce((s, n) => s + 5000 + n * 10, 0)) / 9;
-    expect(stepsBaseline(week3.steps.baseline as { dailySteps: (number | null)[] })).toEqual({
+    expect(stepsBaseline(week3.steps.baseline!)).toEqual({
       status: 'ok',
       stepsTarget: Math.round(mean / 100) * 100,
       daysWithData: 9,

@@ -120,6 +120,9 @@ function makeDocumentId(n: number): string {
   return out;
 }
 
+/** Server #84's per-owner natural keys (live rows only; a null key never clashes). */
+const NATURAL_KEYS: Record<string, string> = { 'day-offs': 'localDate', 'weight-entries': 'externalId', 'check-ins': 'weekOf' };
+
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 /** The server's ValidationError, as the client sees it (a 400 with zod-style issues). */
@@ -157,7 +160,8 @@ export function createFakeServer() {
     const row: ServerRow = {
       ...data,
       id,
-      documentId: makeDocumentId(id),
+      // seed() may pin a documentId (clash-order tests); every other write gets a generated one.
+      documentId: typeof data.documentId === 'string' ? data.documentId : makeDocumentId(id),
       createdAt: ts,
       updatedAt: ts,
       owner,
@@ -257,6 +261,19 @@ export function createFakeServer() {
         throw new ApiError('invalid', { status: 400, issues: [{ path: ['clientId'], message: 'Required' }] });
       }
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
+      // Server #84 (opt-in): one live row per owner and natural key → 409 already_exists.
+      const field = server.enforceNaturalKeys ? NATURAL_KEYS[type] : undefined;
+      if (field && data[field] != null) {
+        const taken = rows.find((r) => r.owner === server.user && !r.deletedAt && r[field] === data[field]);
+        if (taken) {
+          const details = { code: 'already_exists', field, documentId: taken.documentId, clientId: taken.clientId };
+          throw new ApiError('conflict', {
+            status: 409,
+            message: 'already_exists',
+            body: { error: { status: 409, name: 'ConflictError', message: 'already_exists', details } },
+          });
+        }
+      }
       const { owner: _ignored, ...rest } = data;
       checkGymWrite(type, rest, true);
       checkSessionGym(type, rest);
@@ -312,6 +329,8 @@ export function createFakeServer() {
   };
 
   const server = {
+    /** Emulate server #84: a second live row per owner and natural key is 409 already_exists. */
+    enforceNaturalKeys: false,
     api,
     requests,
     /** PUT bodies that contained clientId/owner. Tests assert this stays empty. */
@@ -329,6 +348,10 @@ export function createFakeServer() {
     /** The next POST/PUT gets the server's 400 `gym_not_found` (details.code), not applied. Queues with failNextWrite. */
     failNextWriteGymNotFound() {
       pendingWriteFailures.push(validationError('Unknown gym', 'gym_not_found', 'gymId'));
+    },
+    /** The next POST/PUT throws exactly this ApiError, not applied. Queues with failNextWrite. */
+    failNextWriteWith(err: ApiError) {
+      pendingWriteFailures.push(err);
     },
     crashNextWrite() {
       crashWrite = true;
