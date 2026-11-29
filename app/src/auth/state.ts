@@ -29,7 +29,7 @@ export type AuthStatus =
   | 'unreachable'
   /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
   | 'accountSwitch';
-export type AuthNotice = 'passwordChanged' | 'guardError' | null;
+export type AuthNotice = 'passwordChanged' | 'emailVerified' | 'guardError' | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';

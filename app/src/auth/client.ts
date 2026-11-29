@@ -209,6 +209,14 @@ export async function signUp(input: { name: string; email: string; password: str
   await call((c) => c.signUp.email({ name: input.name.trim(), email: input.email.trim(), password: input.password }));
 }
 
+/**
+ * Verify the address from the emailed link. No `callbackURL` (the server would
+ * answer 302). 200 does not sign anyone in; 401 INVALID_TOKEN → 'invalidToken'.
+ */
+export async function verifyEmail(token: string): Promise<void> {
+  await call((c) => c.$fetch('/verify-email', { method: 'GET', query: { token } }) as Promise<FetchResult<unknown>>);
+}
+
 /** Resend the verification link. */
 export async function resendVerification(email: string): Promise<void> {
   await post('/send-verification-email', { email: email.trim() });
@@ -234,7 +242,7 @@ export async function signInWithCode(email: string, otp: string): Promise<AuthSt
   return afterSignIn();
 }
 
-/** Ask for a reset link. No `redirectTo`: a custom scheme is refused with 403 (App Links are C2). */
+/** Ask for a reset link. No `redirectTo`: a custom scheme is refused with 403 (the App Links of C2 are a separate flow). */
 export async function requestReset(email: string): Promise<void> {
   await post('/request-password-reset', { email: email.trim() });
 }

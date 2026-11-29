@@ -12,7 +12,8 @@ import { fonts } from '@/theme/type';
 
 /**
  * Choose a new password. The reset token arrives as `?token=` (the App Link
- * `/api/auth/reset-password/<token>` is mapped here in C2); `email` is optional.
+ * `/api/auth/reset-password/<token>` and `nokaru://reset-password/<token>`
+ * re-export this screen, so the token arrives as a route param); `email` is optional.
  */
 export default function Reset() {
   const { t } = useTheme();

@@ -99,6 +99,8 @@ export default function Login() {
     banner = <ErrorBanner kind="localCheck" onRetry={() => void submit()} />;
   } else if (notice === 'passwordChanged') {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
+  } else if (notice === 'emailVerified') {
+    banner = <Banner tone="info" icon="check_circle">Email verified, sign in</Banner>;
   } else if (expired) {
     banner = <Banner tone="info" icon="schedule">Session expired, sign in again</Banner>;
   }

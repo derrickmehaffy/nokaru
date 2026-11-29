@@ -9,10 +9,19 @@ import { expireSession, handleForbidden, refreshAuth, setAccountGuard, useAuth, 
 import { AccountSwitchSheet } from './ui/AccountSwitchSheet';
 import { Unreachable } from './ui/Unreachable';
 
+/** /api/auth/verify-email, /api/auth/reset-password/[token] and the nokaru:// twins. */
+export function isEmailLinkRoute(segments: readonly string[]): boolean {
+  const [a, b] = segments;
+  if (a === 'api') return b === 'auth';
+  return a === 'verify-email' || a === 'reset-password';
+}
+
 /** Where `status` must be, or null if the current route is already right. */
 export function redirectFor(status: AuthStatus, segments: readonly string[]): Href | null {
   const [group, page] = segments;
   const inAuth = group === '(auth)';
+  // Email links (App Links and the nokaru:// fallback) run in any state.
+  if (isEmailLinkRoute(segments)) return null;
   // A reset link works whatever state the device is in.
   if (inAuth && page === 'reset') return null;
   switch (status) {
