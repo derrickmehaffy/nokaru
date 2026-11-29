@@ -108,3 +108,64 @@ it('server-owned fields in the body are ignored or refused', async () => {
   expect([201, 400]).toContain(res.status);
   if (res.status === 201) expect(res.body.data.estimateStatus).toBe('done');
 });
+
+describe('compound pull cursor (updatedAt, documentId)', () => {
+  /** The contract's pull query for a cursor, built as the app does (qs bracket syntax). */
+  const pullQuery = (cursor: { updatedAt: string; documentId: string } | null, pageSize: number) => {
+    const parts = ['sort[0]=updatedAt:asc', 'sort[1]=documentId:asc', `pagination[pageSize]=${pageSize}`];
+    if (cursor) {
+      const t = encodeURIComponent(cursor.updatedAt);
+      parts.push(
+        `filters[$or][0][updatedAt][$gt]=${t}`,
+        `filters[$or][1][$and][0][updatedAt][$eq]=${t}`,
+        `filters[$or][1][$and][1][documentId][$gt]=${encodeURIComponent(cursor.documentId)}`
+      );
+    }
+    return parts.join('&');
+  };
+
+  it('3+ rows sharing an updatedAt across a pageSize=2 boundary all come through, once', async () => {
+    const user = await createUser({ role: 'Member' });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const r = await request().post(weights.path).set(as(user.token)).send({ data: weights.input() });
+      ids.push(r.body.data.documentId);
+    }
+    // Four rows share one millisecond, as a burst of syncs can
+    const tie = new Date('2026-11-28T12:00:00.000Z');
+    await getStrapi()
+      .db.query('api::weight-entry.weight-entry')
+      .updateMany({ where: { documentId: { $in: ids.slice(0, 4) } }, data: { updatedAt: tie } });
+    const tied = await getStrapi()
+      .db.query('api::weight-entry.weight-entry')
+      .count({ where: { documentId: { $in: ids }, updatedAt: tie } });
+    expect(tied).toBe(4);
+
+    const seen: string[] = [];
+    let cursor: { updatedAt: string; documentId: string } | null = null;
+    for (let page = 0; page < 10; page += 1) {
+      const res = await request().get(`${weights.path}?${pullQuery(cursor, 2)}`).set(as(user.token));
+      expect(res.status).toBe(200);
+      const rows = res.body.data as Array<{ documentId: string; updatedAt: string }>;
+      if (rows.length === 0) break;
+      seen.push(...rows.map((r) => r.documentId));
+      const last = rows[rows.length - 1];
+      cursor = { updatedAt: last.updatedAt, documentId: last.documentId };
+    }
+    expect(seen.sort()).toEqual([...ids].sort());
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it("the cursor's $or cannot reach another user's rows", async () => {
+    const other = await createUser({ role: 'Member' });
+    await request().post(weights.path).set(as(other.token)).send({ data: weights.input() });
+    const res = await request()
+      .get(`${weights.path}?${pullQuery({ updatedAt: '1970-01-01T00:00:00.000Z', documentId: '' }, 200)}`)
+      .set(as(A.token));
+    expect(res.status).toBe(200);
+    const owners = await getStrapi()
+      .db.query('api::weight-entry.weight-entry')
+      .findMany({ where: { documentId: { $in: res.body.data.map((r: { documentId: string }) => r.documentId) } }, populate: ['owner'] });
+    for (const row of owners) expect(row.owner.documentId).toBe(A.documentId);
+  });
+});
