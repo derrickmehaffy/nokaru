@@ -40,6 +40,10 @@
     "**/*.test.*",
     "tests/",
     "scripts/",
+    // Dev-only config: Strapi Cloud installs without devDependencies, so these must not be
+    // type-checked by `strapi build` (jest.config.ts imports the dev-only `jest` types).
+    "jest.config.ts",
+    "eslint.config.mjs",
     // Do not include plugins in the server compilation
     "src/plugins/**"
   ]
