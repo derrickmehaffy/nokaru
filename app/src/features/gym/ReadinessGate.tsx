@@ -24,11 +24,11 @@ import {
   type Readiness,
   type ReadinessResult,
 } from './readiness';
-import { library } from './plan';
+import { READINESS } from './library';
 import { Card, GymButton, StopSignsPanel, UrgentLine } from './ui';
 
 /** "Learn more" opens the official PAR-Q+ site (library readiness.learnMore). */
-export const LEARN_MORE_URL = library.readiness.learnMore ?? 'https://eparmedx.com';
+export const LEARN_MORE_URL: string = READINESS.learnMore;
 
 type Step =
   | { kind: 'questions' }

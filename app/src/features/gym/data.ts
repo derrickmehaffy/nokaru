@@ -5,11 +5,12 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
+import { weekOf, type WeightUnit } from '@nokaru/shared';
+
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
-import { planWeek, type WeightUnit } from './plan';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -64,7 +65,7 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   if (existing) return existing;
   const input = WorkoutSessionInput.parse({
     ...draft,
-    planWeek: planWeek(draft.sequenceNo),
+    planWeek: weekOf(draft.sequenceNo).planWeek,
     notes: draft.notes ?? null,
   });
   const payload: Record<string, unknown> = { ...input, notes: input.notes ?? null, endedAt: input.endedAt ?? null };

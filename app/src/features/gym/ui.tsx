@@ -255,7 +255,7 @@ export function StopSignsRow() {
   );
 }
 
-/** Plain list of a machine's swaps (from library.json), plus the machine itself. */
+/** Plain list of a machine's swaps (the library's, see library.ts), plus the machine itself. */
 export function SwapSheet({
   open,
   exerciseId,
@@ -268,7 +268,7 @@ export function SwapSheet({
   open: boolean;
   exerciseId: string;
   machineName: string;
-  swaps: { id: string; name: string; equipment: string; reason: string }[];
+  swaps: readonly { id: string; name: string; equipment: string; reason: string | null }[];
   selected: string | null;
   onClose: () => void;
   onPick: (swapId: string | null) => void;
@@ -277,7 +277,7 @@ export function SwapSheet({
   const insets = useSafeAreaInsets();
   const options = [
     { id: null as string | null, name: fmt('lift.swap.machine', { machine: machineName }), detail: '' },
-    ...swaps.map((x) => ({ id: x.id as string | null, name: x.name, detail: `${x.equipment} · ${x.reason}` })),
+    ...swaps.map((x) => ({ id: x.id as string | null, name: x.name, detail: x.reason ? `${x.equipment} · ${x.reason}` : x.equipment })),
   ];
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>

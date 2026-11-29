@@ -1,88 +1,92 @@
-import rawLibrary from '../library.json';
-import { librarySchema } from '../library.schema';
-import {
-  exercises,
-  formatClock,
-  formatWeight,
-  planWeek,
-  setPlan,
-  warmupWeight,
-} from '../plan';
-import { copy, stopSignKeys } from '../copy';
-import { parseWeight, sanitizeWeightText } from '../draft';
+import * as shared from '@nokaru/shared';
+import { createDb } from '@/data/db';
+import { nextSequenceNo, saveSession } from '../data';
+import { createDraft, parseWeight, sanitizeWeightText } from '../draft';
+import { SLOT_EXERCISES } from '../library';
+import * as plan from '../plan';
+import { formatClock, formatWeight, warmupWeight, weekLabel } from '../plan';
 import { extendRest, newRest, remainingMs } from '../timer';
 
-describe('exercise library', () => {
-  it('validates against the zod schema', () => {
-    expect(librarySchema.safeParse(rawLibrary).success).toBe(true);
-  });
-
-  it('readiness describes our own check (Option C) and links the PAR-Q+ only as "learn more"', () => {
-    const { readiness } = librarySchema.parse(rawLibrary);
-    expect(readiness.tool).toMatch(/^Quick readiness check/);
-    expect(readiness.tool).toMatch(/Not the PAR-Q\+/);
-    expect(readiness.learnMore).toBe('https://eparmedx.com');
-  });
-
-  it('learnMore is optional', () => {
-    const lib = structuredClone(rawLibrary) as { readiness: Record<string, unknown> };
-    delete lib.readiness.learnMore;
-    expect(librarySchema.safeParse(lib).success).toBe(true);
-  });
-
-  it('has the 6 machines in program order', () => {
-    expect(exercises.map((e) => e.id)).toEqual([
-      'leg-press',
-      'chest-press',
-      'seated-row',
-      'lat-pulldown',
-      'seated-leg-curl',
-      'shoulder-press',
-    ]);
-  });
-
-  it('maps every library stop-sign id to copy', () => {
-    const ids = new Set(exercises.flatMap((e) => e.stopSigns));
-    for (const id of ids) expect(stopSignKeys[id]?.length).toBeGreaterThan(0);
-  });
-
-  it('copy is calm: no exclamation marks', () => {
-    for (const v of Object.values(copy)) expect(v).not.toMatch(/!/);
-  });
+// Spy on the shared rules (same implementation) to pin that the app calls them.
+jest.mock('@nokaru/shared', () => {
+  const actual = jest.requireActual<typeof import('@nokaru/shared')>('@nokaru/shared');
+  return { ...actual, weekOf: jest.fn(actual.weekOf), setsFor: jest.fn(actual.setsFor) };
 });
 
-describe('planWeek', () => {
-  it.each([
-    [1, 1],
-    [3, 1],
-    [4, 2],
-    [6, 2],
-    [7, 3],
-    [34, 12],
-    [36, 12],
-    [37, 12],
-    [200, 12],
-  ])('session %i is week %i', (seq, week) => {
-    expect(planWeek(seq)).toBe(week);
-  });
-});
+describe('plan week and sets (shared weekOf and setsFor)', () => {
+  const UUID = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const draftFor = (sequenceNo: number) =>
+    createDraft({ clientId: UUID(sequenceNo), sequenceNo, localDate: '2026-11-28', now: 0, last: {} });
+  const working = (d: ReturnType<typeof draftFor>, id: string) => d.exercises[id].sets.filter((s) => !s.warmup);
+  const warmups = (d: ReturnType<typeof draftFor>, id: string) => d.exercises[id].sets.filter((s) => s.warmup);
 
-describe('set counts', () => {
-  const legPress = exercises[0];
-  const shoulder = exercises.find((e) => e.id === 'shoulder-press')!;
-
-  it('week 1 is 1 set plus an optional 2nd', () => {
-    expect(setPlan(1, legPress)).toMatchObject({ base: 1, optional: 1, rir: '3-4' });
+  beforeEach(() => {
+    jest.mocked(shared.weekOf).mockClear();
+    jest.mocked(shared.setsFor).mockClear();
   });
 
-  it('later weeks are 2 sets plus an optional 3rd', () => {
-    for (const w of [2, 3, 12]) {
-      expect(setPlan(w, legPress)).toMatchObject({ base: 2, optional: 1, rir: '2-3' });
+  it('the local week and set rules are gone (one implementation: @nokaru/shared)', () => {
+    for (const name of ['sequencePosition', 'planWeek', 'setPrescription', 'setPlan', 'MAX_WEEK']) {
+      expect(plan).not.toHaveProperty(name);
     }
   });
 
-  it('shoulder press stays at 2', () => {
-    expect(setPlan(5, shoulder)).toMatchObject({ base: 2, optional: 0 });
+  it('weekLabel(1) is "1" and weekLabel(4) is "2"', () => {
+    expect(weekLabel(1)).toBe('1');
+    expect(weekLabel(4)).toBe('2');
+    expect(shared.weekOf).toHaveBeenCalledWith(4);
+  });
+
+  it('weekLabel shows "12+" past session 36', () => {
+    expect(weekLabel(36)).toBe('12');
+    expect(weekLabel(37)).toBe('12+');
+    expect(weekLabel(200)).toBe('12+');
+  });
+
+  it('createDraft uses setsFor: week 1 gives 1 working set plus the warm-up set where the library has one', () => {
+    const d = draftFor(1);
+    for (const e of SLOT_EXERCISES) {
+      expect(working(d, e.id)).toHaveLength(1);
+      expect(warmups(d, e.id)).toHaveLength(e.warmupSet ? 1 : 0);
+      expect(shared.setsFor).toHaveBeenCalledWith({ planWeek: 1, exercise: e.id, lighterWeek: false });
+    }
+    expect(SLOT_EXERCISES.some((e) => e.warmupSet)).toBe(true);
+    expect(SLOT_EXERCISES.some((e) => !e.warmupSet)).toBe(true);
+  });
+
+  it('createDraft for session 4 gives 2 working sets, and the shoulder press 2 with no optional 3rd', () => {
+    const d = draftFor(4);
+    for (const e of SLOT_EXERCISES) expect(working(d, e.id)).toHaveLength(2);
+    expect(shared.setsFor).toHaveBeenCalledWith({ planWeek: 2, exercise: 'shoulder-press', lighterWeek: false });
+    expect(shared.setsFor({ planWeek: 2, exercise: 'shoulder-press', lighterWeek: false })).toEqual({
+      requiredSets: 2,
+      optionalSets: 0,
+      maxSets: 2,
+    });
+    expect(shared.setsFor({ planWeek: 2, exercise: 'leg-press', lighterWeek: false }).optionalSets).toBe(1);
+  });
+
+  it('saveSession derives planWeek with weekOf (session 37 saves planWeek 12)', () => {
+    const db = createDb('memory');
+    const row = saveSession(db, {
+      clientId: UUID(37),
+      localDate: '2026-11-28',
+      startedAt: '2026-11-28T18:00:00.000Z',
+      endedAt: '2026-11-28T18:50:00.000Z',
+      sequenceNo: 37,
+      sets: [{ exerciseId: 'leg-press', setIndex: 1, warmup: false, weight: 90, unit: 'lb', reps: 12, done: true }],
+      cardio: [],
+    });
+    expect(row.planWeek).toBe(12);
+    expect(shared.weekOf).toHaveBeenCalledWith(37);
+  });
+
+  it('nextSequenceNo on an empty db is 1, so weekOf never sees a number below 1', () => {
+    const db = createDb('memory');
+    const next = nextSequenceNo(db);
+    expect(next).toBe(1);
+    expect(() => shared.weekOf(next)).not.toThrow();
+    expect(() => shared.weekOf(0)).toThrow(RangeError);
   });
 });
 

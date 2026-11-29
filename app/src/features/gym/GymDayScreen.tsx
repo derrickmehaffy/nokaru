@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { progressionHint, setsFor, weekOf, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Db } from '@/data/db';
@@ -44,17 +45,14 @@ import {
 } from './draft';
 import { newId } from './ids';
 import { installForegroundHandler, setRestNotification } from './notify';
+import { candidatesFor, rirFor, SLOT_EXERCISES } from './library';
 import {
-  exercises,
   formatClock,
   formatWeight,
-  planWeek,
   weekLabel,
   SESSION_MINUTES,
-  setPlan,
   weightStep,
 } from './plan';
-import { progressionHint } from './progression';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -252,13 +250,13 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
   }, [bumpNow]);
 
   // --- sets ----------------------------------------------------------------
-  const week = planWeek(draft.sequenceNo);
+  const week = weekOf(draft.sequenceNo).planWeek;
 
   const patchExercise = (id: string, fn: (e: DraftExercise) => DraftExercise) =>
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
 
   const toggleSet = (exIdx: number, setIdx: number) => {
-    const e = exercises[exIdx];
+    const e = SLOT_EXERCISES[exIdx];
     const cur = draftRef.current.exercises[e.id].sets[setIdx];
     const nowDone = !cur.done;
     patchExercise(e.id, (x) => ({
@@ -267,7 +265,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
     }));
     if (nowDone) {
       const remainingHere = draftRef.current.exercises[e.id].sets.some((s) => !s.done);
-      const nextName = remainingHere ? e.name : (exercises[exIdx + 1]?.name ?? copy['finisher.short']);
+      const nextName = remainingHere ? e.name : (SLOT_EXERCISES[exIdx + 1]?.name ?? copy['finisher.short']);
       startRest(nextName);
     }
   };
@@ -402,7 +400,7 @@ function GymDay({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAw
             wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
           }
         >
-          {exercises.map((e, exIdx) => (
+          {SLOT_EXERCISES.map((e, exIdx) => (
             <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
               <MachineCard
                 index={exIdx}
@@ -618,6 +616,19 @@ function CardioCard({
   );
 }
 
+/**
+ * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
+ * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
+ */
+export function hintFor(last: LastWeight | undefined): ProgressionHint {
+  const unit = last?.unit ?? 'lb';
+  return progressionHint({
+    lastSessionSets: last ? last.sets : null,
+    increment: { value: weightStep(unit), unit },
+    previousTopWeight: last?.previousTop ?? null,
+  });
+}
+
 function MachineCard({
   index,
   week,
@@ -642,21 +653,17 @@ function MachineCard({
   onAddSet: () => void;
 }) {
   const { t } = useTheme();
-  const e = exercises[index];
-  const plan = setPlan(week, e);
+  const e = SLOT_EXERCISES[index];
+  const swaps = candidatesFor(e.slot).filter((x) => !x.isMain);
+  const plan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
-  const canAdd = working < plan.base + plan.optional;
-  const hint = last
-    ? progressionHint({
-        lastSessionSets: last.sets,
-        increment: { value: weightStep(last.unit), unit: last.unit },
-        previousTopWeight: last.previousTop,
-      })
-    : null;
+  const canAdd = working < plan.maxSets;
+  const hint = hintFor(last);
   const target =
-    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir, setsWord: plural(plan.base, 'set', 'sets') });
+    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
-  const swap = draft.swapId ? e.swaps.find((x) => x.id === draft.swapId) : undefined;
+  const swap = draft.swapId ? swaps.find((x) => x.id === draft.swapId) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [swapOpen, setSwapOpen] = useState(false);
   const [capNote, setCapNote] = useState(false);
@@ -680,7 +687,7 @@ function MachineCard({
         open={swapOpen}
         exerciseId={e.id}
         machineName={e.name}
-        swaps={e.swaps}
+        swaps={swaps}
         selected={draft.swapId ?? null}
         onClose={() => setSwapOpen(false)}
         onPick={(id) => {
@@ -769,7 +776,7 @@ function MachineCard({
           >
             <Text style={[label, { color: t.muted }]}>
               {setName}
-              {!s.warmup && s.setIndex > plan.base ? ` · ${optionalLabel}` : ''}
+              {!s.warmup && s.setIndex > plan.requiredSets ? ` · ${optionalLabel}` : ''}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               <View style={{ flexGrow: 1, minWidth: 180 }}>

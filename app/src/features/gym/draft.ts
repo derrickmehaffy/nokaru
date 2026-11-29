@@ -4,19 +4,11 @@
  * Timers store their end timestamp, never a tick count.
  */
 import Storage from 'expo-sqlite/kv-store';
+import { setsFor, weekOf, type WeightUnit } from '@nokaru/shared';
 
 import type { LastWeight, SessionDraftInput } from './data';
-import {
-  defaultReps,
-  exercises,
-  FINISHER_MINUTES,
-  formatWeight,
-  setPlan,
-  planWeek,
-  WARMUP_MINUTES,
-  warmupWeight,
-  type WeightUnit,
-} from './plan';
+import { FINISHER_MINUTES, SLOT_EXERCISES, WARMUP_MINUTES } from './library';
+import { defaultReps, formatWeight, warmupWeight } from './plan';
 import type { WorkoutCardio, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
@@ -74,14 +66,14 @@ export function createDraft(args: {
   now: number;
   last: Record<string, LastWeight>;
 }): GymDraft {
-  const week = planWeek(args.sequenceNo);
+  const { planWeek } = weekOf(args.sequenceNo);
   const ex: Record<string, DraftExercise> = {};
-  for (const e of exercises) {
-    const plan = setPlan(week, e);
+  for (const e of SLOT_EXERCISES) {
+    const { requiredSets } = setsFor({ planWeek, exercise: e.id, lighterWeek: false });
     const prev = args.last[e.id];
     const sets: DraftSet[] = [];
     if (e.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(e), done: false });
-    for (let i = 1; i <= plan.base; i++) {
+    for (let i = 1; i <= requiredSets; i++) {
       sets.push({ setIndex: i, warmup: false, reps: defaultReps(e), done: false });
     }
     ex[e.id] = {
@@ -151,7 +143,7 @@ export function doneSetCount(draft: GymDraft): number {
 
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  for (const e of exercises) {
+  for (const e of SLOT_EXERCISES) {
     const d = draft.exercises[e.id];
     if (!d) continue;
     const weight = parseWeight(d.weightText);
