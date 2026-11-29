@@ -95,12 +95,19 @@ describe('beyond the vectors', () => {
 describe('progression by load', () => {
   const lb = { value: 5, unit: 'lb' as const };
   const sets = (weight: number, ...reps: number[]) => reps.map((r) => ({ weight, unit: 'lb' as const, reps: r, done: true, warmup: false }));
+  const KGS = (weight: number) => [12, 12].map((r) => ({ weight, unit: 'kg' as const, reps: r, done: true, warmup: false }));
 
   it.each<[string, Parameters<typeof progressionHint>[0], unknown]>([
     // assisted
     ['assisted: 12 on every set → take 5 lb of help off', { load: 'assisted', lastSessionSets: sets(60, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 55, unit: 'lb', copyKey: 'hint.reduceAssist' }],
     ['assisted: never the 10% rule (5 of 30 lb of help is 17%)', { load: 'assisted', lastSessionSets: sets(30, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 25, unit: 'lb', copyKey: 'hint.reduceAssist' }],
-    ['assisted: never below 0 help', { load: 'assisted', lastSessionSets: sets(2.5, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 0, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: 2.5 lb of help on a 5 lb step, 12/12 → unassisted (never "0 lb of help")', { load: 'assisted', lastSessionSets: sets(2.5, 12, 12), increment: lb, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: 5 lb of help on a 5 lb step, 12/12 → unassisted', { load: 'assisted', lastSessionSets: sets(5, 12, 12), increment: lb, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: 2 kg of help on a 5 lb machine, 12/12 → unassisted', { load: 'assisted', lastSessionSets: KGS(2), increment: lb, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: 2 kg of help on a 2.5 kg machine, 12/12 → unassisted', { load: 'assisted', lastSessionSets: KGS(2), increment: { value: 2.5, unit: 'kg' }, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: 0.04 kg of help, 12/12 → unassisted', { load: 'assisted', lastSessionSets: KGS(0.04), increment: { value: 2.5, unit: 'kg' }, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
+    ['assisted: 7.5 lb of help on a 5 lb step, 12/12 → reduce to 2.5 lb', { load: 'assisted', lastSessionSets: sets(7.5, 12, 12), increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 2.5, unit: 'lb', copyKey: 'hint.reduceAssist' }],
+    ['assisted: 5 lb of help with a set under 12 → hold', { load: 'assisted', lastSessionSets: sets(5, 12, 10), increment: lb, previousTopWeight: null }, { type: 'hold', nextWeight: 5, unit: 'lb', targetReps: 12, copyKey: 'hint.holdWeight' }],
     ['assisted: 12 on every set at 0 help → unassisted', { load: 'assisted', lastSessionSets: sets(0, 12, 12), increment: lb, previousTopWeight: null }, { type: 'unassisted', copyKey: 'hint.unassisted' }],
     ['assisted: under 12 → hold the same help', { load: 'assisted', lastSessionSets: sets(60, 12, 10), increment: lb, previousTopWeight: null }, { type: 'hold', nextWeight: 60, unit: 'lb', targetReps: 12, copyKey: 'hint.holdWeight' }],
     ['assisted: the top is the least help (the 50 lb sets, not the 60 lb one)', { load: 'assisted', lastSessionSets: [...sets(60, 12), ...sets(50, 12, 12)], increment: lb, previousTopWeight: null }, { type: 'reduceAssist', nextWeight: 45, unit: 'lb', copyKey: 'hint.reduceAssist' }],
