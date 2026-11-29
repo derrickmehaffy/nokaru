@@ -192,24 +192,53 @@ describe('Gym detail', () => {
     expect(row(g.clientId).notes).toBe('Busy after 5.');
   });
 
-  it('typing a cost fills the currency from the device locale; clearing the cost keeps the currency', async () => {
+  it('the currency is prefilled from the device locale when the editor opens, and saved only with a cost (QA)', async () => {
     const g = addGym('Downtown');
     await openDetail(g);
     await fireEvent.press(screen.getByRole('button', { name: 'Add membership' }));
     const currency = () => within(editor()).getByLabelText('Currency');
-    expect(currency().props.value).toBe('');
+    expect(currency().props.value).toBe('EUR');
+    // The cost field opens a numeric keyboard.
+    expect(within(editor()).getByLabelText('Cost per month').props.keyboardType).toBe('decimal-pad');
+    // A plan alone: the prefilled currency is not saved.
     await fireEvent.changeText(within(editor()).getByLabelText('Plan or tier'), 'Off-peak');
+    await save();
+    expect(row(g.clientId)).toMatchObject({ planName: 'Off-peak', monthlyCost: null, currency: null });
+    expect(opsFor(g.clientId).at(-1)?.payload).not.toHaveProperty('currency', 'EUR');
+
+    await fireEvent.press(await screen.findByRole('button', { name: /^Membership, Off-peak/ }));
     await fireEvent.changeText(within(editor()).getByLabelText('Cost per month'), '29.5');
     expect(currency().props.value).toBe('EUR');
     await save();
     expect(row(g.clientId)).toMatchObject({ planName: 'Off-peak', monthlyCost: 29.5, currency: 'EUR' });
     expect(opsFor(g.clientId).at(-1)?.payload).toMatchObject({ monthlyCost: 29.5, currency: 'EUR' });
 
+    // Clearing the cost keeps the stored currency.
     await fireEvent.press(await screen.findByRole('button', { name: /^Membership, Off-peak/ }));
     await fireEvent.changeText(within(editor()).getByLabelText('Cost per month'), '');
     expect(currency().props.value).toBe('EUR');
     await save();
     expect(row(g.clientId)).toMatchObject({ monthlyCost: null, currency: 'EUR' });
+  });
+
+  it('a stored currency wins over the device one when the editor opens', async () => {
+    const g = addGym('Downtown');
+    updateGym(db, g.clientId, { monthlyCost: 20, currency: 'GBP' });
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: /^Membership, / }));
+    expect(within(editor()).getByLabelText('Currency').props.value).toBe('GBP');
+  });
+
+  it('at fontScale 2 the currency column is wide enough for its label, so it wraps under the cost instead of splitting the word (QA)', async () => {
+    setDims({ width: 360, fontScale: 2 });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add membership' }));
+    const col = StyleSheet.flatten(within(editor()).getByTestId('membership-currency').props.style);
+    expect(col.minWidth).toBeGreaterThanOrEqual(192);
+    // 140 (cost) + 12 (gap) + the currency column don't fit in 328 dp: the row wraps.
+    expect(140 + 12 + col.minWidth).toBeGreaterThan(360 - 32);
+    expect(within(editor()).getByText('Currency').props.numberOfLines).toBeUndefined();
   });
 
   it('renewal date saves as YYYY-MM-DD and shows "Renews {date}"', async () => {

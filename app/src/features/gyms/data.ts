@@ -210,7 +210,7 @@ export function deleteGym(db: Db, clientId: string): { promoted: GymRow | null }
 }
 
 const byName = (a: GymRow, b: GymRow) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.clientId.localeCompare(b.clientId);
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.clientId.localeCompare(b.clientId);
 
 function pickPromotion(rest: GymRow[], used: Record<string, string>): GymRow | null {
   if (rest.length === 0) return null;

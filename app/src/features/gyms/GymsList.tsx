@@ -30,6 +30,10 @@ import type { GymRow } from './schema';
 import { presetSummary } from './summary';
 
 export const GYMS_PATH = '/settings/gyms';
+/** The Add FAB's height (inner screen); a toast sits above it. */
+const FAB_DP = 56;
+/** Space under the cover list's last row: about one toast, so Add can scroll clear of it. */
+export const TOAST_ROOM_DP = 80;
 export const ADD_GYM_PATH = '/settings/gyms/add';
 
 export interface GymsListParts {
@@ -119,6 +123,8 @@ export function GymsList({
           )}
         </View>
         {wide && atLimit ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{gymsCopy['gyms.limit']}</Text> : null}
+        {/* Cover: room under the Add row, so it can scroll clear of a toast. */}
+        {wide ? null : <View testID="gyms-toast-room" style={{ height: TOAST_ROOM_DP }} />}
       </View>
     );
 
@@ -183,7 +189,7 @@ export function GymsList({
           ))}
         </View>
       </AdaptiveSheet>
-      <GymsToastView onChange={() => setPicking(true)} />
+      <GymsToastView onChange={() => setPicking(true)} aboveFab={fab !== null} />
     </>
   );
 
@@ -278,7 +284,7 @@ function AddFab({ disabled, onPress }: { disabled: boolean; onPress: () => void 
  * moved; it hides itself after a few seconds. Rendered by the list and, on the cover
  * screen, by the detail too (the list is under it there).
  */
-export function GymsToastView({ onChange }: { onChange?: () => void }) {
+export function GymsToastView({ onChange, aboveFab = false }: { onChange?: () => void; aboveFab?: boolean }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   const state = useGymsNotice((s) => s.toast);
@@ -288,7 +294,7 @@ export function GymsToastView({ onChange }: { onChange?: () => void }) {
   if (!state) return null;
   const action = state.change && onChange ? state.change : null;
   return (
-    <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 }]}>
+    <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 + (aboveFab ? FAB_DP + 16 : 0) }]}>
       <View
         testID="toast"
         accessibilityLiveRegion="polite"
@@ -359,7 +365,7 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 16,
-    minHeight: 56,
+    minHeight: FAB_DP,
     paddingHorizontal: 18,
     borderRadius: radii.md,
     flexDirection: 'row',

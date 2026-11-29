@@ -19,6 +19,8 @@ import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { syncState } from '@/data/schema';
 import { createGym, listGyms } from '@/features/gyms/data';
+import { TOAST_ROOM_DP } from '@/features/gyms/GymsList';
+import { noticeDefaultSet } from '@/features/gyms/notice';
 import { gyms } from '@/features/gyms/schema';
 import { PRESET_LABELS, presetSummary } from '@/features/gyms/summary';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -313,5 +315,35 @@ describe('Settings › My gyms', () => {
     const more = StyleSheet.flatten(screen.getByRole('button', { name: `More options for ${long}` }).props.style);
     expect(more.minWidth).toBeGreaterThanOrEqual(48);
     expect(more.minHeight).toBeGreaterThanOrEqual(48);
+  });
+});
+
+describe('My gyms polish from QA', () => {
+  it('names sort numeric-aware: "Gym 2" comes before "Gym 10"', () => {
+    addGym('Gym 10', { isDefault: false });
+    addGym('gym 2', { isDefault: false });
+    addGym('Gym 1', { isDefault: false });
+    expect(listGyms(db).map((g) => g.name)).toEqual(['Gym 1', 'gym 2', 'Gym 10']);
+  });
+
+  it('the empty detail pane on the inner screen shows no second "My gyms" heading', async () => {
+    setDims({ width: 752, height: 835 });
+    await openList();
+    expect(await screen.findByText('No gyms yet. The plan uses standard gym machines until you add one.')).toBeOnTheScreen();
+    expect(screen.getAllByRole('header', { name: 'My gyms' })).toHaveLength(1);
+  });
+
+  it('at 752 the toast sits above the Add FAB; at 360 the list leaves room under Add', async () => {
+    setDims({ width: 752, height: 835 });
+    addGym('Downtown');
+    await openList();
+    const fab = await screen.findByTestId('gyms-fab');
+    await act(async () => noticeDefaultSet('Downtown'));
+    const toastBottom = StyleSheet.flatten(screen.getByTestId('toast').parent!.props.style).bottom as number;
+    const fabStyle = StyleSheet.flatten(fab.props.style);
+    expect(toastBottom).toBeGreaterThanOrEqual((fabStyle.bottom as number) + (fabStyle.minHeight as number));
+
+    await act(async () => setDims({ width: 360, height: 840 }));
+    expect(StyleSheet.flatten(screen.getByTestId('gyms-toast-room').props.style).height).toBe(TOAST_ROOM_DP);
   });
 });

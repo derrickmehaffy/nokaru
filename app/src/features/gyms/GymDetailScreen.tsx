@@ -139,7 +139,7 @@ export function GymDetailScreen({ clientId, embedded }: { clientId: string | nul
 
   return (
     <GymFrame
-      title={gym?.name ?? gymsCopy['gyms.title']}
+      title={gym?.name ?? (embedded ? '' : gymsCopy['gyms.title'])}
       embedded={embedded}
       overlay={overlay}
       testID={gym ? `gym-detail-${gym.clientId}` : undefined}
