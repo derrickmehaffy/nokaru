@@ -678,6 +678,8 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
         });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
+        const taken = alreadyExists(entity, e);
+        if (taken) return await adoptExisting(db, api, o, base, run, taken);
         return await resolveConflict(db, api, o, base, run);
       }
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
@@ -694,6 +696,49 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
   } catch (e) {
     return failOp(db, o, e, opts);
   }
+}
+
+/**
+ * Server #84: a POST of a second live row for an owner's natural key (a day-off's localDate,
+ * a weight entry's non-null externalId, a check-in's weekOf) is 409 with
+ * `details: { code: 'already_exists', field, documentId, clientId }`. Only for an entity
+ * with a NATURAL_KEY; any other 409 keeps the clientId path (resolveConflict).
+ */
+function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string } | null {
+  if (!NATURAL_KEY[entity]) return null;
+  const d = (e.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
+  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId } : null;
+}
+
+/**
+ * The server refused our create because it already holds a live row for this natural key:
+ * adopt that row instead of failing the op. Our create never reached the server, so its
+ * sentAt is cleared and the server row is applied like a pull: the clash code drops our
+ * never-sent row and its ops and carries our content into the server row (the same
+ * natural-key merge as a pull, e.g. a day-off note filling an empty one). Nothing is
+ * marked failed. If the row is gone again by the time we look (deleted meanwhile), the op
+ * backs off and the next POST succeeds.
+ */
+async function adoptExisting(db: Db, api: Api, o: OpRow, base: string, run: Run, taken: { documentId: string }): Promise<Outcome> {
+  const entity = o.entity as PushEntity;
+  const q = encode([
+    ['filters[documentId][$eq]', taken.documentId],
+    ['pagination[start]', '0'],
+    ['pagination[limit]', '1'],
+    ['pagination[withCount]', 'false'],
+    ...fieldParams(entity),
+  ]);
+  const res = await call<Many>(run, api, `${base}?${q}`);
+  const srv = res.data[0];
+  if (!srv || srv.deletedAt) throw new ApiError('server', { status: 409, message: 'already_exists row is gone; retrying' });
+  db.transaction((tx) => {
+    tx.update(outbox)
+      .set({ sentAt: null })
+      .where(and(eq(outbox.entity, entity), eq(outbox.clientId, o.clientId)))
+      .run();
+    applyServerRow(tx as unknown as Db, entity, srv);
+  });
+  return 'acked';
 }
 
 /**
