@@ -14,6 +14,8 @@ import {
   formatTime,
   hoursChip,
   hoursForSave,
+  isPastMidnight,
+  nextInterval,
   mergePastMidnight,
   openPastMidnight,
   orderedDays,
@@ -28,6 +30,10 @@ import {
 
 type Hours = NonNullable<WeeklyHours>;
 const iv = (open: string, close: string): Interval => ({ open, close });
+const ok = (r: ReturnType<typeof copyTo>): Hours => {
+  if (!r.ok) throw new Error(`copy refused: ${r.error} on ${r.day}`);
+  return r.hours;
+};
 /** 2026-11-30 is a Monday. */
 const at = (day: DayKey, hhmm: string, seconds = 0) => {
   const offset = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 }[day];
@@ -64,8 +70,38 @@ describe('editing a day', () => {
     expect(addInterval([iv('06:00', '21:30')])).toEqual([iv('06:00', '21:30'), iv('22:30', '24:00')]);
     const three = [iv('06:00', '08:00'), iv('09:00', '10:00'), iv('11:00', '12:00')];
     expect(addInterval(three)).toBe(three);
-    // A day ending at midnight can't fit another after it: the new one starts at 23:45 and shows overlap.
-    expect(addInterval([iv('06:00', '24:00')])[1]).toEqual(iv('23:45', '24:00'));
+  });
+
+  it('a day that runs to midnight gets the new interval before its first one, never 23:45–24:00', () => {
+    // Free time before the first interval: up to 4 h, ending where it opens, listed before it.
+    expect(addInterval([iv('06:00', '24:00')])).toEqual([iv('02:00', '06:00'), iv('06:00', '24:00')]);
+    expect(addInterval([iv('03:00', '24:00')])).toEqual([iv('00:00', '03:00'), iv('03:00', '24:00')]);
+    // Too late for "close + 1 h" counts the same way.
+    expect(addInterval([iv('06:00', '23:00')])).toEqual([iv('02:00', '06:00'), iv('06:00', '23:00')]);
+    // Yesterday's early part at 00:00: the first free gap instead, before the interval it precedes.
+    expect(addInterval([iv('00:00', '02:00'), iv('06:00', '24:00')])).toEqual([iv('00:00', '02:00'), iv('02:00', '06:00'), iv('06:00', '24:00')]);
+    for (const day of [[iv('06:00', '24:00')], [iv('00:00', '02:00'), iv('06:00', '24:00')], [iv('22:00', '24:00')]]) {
+      expect(addInterval(day)).not.toContainEqual(iv('23:45', '24:00'));
+    }
+  });
+
+  it('a full day has no room: nextInterval is null and addInterval changes nothing', () => {
+    for (const day of [[iv('00:00', '24:00')], [iv('00:00', '05:00'), iv('05:00', '24:00')], [iv('00:00', '05:00'), iv('05:10', '24:00')]]) {
+      expect(nextInterval(day)).toBeNull();
+      expect(addInterval(day)).toBe(day);
+    }
+  });
+
+  it('adding hours on a past-midnight day keeps the toggle on its own interval', () => {
+    const h: Hours = { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] };
+    expect(isPastMidnight(h, 'fri', 0)).toBe(true);
+    const fri = addInterval(h.fri!);
+    expect(fri).toEqual([iv('14:00', '18:00'), iv('18:00', '24:00')]);
+    const after = { ...h, fri };
+    expect(isPastMidnight(after, 'fri', 1)).toBe(true);
+    expect(isPastMidnight(after, 'fri', 0)).toBe(false);
+    // And turning it off joins the right one.
+    expect(mergePastMidnight(after, 'fri')).toEqual({ fri: [iv('14:00', '18:00'), iv('18:00', '02:00')], sat: [iv('08:00', '20:00')] });
   });
 
   it('open past midnight splits into open–24:00 and tomorrow 00:00–close, prepended', () => {
@@ -97,14 +133,63 @@ describe('editing a day', () => {
 
   it('copy to weekdays fills Mon–Fri from the first filled day; every day fills all 7', () => {
     const h: Hours = { tue: [iv('06:00', '22:00')], sat: [] };
-    const w = copyTo(h, 'tue', 'weekdays');
+    const w = ok(copyTo(h, 'tue', 'weekdays'));
     for (const d of ['mon', 'tue', 'wed', 'thu', 'fri'] as const) expect(w[d]).toEqual([iv('06:00', '22:00')]);
     expect(w.sat).toEqual([]);
     expect('sun' in w).toBe(false);
     // Copies, not shared arrays.
     expect(w.mon).not.toBe(w.tue);
-    const all = copyTo(h, 'tue', 'all');
+    const all = ok(copyTo(h, 'tue', 'all'));
     for (const d of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const) expect(all[d]).toEqual([iv('06:00', '22:00')]);
+  });
+
+  it('copy to every day copies past-midnight hours whole: Saturday spills into Sunday and Sunday wraps to Monday', () => {
+    const h: Hours = { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] };
+    const all = ok(copyTo(h, 'fri', 'all'));
+    for (const d of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const) {
+      expect([d, all[d]]).toEqual([d, [iv('00:00', '02:00'), iv('18:00', '24:00')]]);
+      expect(isPastMidnight(all, d, 1)).toBe(true);
+    }
+    expect(WeeklyHours.safeParse(hoursForSave(all)).success).toBe(true);
+  });
+
+  it('copy to weekdays copies past-midnight hours whole and leaves the weekend\'s own hours', () => {
+    const h: Hours = { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')], sun: [iv('10:00', '16:00')] };
+    const w = ok(copyTo(h, 'fri', 'weekdays'));
+    // Monday follows Sunday, which isn't copied to and has no hours past midnight.
+    expect(w.mon).toEqual([iv('18:00', '24:00')]);
+    for (const d of ['tue', 'wed', 'thu', 'fri'] as const) expect(w[d]).toEqual([iv('00:00', '02:00'), iv('18:00', '24:00')]);
+    // Friday's early part on Saturday, with Saturday's own hours kept.
+    expect(w.sat).toEqual([iv('00:00', '02:00'), iv('08:00', '20:00')]);
+    expect(w.sun).toEqual([iv('10:00', '16:00')]);
+  });
+
+  it('copying an ordinary day removes the early parts the old hours left behind, and keeps one from a day not copied to', () => {
+    // Sunday runs past midnight into Monday; Thursday ran past midnight into Friday.
+    const h: Hours = {
+      sun: [iv('20:00', '24:00')],
+      mon: [iv('00:00', '01:00'), iv('06:00', '22:00')],
+      thu: [iv('20:00', '24:00')],
+      fri: [iv('00:00', '03:00')],
+    };
+    const w = ok(copyTo(h, 'mon', 'weekdays'));
+    // Monday keeps Sunday's early part (Sunday isn't a weekday); the source's early part isn't copied.
+    expect(w.mon).toEqual([iv('00:00', '01:00'), iv('06:00', '22:00')]);
+    for (const d of ['tue', 'wed', 'thu', 'fri'] as const) expect(w[d]).toEqual([iv('06:00', '22:00')]);
+    // Saturday was unknown and Friday doesn't run past midnight now: still unknown.
+    expect('sat' in w).toBe(false);
+    expect(w.sun).toEqual([iv('20:00', '24:00')]);
+  });
+
+  it('a copy that would overlap or make 4 sets of hours on a day changes nothing', () => {
+    // Monday runs to midnight and into Tuesday until 07:00; Tuesday's own hours would start at 06:00.
+    const h: Hours = { mon: [iv('06:00', '24:00')], tue: [iv('00:00', '07:00')] };
+    expect(copyTo(h, 'mon', 'weekdays')).toEqual({ ok: false, error: 'overlap', day: 'tue' });
+    const three: Hours = { mon: [iv('06:00', '08:00'), iv('10:00', '12:00'), iv('20:00', '24:00')], tue: [iv('00:00', '01:00')] };
+    // Every day would get Sunday's early part plus 3 of its own; Monday is checked first.
+    expect(copyTo(three, 'mon', 'all')).toEqual({ ok: false, error: 'tooMany', day: 'mon' });
+    // The input is untouched.
+    expect(h).toEqual({ mon: [iv('06:00', '24:00')], tue: [iv('00:00', '07:00')] });
   });
 
   it('24 hours stores 00:00–24:00', () => {
@@ -149,7 +234,10 @@ describe('editing a day', () => {
           if (o.k === 'state') h = setDayState(h, o.d, o.s);
           else if (o.k === '24h') h = set24h(h, o.d);
           else if (o.k === 'add') h = { ...(h ?? {}), [o.d]: addInterval(h?.[o.d] ?? []) };
-          else if (o.k === 'copy') h = h ? copyTo(h, o.d, o.t) : h;
+          else if (o.k === 'copy') {
+            const r = h ? copyTo(h, o.d, o.t) : null;
+            if (r?.ok) h = r.hours;
+          }
           else if (o.k === 'merge') h = h ? mergePastMidnight(h, o.d) : h;
           else if (o.k === 'past') {
             if (h?.[o.d]?.[o.i]) {

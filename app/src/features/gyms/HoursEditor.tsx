@@ -38,7 +38,7 @@ import {
   hoursForSave,
   isPastMidnight,
   mergePastMidnight,
-  MAX_INTERVALS,
+  nextInterval,
   openPastMidnight,
   orderedDays,
   set24h,
@@ -173,11 +173,14 @@ export function HoursEditor({
   const [open, setOpen] = useState<Open>(null);
   // "Open past midnight" refused (tomorrow is full): shown under that interval until the next edit.
   const [refused, setRefused] = useState<Open>(null);
+  // A copy refused (it would overlap, or make 4 on a day): shown under the Copy buttons until the next edit.
+  const [copyRefused, setCopyRefused] = useState<{ day: DayKey; error: 'overlap' | 'tooMany' } | null>(null);
   const days = orderedDays(first);
   const firstFilled = days.find((d) => dayState(value, d) === 'hours') ?? null;
 
   const edit = (h: WeeklyHours | null) => {
     setRefused(null);
+    setCopyRefused(null);
     onChange(h);
   };
   const intervalsOf = (d: DayKey): Interval[] => value?.[d] ?? [];
@@ -191,8 +194,10 @@ export function HoursEditor({
     },
     add: (d) => {
       const list = intervalsOf(d);
+      const next = nextInterval(list);
+      if (!next) return;
       edit({ ...(value ?? {}), [d]: addInterval(list) });
-      setOpen({ day: d, index: list.length });
+      setOpen({ day: d, index: next.index });
     },
     all24: (d) => {
       setOpen(null);
@@ -200,7 +205,10 @@ export function HoursEditor({
     },
     copy: (d, target) => {
       setOpen(null);
-      if (value) edit(copyTo(value, d, target));
+      if (!value) return;
+      const r = copyTo(value, d, target);
+      if (r.ok) edit(r.hours);
+      else setCopyRefused({ day: d, error: r.error });
     },
     toggle: (d, i) => setOpen(open?.day === d && open.index === i ? null : { day: d, index: i }),
     setOpenTime: (d, i, v) => setInterval(d, i, { ...intervalsOf(d)[i], open: v }),
@@ -233,6 +241,7 @@ export function HoursEditor({
           copyHere={firstFilled === d}
           open={open?.day === d ? open.index : null}
           refused={refused?.day === d ? refused.index : null}
+          copyError={copyRefused?.day === d ? copyRefused.error : null}
           actions={actions}
         />
       ))}
@@ -267,6 +276,7 @@ function DayRow({
   copyHere,
   open,
   refused,
+  copyError,
   actions,
 }: {
   day: DayKey;
@@ -277,6 +287,7 @@ function DayRow({
   copyHere: boolean;
   open: number | null;
   refused: number | null;
+  copyError: 'overlap' | 'tooMany' | null;
   actions: DayActions;
 }) {
   const { t } = useTheme();
@@ -312,7 +323,8 @@ function DayRow({
           />
         ))}
         <View style={styles.chips}>
-          {list.length < MAX_INTERVALS ? (
+          {/* Hidden when the day has no room: 3 already, or no free time (never 23:45–24:00 after a day to midnight). */}
+          {nextInterval(list) ? (
             <Button variant="plain" title={gymsCopy['hours.add']} accessibilityLabel={gymsCopy['hours.add.spoken']} onPress={() => actions.add(day)} />
           ) : null}
           {is24 ? null : <Button variant="plain" title={gymsCopy['hours.24h']} onPress={() => actions.all24(day)} />}
@@ -322,8 +334,13 @@ function DayRow({
 
   const copyButtons = copyHere ? (
     <>
-      <Button variant="secondary" title={gymsCopy['hours.copy.weekdays']} onPress={() => actions.copy(day, 'weekdays')} />
-      <Button variant="secondary" title={gymsCopy['hours.copy.all']} onPress={() => actions.copy(day, 'all')} />
+      <CopyButton title={gymsCopy['hours.copy.weekdays']} onPress={() => actions.copy(day, 'weekdays')} />
+      <CopyButton title={gymsCopy['hours.copy.all']} onPress={() => actions.copy(day, 'all')} />
+      {copyError ? (
+        <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>
+          {ERRORS[copyError]}
+        </Text>
+      ) : null}
     </>
   ) : null;
 
@@ -419,6 +436,25 @@ function IntervalItem({
   );
 }
 
+/**
+ * A Copy button: tonal (the raised surface, a border and a copy glyph), so it reads as a
+ * button on the day's card. No red; 48 dp or more.
+ */
+function CopyButton({ title, onPress }: { title: string; onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [styles.copy, { backgroundColor: t.surfaceHi, borderColor: t.border, opacity: pressed ? 0.85 : 1 }]}
+    >
+      <Icon name="content_copy" size={20} color={t.text} />
+      <Text style={[label, { color: t.text, fontFamily: fonts.body600, flexShrink: 1 }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
 /** A state choice: shown by a tick, a bold label and an outline, never by colour alone. */
 function StateChip({ text, on, onPress }: { text: string; on: boolean; onPress: () => void }) {
   const { t } = useTheme();
@@ -458,6 +494,17 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   intervals: { gap: 10 },
+  copy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
   interval: { gap: 8 },
   intervalBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 8 },
   steppers: { gap: 10 },

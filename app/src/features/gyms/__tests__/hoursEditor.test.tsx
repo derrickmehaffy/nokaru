@@ -294,6 +294,79 @@ describe('Hours editor', () => {
     expect(within(day('sun')).getByRole('button', { name: '7:00 am – 9:00 pm' })).toBeOnTheScreen();
   });
 
+  it('on a day that runs to midnight, + Add hours goes before its first hours and the toggle stays put', async () => {
+    const g = synced(addGym('Downtown', { hours: { fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] } }));
+    await openHours(g);
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: 'Add hours' }));
+    // The new one, open for editing, ends where the evening hours start.
+    expect(within(day('fri')).getByRole('button', { name: '2:00 pm – 6:00 pm' })).toBeOnTheScreen();
+    expect(within(day('fri')).queryByRole('button', { name: '11:45 pm – 12:00 am' })).toBeNull();
+    expect(within(day('fri')).queryByRole('switch', { name: 'Open past midnight' })).toBeNull();
+    // The evening interval keeps its toggle, still on.
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – 12:00 am' }));
+    expect(within(day('fri')).getByRole('switch', { name: 'Open past midnight' }).props.accessibilityState.checked).toBe(true);
+    expect(within(day('fri')).queryByText('These hours overlap. Adjust one of them.')).toBeNull();
+    await fireEvent.press(saveButton());
+    expect(row(g.clientId).hours).toEqual({
+      fri: [iv('14:00', '18:00'), iv('18:00', '24:00')],
+      sat: [iv('00:00', '02:00'), iv('08:00', '20:00')],
+    });
+  });
+
+  it('a day with no free time hides + Add hours', async () => {
+    const g = addGym('Downtown', { hours: { mon: [iv('00:00', '24:00')], tue: [iv('00:00', '05:00'), iv('05:00', '24:00')], wed: [iv('06:00', '22:00')] } });
+    await openHours(g);
+    expect(within(day('mon')).queryByRole('button', { name: 'Add hours' })).toBeNull();
+    expect(within(day('tue')).queryByRole('button', { name: 'Add hours' })).toBeNull();
+    expect(within(day('wed')).getByRole('button', { name: 'Add hours' })).toBeOnTheScreen();
+  });
+
+  it('Copy to every day copies hours past midnight whole, Saturday into Sunday and Sunday into Monday', async () => {
+    const g = synced(addGym('Downtown', { hours: { mon: [iv('18:00', '24:00')], tue: [iv('00:00', '02:00')] } }));
+    await openHours(g);
+    await fireEvent.press(within(day('mon')).getByRole('button', { name: 'Copy to every day' }));
+    for (const d of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
+      expect(within(day(d)).getByRole('button', { name: '12:00 am – 2:00 am' })).toBeOnTheScreen();
+      expect(within(day(d)).getByRole('button', { name: '6:00 pm – 12:00 am' })).toBeOnTheScreen();
+    }
+    await fireEvent.press(saveButton());
+    const saved = row(g.clientId).hours!;
+    expect(saved.sun).toEqual([iv('00:00', '02:00'), iv('18:00', '24:00')]);
+    expect(saved.mon).toEqual([iv('00:00', '02:00'), iv('18:00', '24:00')]);
+    expect(WeeklyHours.safeParse(saved).success).toBe(true);
+  });
+
+  it('a copy that would overlap changes nothing and shows the overlap error', async () => {
+    const g = synced(addGym('Downtown', { hours: { mon: [iv('06:00', '24:00')], tue: [iv('00:00', '07:00')] } }));
+    await openHours(g);
+    await fireEvent.press(within(day('mon')).getByRole('button', { name: 'Copy to weekdays' }));
+    expect(within(day('mon')).getByText('These hours overlap. Adjust one of them.')).toBeOnTheScreen();
+    expect(within(day('mon')).getByText('These hours overlap. Adjust one of them.')).toHaveStyle({ color: tokens.dark.text });
+    // Nothing applied.
+    expect(within(day('wed')).getByRole('radio', { name: 'Not sure' }).props.accessibilityState.checked).toBe(true);
+    expect(within(day('tue')).getAllByRole('button', { name: /am|pm/ })).toHaveLength(1);
+    // The next edit clears it.
+    await fireEvent.press(within(day('sun')).getByRole('radio', { name: 'Closed' }));
+    expect(within(day('mon')).queryByText('These hours overlap. Adjust one of them.')).toBeNull();
+  });
+
+  it('the Copy buttons are tonal buttons that stand out from the card, 48 dp or more', async () => {
+    const g = addGym('Downtown', { hours: { mon: [iv('06:00', '22:00')] } });
+    for (const width of [360, 752]) {
+      setDims({ width, height: width === 360 ? 840 : 835 });
+      await openHours(g);
+      for (const name of ['Copy to weekdays', 'Copy to every day']) {
+        const b = within(day('mon')).getByRole('button', { name });
+        const style = StyleSheet.flatten(typeof b.props.style === 'function' ? b.props.style({ pressed: false }) : b.props.style);
+        expect(style.minHeight).toBeGreaterThanOrEqual(48);
+        expect(style.borderWidth).toBeGreaterThanOrEqual(1);
+        expect(style.backgroundColor).toBe(tokens.dark.surfaceHi);
+        expect(style.backgroundColor).not.toBe(tokens.dark.surface);
+        expect(within(b).getByText('content_copy', { includeHiddenElements: true })).toBeTruthy();
+      }
+    }
+  });
+
   it('Save enqueues one update with the whole hours object', async () => {
     const g = synced(addGym('Downtown', { hours: { mon: [iv('06:00', '22:00')], tue: [] } }));
     await openHours(g);

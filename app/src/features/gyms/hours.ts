@@ -60,16 +60,42 @@ export function setDayState(h: WeeklyHours | null, d: DayKey, s: DayState): Week
   return tidy(next);
 }
 
+/** A new interval is this long, at most. */
+const NEW_MIN = 240;
+
 /**
- * One more interval: the previous close + 1 h, lasting 4 h, clamped to 24:00. A day with
- * 3 comes back unchanged (the button is hidden then anyway).
+ * Where one more interval goes, or null when there's no room (3 already, or no free time):
+ *  - after the last one: its close + 1 h, lasting 4 h, clamped to 24:00;
+ *  - when the last one runs (nearly) to midnight, in the first free time before an
+ *    interval instead, ending where that one opens and lasting up to 4 h. It goes in the
+ *    list before that interval, so a past-midnight interval stays the day's last and keeps
+ *    its toggle. Never 23:45–24:00 after a day that already runs to midnight.
  */
-export function addInterval(day: Interval[]): Interval[] {
-  if (day.length >= MAX_INTERVALS) return day;
+export function nextInterval(day: Interval[]): { index: number; interval: Interval } | null {
+  if (day.length >= MAX_INTERVALS) return null;
   const last = day[day.length - 1];
-  if (!last) return [{ ...FIRST_INTERVAL }];
-  const open = Math.min(toMinutes(last.close) + 60, LAST_OPEN);
-  return [...day, { open: fromMinutes(open), close: fromMinutes(Math.min(open + 240, DAY_MIN)) }];
+  if (!last) return { index: 0, interval: { ...FIRST_INTERVAL } };
+  const after = toMinutes(last.close) + 60;
+  if (after <= LAST_OPEN) {
+    return { index: day.length, interval: { open: fromMinutes(after), close: fromMinutes(Math.min(after + NEW_MIN, DAY_MIN)) } };
+  }
+  const sorted = day.map((iv, index) => ({ iv, index })).sort((a, b) => toMinutes(a.iv.open) - toMinutes(b.iv.open));
+  let free = 0;
+  for (const { iv, index } of sorted) {
+    const start = toMinutes(iv.open);
+    if (start - free >= 15) {
+      return { index, interval: { open: fromMinutes(Math.max(free, start - NEW_MIN)), close: iv.open } };
+    }
+    free = Math.max(free, toMinutes(iv.close));
+  }
+  return null;
+}
+
+/** The day with one more interval (see nextInterval); unchanged when there's no room. */
+export function addInterval(day: Interval[]): Interval[] {
+  const next = nextInterval(day);
+  if (!next) return day;
+  return [...day.slice(0, next.index), next.interval, ...day.slice(next.index)];
 }
 
 export function set24h(h: WeeklyHours | null, d: DayKey): Hours {
@@ -118,12 +144,57 @@ export function mergePastMidnight(h: WeeklyHours, d: DayKey): WeeklyHours {
   return next;
 }
 
-/** Copy one day's intervals to Mon–Fri or to all 7 days (each a copy of its own). */
-export function copyTo(h: WeeklyHours, from: DayKey, target: 'weekdays' | 'all'): Hours {
-  const src = h[from] ?? [];
+export const prevDay = (d: DayKey): DayKey => DAYS[(DAYS.indexOf(d) + 6) % 7];
+const copyIv = (x: Interval): Interval => ({ open: x.open, close: x.close });
+
+/** The early part of yesterday's hours past midnight, at the start of `d`; null if none. */
+function spillInto(h: WeeklyHours, d: DayKey): Interval | null {
+  const p = prevDay(d);
+  return isPastMidnight(h, p, (h[p] ?? []).length - 1) ? h[d]![0] : null;
+}
+
+/** A day's own intervals: without yesterday's early part. */
+function ownIntervals(h: WeeklyHours, d: DayKey): Interval[] {
+  const day = h[d] ?? [];
+  return spillInto(h, d) ? day.slice(1) : day;
+}
+
+/**
+ * Copy one day's hours to Mon–Fri or to all 7 days, each a copy of its own. Hours past
+ * midnight are copied whole: each target gets the interval and, on the next day, its early
+ * part (Saturday's goes into Sunday and Sunday's wraps to Monday). A copied day keeps
+ * yesterday's early part when yesterday isn't a target; a day after a target gets the
+ * source's early part (or loses an old one). The source's own early part (from the day
+ * before it) isn't copied. Refused, changing nothing, when any day would then overlap or
+ * hold more than 3.
+ */
+export function copyTo(
+  h: WeeklyHours,
+  from: DayKey,
+  target: 'weekdays' | 'all',
+): { ok: true; hours: Hours } | { ok: false; error: 'overlap' | 'tooMany'; day: DayKey } {
+  const targets = new Set<DayKey>(target === 'weekdays' ? WEEKDAYS : DAYS);
+  const srcDay = h[from] ?? [];
+  const srcOwn = ownIntervals(h, from);
+  const srcEarly = isPastMidnight(h, from, srcDay.length - 1) ? h[nextDay(from)]![0] : null;
   const next: Hours = { ...h };
-  for (const d of target === 'weekdays' ? WEEKDAYS : DAYS) next[d] = src.map((x) => ({ ...x }));
-  return next;
+  for (const d of DAYS) {
+    const isTarget = targets.has(d);
+    const afterTarget = targets.has(prevDay(d));
+    if (!isTarget && !afterTarget) continue;
+    const own = isTarget ? srcOwn.map(copyIv) : ownIntervals(h, d);
+    const early = afterTarget ? (srcEarly ? copyIv(srcEarly) : null) : spillInto(h, d);
+    const list = early ? [early, ...own] : own;
+    const problem = validateDay(list).find((e) => e.error !== 'order');
+    if (problem) return { ok: false, error: problem.error as 'overlap' | 'tooMany', day: d };
+    if (!isTarget && list.length === 0) {
+      // Only the old early part was there: back to unknown, as when the toggle is turned off.
+      if (h[d] && h[d]!.length > 0) delete next[d];
+      continue;
+    }
+    next[d] = list;
+  }
+  return { ok: true, hours: next };
 }
 
 export type DayError = { index: number; error: 'order' | 'overlap' | 'tooMany' };
