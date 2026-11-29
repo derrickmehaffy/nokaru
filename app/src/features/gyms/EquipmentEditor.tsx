@@ -123,7 +123,8 @@ export function EquipmentEditor({
           <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
             {gymsCopy['gyms.preset.label']}
           </Text>
-          <PresetCards value={value.preset} onChange={onChoosePreset} />
+          {/* With the summary on "Custom (from …)" no card is checked: the profile is none of them. */}
+          <PresetCards value={isCustomised(value) ? null : value.preset} onChange={onChoosePreset} />
         </View>
       ) : null}
       <EquipmentChecklist value={value} onChange={onChange} onNotSure={onNotSure} />
