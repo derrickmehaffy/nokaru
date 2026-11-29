@@ -1,0 +1,102 @@
+import type { Core } from '@strapi/strapi';
+
+export const PENDING = 'Pending';
+export const MEMBER = 'Member';
+
+type Row = { documentId: string; name: string };
+
+const ROLES = [
+  {
+    name: PENDING,
+    description: 'New accounts. No access until an administrator approves them (moves them to Member).',
+  },
+  {
+    name: MEMBER,
+    description: 'Approved users. Their own meals, weights, saved meals and days off, and the recipes.',
+  },
+] as const;
+
+/**
+ * The Content API permissions of Member, as code (filled in by tasks C2 and C3). Each start sets
+ * the role to exactly this list.
+ */
+export const memberPermissions = (): Array<{
+  action: string;
+  subject: string | null;
+  properties: Record<string, unknown>;
+  conditions: Array<{ name: string; params?: Record<string, unknown> }>;
+}> => [];
+
+const findRole = async (strapi: Core.Strapi, name: string): Promise<Row | null> =>
+  (await strapi.db.query('plugin::end-users.role').findOne({ where: { name } })) as Row | null;
+
+/**
+ * Makes sure the Pending and Member roles exist, that Pending is the role every new account gets,
+ * and that Pending has no permissions and Member has exactly `memberPermissions()`. Safe to run on
+ * every start: it only writes what differs. Uses the end-users `role` and `settings` services.
+ */
+export async function ensureRoles(strapi: Core.Strapi): Promise<{ pending: string; member: string }> {
+  const plugin = strapi.plugin('end-users');
+  const roleService = plugin.service('role');
+
+  const ids: Record<string, string> = {};
+  for (const { name, description } of ROLES) {
+    let role = await findRole(strapi, name);
+    if (!role) {
+      try {
+        role = (await roleService.create({ name, description, permissions: [] })) as Row;
+      } catch (error) {
+        // Another instance created it first (unique name)
+        role = await findRole(strapi, name);
+        if (!role) throw error;
+      }
+    }
+    ids[name] = role.documentId;
+  }
+
+  await syncPermissions(strapi, ids[PENDING], []);
+  await syncPermissions(strapi, ids[MEMBER], memberPermissions());
+
+  const settings = plugin.service('settings');
+  const current = await settings.get();
+  const defaults: string[] = current.signUp.defaultRoles;
+  if (defaults.length !== 1 || defaults[0] !== ids[PENDING]) {
+    await settings.set({ signUp: { defaultRoles: [ids[PENDING]] } });
+  }
+
+  return { pending: ids[PENDING], member: ids[MEMBER] };
+}
+
+type Permission = ReturnType<typeof memberPermissions>[number];
+type Stored = Permission & { documentId: string };
+
+const keyOf = (p: Permission): string =>
+  JSON.stringify([p.action, p.subject ?? null, p.properties ?? {}, p.conditions ?? []]);
+
+/** Sets the role's permissions to `wanted`: deletes what is not wanted, creates what is missing. */
+async function syncPermissions(strapi: Core.Strapi, roleDocumentId: string, wanted: Permission[]): Promise<void> {
+  const roleService = strapi.plugin('end-users').service('role');
+  const role = (await roleService.get(roleDocumentId)) as { revision: number; permissions: Stored[] };
+
+  const wantedKeys = new Set(wanted.map(keyOf));
+  const storedKeys = new Set(role.permissions.map((p) => keyOf(normalise(p))));
+
+  const del = role.permissions.filter((p) => !wantedKeys.has(keyOf(normalise(p)))).map((p) => p.documentId);
+  const create = wanted.filter((p) => !storedKeys.has(keyOf(p)));
+  if (del.length === 0 && create.length === 0) return;
+
+  await roleService.update(roleDocumentId, {
+    revision: role.revision,
+    permissions: { create, update: [], delete: del },
+  });
+}
+
+/** A stored row in the shape `memberPermissions()` writes, so the two compare equal. */
+const normalise = (p: Stored): Permission => ({
+  action: p.action,
+  subject: p.subject ?? null,
+  properties: Object.fromEntries(
+    Object.entries(p.properties ?? {}).filter(([, v]) => v !== null && v !== undefined)
+  ),
+  conditions: (p.conditions ?? []).map((c) => (c.params && Object.keys(c.params).length ? c : { name: c.name })),
+});
