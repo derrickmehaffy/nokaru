@@ -6,6 +6,7 @@ import { mealsForDay } from '../queries';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
+import { inclineFeedback } from '@/features/gym/inclineSchema';
 
 const NOW = '2026-11-28T12:00:00.000Z';
 
@@ -33,6 +34,7 @@ describe('local database', () => {
       [
         'day_offs',
         'gyms',
+        'incline_feedback',
         'meal_entries',
         'outbox',
         'rekey_map',
@@ -85,7 +87,7 @@ describe('local database', () => {
 
   it('migrated tables match schema.ts (drift guard)', () => {
     const db = createDb('memory');
-    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, workoutSessions, gyms]) {
+    for (const table of [mealEntries, weightEntries, savedMeals, dayOffs, outbox, syncState, workoutSessions, gyms, inclineFeedback]) {
       const cfg = getTableConfig(table);
       const actual = db
         .all<{ name: string }>(sql.raw(`pragma table_info('${cfg.name}')`))

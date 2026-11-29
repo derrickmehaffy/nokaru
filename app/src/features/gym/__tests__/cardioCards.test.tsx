@@ -102,7 +102,9 @@ describe('warm-up and finisher cards follow the gym', () => {
     const fin = cardWords('finisher-card');
     expect(warm).toContain('5 min brisk walk, marching or seated marching.');
     expect(warm).toContain('Then one easy practice set before bodyweight box squat.');
-    expect(fin).toContain('Finisher · brisk walk, marching or seated marching · 10:00');
+    expect(fin).toContain(
+      'Finisher · 10:00 | Brisk walk, marching or seated marching | Easy: you could chat in full sentences, or breathe comfortably | Moderate: you can talk, but not sing',
+    );
     expect(warm).not.toMatch(MACHINE_WORDS);
     expect(fin).not.toMatch(MACHINE_WORDS);
   });

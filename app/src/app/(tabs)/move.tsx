@@ -11,7 +11,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 /**
  * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
- * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed.
+ * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; from
+ * week 5 the bonus walk card opens app/gym/walk.tsx.
  */
 export default function Move() {
   const { t } = useTheme();
@@ -35,6 +36,7 @@ export default function Move() {
           refreshKey={focused}
           focused={focused}
           onStart={() => router.push('/gym/day')}
+          onWalk={() => router.push('/gym/walk')}
           onAddGym={() => router.push('/settings/gyms/add')}
         />
       </ScrollView>

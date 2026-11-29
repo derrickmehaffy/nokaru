@@ -11,6 +11,7 @@ import { PRESETS } from '@nokaru/shared';
 
 import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
+import Today from '@/app/(tabs)/index';
 import GymDayRoute from '@/app/gym/day';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
@@ -43,6 +44,10 @@ jest.mock('@/auth/client', () => ({
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ currencyCode: 'USD' }],
   getCalendars: () => [{ firstWeekday: 1, uses24hourClock: false }],
+}));
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -107,6 +112,7 @@ function Root() {
 const routes = {
   _layout: Root,
   '(tabs)/_layout': TabsLayout,
+  '(tabs)/index': Today,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
   'settings/gyms/_layout': GymsLayout,
@@ -582,3 +588,91 @@ describe('the logger', () => {
     }
   });
 });
+
+describe('the Today card (PM carry-in, PR 11)', () => {
+  const card = () => screen.getByTestId('today-workout');
+  const todayChip = () => within(card()).getByTestId('today-gym-chip-text');
+  async function openToday() {
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(screen.getByTestId('today')).toBeOnTheScreen();
+  }
+
+  it('shows the next session and its gym, in the same words as the Move card', async () => {
+    withHours(addGym('Downtown', { isDefault: true }));
+    await openToday();
+    expect(within(card()).getByText('Next: Session 1 · Week 1 · Full body')).toBeOnTheScreen();
+    expect(todayChip()).toHaveTextContent('At Downtown · Open until 10 pm');
+    // Read-only here: the chip is not a button and has no chevron; the card opens Move.
+    expect(within(card()).queryByTestId('today-gym-chip')?.props.accessibilityRole).toBeUndefined();
+    expect(within(card()).queryByText('expand_more')).toBeNull();
+    await fireEvent.press(card());
+    expect(screen).toHavePathname('/move');
+    expect(chipText()).toHaveTextContent('At Downtown · Open until 10 pm');
+  });
+
+  it('follows a trip and a "This session" pick like the Move card, and "Add your gym" with none', async () => {
+    await openToday();
+    expect(todayChip()).toHaveTextContent('Add your gym');
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    const o = addGym('Office', { preset: 'bodyweight' });
+    saveTrip({ gymClientId: h.clientId, until: '2026-12-06' });
+    await act(async () => useGymChoice.getState().set(null, '2026-11-29'));
+    // "No gym set" for this session wins over the trip, as on Move.
+    expect(todayChip()).toHaveTextContent('No gym set');
+    await act(async () => useGymChoice.getState().clear());
+    expect(todayChip()).toHaveTextContent('At Hotel');
+    await act(async () => useGymChoice.getState().set(o.clientId, '2026-11-29'));
+    expect(todayChip()).toHaveTextContent('At Office');
+  });
+
+  it('uses the same date handling: across midnight it re-reads the new day on return to the app', async () => {
+    const handlers: ((s: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, handler) => {
+      if (type === 'change') handlers.push(handler as (s: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    clockMs = new Date(2026, 10, 29, 23, 50).getTime();
+    saveTrip({ gymClientId: h.clientId, until: '2026-11-29' });
+    await openToday();
+    expect(todayChip()).toHaveTextContent('At Hotel');
+    clockMs = new Date(2026, 10, 30, 7, 0).getTime();
+    await act(async () => handlers.forEach((fn) => fn('active')));
+    expect(todayChip()).toHaveTextContent('At Downtown');
+  });
+
+  it("while a session is open it reads Resume and that session's gym", async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    await startSession();
+    await act(async () => router.replace('/'));
+    expect(within(card()).getByText('Resume session 1')).toBeOnTheScreen();
+    expect(todayChip()).toHaveTextContent('At Hotel');
+  });
+
+  it('before the readiness check there is no chip, only the way in', async () => {
+    resetReadinessCache();
+    setReadiness(null);
+    addGym('Downtown', { isDefault: true });
+    await openToday();
+    expect(within(card()).getByText('Start with a quick readiness check')).toBeOnTheScreen();
+    expect(within(card()).queryByTestId('today-gym-chip')).toBeNull();
+  });
+
+  it('wraps without clipping at 360 dp and fontScale 2', async () => {
+    setDims({ width: 360, fontScale: 2 });
+    withHours(addGym('A gym with a rather long name', { isDefault: true }));
+    await openToday();
+    const style = StyleSheet.flatten(card().props.style);
+    expect(style.height).toBeUndefined();
+    expect(style.minHeight).toBeGreaterThanOrEqual(48);
+    for (const t of within(card()).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+  });
+});
+

@@ -6,7 +6,7 @@
 import { EQUIPMENT_LABELS, PRESETS, SLOTS } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
-import { cardioFor, cardioLine, warmupSetsLine } from '../cardio';
+import { cardioFor, cardioLine, finisherCard, warmupSetsLine } from '../cardio';
 import { copy } from '../copy';
 import { createDraft, type GymDraft } from '../draft';
 
@@ -73,7 +73,16 @@ describe('cardioFor', () => {
       expect(warm).toBe(
         '5 min brisk walk, marching or seated marching. Easy means you could chat in full sentences, or breathe comfortably.',
       );
-      expect(fin).toBe('Finisher · brisk walk, marching or seated marching · 10:00');
+      // PM: the title is short; the shared label, word for word, is the card's first line.
+      expect(fin).toBe('Finisher · 10:00');
+      expect(finisherCard(c.finisher)).toEqual({
+        title: 'Finisher · 10:00',
+        lines: [
+          'Brisk walk, marching or seated marching',
+          'Easy: you could chat in full sentences, or breathe comfortably',
+          'Moderate: you can talk, but not sing',
+        ],
+      });
       expect(warm).not.toMatch(MACHINE_WORDS);
       expect(fin).not.toMatch(MACHINE_WORDS);
     },
@@ -101,12 +110,17 @@ describe('cardioFor', () => {
   });
 
   it('an unexpected selection still reads as the brisk walk, never a blank or a raw id', () => {
-    expect(cardioLine('finisher', { equipment: null, status: 'unavailable' })).toBe(
-      'Finisher · brisk walk, marching or seated marching · 10:00',
-    );
-    expect(cardioLine('finisher', { equipment: 'rower' })).toBe(
-      'Finisher · brisk walk, marching or seated marching · 10:00',
-    );
+    expect(cardioLine('finisher', { equipment: null, status: 'unavailable' })).toBe('Finisher · 10:00');
+    expect(finisherCard({ equipment: 'rower' }).lines[0]).toBe('Brisk walk, marching or seated marching');
+  });
+
+  it('machine gyms keep "Finisher · easy {machine} · 10:00" and just the two talk-test lines', () => {
+    for (const machine of ['bike', 'elliptical', 'treadmill']) {
+      expect(finisherCard({ equipment: machine })).toEqual({
+        title: `Finisher · easy ${machine} · 10:00`,
+        lines: ['Easy: you could chat in full sentences, or breathe comfortably', 'Moderate: you can talk, but not sing'],
+      });
+    }
   });
 
   it('the snapshot decides, not the live gym', () => {

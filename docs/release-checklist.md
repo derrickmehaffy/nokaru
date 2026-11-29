@@ -16,6 +16,8 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 - [ ] `npx expo prebuild -p android --clean`, then `./gradlew assembleRelease`, in that shell.
 - [ ] Signing comes from the owner's `~/.gradle/gradle.properties` (`NOKARU_UPLOAD_*`). Nobody else reads or copies that file, and release builds never fall back to the debug key.
 
+- [ ] **Migrations are frozen once shipped.** A migration that has been in any APK installed on a real phone is never edited (not its SQL, snapshot or journal entry); any change goes in a new migration. Note in the hand-off which migrations this APK ships, so later PRs know which are frozen.
+
 ## 3. Signer
 - [ ] Run `apksigner verify --print-certs <apk>`. The certificate SHA-256 must equal the owner's key:
   `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`

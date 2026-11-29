@@ -5,21 +5,17 @@
  * from before this) read their own snapshot the same way.
  *
  * A machine fills `{machine}` into the deck's lines. With no cardio machine the line uses
- * the shared label (`cardio.fallback`) and names no machine at all.
+ * the shared label (`cardio.fallback`) and names no machine at all; the finisher's title is
+ * then just "Finisher · 10:00", with the label as the card's first line (finisherCard).
  */
 import { exerciseLoad, selectCardio, type CardioSelection } from '@nokaru/shared';
 
+import { equipmentName, isCardioMachine } from '@/features/gyms/equipmentNames';
 import { copy, fmt, type CopyKey } from './copy';
 import { exerciseInfo } from './library';
 import { possibleSlots, slotName, slotOrder, type GymDraft } from './draft';
 
 export type CardioCardKind = 'warmup' | 'finisher';
-
-const MACHINE_KEYS: Record<string, CopyKey> = {
-  bike: 'cardio.machine.bike',
-  elliptical: 'cardio.machine.elliptical',
-  treadmill: 'cardio.machine.treadmill',
-};
 
 const LINE: Record<CardioCardKind, { machine: CopyKey; move: CopyKey }> = {
   warmup: { machine: 'warmup.body', move: 'warmup.body.move' },
@@ -28,6 +24,9 @@ const LINE: Record<CardioCardKind, { machine: CopyKey; move: CopyKey }> = {
 
 /** Mid-sentence: "Bodyweight box squat" → "bodyweight box squat". */
 const midSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** The brisk walk, as the shared label names it (equipmentNames). */
+const BRISK_WALK = 'brisk-walk-or-march';
 
 export function cardioFor(d: Pick<GymDraft, 'equipment'>): Record<CardioCardKind, CardioSelection> {
   return {
@@ -42,9 +41,19 @@ export function cardioFor(d: Pick<GymDraft, 'equipment'>): Record<CardioCardKind
  * walk, which is always possible.
  */
 export function cardioLine(kind: CardioCardKind, s: CardioSelection): string {
-  const key = s.equipment !== null ? MACHINE_KEYS[s.equipment] : undefined;
-  if (key) return fmt(LINE[kind].machine, { machine: copy[key] });
-  return fmt(LINE[kind].move, { move: midSentence(copy['cardio.fallback']) });
+  if (isCardioMachine(s.equipment)) return fmt(LINE[kind].machine, { machine: equipmentName(s.equipment!, { inSentence: true }) });
+  return fmt(LINE[kind].move, { move: equipmentName(BRISK_WALK, { inSentence: true }) });
+}
+
+/**
+ * The finisher card's title and lines. At a machine: "Finisher · easy {machine} · 10:00" and
+ * the two talk-test lines. With no machine (PM decision, PR 10): the short "Finisher · 10:00",
+ * then the shared label (`cardio.fallback`) word for word, then the talk-test lines.
+ */
+export function finisherCard(s: CardioSelection): { title: string; lines: string[] } {
+  const talk = [copy['cardio.talk.easy'], copy['cardio.talk.moderate']];
+  const machine = isCardioMachine(s.equipment);
+  return { title: cardioLine('finisher', s), lines: machine ? talk : [copy['cardio.fallback'], ...talk] };
 }
 
 /**
