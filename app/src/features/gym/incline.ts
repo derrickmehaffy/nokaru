@@ -437,6 +437,42 @@ export function walkedUnderHalf(d: WalkDraft, now: number): boolean {
   return walkPosition(d, now).walkedMs < (d.durationMin * MIN_MS) / 2;
 }
 
+/**
+ * How long past its end a walk in progress still resumes. Later it is stale: offered as
+ * "Finish or discard", never resumed silently. The end is when the clock stopped or will stop:
+ * `endedAt`, else the pause in progress, else the planned end (startedAt + finished pauses +
+ * the total − skipped time). Elapsed wall-clock time only (no local dates), so a walk across
+ * midnight or a zone change keeps running.
+ */
+export const WALK_STALE_GRACE_MS = 90 * MIN_MS;
+
+/** What Move (and Today, read-only) shows for the walk in progress. */
+export type WalkResume =
+  | { kind: 'running'; leftMin: number; paused: boolean }
+  | { kind: 'rate'; min: number }
+  | { kind: 'stale'; localDate: string };
+
+/** Whether a walk in progress is stale at `now` (see WALK_STALE_GRACE_MS). */
+export function walkIsStale(d: WalkDraft, now: number): boolean {
+  const totalMs = d.blocks.reduce((a, b) => a + b.minutes, 0) * MIN_MS;
+  const t = d.timer;
+  const end = d.endedAt ?? t.pausedAt ?? t.startedAt + t.pausedMs + totalMs - t.skippedMs;
+  return now > end + WALK_STALE_GRACE_MS;
+}
+
+/**
+ * The walk in progress as a card line: running (minutes left, rounded up; paused or not), ended
+ * and unrated (or its time ran out while away) → rate, or stale. The finisher has no rating: at
+ * its end it reads 0 min left (the walk screen saves it on open).
+ */
+export function walkResumeState(d: WalkDraft | null, now: number): WalkResume | null {
+  if (!d) return null;
+  if (walkIsStale(d, now)) return { kind: 'stale', localDate: d.localDate };
+  const pos = walkPosition(d, now);
+  if (d.kind === 'walk' && (d.endedAt !== null || pos.done)) return { kind: 'rate', min: Math.round(pos.walkedMs / MIN_MS) };
+  return { kind: 'running', leftMin: Math.ceil((pos.totalMs - pos.positionMs) / MIN_MS), paused: d.timer.pausedAt !== null };
+}
+
 export function loadWalk(): WalkDraft | null {
   try {
     const raw = Storage.getItemSync(WALK_KEY);
@@ -488,7 +524,8 @@ export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | nul
     clientId: d.clientId,
     localDate: d.localDate,
     startedAt: d.startedAt,
-    endedAt: new Date(Math.max(Date.parse(d.startedAt), a.now)).toISOString(),
+    // The walk's own end when it has one (a stale walk finished the next day keeps it).
+    endedAt: new Date(d.endedAt ?? Math.max(Date.parse(d.startedAt), a.now)).toISOString(),
     sequenceNo: d.sequenceNo,
     sets: [],
     cardio,

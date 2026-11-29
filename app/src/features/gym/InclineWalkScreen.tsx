@@ -10,6 +10,11 @@
  *    End early saves. At ≥600 dp the numbers sit on the top half and the controls on the bottom
  *    (the inner screen, and its tabletop posture).
  *  - After: the rating chips save the session and the device-only feedback row.
+ *  - A stale walk (incline.ts walkIsStale: past its end plus the grace, ended or not) is never
+ *    resumed silently: "Finish or discard" first, checked at open, on return to the foreground,
+ *    whenever the clock isn't ticking and before any auto-end. The line follows the time walked
+ *    (under 5 min: Discard leads, Finish reads Clear; ended: unrated). Finish ends it where the
+ *    clock stopped (End early's rules) or opens its rating; Discard, after a confirm, saves nothing.
  *
  * The timer is wall-clock (incline.ts walkPosition) and persisted in kv on every change, so a
  * background, a kill, a remount or an unfold resumes it exactly. It schedules no notification
@@ -41,6 +46,8 @@ import {
   nextTimeLine,
   pendingPainAsk,
   walkedUnderHalf,
+  walkIsStale,
+  MIN_WALK_SAVE_MIN,
   planWalk,
   resumeWalk,
   saveWalk,
@@ -51,7 +58,7 @@ import {
   type WalkBlock,
   type WalkDraft,
 } from './incline';
-import { formatClock } from './plan';
+import { formatClock, shortDate } from './plan';
 import { ReadinessGate } from './ReadinessGate';
 import { Card, GymButton, Muted, StopSignsIconButton } from './ui';
 
@@ -101,6 +108,8 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   }, []);
   const [saved, setSaved] = useState<{ minutes: number; next: string | null } | null>(null);
   const [painTick, bumpPain] = useReducer((n: number) => n + 1, 0);
+  // A stale walk found at open waits for Finish or Discard: no timer, no auto-end, no save.
+  const [staleAsk, setStaleAsk] = useState(() => draft !== null && walkIsStale(draft, clockNow()));
 
   // The walk a Start now would be: this gym's treadmill, the next session's plan week.
   // The same gym as Move (walkGymNow): an open session's gym and frozen equipment win.
@@ -122,7 +131,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     if (locked) onDone?.();
   }, [locked, onDone]);
 
-  const running = draft !== null && draft.endedAt === null;
+  const running = draft !== null && draft.endedAt === null && !staleAsk;
   const ticking = running && draft.timer.pausedAt === null;
   useWalkKeepAwake(keepAwake && running);
 
@@ -140,6 +149,25 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     };
   }, [ticking]);
   const bump = () => setNow(clockNow());
+
+  // Re-check staleness: on return to the foreground, and once whenever the clock isn't ticking
+  // (paused, ended, or a draft waiting). A walk left past its end plus the grace then asks
+  // Finish or discard instead of auto-ending (a finisher would otherwise auto-save).
+  // The walk the user already chose Finish for: never asked about again.
+  const staleChosen = useRef<string | null>(null);
+  const checkStale = useCallback(() => {
+    const d = draftRef.current;
+    if (d && d.clientId !== staleChosen.current && walkIsStale(d, clockNow())) setStaleAsk(true);
+  }, []);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') checkStale();
+    });
+    return () => sub.remove();
+  }, [checkStale]);
+  useEffect(() => {
+    if (!ticking) checkStale();
+  }, [ticking, draft, checkStale]);
 
   const pos = draft ? walkPosition(draft, running ? now : clockNow()) : null;
 
@@ -173,12 +201,17 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   const done = pos?.done ?? false;
   useEffect(() => {
     const d = draftRef.current;
-    if (!d || d.endedAt !== null || !done) return;
+    if (!d || d.endedAt !== null || !done || staleAsk) return;
+    // Past the grace (e.g. a tick on return beat the foreground event): ask, don't auto-end.
+    if (d.clientId !== staleChosen.current && walkIsStale(d, clockNow())) {
+      setStaleAsk(true);
+      return;
+    }
     Vibration.vibrate(CHANGE_VIBRATION);
     const ended = endWalk(d, clockNow());
     if (ended.kind === 'finisher') save(ended, null);
     else update(ended);
-  }, [done, save, update]);
+  }, [done, save, update, staleAsk]);
 
   // Block changes buzz (spec §9.2), and a short buzz 10 s before one. Foreground only.
   const blockIndex = pos?.blockIndex ?? -1;
@@ -225,6 +258,25 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     if (ended.kind === 'finisher' || walkedUnderHalf(ended, n)) save(ended, null);
     else update(ended);
   };
+  const finishStale = () => {
+    staleChosen.current = draftRef.current?.clientId ?? null;
+    setStaleAsk(false);
+    // Not ended yet: end it where the clock stopped (the planned end, or the pause).
+    if (draftRef.current && draftRef.current.endedAt === null) endEarly();
+  };
+  const discardStale = () => {
+    Alert.alert(copy['cardio.stale.discard.confirm'], undefined, [
+      { text: copy['cardio.stale.discard.no'], style: 'cancel' },
+      {
+        text: copy['lift.discard.yes'],
+        style: 'destructive',
+        onPress: () => {
+          setStaleAsk(false);
+          update(null);
+        },
+      },
+    ]);
+  };
   const answer = (hurt: boolean) => {
     if (!pain) return;
     answerPain(db, pain.sessionClientId, hurt);
@@ -258,6 +310,50 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             </Text>
           ) : null}
           <GymButton testID="walk-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // --- a stale walk: Finish or discard ------------------------------------------------------
+  if (draft && staleAsk) {
+    // The line follows the time walked: too short to save (Discard leads, Finish reads Clear),
+    // ended but unrated, or never finished.
+    const walkedMin = Math.round(walkPosition(draft, clockNow()).walkedMs / 60_000);
+    const short = walkedMin < MIN_WALK_SAVE_MIN;
+    const key = short ? 'cardio.stale.short' : draft.endedAt !== null ? 'cardio.stale.unrated' : 'cardio.stale';
+    const finishBtn = (
+      <GymButton
+        key="finish"
+        testID="walk-stale-finish"
+        primary={!short}
+        label={copy[short ? 'cardio.stale.clear' : 'cardio.stale.finish']}
+        onPress={finishStale}
+        style={{ flexGrow: 1, flexBasis: half }}
+      />
+    );
+    const discardBtn = (
+      <GymButton
+        key="discard"
+        testID="walk-stale-discard"
+        primary={short}
+        label={copy['cardio.stale.discard']}
+        onPress={discardStale}
+        style={{ flexGrow: 1, flexBasis: half }}
+      />
+    );
+    return (
+      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+        {header}
+        <ScrollView contentContainerStyle={[{ padding: 16, gap: 16 }, column]}>
+          <Card active>
+            <Text testID="walk-stale" style={[title, { color: t.text }]}>
+              {fmt(key, { date: shortDate(draft.localDate) })}
+            </Text>
+            <View testID="walk-stale-actions" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {short ? [discardBtn, finishBtn] : [finishBtn, discardBtn]}
+            </View>
+          </Card>
         </ScrollView>
       </View>
     );

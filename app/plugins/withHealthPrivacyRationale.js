@@ -1,0 +1,174 @@
+// Config plugin: Health Connect permissions and the privacy-rationale screen.
+//
+// Health Connect shows a privacy-policy link on Nokaru's permission screen. Tapping it starts:
+//   - Android 13 and lower: an activity handling androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE;
+//   - Android 14 and higher: an activity-alias guarded by START_VIEW_PERMISSION_USAGE that handles
+//     android.intent.action.VIEW_PERMISSION_USAGE in the HEALTH_PERMISSIONS category.
+//
+// react-native-health-connect's own plugin points both at MainActivity, which would just open the
+// app. This plugin removes both and routes them to a small HealthPrivacyActivity that opens
+// PRIVACY_POLICY_URL in the browser and finishes.
+//
+// ORDER: list this plugin BEFORE "react-native-health-connect" in app.config.ts. Expo runs mods
+// in reverse plugin order (the last plugin's mod runs first), and this one has to run on the
+// library's output. plugins/__tests__/withHealthPrivacyRationale.test.js pins the order.
+//
+// Permissions: android.permission.health.READ_STEPS only. WRITE_STEPS (for the dev-options sample
+// writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in the debug source set's
+// manifest (app/src/debug), so a release build can never ask for it.
+const fs = require('fs');
+const path = require('path');
+const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
+
+/** The one place the Health Connect privacy-policy URL is defined. */
+const PRIVACY_POLICY_URL = 'https://nokaru.app/privacy/#health-connect';
+
+const ACTIVITY_CLASS = 'HealthPrivacyActivity';
+const ACTIVITY_NAME = `.${ACTIVITY_CLASS}`;
+const ALIAS_NAME = '.HealthPermissionUsageActivity';
+const RATIONALE_ACTION = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
+const VIEW_PERMISSION_USAGE = 'android.intent.action.VIEW_PERMISSION_USAGE';
+const HEALTH_PERMISSIONS_CATEGORY = 'android.intent.category.HEALTH_PERMISSIONS';
+const START_VIEW_PERMISSION_USAGE = 'android.permission.START_VIEW_PERMISSION_USAGE';
+const HEALTH_PERMISSION_PREFIX = 'android.permission.health.';
+const READ_STEPS = 'android.permission.health.READ_STEPS';
+const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
+const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
+
+/** True when this prebuild opts in to the dev-only WRITE_STEPS permission. */
+function allowDevWrite(env = process.env) {
+  return env.NOKARU_HC_DEV_WRITE === '1';
+}
+
+const actionsOf = (filter) => (filter.action || []).map((a) => a.$['android:name']);
+const handles = (el, action) => (el['intent-filter'] || []).some((f) => actionsOf(f).includes(action));
+
+/** Mutates the parsed main manifest: rationale activity + alias, READ_STEPS as the only health permission. */
+function applyManifest(manifest) {
+  const root = manifest.manifest;
+  const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+
+  // Drop every rationale filter (the library adds one to MainActivity) and our own earlier activity.
+  app.activity = (app.activity || []).filter((a) => a.$['android:name'] !== ACTIVITY_NAME);
+  for (const activity of app.activity) {
+    if (!activity['intent-filter']) continue;
+    activity['intent-filter'] = activity['intent-filter'].filter((f) => !actionsOf(f).includes(RATIONALE_ACTION));
+    if (activity['intent-filter'].length === 0) delete activity['intent-filter'];
+  }
+  // Drop every VIEW_PERMISSION_USAGE alias (the library's ViewPermissionUsageActivity) and our own.
+  app['activity-alias'] = (app['activity-alias'] || []).filter(
+    (a) => a.$['android:name'] !== ALIAS_NAME && !handles(a, VIEW_PERMISSION_USAGE),
+  );
+
+  app.activity.push({
+    $: {
+      'android:name': ACTIVITY_NAME,
+      'android:exported': 'true',
+      'android:excludeFromRecents': 'true',
+      'android:noHistory': 'true',
+      'android:theme': '@android:style/Theme.Translucent.NoTitleBar',
+    },
+    'intent-filter': [{ action: [{ $: { 'android:name': RATIONALE_ACTION } }] }],
+  });
+  // An alias must come after its target activity: 'activity-alias' is serialised after 'activity'.
+  app['activity-alias'].push({
+    $: {
+      'android:name': ALIAS_NAME,
+      'android:exported': 'true',
+      'android:targetActivity': ACTIVITY_NAME,
+      'android:permission': START_VIEW_PERMISSION_USAGE,
+    },
+    'intent-filter': [
+      {
+        action: [{ $: { 'android:name': VIEW_PERMISSION_USAGE } }],
+        category: [{ $: { 'android:name': HEALTH_PERMISSIONS_CATEGORY } }],
+      },
+    ],
+  });
+
+  root['uses-permission'] = (root['uses-permission'] || []).filter(
+    (p) => !p.$['android:name'].startsWith(HEALTH_PERMISSION_PREFIX),
+  );
+  root['uses-permission'].push({ $: { 'android:name': READ_STEPS } });
+  return manifest;
+}
+
+const DEBUG_MANIFEST_SKELETON = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
+`;
+
+/** The debug source set's manifest text, with the WRITE_STEPS block present only when devWrite. */
+function applyDebugManifest(xml, { devWrite }) {
+  const block = `    ${DEV_WRITE_MARKER}\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
+  let out = (xml || DEBUG_MANIFEST_SKELETON).split(block).join('');
+  if (devWrite) out = out.replace(/(<manifest\b[^>]*>\n?)/, `$1${block}`);
+  return out;
+}
+
+/** Kotlin source of the rationale activity: open the privacy policy in the browser, then finish. */
+function buildActivitySource(packageName, url = PRIVACY_POLICY_URL) {
+  return `// Generated by plugins/withHealthPrivacyRationale.js. Do not edit.
+package ${packageName}
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+
+/** Health Connect's "privacy policy" link lands here: show Nokaru's policy, then get out of the way. */
+class ${ACTIVITY_CLASS} : Activity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    try {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)).addCategory(Intent.CATEGORY_BROWSABLE))
+    } catch (e: ActivityNotFoundException) {
+      Toast.makeText(this, "Privacy policy: $PRIVACY_POLICY_URL", Toast.LENGTH_LONG).show()
+    }
+    finish()
+  }
+
+  companion object {
+    const val PRIVACY_POLICY_URL = "${url}"
+  }
+}
+`;
+}
+
+const withHealthPrivacyRationale = (config) => {
+  const devWrite = allowDevWrite();
+  config = withAndroidManifest(config, (cfg) => {
+    applyManifest(cfg.modResults);
+    return cfg;
+  });
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const packageName = cfg.android?.package;
+      if (!packageName) throw new Error('withHealthPrivacyRationale: android.package is required');
+      const appDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src');
+
+      const kt = path.join(appDir, 'main/java', ...packageName.split('.'), `${ACTIVITY_CLASS}.kt`);
+      fs.mkdirSync(path.dirname(kt), { recursive: true });
+      fs.writeFileSync(kt, buildActivitySource(packageName));
+
+      const debugManifest = path.join(appDir, 'debug/AndroidManifest.xml');
+      const before = fs.existsSync(debugManifest) ? fs.readFileSync(debugManifest, 'utf8') : null;
+      if (before !== null || devWrite) {
+        fs.mkdirSync(path.dirname(debugManifest), { recursive: true });
+        fs.writeFileSync(debugManifest, applyDebugManifest(before, { devWrite }));
+      }
+      return cfg;
+    },
+  ]);
+};
+
+module.exports = withHealthPrivacyRationale;
+module.exports.allowDevWrite = allowDevWrite;
+module.exports.applyManifest = applyManifest;
+module.exports.applyDebugManifest = applyDebugManifest;
+module.exports.buildActivitySource = buildActivitySource;
+module.exports.PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
+module.exports.READ_STEPS = READ_STEPS;
+module.exports.WRITE_STEPS = WRITE_STEPS;
