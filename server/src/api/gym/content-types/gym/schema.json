@@ -1,0 +1,118 @@
+{
+  "kind": "collectionType",
+  "collectionName": "gyms",
+  "info": {
+    "singularName": "gym",
+    "pluralName": "gyms",
+    "displayName": "Gym",
+    "description": "A gym the user trains at (\"My gyms\"): hours, plan, check-in method and equipment. Owner-only."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 80
+    },
+    "location": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "hours": {
+      "type": "json"
+    },
+    "holidayNotes": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "planName": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "monthlyCost": {
+      "type": "decimal",
+      "min": 0,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          8,
+          2
+        ]
+      }
+    },
+    "currency": {
+      "type": "string",
+      "maxLength": 3
+    },
+    "renewalDate": {
+      "type": "string",
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "checkIn": {
+      "type": "enumeration",
+      "enum": [
+        "app",
+        "card",
+        "key-fob",
+        "code",
+        "front-desk",
+        "other"
+      ]
+    },
+    "equipment": {
+      "type": "json"
+    },
+    "preset": {
+      "type": "enumeration",
+      "enum": [
+        "big-box",
+        "hotel",
+        "home-dumbbells",
+        "bodyweight",
+        "bodyweight-bands"
+      ]
+    },
+    "isDefault": {
+      "type": "boolean",
+      "default": false
+    },
+    "notes": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "gyms_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
+}

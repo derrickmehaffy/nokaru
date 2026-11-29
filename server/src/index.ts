@@ -7,6 +7,7 @@ import { appLinksWarning } from './lib/boot-warnings';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
+import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
@@ -29,6 +30,7 @@ export default {
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
+    strapi.documents.use(gymDefaultMiddleware(strapi) as never);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {

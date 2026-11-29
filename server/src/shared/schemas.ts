@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
 import { CALORIE_FLOOR } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
@@ -255,6 +256,62 @@ export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
 export const WorkoutSession = WorkoutSessionInput.extend(Synced);
 export type WorkoutSession = z.infer<typeof WorkoutSession>;
+
+/** At most this many live gyms per owner ("My gyms"). */
+export const MAX_GYMS = 20;
+
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Expected HH:MM (00:00-24:00)');
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** One opening interval in the gym's local time; `close` after `open` (24:00 for midnight). */
+export const OpeningInterval = z
+  .object({ open: ClockTime, close: ClockTime })
+  .refine((i) => i.open !== '24:00' && minutes(i.close) > minutes(i.open), 'close must be after open');
+
+/** Up to 3 intervals a day, in order and not overlapping; an empty day is closed. */
+const DayHours = z
+  .array(OpeningInterval)
+  .max(3)
+  .refine((day) => day.every((i, n) => n === 0 || minutes(i.open) >= minutes(day[n - 1].close)), 'Intervals must be in order and not overlap');
+
+/**
+ * A gym's weekly hours, in its local time (no timezone). A day left out is unknown; `[]` is
+ * closed. Overnight hours are two intervals (22:00-24:00, then 00:00-02:00 the next day).
+ */
+export const WeeklyHours = z
+  .object({ mon: DayHours, tue: DayHours, wed: DayHours, thu: DayHours, fri: DayHours, sat: DayHours, sun: DayHours })
+  .partial()
+  .strict();
+export type WeeklyHours = z.infer<typeof WeeklyHours>;
+
+/** How the member gets in. The method only: never a code, barcode or membership number. */
+export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
+
+/**
+ * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
+ * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
+ * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
+ */
+export const GymInput = z.object({
+  clientId: ClientId,
+  name: z.string().trim().min(1).max(80),
+  location: Nullable(z.string().trim().max(200)),
+  hours: Nullable(WeeklyHours),
+  holidayNotes: Nullable(z.string().trim().max(500)),
+  planName: Nullable(z.string().trim().max(80)),
+  monthlyCost: Nullable(z.number().min(0).max(10_000).multipleOf(0.01)),
+  currency: Nullable(z.string().regex(/^[A-Z]{3}$/, 'Expected an ISO 4217 code, e.g. USD')),
+  renewalDate: Nullable(LocalDate),
+  checkIn: Nullable(CheckInMethod),
+  equipment: EquipmentProfile.default({}),
+  preset: Nullable(z.enum(PRESET_IDS as [string, ...string[]])),
+  isDefault: z.boolean().default(false),
+  notes: Nullable(z.string().trim().max(500)),
+});
+export type GymInput = z.input<typeof GymInput>;
+
+export const Gym = GymInput.extend(Synced);
+export type Gym = z.infer<typeof Gym>;
 
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
 
