@@ -30,7 +30,7 @@ const updated = '2026-11-29';
     <h2 id="who">Who this covers</h2>
     <p>
       This policy covers the Nokaru Android app, this website (<code>nokaru.app</code>), and the
-      default Nokaru server at <code>api.nokaru.app</code>, which the author runs on Strapi Cloud.
+      default Nokaru server at <code>api.nokaru.app</code>, which the owner runs on Strapi Cloud.
       Nokaru is a personal, open-source project, not a company.
     </p>
     <p>
@@ -81,7 +81,7 @@ const updated = '2026-11-29';
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
       <li>No access to your contacts, location or other apps' data. The app doesn't use the camera yet (see <a href="#photos">Photo logging</a>).</li>
-        <li>No push notifications from a server. The only notification is the gym rest timer, scheduled on your phone, and only if you allow notifications.</li>
+      <li>No push notifications from a server. The only notification is the gym rest timer, scheduled on your phone, and only if you allow notifications.</li>
     </ul>
 
     <h2 id="services">Other services involved</h2>
@@ -112,7 +112,7 @@ const updated = '2026-11-29';
         {/* PM: the Delete account screen lands with app PR #51. When it merges, say where it is (Settings › Delete account) and drop the email route below. */}
         A <em>Delete account</em> button in Settings is coming in the next app update. Until then, email
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
-        with, and the author runs the same deletion and confirms by email.
+        with, and the owner runs the same deletion and confirms by email.
       </li>
       <li><strong>Estimate usage records</strong> are kept after your account is deleted, for the monthly budget, but anonymised: they no longer say who made them, and never held meal content.</li>
       <li><strong>Backups:</strong> deleted data is not removed from the hosting provider's database backups at once. A copy can remain in a backup until that backup expires, under Strapi Cloud's own backup policy.</li>
@@ -141,12 +141,12 @@ const updated = '2026-11-29';
 
     <h3 id="health-connect">Health Connect</h3>
     <p>
-      Health Connect is Android's on-device health store. Nokaru will read from it only with
-      the permissions you grant, one data type at a time, and will work without it if you say no.
+      Health Connect is Android's on-device health store. Nokaru will ask for one permission,
+      reading your steps, and will work without it if you say no.
     </p>
     <ul>
-      <li><strong>It will read:</strong> steps per day, exercise sessions, calories burned during those sessions (shown only, never used to change your targets), and weight.</li>
-      <li><strong>It will write</strong>, each with its own switch in Settings: your workouts as exercise sessions (on by default), and weight and meals (off by default). Nokaru never writes heart rate or calories burned.</li>
+      <li><strong>It will read steps only</strong>, as a daily count. It will not write anything to Health Connect.</li>
+      <li>Other data, such as exercise sessions or weight, may be added later, with a new permission prompt. Nothing beyond steps is read unless you grant that new permission.</li>
       <li>What Nokaru reads will be stored on your phone and synced to your server, like any other entry. Nokaru will send none of it to Google, Samsung or anyone else, and will never use it for advertising.</li>
       <li>You can revoke any permission in Android's Health Connect settings at any time. Data already synced stays on your server until you delete it.</li>
     </ul>
