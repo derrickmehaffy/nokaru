@@ -3,6 +3,7 @@ import type { Core } from '@strapi/strapi';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
+import { appLinksWarning } from './lib/boot-warnings';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
@@ -19,6 +20,9 @@ export default {
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+
+    const appLinks = appLinksWarning(process.env);
+    if (appLinks) strapi.log.warn(appLinks);
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (apiKey) {

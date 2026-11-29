@@ -24,7 +24,9 @@
     "pretest": "npm run build:plugins",
     "pretypecheck": "npm run build:plugins",
     "golden": "ts-node --transpile-only scripts/golden/run.ts",
-    "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts"
+    "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts",
+    "test:tz": "TZ=America/Chicago npm test -- tests/shared && TZ=UTC npm test -- tests/shared && TZ=Pacific/Auckland npm test -- tests/shared",
+    "user:approve": "npm run -s build:plugins && ts-node --transpile-only scripts/user-approve.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
@@ -43,6 +45,7 @@
     "@strapi/design-system": "2.3.1",
     "@strapi/icons": "2.3.1",
     "@strapi/plugin-cloud": "0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123",
+    "@strapi/provider-email-nodemailer": "0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123",
     "@strapi/strapi": "0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123",
     "@strapi/utils": "0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123",
     "bcryptjs": "2.4.3",

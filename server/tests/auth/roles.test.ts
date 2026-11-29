@@ -35,6 +35,31 @@ it('Pending user GET /api/users/me → 403 (what Authenticated may do, Pending m
   expect(res.status).toBe(403);
 });
 
+describe('user:approve', () => {
+  it('approves a Pending user to Member through the end-users services, and back', async () => {
+    const { approveUser } = await import('../../src/lib/approve-user');
+    const { documentId, email } = await createUser({ role: 'Pending' });
+    const result = await approveUser(getStrapi(), email.toUpperCase());
+    expect(result).toMatchObject({ documentId, before: ['Pending'], after: ['Member'] });
+    expect(await rolesOf(documentId)).toEqual(['Member']);
+    expect((await approveUser(getStrapi(), email, 'Pending')).after).toEqual(['Pending']);
+  });
+
+  it('a missing user or role is an error', async () => {
+    const { approveUser } = await import('../../src/lib/approve-user');
+    await expect(approveUser(getStrapi(), 'nobody@example.test')).rejects.toThrow(/No end user/);
+  });
+
+  it('refuses production without --force, and parses its arguments', async () => {
+    const { parseApproveArgs } = await import('../../src/lib/approve-user');
+    expect(parseApproveArgs(['a@example.test'], { NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toMatchObject({ ok: false });
+    expect(parseApproveArgs(['a@example.test', '--force'], { NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toEqual({ ok: true, email: 'a@example.test', role: 'Member' });
+    expect(parseApproveArgs(['--role', 'Pending', 'a@example.test'], { NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toEqual({ ok: true, email: 'a@example.test', role: 'Pending' });
+    expect(parseApproveArgs(['a@example.test', '--role', 'Admin'], {} as NodeJS.ProcessEnv)).toMatchObject({ ok: false });
+    expect(parseApproveArgs([], {} as NodeJS.ProcessEnv)).toMatchObject({ ok: false });
+  });
+});
+
 it('ensureRoles is idempotent', async () => {
   const { ensureRoles } = await import('../../src/bootstrap/roles');
   await ensureRoles(getStrapi());

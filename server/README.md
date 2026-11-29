@@ -1,61 +1,142 @@
-# 🚀 Getting started with Strapi
+# Nokaru server
 
-Strapi comes with a full featured [Command Line Interface](https://docs.strapi.io/dev-docs/cli) (CLI) which lets you scaffold and manage your project in seconds.
+Strapi 5 on the experimental core build
+(`0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`), with the end-users plugin
+(Better Auth) vendored at `src/plugins/end-users/` (see its `VENDORED.md`). It serves the app's
+auth, its synced data (meals, weights, saved meals, days off), the recipe library, and the
+Claude meal estimates. `src/shared/` is pure TypeScript that the app imports as `@nokaru/shared`.
 
-### `develop`
+Contracts: [`docs/contracts/auth-endpoints.md`](../docs/contracts/auth-endpoints.md) and the
+roadmap's app↔server contract.
 
-Start your Strapi application with autoReload enabled. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-develop)
+## Run it locally
 
-```
-npm run develop
-# or
-yarn develop
-```
+Node 24 (`nvm use 24`).
 
-### `start`
-
-Start your Strapi application with autoReload disabled. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-start)
-
-```
-npm run start
-# or
-yarn start
+```bash
+cd server
+cp .env.example .env      # then fill in Strapi's secrets (openssl rand -base64 48)
+npm install
+npm run develop           # http://localhost:1337/admin
 ```
 
-### `build`
+- `npm run develop` builds the vendored plugin first (`npm run build:plugins`, skipped when up to
+  date).
+- In development, emails are not sent. Each one is a JSON file in `.tmp/emails/`: open the newest
+  one to follow a verification or reset link.
+- Meal estimates need `ANTHROPIC_API_KEY`. Without it, meals still save, with
+  `estimateStatus: "failed"`.
+- The phone on the same Wi-Fi reaches the server at `http://<your LAN IP>:1337`. The emulator
+  reaches it at `http://10.0.2.2:1337`.
 
-Build your admin panel. [Learn more](https://docs.strapi.io/dev-docs/cli#strapi-build)
+## Tests
 
+```bash
+npm test             # everything (boots Strapi per test file on a fresh SQLite DB)
+npm run test:tz      # the shared library under America/Chicago, UTC and Pacific/Auckland
+npm run typecheck
+npm run lint
+npm run golden       # the estimation golden set; calls the real Claude API and costs money
 ```
-npm run build
-# or
-yarn build
+
+Tests run on SQLite. To run them on Postgres (the Cloud database), point them at a database
+they may write to; each Jest worker gets a fresh schema of its own:
+
+```bash
+DATABASE_CLIENT=postgres DATABASE_URL=postgres://user:pass@localhost:5432/nokaru_test npm test
 ```
 
-## ⚙️ Deployment
+Tests never call Claude: they swap in a fake estimator. They need no `.env`, because the harness
+generates its own secrets.
 
-Strapi gives you many possible deployment options for your project including [Strapi Cloud](https://cloud.strapi.io). Browse the [deployment section of the documentation](https://docs.strapi.io/dev-docs/deployment) to find the best solution for your use case.
+## Public recipes
 
+The recipe library is **public read**: `GET /api/recipes` and `/api/recipes/:id` work with no
+token (and with any token, Pending included), and answer `Cache-Control: public, max-age=300`. The
+app fetches them without `Authorization`. Recipes are edited only in the admin; API writes get 403.
+Everything per-user still needs a Member token.
+
+## Approve a new user
+
+Everyone who signs up gets the **Pending** role. Pending users can only see the "waiting for
+approval" screen (`GET /api/me`) and the public recipe library, so they can't log anything or
+spend the AI budget. To approve one:
+
+1. Sign in to the admin (`/admin`).
+2. Open **Content Manager → End users → User** and select the person.
+3. In **Roles**, remove **Pending** and add **Member**. Save.
+
+They're a Member the next time the app asks (`GET /api/me` → `role: "Member"`).
+
+**From the command line**, for local end-to-end runs or for test users you created:
+
+```bash
+npm run user:approve -- sam.sample@example.test            # Pending → Member
+npm run user:approve -- sam.sample@example.test --role Pending
 ```
-yarn strapi deploy
-```
 
-## 📚 Learn more
+It boots Strapi without its HTTP server (as `strapi console` does), against the database in your
+`.env`. It sets the user's role through the end-users services and prints the change. It refuses
+`NODE_ENV=production` unless you add `--force`.
 
-- [Resource center](https://strapi.io/resource-center) - Strapi resource center.
-- [Strapi documentation](https://docs.strapi.io) - Official Strapi documentation.
-- [Strapi tutorials](https://strapi.io/tutorials) - List of tutorials made by the core team and the community.
-- [Strapi blog](https://strapi.io/blog) - Official Strapi blog containing articles made by the Strapi team and the community.
-- [Changelog](https://strapi.io/changelog) - Find out about the Strapi product updates, new features and general improvements.
+Roles and their permissions are set by code on every start (`src/bootstrap/roles.ts`), and so are
+the sign-in settings that matter (`src/bootstrap/auth-settings.ts`: open sign-up, email
+verification required). Changes made to them in the admin are reset on the next deploy. Change the
+code instead.
 
-Feel free to check out the [Strapi GitHub repository](https://github.com/strapi/strapi). Your feedback and contributions are welcome!
+## Deploy to Strapi Cloud
 
-## ✨ Community
+- **Project:** connect the GitHub repo, **base directory `server/`**, Node 24, top tier.
+- **Build:** Cloud runs `npm install` and `npm run build`. `prebuild` builds the vendored plugin,
+  so its rollup toolchain is in `dependencies`, not `devDependencies`.
+- **Environment variables** (Cloud → Settings → Variables). Every variable is listed in
+  [`.env.example`](.env.example). At minimum:
+  - Strapi's secrets: `APP_KEYS`, `API_TOKEN_SALT`, `ADMIN_JWT_SECRET`, `TRANSFER_TOKEN_SALT`,
+    `JWT_SECRET`, `ENCRYPTION_KEY`;
+  - `END_USERS_SECRET` (long and random; the server refuses to start without it);
+  - `PUBLIC_URL` (the project's https URL);
+  - email: **`EMAIL_PROVIDER=strapi-cloud`** (the production setting for now). Nokaru then
+    configures no email provider at all, so Strapi Cloud's built-in sender is used; Cloud's docs
+    describe "a basic email provider out of the box" and say a configured provider replaces it. The
+    sender address and domain are Cloud's, and Cloud's docs give no daily limit. **Later**, to send
+    from `nokaru.app`: `EMAIL_PROVIDER=resend` with `RESEND_API_KEY`, or `EMAIL_PROVIDER=nodemailer` with
+    `EMAIL_SMTP_*`, plus `EMAIL_FROM` (production refuses to start without a real provider);
+  - estimation: `ANTHROPIC_API_KEY`, optionally `AI_MODEL_TEXT` (default `claude-sonnet-5-5`),
+    `AI_EFFORT_TEXT` (default `low`) and `AI_MONTHLY_BUDGET_USD` (default 20; at the default model
+    an estimate costs about $0.004);
+  - App Links: `ANDROID_APP_ID` (default `app.nokaru`) and `ANDROID_CERT_SHA256` (release and
+    debug fingerprints).
+- **Domain:** the API runs on the Cloud project URL for now, and may move to a custom domain
+  (`api.nokaru.app`). Nothing in the code names a host: emailed links and App Links come from
+  `PUBLIC_URL` (`server.url`), so a move only changes that variable and the app's server URL.
+- **One instance** on the first deploy, so the plugin's migrations run once.
+- After the deploy, check `GET <PUBLIC_URL>/api/health` and
+  `GET <PUBLIC_URL>/.well-known/assetlinks.json`.
 
-- [Discord](https://discord.strapi.io) - Come chat with the Strapi community including the core team.
-- [Forum](https://forum.strapi.io/) - Place to discuss, ask questions and find answers, show your Strapi project and get feedback or just talk with other Community members.
-- [Awesome Strapi](https://github.com/strapi/awesome-strapi) - A curated list of awesome things related to Strapi.
+## Performance
 
----
+- Pulls are keyset-paged: `start=0`, `limit` ≤ 200, no total count, with a compound
+  `(updatedAt, documentId)` cursor. Indexes and limits are in
+  [`docs/contracts/sync.md`](../docs/contracts/sync.md#performance).
+- **Compression:** `strapi::compression` (gzip/br) compresses responses over 1 KB when the
+  client sends `Accept-Encoding`. Whether Strapi Cloud's proxy also compresses isn't documented;
+  either way it's harmless, because a response that already carries `Content-Encoding` isn't
+  encoded twice by standard proxies.
 
-<sub>🤫 Psst! [Strapi is hiring](https://strapi.io/careers).</sub>
+## Layout
+
+| Path | What |
+|---|---|
+| `src/api/` | Content types and routes: `me`, `health`, the per-user types, `recipe`, `ai-usage` (private), `estimator` (service holder) |
+| `src/bootstrap/` | Roles, sign-in settings and the recipe seed, applied on every start |
+| `src/middlewares/` | `strip-owner`, `meal-estimate`, `well-known` (route/global) and `document/` (owner, clientId → 409) |
+| `src/services/estimator/` | The Claude estimator: prompt, client, prices |
+| `src/shared/` | Pure TS shared with the app: targets, trend, units, dates, zod schemas |
+| `src/plugins/end-users/` | Vendored plugin, never edited |
+| `providers/email-file/` | The development email provider |
+| `data/recipes.json` | The seed recipe library |
+| `scripts/` | Plugin build, golden set |
+
+## License
+
+AGPL-3.0 (repository root). The vendored plugin keeps its MIT license.
