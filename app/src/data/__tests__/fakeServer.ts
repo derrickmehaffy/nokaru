@@ -157,7 +157,8 @@ export function createFakeServer() {
     const row: ServerRow = {
       ...data,
       id,
-      documentId: makeDocumentId(id),
+      // seed() may pin a documentId (clash-order tests); every other write gets a generated one.
+      documentId: typeof data.documentId === 'string' ? data.documentId : makeDocumentId(id),
       createdAt: ts,
       updatedAt: ts,
       owner,
