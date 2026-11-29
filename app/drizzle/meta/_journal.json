@@ -43,6 +43,13 @@
       "when": 1795982422015,
       "tag": "0005_incline_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795985246329,
+      "tag": "0006_check_ins",
+      "breakpoints": true
     }
   ]
 }

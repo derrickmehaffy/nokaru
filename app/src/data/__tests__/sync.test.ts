@@ -22,6 +22,7 @@ import {
 } from '../sync';
 import { workoutSessions } from '../../features/gym/schema';
 import { gyms } from '../../features/gyms/schema';
+import { checkIns } from '../../features/checkin/schema';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -549,6 +550,7 @@ describe('pull', () => {
       day_offs: dayOffs,
       gyms,
       workout_sessions: workoutSessions,
+      check_ins: checkIns,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

@@ -29,6 +29,8 @@
  *  - a `monthlyCost` without a `currency` (on the row as written) is 400 `currency_required`.
  * Workout sessions (server #65): a POST/PUT whose non-null `gymId` names no gym the caller
  * owns (a tombstone still counts as owned) is 400 `gym_not_found`.
+ * Check-ins (`check-ins`, S-CI2) are a plain collection, like the server's: no uniqueness on
+ * `weekOf` (two rows for one week can coexist; the app merges them on pull).
  *
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs

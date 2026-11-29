@@ -29,25 +29,33 @@ export function readJournal(): { entries: JournalEntry[] } {
   };
 }
 
-export function memoryDbUpTo(tag: string): { db: Db; upgrade(): void } {
+/** A trimmed copy of the drizzle folder holding the migrations up to `tag`, for `run`, then removed. */
+function withMigrationsUpTo(tag: string, run: (folder: string) => void): void {
   const journal = readJournal();
   const last = journal.entries.findIndex((e) => e.tag === tag);
   if (last < 0) throw new Error(`migrationHarness: no migration ${tag}`);
-
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-migrations-'));
   try {
     fs.mkdirSync(path.join(dir, 'meta'));
     const entries = journal.entries.slice(0, last + 1);
     fs.writeFileSync(path.join(dir, 'meta/_journal.json'), JSON.stringify({ ...journal, entries }));
     for (const e of entries) fs.copyFileSync(path.join(MIGRATIONS_FOLDER, `${e.tag}.sql`), path.join(dir, `${e.tag}.sql`));
-
-    const db = drizzle(new Database(':memory:'), { schema });
-    migrate(db, { migrationsFolder: dir });
-    return {
-      db: db as unknown as Db,
-      upgrade: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
-    };
+    run(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * `upgradeTo(tag)` runs the migrations up to `tag` only (an APK between the old one and
+ * this build); `upgrade()` runs every migration, like this build.
+ */
+export function memoryDbUpTo(tag: string): { db: Db; upgrade(): void; upgradeTo(tag: string): void } {
+  const db = drizzle(new Database(':memory:'), { schema });
+  withMigrationsUpTo(tag, (folder) => migrate(db, { migrationsFolder: folder }));
+  return {
+    db: db as unknown as Db,
+    upgrade: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+    upgradeTo: (to: string) => withMigrationsUpTo(to, (folder) => migrate(db, { migrationsFolder: folder })),
+  };
 }
