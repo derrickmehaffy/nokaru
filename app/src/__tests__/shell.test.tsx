@@ -8,7 +8,18 @@ import Move from '@/app/(tabs)/move';
 import Progress from '@/app/(tabs)/progress';
 import Recipes from '@/app/(tabs)/recipes';
 import Settings from '@/app/settings/index';
+import { createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+
+// Today reads the local DB (a memory DB here) and watches the network.
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+setDbChangeSource(() => () => undefined);
+const shellDb = createMemoryDb();
 
 // The tests live outside src/app on purpose: every file under src/app is a route.
 // A reactive stand-in for useWindowDimensions so the width can change mid-test.
@@ -39,7 +50,9 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
 function Root() {
   return (
     <ThemeProvider>
-      <Stack screenOptions={{ headerShown: false }} />
+      <DbProvider db={shellDb}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
     </ThemeProvider>
   );
 }
@@ -153,7 +166,7 @@ describe('navigation shell', () => {
   it('header title is Space Grotesk 700', async () => {
     setWidth(360);
     await renderRouter(routes);
-    const style = StyleSheet.flatten(screen.getByRole('header').props.style);
+    const style = StyleSheet.flatten(screen.getByRole('header', { name: 'Today' }).props.style);
     expect(style.fontFamily).toBe('SpaceGrotesk_700Bold');
     expect(style.fontSize).toBe(26);
   });

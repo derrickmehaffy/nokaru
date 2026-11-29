@@ -1,0 +1,490 @@
+import { Stack } from 'expo-router';
+import { AppState, StyleSheet } from 'react-native';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { and, eq } from 'drizzle-orm';
+import type { Profile } from '@nokaru/shared';
+
+import MealRoute from '@/app/meal/[clientId]';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { isUuidV4 } from '@/data/ids';
+import { setDbChangeSource } from '@/data/live';
+import { enqueue } from '@/data/outbox';
+import { mealEntries, outbox } from '@/data/schema';
+import { resetSyncRuntime, syncAll } from '@/data/sync';
+import { createFakeServer } from '@/data/__tests__/fakeServer';
+import { TodayScreen } from '@/features/today/TodayScreen';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork } from '@/state/network';
+import Storage from 'expo-sqlite/kv-store';
+import { clearProfile, PROFILE_KEY, setProfile, useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { tokens } from '@/theme/tokens';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+// A reactive stand-in for useWindowDimensions so width and font scale can change mid-test.
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const TODAY = '2026-11-28';
+const YESTERDAY = '2026-11-27';
+/** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
+const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
+
+// The fictional sample user (constraints.md): computed target 1,830 kcal, 145 g protein.
+const SAM_PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-28',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+let clockMs: number;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = { _layout: Root, index: TodayScreen, 'meal/[clientId]': MealRoute };
+
+async function renderToday() {
+  await renderRouter(routes, { initialUrl: '/' });
+  await screen.findByTestId('today');
+}
+
+/** A meal the server already numbered (as if synced). */
+async function seedMeal(p: {
+  calories: number | null;
+  proteinG?: number | null;
+  slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+  date?: string;
+  time?: string;
+  description?: string;
+}) {
+  const clientId = globalThis.crypto.randomUUID();
+  await enqueue(db, {
+    entity: 'meal_entries',
+    clientId,
+    op: 'create',
+    payload: {
+      eatenAt: new Date(at(p.time ?? '08:00', p.date ?? TODAY)).toISOString(),
+      localDate: p.date ?? TODAY,
+      slot: p.slot ?? 'lunch',
+      description: p.description ?? 'Something',
+      calories: p.calories,
+      proteinG: p.proteinG ?? (p.calories == null ? null : 20),
+      source: 'manual',
+    },
+  });
+  return clientId;
+}
+
+const liveMeals = (date = TODAY) =>
+  db
+    .select()
+    .from(mealEntries)
+    .all()
+    .filter((m) => m.localDate === date && !m.deletedAt);
+
+/** Every colour used in the rendered tree's styles. */
+function colours(): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const n = node as { props?: { style?: unknown }; children?: unknown };
+    const style = StyleSheet.flatten(n.props?.style as never) as Record<string, unknown> | undefined;
+    for (const [k, v] of Object.entries(style ?? {})) {
+      if (/color/i.test(k) && typeof v === 'string') out.push(v);
+    }
+    walk(n.children);
+  };
+  walk(screen.toJSON());
+  return out;
+}
+/** A red-family colour: strong red, weak green and blue. */
+const isRed = (c: string) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c);
+  if (!m) return /red/i.test(c);
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16));
+  return r > 170 && g < 110 && b < 110;
+};
+
+beforeEach(() => {
+  clockMs = at('10:00');
+  setClock(() => clockMs);
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: SAM_PROFILE });
+  useLogDraft.getState().reset();
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  setDims({ width: 360, fontScale: 1 });
+});
+
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+  jest.useRealTimers();
+});
+
+describe('Today', () => {
+  it('1,000 eaten of 1,830 → "830" "kcal left" and 3 segments', async () => {
+    await seedMeal({ calories: 300, slot: 'breakfast' });
+    await seedMeal({ calories: 400, slot: 'lunch' });
+    await seedMeal({ calories: 300, slot: 'snack' });
+    await renderToday();
+    expect(screen.getByText('830')).toBeOnTheScreen();
+    expect(screen.getByText('kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('830 kcal left')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('segment')).toHaveLength(3);
+    expect(screen.queryByTestId('segment-overflow')).toBeNull();
+    expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
+  });
+
+  it('2,060 eaten → "~200 over", hatched segment, no red colour used', async () => {
+    // A manual target of 1,860 (above the floor) is used over the computed one.
+    useProfile.setState({ profile: { ...SAM_PROFILE, calorieTarget: 1860 } });
+    await seedMeal({ calories: 1000, slot: 'lunch' });
+    await seedMeal({ calories: 1060, slot: 'dinner' });
+    await renderToday();
+    expect(screen.getByLabelText('~200 over')).toBeOnTheScreen();
+    expect(screen.getByTestId('segment-overflow')).toBeOnTheScreen();
+    // The over number is in the plain text colour.
+    const number = StyleSheet.flatten(screen.getByTestId('hero-number').props.style);
+    expect(number.color).toBe(tokens.dark.text);
+    expect(colours().filter(isRed)).toEqual([]);
+  });
+
+  it('a calorie target below the floor is shown at the floor', async () => {
+    useProfile.setState({ profile: { ...SAM_PROFILE, calorieTarget: 1200 } });
+    await renderToday();
+    expect(screen.getByLabelText('1,500 kcal left')).toBeOnTheScreen();
+  });
+
+  it('send creates a local row with estimateStatus pending and clears the box', async () => {
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), '  two eggs and toast ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    const meals = liveMeals();
+    expect(meals).toHaveLength(1);
+    expect(meals[0]).toMatchObject({
+      description: 'two eggs and toast',
+      calories: null,
+      estimateStatus: 'pending',
+      slot: 'breakfast',
+      localDate: TODAY,
+      source: 'ai',
+    });
+    expect(screen.getByLabelText('What did you eat?').props.value).toBe('');
+    expect(await screen.findByText('Estimating…')).toBeOnTheScreen();
+  });
+
+  it('send creates a pending row with a uuid v4 clientId and enqueues exactly one create', async () => {
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'chicken salad');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    const [meal] = liveMeals();
+    expect(isUuidV4(meal.clientId)).toBe(true);
+    const ops = db.select().from(outbox).all();
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ entity: 'meal_entries', op: 'create', clientId: meal.clientId });
+    expect(ops[0].payload).toMatchObject({ calories: null, description: 'chicken salad' });
+    expect(ops[0].payload).not.toHaveProperty('estimateStatus');
+  });
+
+  it('an empty or blank box sends nothing', async () => {
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(liveMeals()).toHaveLength(0);
+  });
+
+  it('slot defaults from local time (10:29 breakfast, 10:30 lunch)', async () => {
+    clockMs = at('10:29');
+    await renderToday();
+    expect(screen.getByRole('button', { name: /^Breakfast · tap to change/ })).toBeOnTheScreen();
+    clockMs = at('10:30');
+    // The chip follows the clock while the user hasn't picked a slot.
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'soup');
+    expect(screen.getByRole('button', { name: /^Lunch · tap to change/ })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(liveMeals()[0].slot).toBe('lunch');
+  });
+
+  it('the slot chip changes the slot on tap', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Breakfast · tap to change/ }));
+    expect(screen.getByRole('button', { name: /^Lunch · tap to change/ })).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'soup');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(liveMeals()[0].slot).toBe('lunch');
+    // Cleared with the box: back to the default.
+    expect(screen.getByRole('button', { name: /^Breakfast · tap to change/ })).toBeOnTheScreen();
+  });
+
+  it('the date at 20:30 America/Los_Angeles is still today, not tomorrow (UTC)', async () => {
+    clockMs = at('20:30'); // 04:30 UTC on Nov 29
+    expect(new Date(clockMs).toISOString().slice(0, 10)).toBe('2026-11-29');
+    await renderToday();
+    expect(screen.getByText('Saturday, Nov 28')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'pasta');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(liveMeals(TODAY)).toHaveLength(1);
+    expect(liveMeals('2026-11-29')).toHaveLength(0);
+    expect(liveMeals(TODAY)[0].slot).toBe('dinner');
+  });
+
+  it('"↻ Yesterday\'s dinner" hidden when yesterday had no dinner', async () => {
+    await seedMeal({ calories: 400, slot: 'lunch', date: YESTERDAY });
+    await renderToday();
+    expect(screen.queryByText(/Yesterday's dinner/)).toBeNull();
+    await act(async () => {
+      await seedMeal({ calories: 620, slot: 'dinner', date: YESTERDAY, time: '19:10' });
+    });
+    expect(await screen.findByText("↻ Yesterday's dinner")).toBeOnTheScreen();
+  });
+
+  it('chip tap logs exact numbers and shows Undo for 5 s; Undo removes it', async () => {
+    await seedMeal({ calories: 620, proteinG: 32, slot: 'dinner', date: YESTERDAY, description: 'Curry and rice' });
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
+    let [meal] = liveMeals();
+    expect(meal).toMatchObject({ description: 'Curry and rice', calories: 620, proteinG: 32, slot: 'breakfast' });
+    expect(screen.queryByText('Estimating…')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(liveMeals()).toHaveLength(0);
+    // Never sent: the create and the delete cancel out in the outbox.
+    expect(db.select().from(outbox).where(eq(outbox.clientId, meal.clientId)).all()).toEqual([]);
+    await waitFor(() => expect(screen.queryByText('Curry and rice')).toBeNull());
+
+    // The toast goes after 5 s, and the meal stays.
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
+    [meal] = liveMeals();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(4900);
+    });
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(liveMeals()).toHaveLength(1);
+  });
+
+  it('saved meals show as chips and log their numbers', async () => {
+    await enqueue(db, {
+      entity: 'saved_meals',
+      clientId: globalThis.crypto.randomUUID(),
+      op: 'create',
+      payload: { name: 'Protein shake', description: 'Shake with milk', items: [], calories: 160, proteinG: 25 },
+    });
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: 'Protein shake' }));
+    expect(liveMeals()[0]).toMatchObject({ description: 'Shake with milk', calories: 160, proteinG: 25, source: 'saved' });
+  });
+
+  it('offline banner shows "Offline · 2 waiting to sync"', async () => {
+    useNetwork.setState({ online: false });
+    await seedMeal({ calories: 300 });
+    await seedMeal({ calories: 200 });
+    await renderToday();
+    expect(screen.getByText('Offline · 2 waiting to sync')).toBeOnTheScreen();
+  });
+
+  it('the failed-ops banner shows the count, and Retry puts the op back in the queue', async () => {
+    const a = await seedMeal({ calories: 300 });
+    const b = await seedMeal({ calories: 200 });
+    db.update(outbox).set({ status: 'failed', failedAt: '2026-11-28T18:00:00.000Z' }).run();
+    await renderToday();
+    expect(screen.getByText("2 entries couldn't sync · Review")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: "2 entries couldn't sync · Review" }));
+    const retry = await screen.findAllByRole('button', { name: 'Retry' });
+    await fireEvent.press(retry[0]);
+    expect(await screen.findByText("1 entry couldn't sync · Review")).toBeOnTheScreen();
+    const pending = db.select().from(outbox).where(and(eq(outbox.status, 'pending'))).all();
+    expect(pending.map((o) => o.clientId)).toEqual([a]);
+    expect(b).toBeDefined();
+  });
+
+  it('an estimate arriving via sync updates the row', async () => {
+    const server = createFakeServer();
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'turkey sandwich');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(await screen.findByText('Estimating…')).toBeOnTheScreen();
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    // The create response carries the server's estimate (the fake server estimates 480 / 32 g).
+    expect(await screen.findByText('~480 kcal · 32 g protein')).toBeOnTheScreen();
+    expect(screen.queryByText('Estimating…')).toBeNull();
+    const [row] = server.rows('meal-entries');
+    expect(row).toMatchObject({ description: 'turkey sandwich', estimateStatus: 'done' });
+    // A later change on the server arrives by pull.
+    server.edit('meal-entries', row.documentId, {
+      items: [{ name: 'Turkey sandwich', portion: '1', calories: 620, proteinG: 32 }],
+      calories: 620,
+      proteinG: 32,
+      estimateStatus: 'done',
+    });
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
+    expect(screen.getByLabelText('1,210 kcal left')).toBeOnTheScreen();
+  });
+
+  it('failed and daily-limit estimates show their status in words', async () => {
+    const failed = await seedMeal({ calories: null, description: 'Casserole' });
+    const limited = await seedMeal({ calories: null, description: 'Burrito' });
+    const low = await seedMeal({ calories: 780, description: 'Thai curry, takeout' });
+    db.update(mealEntries).set({ estimateStatus: 'failed', estimateError: 'model' }).where(eq(mealEntries.clientId, failed)).run();
+    db.update(mealEntries).set({ estimateStatus: 'failed', estimateError: 'daily_limit' }).where(eq(mealEntries.clientId, limited)).run();
+    db.update(mealEntries).set({ estimateStatus: 'low', source: 'ai' }).where(eq(mealEntries.clientId, low)).run();
+    await renderToday();
+    expect(screen.getByText("Couldn't estimate · add numbers")).toBeOnTheScreen();
+    expect(screen.getByText('Daily estimates used up · add numbers')).toBeOnTheScreen();
+    expect(screen.getByText('~780 kcal · check items')).toBeOnTheScreen();
+  });
+
+  it('a meal row opens its detail; adding numbers to a failed estimate updates the total', async () => {
+    const id = await seedMeal({ calories: null, description: 'Casserole' });
+    db.update(mealEntries).set({ estimateStatus: 'failed', estimateError: 'model' }).where(eq(mealEntries.clientId, id)).run();
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Casserole/ }));
+    expect(screen).toHavePathname(`/meal/${id}`);
+    await fireEvent.changeText(await screen.findByLabelText('Calories'), '450');
+    await fireEvent.changeText(screen.getByLabelText('Protein in grams'), '30');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    const row = db.select().from(mealEntries).where(eq(mealEntries.clientId, id)).get();
+    expect(row).toMatchObject({ calories: 450, proteinG: 30 });
+  });
+
+  it('long-press deletes a meal, with Undo', async () => {
+    const id = await seedMeal({ calories: 300, description: 'Toast' });
+    await renderToday();
+    await fireEvent(screen.getByRole('button', { name: /^Toast/ }), 'longPress');
+    await waitFor(() => expect(screen.queryByText('Toast')).toBeNull());
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Toast')).toBeOnTheScreen();
+    expect(liveMeals().map((m) => m.clientId)).toEqual([id]);
+  });
+
+  it('log draft persists across width change', async () => {
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'half a pizza');
+    await fireEvent.press(screen.getByRole('button', { name: /^Breakfast · tap to change/ }));
+    expect(screen.queryByTestId('today-wide')).toBeNull();
+    await act(async () => setDims({ width: 752 }));
+    expect(screen.getByTestId('today-wide')).toBeOnTheScreen();
+    expect(screen.getByLabelText('What did you eat?').props.value).toBe('half a pizza');
+    expect(screen.getByRole('button', { name: /^Lunch · tap to change/ })).toBeOnTheScreen();
+    await act(async () => setDims({ width: 360 }));
+    expect(screen.getByLabelText('What did you eat?').props.value).toBe('half a pizza');
+  });
+
+  it('fontScale 2 renders hero with maxFontSizeMultiplier 1.6', async () => {
+    setDims({ fontScale: 2 });
+    await seedMeal({ calories: 1000 });
+    await renderToday();
+    expect(screen.getByTestId('hero-number').props.maxFontSizeMultiplier).toBe(1.6);
+    expect(screen.getByText('kcal left').props.maxFontSizeMultiplier).toBe(1.6);
+  });
+
+  it('stat chips: steps "—", trend from weigh-ins, next milestone', async () => {
+    await renderToday();
+    expect(screen.getByLabelText('Steps: —')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
+    // 100 kg ≈ 220.5 lb: the next 5 lb step is 220 lb.
+    expect(screen.getByLabelText('Next milestone: 220.0 lb')).toBeOnTheScreen();
+    await act(async () => {
+      await enqueue(db, {
+        entity: 'weight_entries',
+        clientId: globalThis.crypto.randomUUID(),
+        op: 'create',
+        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 99, source: 'manual' },
+      });
+    });
+    expect(await screen.findByLabelText('Trend weight: 218.3 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 215.0 lb')).toBeOnTheScreen();
+  });
+
+  it('switches to the new day when the app returns on a new local date', async () => {
+    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+    await seedMeal({ calories: 300, description: 'Toast' });
+    await renderToday();
+    expect(screen.getByText('Toast')).toBeOnTheScreen();
+    clockMs = at('09:00', '2026-11-29');
+    const handlers = appStateSpy.mock.calls.filter(([type]) => type === 'change').map(([, h]) => h);
+    expect(handlers.length).toBeGreaterThan(0);
+    await act(async () => handlers.forEach((h) => h('active')));
+    expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
+    expect(screen.queryByText('Toast')).toBeNull();
+    appStateSpy.mockRestore();
+  });
+});
+
+describe('profile cache', () => {
+  it('keeps a valid server profile on the device and forgets it on sign-out', () => {
+    setProfile({ ...SAM_PROFILE, extra: 'dropped' });
+    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 100 });
+    expect(JSON.parse(Storage.getItemSync(PROFILE_KEY) ?? 'null')).not.toHaveProperty('extra');
+    // An answer that fails the shared schema doesn't replace the cached profile.
+    setProfile({ ...SAM_PROFILE, timezone: 'Not/AZone' });
+    expect(useProfile.getState().profile?.timezone).toBe(TZ);
+    clearProfile();
+    expect(useProfile.getState().profile).toBeNull();
+    expect(Storage.getItemSync(PROFILE_KEY)).toBeNull();
+  });
+});

@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import { localDateOf } from '@nokaru/shared';
+
+import { now } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { useLive } from '@/data/live';
+import { lastMealInSlot, mealsForDay, outboxCounts, recentWeights, savedMealChips } from '@/data/queries';
+import { previousDate } from './logic';
+
+/** How often the date is re-checked while Today is open (a midnight rollover with the app open). */
+export const DATE_CHECK_MS = 60_000;
+
+/**
+ * Today's local date in the profile's timezone (never UTC: 20:30 in Los Angeles is
+ * still today). Re-checked when the app comes to the foreground and every minute,
+ * so Today switches to the new day by itself.
+ */
+export function useLocalDate(tz: string): string {
+  const compute = () => localDateOf(new Date(now()), tz);
+  const [date, setDate] = useState(compute);
+  useEffect(() => {
+    const check = () => setDate(localDateOf(new Date(now()), tz));
+    check();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') check();
+    });
+    const timer = setInterval(check, DATE_CHECK_MS);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, [tz]);
+  return date;
+}
+
+/** Live, narrow queries for Today (roadmap §3.6): one day of meals, one row, capped lists, counts. */
+export function useTodayData(db: Db, localDate: string) {
+  const meals = useLive(() => mealsForDay(db, localDate), [db, localDate], ['meal_entries']);
+  const yesterdayDinner = useLive(
+    () => lastMealInSlot(db, previousDate(localDate), 'dinner'),
+    [db, localDate],
+    ['meal_entries'],
+  );
+  const saved = useLive(() => savedMealChips(db), [db], ['saved_meals']);
+  const weights = useLive(() => recentWeights(db), [db], ['weight_entries']);
+  const counts = useLive(() => outboxCounts(db), [db], ['outbox']);
+  return { meals, yesterdayDinner, saved, weights, counts };
+}
