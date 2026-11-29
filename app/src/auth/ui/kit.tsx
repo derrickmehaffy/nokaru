@@ -62,7 +62,7 @@ export function AuthScreen({
         styles.scroll,
         {
           paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: (twoPane ? 0 : insets.bottom) + 24,
           paddingHorizontal: twoPane ? 48 : 28,
         },
         wide && { justifyContent: 'center' },
@@ -79,7 +79,7 @@ export function AuthScreen({
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: t.bg }}>
       {twoPane ? (
-        <View style={[styles.twoPane, { paddingTop: insets.top }]}>
+        <View testID="auth-two-pane" style={[styles.twoPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
           <View style={[styles.aside, { backgroundColor: t.surface }]}>{aside}</View>
           {column}
         </View>
@@ -423,6 +423,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    // With wrapping, lines pack to the top unless alignContent centres them.
+    alignContent: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 16,

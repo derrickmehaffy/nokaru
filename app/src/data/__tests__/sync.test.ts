@@ -7,7 +7,18 @@ import { setClock } from '../clock';
 import { createDb, type Db } from '../db';
 import { enqueue, onEnqueued, registerValidator } from '../outbox';
 import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../schema';
-import { type Api, backoffMs, ENTITY_FIELDS, ENTITY_PATHS, flush, getPullErrors, pull, resetSyncRuntime, syncAll } from '../sync';
+import {
+  type Api,
+  backoffMs,
+  ENTITY_FIELDS,
+  ENTITY_PATHS,
+  flush,
+  getPullErrors,
+  LOCAL_ONLY_FIELDS,
+  pull,
+  resetSyncRuntime,
+  syncAll,
+} from '../sync';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -357,6 +368,33 @@ describe('flush', () => {
     expect(local?.items).toHaveLength(1);
   });
 
+  it('never requests or sends local-only fields (meal label: not on the phase-1 server)', async () => {
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: cid(1),
+      op: 'create',
+      payload: {
+        eatenAt: '2026-11-28T12:30:00.000Z',
+        localDate: '2026-11-28',
+        slot: 'lunch',
+        description: 'Chicken rice bowl',
+        source: 'label',
+        label: { calories: 480 },
+      },
+    });
+    await flush(db, server.api);
+    await enqueue(db, { entity: 'meal_entries', clientId: cid(1), op: 'update', payload: { label: null, notes: 'x' } });
+    await flush(db, server.api);
+    await pull(db, server.api, 'meal_entries');
+    const meal = server.requests.filter((r) => r.path.startsWith('/api/meal-entries'));
+    expect(meal.length).toBeGreaterThanOrEqual(3);
+    for (const r of meal) {
+      expect(Object.values(r.query)).not.toContain('label');
+      if (r.body) expect((r.body as { data: object }).data).not.toHaveProperty('label');
+    }
+    expect(ENTITY_FIELDS.meal_entries).not.toContain('label');
+  });
+
   it('concurrent flush calls share one run', async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
     const [a, b] = await Promise.all([flush(db, server.api), flush(db, server.api)]);
@@ -492,7 +530,10 @@ describe('pull', () => {
     const tables = { meal_entries: mealEntries, weight_entries: weightEntries, saved_meals: savedMeals, day_offs: dayOffs };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {
-      const columns = Object.values(getTableColumns(table)).map((c) => c.name);
+      const localOnly = LOCAL_ONLY_FIELDS[entity as keyof typeof tables] ?? [];
+      const columns = Object.values(getTableColumns(table))
+        .map((c) => c.name)
+        .filter((c) => !localOnly.includes(c));
       expect([...ENTITY_FIELDS[entity as keyof typeof tables]].sort()).toEqual(columns.sort());
       expect(ENTITY_FIELDS[entity as keyof typeof tables]).toEqual(
         expect.arrayContaining(['clientId', 'documentId', 'updatedAt', 'deletedAt']),

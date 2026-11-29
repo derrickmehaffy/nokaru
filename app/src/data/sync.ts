@@ -44,13 +44,35 @@ export const PULL_ENTITIES: readonly EntityName[] = ['meal_entries', 'weight_ent
 export const PULL_PAGE_SIZE = 200;
 
 /**
+ * Local columns the phase-1 server doesn't have yet (the meal `label` from a
+ * nutrition-label scan arrives with camera capture, roadmap 1b). They are never
+ * requested in `fields[]` nor sent in bodies: the server answers 400
+ * "Invalid key" for unknown attributes. Remove an entry once the server has it.
+ */
+export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
+  meal_entries: ['label'],
+};
+
+/**
  * `fields[]` sent on every request (roadmap §3.6): exactly the attributes the
- * local table stores — derived from the drizzle columns so it cannot drift.
- * Never `populate`.
+ * local table stores — derived from the drizzle columns so it cannot drift —
+ * minus LOCAL_ONLY_FIELDS. Never `populate`.
  */
 export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromEntries(
-  (Object.keys(ENTITY_PATHS) as EntityName[]).map((e) => [e, Object.keys(getTableColumns(ENTITY_TABLES[e]))]),
+  (Object.keys(ENTITY_PATHS) as EntityName[]).map((e) => [
+    e,
+    Object.keys(getTableColumns(ENTITY_TABLES[e])).filter((c) => !LOCAL_ONLY_FIELDS[e]?.includes(c)),
+  ]),
 ) as unknown as Record<EntityName, readonly string[]>;
+
+/** A push body without the local-only keys. */
+function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+  const localOnly = LOCAL_ONLY_FIELDS[entity];
+  if (!localOnly) return data;
+  const out = { ...data };
+  for (const k of localOnly) delete out[k];
+  return out;
+}
 
 type Params = [string, string][];
 const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
@@ -343,7 +365,7 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
       if (!o.sentAt) db.update(outbox).set({ sentAt: nowIso() }).where(eq(outbox.id, o.id)).run();
       let res: One;
       try {
-        res = await api<One>(`${base}?${encode(fieldParams(entity))}`, { method: 'POST', body: json({ data: o.payload }) });
+        res = await api<One>(`${base}?${encode(fieldParams(entity))}`, { method: 'POST', body: json({ data: serverData(entity, o.payload) }) });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
         return await resolveConflict(db, api, o, base);
@@ -356,7 +378,7 @@ async function sendOp(db: Db, api: Api, o: OpRow, opts: SyncOptions): Promise<Ou
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
     const res = await api<One>(`${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
       method: 'PUT',
-      body: json({ data }),
+      body: json({ data: serverData(entity, data) }),
     });
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {
