@@ -58,3 +58,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      # The shared library runs in the app on the phone's timezone: check it under three
+      - run: npm run test:tz

@@ -24,7 +24,8 @@
     "pretest": "npm run build:plugins",
     "pretypecheck": "npm run build:plugins",
     "golden": "ts-node --transpile-only scripts/golden/run.ts",
-    "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts"
+    "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts",
+    "test:tz": "TZ=America/Chicago npm test -- tests/shared && TZ=UTC npm test -- tests/shared && TZ=Pacific/Auckland npm test -- tests/shared"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
