@@ -42,8 +42,8 @@ const vectors = JSON.parse(
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 describe('the check-in vectors (checkin-vectors.json)', () => {
-  it('are the agreed set of 105', () => {
-    expect(vectors.version).toBe('1.0');
+  it('are the agreed set of 108 (v1.1)', () => {
+    expect(vectors.version).toBe('1.1');
     const counts = [
       vectors.lossRate,
       vectors.checkIn,
@@ -56,8 +56,8 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
       vectors.ifThen,
       vectors.suggestionArea,
     ].map((g) => g.length);
-    expect(counts).toEqual([16, 31, 7, 4, 17, 8, 2, 8, 7, 5]);
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(105);
+    expect(counts).toEqual([16, 31, 7, 7, 17, 8, 2, 8, 7, 5]);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(108);
   });
 
   it('CHECKIN_CONSTANTS equals the vectors constants', () => {
