@@ -23,6 +23,14 @@ export const mcpBodyLimit = () => async (ctx: Ctx, next: () => Promise<void>) =>
     ctx.body = { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Encoding is not supported' } };
     return;
   }
+  // JSON only: another media type could reach the handler parsed differently (SEC-033)
+  const type = String(ctx.request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') {
+    ctx.status = 415;
+    ctx.type = 'application/json';
+    ctx.body = { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Type must be application/json' } };
+    return;
+  }
   const length = Number(ctx.request.headers['content-length']);
   if (!Number.isFinite(length) || ctx.request.headers['content-length'] === undefined) {
     ctx.status = 411;

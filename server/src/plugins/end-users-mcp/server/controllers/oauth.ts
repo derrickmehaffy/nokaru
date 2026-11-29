@@ -50,15 +50,24 @@ function limited(ctx: Ctx, route: string): boolean {
   return true;
 }
 
+/**
+ * SEC-022 / SEC-033: per address and email, per email alone (one account tried from many
+ * addresses), and per address alone at 4× (many accounts tried from one address).
+ */
 function signInLimited(ctx: Ctx, email: string): boolean {
   const max = pluginConfig().signInRateLimitPerMinute;
-  let limiter = limiters.get(`sign-in:${max}`);
-  if (!limiter) {
-    limiter = createRateLimiter({ max, windowMs: 60_000 });
-    limiters.set(`sign-in:${max}`, limiter);
-  }
-  const verdict = limiter.consume(`${ctx.ip}|${email}`);
-  if (verdict.ok) return false;
+  const limiter = (name: string, n: number) => {
+    let found = limiters.get(`${name}:${n}`);
+    if (!found) {
+      found = createRateLimiter({ max: n, windowMs: 60_000 });
+      limiters.set(`${name}:${n}`, found);
+    }
+    return found;
+  };
+  const verdicts = [limiter('sign-in', max).consume(`${ctx.ip}|${email}`), limiter('sign-in-email', max).consume(email), limiter('sign-in-ip', max * 4).consume(ctx.ip)];
+  const refused = verdicts.find((v) => !v.ok) as { ok: false; retryAfter: number } | undefined;
+  if (!refused) return false;
+  const verdict = refused;
   ctx.set('Retry-After', String(verdict.retryAfter));
   send(ctx, errorPage(429, 'Too many sign-in attempts. Wait a minute, then try again.'));
   return true;

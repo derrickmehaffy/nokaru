@@ -2,13 +2,15 @@ import { randomBytes } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
-import { ClientError, fetchClientMetadata, nodeTransport, type Transport } from '../lib/cimd';
+import { ClientError, checkClientIdUrl, fetchClientMetadata, nodeTransport, type Transport } from '../lib/cimd';
 import { isAcceptableRedirect, isLoopback } from '../lib/oauth-params';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 
 const CLIENT = 'plugin::end-users-mcp.mcp-client';
-const fetchLimiter = createRateLimiter({ max: 10, windowMs: 60_000 });
+/** Per host and minute: 7 fetches for client IDs not seen before, 3 kept for known ones (10 in all). */
+const unknownFetchLimiter = createRateLimiter({ max: 7, windowMs: 60_000 });
+const knownFetchLimiter = createRateLimiter({ max: 3, windowMs: 60_000 });
 const DAY = 24 * 60 * 60 * 1000;
 
 export interface ResolvedClient {
@@ -52,15 +54,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       if (!row || row.kind !== 'dcr' || !live) throw new ClientError('invalid_client', 'unknown client');
       return resolved(row);
     }
-    if (row && row.kind === 'cimd' && live) return resolved(row);
-
+    // SEC-032: the URL and the allowlist are checked before any cached row is used, live or stale
+    // (a host taken off the list stops working at once; a malformed URL is a 400, never a 500)
     const config = pluginConfig();
-    // D9 / SEC-025: at most 10 fetches a minute per client ID host
-    // Spamming new client IDs on the host can use the budget up, so a client already known keeps
-    // working on its stale cached document; only an unknown one is refused
-    const host = new URL(clientId).hostname.toLowerCase();
-    if (!fetchLimiter.consume(host).ok) {
-      if (row && row.kind === 'cimd') return resolved(row);
+    const url = checkClientIdUrl(clientId, config.allowedClientIdHosts);
+    const cached = row && row.kind === 'cimd' ? row : null;
+    if (cached && live) return resolved(cached);
+
+    // D9 / SEC-025 / SEC-032: per host, part of the fetch budget is kept for clients already known,
+    // so a flood of unknown client IDs can't stop a known one from refreshing. With its share spent,
+    // a known client keeps its stale document, but only up to maxCacheSeconds past its expiry.
+    const host = url.hostname.toLowerCase();
+    const allowed = (cached ? knownFetchLimiter : unknownFetchLimiter).consume(host).ok;
+    if (!allowed) {
+      const staleFor = cached ? now.getTime() - new Date(cached.expiresAt).getTime() : Infinity;
+      if (cached && staleFor <= config.cimd.maxCacheSeconds * 1000) return resolved(cached);
       throw new ClientError('invalid_client', 'too many client metadata fetches; try again in a minute');
     }
     const { metadata, ttlSeconds } = await fetchClientMetadata(clientId, {

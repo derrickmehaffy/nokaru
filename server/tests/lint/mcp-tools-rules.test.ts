@@ -20,8 +20,17 @@ describe('MCP tool lint rules', () => {
     ['strapi.db', "export const f = (strapi: any) => strapi.db.query('api::meal-entry.meal-entry');\n"],
     ['strapi.documents', "export const f = (strapi: any) => strapi.documents('api::meal-entry.meal-entry');\n"],
     ['strapi.entityService', "export const f = (strapi: any) => strapi.entityService.findMany('x');\n"],
+    ["strapi['db']", "export const f = (strapi: any) => strapi['db'].query('x');\n"],
+    ['strapi.service()', "export const f = (strapi: any) => strapi.service('api::meal-entry.meal-entry');\n"],
+    ['plugin().service()', "export const f = (strapi: any) => strapi.plugin('end-users').service('profile');\n"],
+    ['require()', "// eslint-disable-next-line @typescript-eslint/no-require-imports\nexport const f = () => require('fs');\n"],
   ])('%s is refused', async (_name, code) => {
     expect(await lint(code)).toContain('no-restricted-syntax');
+  });
+
+  it('fetch, and the http modules, are refused', async () => {
+    expect(await lint("export const f = () => fetch('https://example.test');\n")).toContain('no-restricted-globals');
+    expect(await lint("import https from 'node:https';\nexport default https;\n")).toContain('no-restricted-imports');
   });
 
   it.each([

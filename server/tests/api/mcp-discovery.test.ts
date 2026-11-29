@@ -157,7 +157,10 @@ describe('SEC-021: role and ban are checked on every call', () => {
     } finally {
       await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { roles: [member.id] } });
     }
-    expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
+    // SEC-033: the failed check revoked durably; Member again, the old token stays dead and a new one works
+    expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+    const fresh = await issue();
+    expect((await post(MCP).set('Authorization', `Bearer ${fresh}`).send({})).status).not.toBe(401);
     await users().update(memberDocumentId, { data: { roles: { set: [{ documentId: await roleDocumentId('Pending') }] } } });
     try {
       expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
@@ -175,9 +178,11 @@ describe('SEC-021: role and ban are checked on every call', () => {
     await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banned: true } });
     try {
       expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
-      // An expired ban no longer blocks
+      // An expired ban no longer blocks a new token; the one refused during the ban stays revoked
       await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banExpires: new Date(Date.now() - 1000) } });
-      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).not.toBe(401);
+      expect((await post(MCP).set('Authorization', `Bearer ${raw}`).send({})).status).toBe(401);
+      const fresh = await issue();
+      expect((await post(MCP).set('Authorization', `Bearer ${fresh}`).send({})).status).not.toBe(401);
     } finally {
       await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: memberDocumentId }, data: { banned: false, banExpires: null } });
     }

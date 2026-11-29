@@ -51,7 +51,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     if (family?.revokedAt) return null;
     const grant = row.grant;
     if (!grant || grant.revokedAt || !grant.user) return null;
-    if (!(await inGoodStanding(strapi, grant.user.documentId, pluginConfig().allowedRoles, now.getTime()))) return null;
+    if (!(await inGoodStanding(strapi, grant.user.documentId, pluginConfig().allowedRoles, now.getTime()))) {
+      // SEC-033: durable, so a ban written straight to the database and lifted later doesn't bring the tokens back
+      await strapi.plugin('end-users-mcp').service('oauth').revokeUser(grant.user.id, now);
+      return null;
+    }
     return {
       userId: grant.user.id,
       userDocumentId: grant.user.documentId,

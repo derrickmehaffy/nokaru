@@ -78,9 +78,26 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     await strapi.db.query(TOKEN).updateMany({ where: { family, revokedAt: null }, data: { revokedAt: now } });
   };
 
+  /** Revokes every grant of a user and every token of them. Answers how many grants. */
+  const revokeUser = async (userId: number, now: Date): Promise<number> => {
+    const grants = (await strapi.db.query(GRANT).findMany({ where: { user: { id: userId }, revokedAt: null }, select: ['id'] })) as Array<{ id: number }>;
+    if (grants.length === 0) return 0;
+    const ids = grants.map((g) => g.id);
+    await strapi.db.query(GRANT).updateMany({ where: { id: { $in: ids } }, data: { revokedAt: now } });
+    const families = (await strapi.db.query(FAMILY).findMany({ where: { grant: { id: { $in: ids } } }, select: ['family'] })) as Array<{ family: string }>;
+    for (const { family } of families) await revokeFamily(family, now);
+    await strapi.db.query(TOKEN).updateMany({ where: { grant: { id: { $in: ids } }, revokedAt: null }, data: { revokedAt: now } });
+    return ids.length;
+  };
+
   const standing = async (grant: GrantRef, now: Date) => {
     const documentId = grant?.user?.documentId;
     if (!documentId || !(await inGoodStanding(strapi, documentId, pluginConfig().allowedRoles, now.getTime()))) {
+      // SEC-033: revoke durably, so lifting a ban later doesn't bring these tokens back
+      if (documentId) {
+        const user = await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId }, select: ['id'] });
+        if (user) await revokeUser(user.id, now);
+      }
       throw new GrantError('invalid_grant', 'access is no longer allowed for this account');
     }
   };
@@ -223,15 +240,6 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** Revokes every grant of a user and every token of them (a ban, a demotion, sharing turned off). */
-    async revokeUser(userId: number, now = new Date()): Promise<number> {
-      const grants = (await strapi.db.query(GRANT).findMany({ where: { user: { id: userId }, revokedAt: null }, select: ['id'] })) as Array<{ id: number }>;
-      if (grants.length === 0) return 0;
-      const ids = grants.map((g) => g.id);
-      await strapi.db.query(GRANT).updateMany({ where: { id: { $in: ids } }, data: { revokedAt: now } });
-      const families = (await strapi.db.query(FAMILY).findMany({ where: { grant: { id: { $in: ids } } }, select: ['family'] })) as Array<{ family: string }>;
-      for (const { family } of families) await revokeFamily(family, now);
-      await strapi.db.query(TOKEN).updateMany({ where: { grant: { id: { $in: ids } }, revokedAt: null }, data: { revokedAt: now } });
-      return ids.length;
-    },
+    revokeUser: (userId: number, now = new Date()) => revokeUser(userId, now),
   };
 };
