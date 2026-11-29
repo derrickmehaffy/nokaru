@@ -22,6 +22,13 @@
       "when": 1795951472918,
       "tag": "0002_gyms",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795955131776,
+      "tag": "0003_session_gym_client_id",
+      "breakpoints": true
     }
   ]
 }
