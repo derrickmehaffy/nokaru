@@ -16,7 +16,7 @@ export const isPerUser = (uid: string): uid is PerUserUid => (PER_USER_UIDS as r
  * (middlewares/meal-estimate.ts), so the model only ever sees validated input.
  */
 export const perUserRouteConfig = (uid: PerUserUid) => {
-  const middlewares: Array<string | { name: string; config: unknown }> = [
+  const middlewares: Array<string | { name: string; config: object }> = [
     'global::strip-owner',
     { name: 'global::validate-input', config: { uid } },
   ];
