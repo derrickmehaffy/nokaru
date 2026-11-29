@@ -1,0 +1,206 @@
+/**
+ * The app↔server contract as zod schemas (roadmap §3, spec §12). Inputs are what the app sends in
+ * `{ data }`; the entity schemas are what the server answers. Pure: runs in Hermes and Node.
+ */
+import { z } from 'zod';
+
+import { CALORIE_FLOOR } from './targets';
+
+/** A calendar date, `YYYY-MM-DD`, that exists. */
+export const LocalDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  .refine((s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }, 'Not a calendar date');
+
+export const IsoDateTime = z.iso.datetime({ offset: true });
+export const DocumentId = z.string().min(1).max(64);
+export const ClientId = z.uuid({ version: 'v4' });
+
+/** An IANA timezone this runtime knows (`America/Chicago`). */
+export const TimeZone = z.string().refine((tz) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}, 'Unknown timezone');
+
+export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
+const WeightKg = z.number().gt(20).lt(400);
+const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+
+/** Server-owned fields on every per-user entity. */
+const Synced = {
+  documentId: DocumentId,
+  deletedAt: IsoDateTime.nullable(),
+  updatedAt: IsoDateTime,
+};
+
+export const MealItem = z.object({
+  name: z.string().trim().min(1).max(200),
+  portion: z.string().max(200),
+  calories: z.int().min(0),
+  proteinG: z.number().min(0),
+});
+export type MealItem = z.infer<typeof MealItem>;
+
+export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual']);
+
+export const MealEntryInput = z.object({
+  clientId: ClientId,
+  eatenAt: IsoDateTime,
+  localDate: LocalDate,
+  slot: SlotSchema,
+  description: z.string().trim().min(1).max(500),
+  items: z.array(MealItem).optional(),
+  calories: Nullable(z.int().min(0)),
+  proteinG: Nullable(z.number().min(0)),
+  source: MealSource,
+  recipe: Nullable(DocumentId),
+  savedMeal: Nullable(DocumentId),
+  servings: z.number().positive().default(1),
+  restaurantPortion: z.boolean().optional(),
+});
+export type MealEntryInput = z.input<typeof MealEntryInput>;
+
+export const EstimateStatus = z.enum(['pending', 'done', 'low', 'failed']);
+export const EstimateError = z.enum(['daily_limit', 'budget', 'model']);
+
+export const MealEntry = MealEntryInput.extend({
+  ...Synced,
+  items: z.array(MealItem).nullable().optional(),
+  estimateStatus: EstimateStatus,
+  estimateError: Nullable(EstimateError),
+  notes: Nullable(z.string()),
+});
+export type MealEntry = z.infer<typeof MealEntry>;
+
+export const WeightSource = z.enum(['manual', 'photo', 'health_connect']);
+
+export const WeightEntryInput = z.object({
+  clientId: ClientId,
+  measuredAt: IsoDateTime,
+  localDate: LocalDate,
+  weightKg: WeightKg,
+  source: WeightSource,
+  externalId: Nullable(z.string().min(1).max(200)),
+});
+export type WeightEntryInput = z.infer<typeof WeightEntryInput>;
+
+export const WeightEntry = WeightEntryInput.extend(Synced);
+export type WeightEntry = z.infer<typeof WeightEntry>;
+
+export const SavedMealInput = z.object({
+  clientId: ClientId,
+  name: z.string().trim().min(1).max(120),
+  description: z.string().max(500),
+  items: z.array(MealItem),
+  calories: z.int().min(0),
+  proteinG: z.number().min(0),
+});
+export type SavedMealInput = z.infer<typeof SavedMealInput>;
+
+export const SavedMeal = SavedMealInput.extend(Synced);
+export type SavedMeal = z.infer<typeof SavedMeal>;
+
+export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
+
+export const Recipe = z.object({
+  documentId: DocumentId,
+  title: z.string().trim().min(1),
+  summary: z.string(),
+  ingredients: z.array(z.object({ qty: z.string(), name: z.string().trim().min(1) })),
+  steps: z.array(z.string().min(1)),
+  prepMinutes: z.int().min(0),
+  servings: z.number().positive(),
+  caloriesPerServing: z.int().positive(),
+  proteinPerServing: z.number().min(0),
+  tags: z.array(RecipeTag),
+});
+export type Recipe = z.infer<typeof Recipe>;
+
+/** Whole years between `birthDate` and `today`, both YYYY-MM-DD. */
+const yearsBetween = (birthDate: string, today: string): number => {
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const [ty, tm, td] = today.split('-').map(Number);
+  return ty - by - (tm > bm || (tm === bm && td >= bd) ? 0 : 1);
+};
+
+export const MIN_AGE = 18;
+export const MAX_AGE = 120;
+
+/** A birth date for an adult: not in the future, age 18–120 today (UTC). */
+export const BirthDate = LocalDate.superRefine((value, ctx) => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (value > today) {
+    ctx.addIssue({ code: 'custom', message: 'Birth date is in the future' });
+    return;
+  }
+  const age = yearsBetween(value, today);
+  if (age < MIN_AGE || age > MAX_AGE) {
+    ctx.addIssue({ code: 'custom', message: `Age must be ${MIN_AGE}–${MAX_AGE}` });
+  }
+});
+
+const ProfileFields = z.object({
+  heightCm: z.number().min(100).max(250),
+  birthDate: BirthDate,
+  sex: z.enum(['male', 'female']),
+  activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
+  goalWeightKg: WeightKg,
+  startWeightKg: WeightKg,
+  startDate: LocalDate,
+  /** A manual override of the computed target; null = use the computed one. Never below the floor. */
+  calorieTarget: Nullable(z.int().max(6000)),
+  proteinTargetG: Nullable(z.int().min(20).max(400)),
+  stepsTarget: Nullable(z.int().min(0).max(100_000)),
+  units: z.enum(['imperial', 'metric']),
+  timezone: TimeZone,
+  theme: z.enum(['dark', 'light', 'system']),
+  /** Recipe documentIds */
+  favoriteRecipes: z.array(DocumentId).optional(),
+});
+
+/** A calorie target, when set, is at least the floor for the user's sex (1,500 male, 1,200 female). */
+const calorieTargetAboveFloor = (p: { sex: 'male' | 'female'; calorieTarget?: number | null }, ctx: z.RefinementCtx) => {
+  if (p.calorieTarget !== null && p.calorieTarget !== undefined && p.calorieTarget < CALORIE_FLOOR[p.sex]) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['calorieTarget'],
+      message: `Calorie target must be at least ${CALORIE_FLOOR[p.sex]} for ${p.sex}`,
+    });
+  }
+};
+
+export const ProfileInput = ProfileFields.superRefine(calorieTargetAboveFloor);
+export type ProfileInput = z.infer<typeof ProfileInput>;
+
+export const Profile = ProfileFields.extend({
+  documentId: DocumentId,
+  favoriteRecipes: z.array(DocumentId),
+  updatedAt: IsoDateTime,
+})
+  .partial({ favoriteRecipes: true })
+  .superRefine(calorieTargetAboveFloor);
+export type Profile = z.infer<typeof Profile>;
+
+export const Role = z.enum(['Pending', 'Member']);
+
+export const MeResponse = z.object({
+  user: z.object({ documentId: DocumentId, name: z.string(), email: z.email() }),
+  role: Role,
+  profile: Profile.nullable(),
+});
+export type MeResponse = z.infer<typeof MeResponse>;
+
+export const HealthResponse = z.object({
+  ok: z.literal(true),
+  strapiVersion: z.string().min(1),
+  serverTime: IsoDateTime,
+});
+export type HealthResponse = z.infer<typeof HealthResponse>;
