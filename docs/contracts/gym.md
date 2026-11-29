@@ -13,6 +13,11 @@ The library is **static and bundled**, and the server has no exercise type: it s
 app sends and doesn't check them against a list.
 - **Phase 2 (D6):** the single source is `EXERCISE_LIBRARY` in `@nokaru/shared`, generated verbatim
   from `docs/research/library/exercise-library.json`.
+- Every main exercise and swap also has `load`: `'external' | 'bodyweight' | 'band'` (type
+  `ExerciseLoad`). It is not in the research file: `server/scripts/generate-exercise-library.mjs`
+  derives it from what each exercise needs in `gym-equipment.json` (bands → `band`; nothing beyond the
+  floor, a bench or a chair → `bodyweight`; else `external`). The app uses it to leave out "(about
+  half weight)" before bodyweight and band moves.
 - The app switches from its own copy (`app/src/features/gym/library.json`) after the Monday APK.
 
 ## `workout-sessions` (per-user)

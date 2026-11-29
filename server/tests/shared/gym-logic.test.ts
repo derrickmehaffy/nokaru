@@ -1,8 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import {
   EXERCISE_LIBRARY,
+  EXERCISE_LOADS,
+  type ExerciseLoad,
   inclineStep,
   progressionHint,
   setsFor,
@@ -11,6 +15,7 @@ import {
 } from '../../src/shared';
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'gym');
+const SERVER = path.join(__dirname, '..', '..');
 const read = (file: string) => JSON.parse(fs.readFileSync(path.join(FIXTURES, file), 'utf8'));
 const vectors = read('gym-logic-vectors.json') as {
   version: string;
@@ -82,8 +87,47 @@ describe('beyond the vectors', () => {
 });
 
 describe('the bundled exercise library (single source, D6)', () => {
-  it('equals tests/fixtures/gym/exercise-library.json', () => {
-    expect(JSON.parse(JSON.stringify(EXERCISE_LIBRARY))).toEqual(read('exercise-library.json'));
+  const withoutLoad = (lib: unknown) =>
+    JSON.parse(JSON.stringify(lib), (key, value) => (key === 'load' ? undefined : value)) as unknown;
+
+  it('equals tests/fixtures/gym/exercise-library.json, apart from the derived `load`', () => {
+    expect(withoutLoad(EXERCISE_LIBRARY)).toEqual(read('exercise-library.json'));
+  });
+
+  it('is what the generator writes (library.ts is never edited by hand)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-library-'));
+    try {
+      const out = path.join(dir, 'library.ts');
+      execFileSync(process.execPath, ['scripts/generate-exercise-library.mjs', '--out', out], { cwd: SERVER, stdio: 'pipe' });
+      expect(fs.readFileSync(out, 'utf8')).toBe(fs.readFileSync(path.join(SERVER, 'src', 'shared', 'gym', 'library.ts'), 'utf8'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  describe('load: how every main exercise and swap is loaded', () => {
+    const all = EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]);
+    const loadOf = (id: string) => all.find((e) => e.id === id)?.load;
+
+    it('every library id has a valid load', () => {
+      expect(all.length).toBeGreaterThan(0);
+      for (const e of all) expect(EXERCISE_LOADS).toContain(e.load);
+    });
+
+    it.each<[string, ExerciseLoad]>([
+      ['box-squat-bw', 'bodyweight'],
+      ['incline-pushup', 'bodyweight'],
+      ['glute-bridge', 'bodyweight'],
+      ['band-row', 'band'],
+      ['band-pulldown', 'band'],
+      ['band-overhead-press', 'band'],
+      ['leg-press', 'external'],
+      ['goblet-squat', 'external'],
+      ['cable-row', 'external'],
+      ['assisted-pullup', 'external'],
+    ])('%s → %s', (id, load) => {
+      expect(loadOf(id)).toBe(load);
+    });
   });
 
   it('has the program order the slots come from', () => {
