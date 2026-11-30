@@ -108,6 +108,8 @@ export default tseslint.config(
         { selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]', message: 'The admin UI renders React text only.' },
         { selector: 'MemberExpression[computed=true][property.value=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]', message: 'The admin UI renders React text only.' },
         { selector: "MemberExpression[computed=true][property.type='TemplateLiteral'][property.quasis.0.value.raw=/HTML/]", message: 'The admin UI renders React text only.' },
+        // An object key, so Object.assign(el, { innerHTML }) and the like are refused too
+        { selector: 'Property[key.name=/^(innerHTML|outerHTML)$/], Property[key.value=/^(innerHTML|outerHTML)$/]', message: 'The admin UI renders React text only.' },
         // Elements made or changed outside JSX would get round the attribute rules
         {
           selector: 'CallExpression[callee.property.name=/^(createElement|cloneElement)$/], CallExpression[callee.name=/^(createElement|cloneElement)$/]',
@@ -117,7 +119,7 @@ export default tseslint.config(
       ],
       'no-restricted-globals': [
         'error',
-        ...['location', 'window', 'document', 'open', 'globalThis', 'self', 'top', 'parent', 'frames'].map((name) => ({
+        ...['location', 'window', 'document', 'open', 'globalThis', 'self', 'top', 'parent', 'frames', 'Reflect'].map((name) => ({
           name,
           message: 'The admin UI renders through React only: no browser globals for navigation or the DOM.',
         })),

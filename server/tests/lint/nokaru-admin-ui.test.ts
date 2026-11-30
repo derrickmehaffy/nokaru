@@ -73,6 +73,12 @@ const FIXTURES: Array<[string, boolean]> = [
   ["export const outerC = () => { el['outerHTML'] = target; };", true],
   ["export const adjC = () => { el['insertAdjacentHTML']('beforeend', target); };", true],
   ['export const innerT = () => { el[`innerHTML`] = target; };', true],
+  // Security's residuals: an object key, and Reflect
+  ['export const assigned = () => Object.assign(el, { innerHTML: target });', true],
+  ['export const assignedShort = (innerHTML: string) => Object.assign(el, { innerHTML });', true],
+  ["export const assignedQuoted = () => Object.assign(el, { 'outerHTML': target });", true],
+  ["export const reflected = () => Reflect.set(el, 'inner' + 'HTML', target);", true],
+  ['export const plainObject = { title: target };', false],
   // Browser globals
   ["export const doc = () => document.title;", true],
   ["export const opened = () => open('/x');", true],
