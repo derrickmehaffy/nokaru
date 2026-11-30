@@ -124,6 +124,7 @@ describe('security error codes in the auth client', () => {
           headers: { 'content-type': 'application/json', 'X-Retry-After': '120' },
         }),
     );
-    await expect(requestCode('sam@example.com')).rejects.toMatchObject({ kind: 'rateLimited', retryAfterS: 120 });
+    // The email-send limit (TOO_MANY_REQUESTS) has its own kind and the contract's wording
+    await expect(requestCode('sam@example.com')).rejects.toMatchObject({ kind: 'tooManyEmails', retryAfterS: 120 });
   });
 });

@@ -36,6 +36,7 @@ import { TRIP_COPY } from '../MoveSummary';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
@@ -110,7 +111,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -203,6 +206,24 @@ describe('the Move card', () => {
     expect(within(picker()).getByText('No gym set')).toBeOnTheScreen();
     // The pre-selected gym is marked in words for screen readers, not by colour alone.
     expect(within(picker()).getByTestId(`gym-pick-${d.clientId}`).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("the picker's sheet is drawn inside its own Modal window, not by the app's host under it", async () => {
+    addGym('Downtown', { isDefault: true });
+    await openMove();
+    await fireEvent.press(chip());
+    const hidden = { includeHiddenElements: true };
+    // Two hosts: the app's, and the picker's own inside its Modal (which is inside the app's
+    // content). The panel is drawn by the inner one, so it sits in the Modal's window.
+    const contents = screen.getAllByTestId('sheet-root-content', hidden);
+    expect(contents).toHaveLength(2);
+    const [app] = contents;
+    const layers = screen.getAllByTestId('sheet-root-layer', hidden);
+    expect(layers).toHaveLength(1);
+    expect(app).toContainElement(layers[0]);
+    expect(layers[0]).toContainElement(picker());
+    // The app's host draws nothing over the main window (the Modal's window covers it already).
+    expect(app.props.importantForAccessibility).toBe('auto');
   });
 
   it('picking a non-default gym asks "Use {gym} for:" This session or Until {date}', async () => {

@@ -34,6 +34,7 @@ import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
@@ -108,7 +109,10 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        {/* As in the root layout: every sheet is drawn by the app's one host. */}
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -411,7 +415,7 @@ describe('layout', () => {
     expect(screen.getByTestId('machine-chest-press', hidden)).toBeOnTheScreen();
     expect(screen.getByTestId('machine-leg-press', hidden)).toBeOnTheScreen();
     expect(screen.queryByTestId('machine-chest-press')).toBeNull();
-    expect(screen.getByTestId('gym-day-background', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByTestId('sheet-root-content', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
     expect(within(screen.getByTestId('swap-sheet-leg-press-panel')).getAllByRole('button').length).toBeGreaterThan(0);
   });
 

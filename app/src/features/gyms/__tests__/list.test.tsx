@@ -24,6 +24,7 @@ import { noticeDefaultSet } from '@/features/gyms/notice';
 import { gyms } from '@/features/gyms/schema';
 import { PRESET_LABELS, presetSummary } from '@/features/gyms/summary';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -62,7 +63,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );

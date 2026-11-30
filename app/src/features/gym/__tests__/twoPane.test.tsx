@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { SIDE_SHEET_DP } from '@/ui/AdaptiveSheet';
+import { SheetRoot, SIDE_SHEET_DP } from '@/ui/AdaptiveSheet';
 import { fmt } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen, LIST_PANE_DP } from '../GymDayScreen';
@@ -79,7 +79,10 @@ async function openDay() {
   return render(
     <SafeAreaProvider initialMetrics={metrics}>
       <ThemeProvider>
-        <GymDayScreen db={db} />
+        {/* As in the root layout: every sheet is drawn by the app's one host. */}
+        <SheetRoot>
+          <GymDayScreen db={db} />
+        </SheetRoot>
       </ThemeProvider>
     </SafeAreaProvider>,
   );
@@ -230,7 +233,7 @@ describe('H. two panes at 752', () => {
 
   it('the ⋯ menu and the swap side sheet hide the gym day from screen readers; the side sheet covers the right pane, not the list', async () => {
     await openDay();
-    const bg = () => screen.getByTestId('gym-day-background', hidden);
+    const bg = () => screen.getByTestId('sheet-root-content', hidden);
     expect(bg().props.importantForAccessibility).toBe('auto');
     await fireEvent.press(screen.getByTestId('more-leg-press'));
     expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
@@ -331,7 +334,7 @@ describe('a fold or unfold mid-session', () => {
     await act(async () => setDims({ ...COVER }));
     const panel = screen.getByTestId('swap-sheet-leg-press-panel');
     expect(flat(panel)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0 });
-    expect(screen.getByTestId('gym-day-background', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByTestId('sheet-root-content', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
   });
 });
 
@@ -339,7 +342,7 @@ describe('sheets on the cover', () => {
   it('the ⋯ bottom sheet hides the gym day from screen readers until it closes', async () => {
     setDims({ ...COVER, fontScale: 1 });
     await openDay();
-    const bg = () => screen.getByTestId('gym-day-background', hidden);
+    const bg = () => screen.getByTestId('sheet-root-content', hidden);
     await fireEvent.press(screen.getByTestId('more-leg-press'));
     expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
     expect(screen.queryByTestId('finish-save')).toBeNull();

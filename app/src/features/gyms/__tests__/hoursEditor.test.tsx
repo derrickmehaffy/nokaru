@@ -24,6 +24,7 @@ import { weekSummary } from '@/features/gyms/HoursEditor';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -67,7 +68,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -534,6 +537,23 @@ describe('The hours chip', () => {
     await renderRouter(routes, { initialUrl: `/settings/gyms/${plain.clientId}` });
     expect(await screen.findByTestId('hours-chip')).toBeOnTheScreen();
     expect(within(screen.getByTestId('hours-chip')).queryByRole('button', { name: 'Holiday hours' })).toBeNull();
+  });
+
+  it('the notes sheet from ⓘ hides the gym detail from screen readers until it closes (no screen wiring)', async () => {
+    const hidden = { includeHiddenElements: true };
+    const app = () => screen.getByTestId('sheet-root-content', hidden);
+    const g = addGym('Downtown', { hours: { mon: [iv('06:00', '22:00')] }, holidayNotes: 'Closed Dec 25' });
+    await openDetail(g);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    await fireEvent.press(within(screen.getByTestId('hours-chip')).getByRole('button', { name: 'Holiday hours' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.accessibilityElementsHidden).toBe(true);
+    expect(within(screen.getByTestId('gym-holiday-panel')).getByText('Closed Dec 25')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    await fireEvent.press(screen.getByTestId('gym-holiday-scrim', hidden));
+    expect(screen.queryByTestId('gym-holiday-panel', hidden)).toBeNull();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
   });
 
   it('gym list rows show today\'s chip', async () => {

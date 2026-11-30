@@ -4,7 +4,7 @@
  * refusal (SEC-041), sessions after enrolment (SEC-042), per-user limits (SEC-043) and trusted
  * devices (SEC-045). Sessions keeping no IP (SEC-046) is tests/auth/session-privacy.test.ts.
  */
-import { base32Decode, connectedAppsRevokers, hotp } from '../../src/auth/account-security';
+import { base32Decode, connectedAppsRevokers, hotp, LOCKOUT, secondsLeft } from '../../src/auth/account-security';
 import { routePath } from '../../src/middlewares/two-factor-required';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { emailCount, latestEmail } from '../helpers/mailbox';
@@ -31,10 +31,14 @@ const code = totpCode;
 /** A Member with two-factor on: the token of the session the enrolment made, the URI and codes. */
 const enrolled = async () => {
   const user = await createUser({ role: 'Member' });
+  const mailed = emailCount(user.email);
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
   const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
+  // The enrolment's own notice goes out after the commit: wait for it, so a test that counts the
+  // mailbox afterwards doesn't count it (on Postgres it can land after the answer)
+  await latestEmail(user.email, { after: mailed });
   return { ...user, before: user.token, token: confirm.headers['set-auth-token'] as string, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
 };
 
@@ -172,6 +176,51 @@ describe('a session that skipped the second factor (SEC-041b)', () => {
     const user = await createUser({ role: 'Member' });
     const { token } = await engine().createSession(user.documentId, {});
     expect((await request().get('/api/me').set(as(token))).status).toBe(200);
+  });
+});
+
+describe('the two-step lockout says how long it lasts (retryAfter, seconds)', () => {
+  it('secondsLeft: whole seconds rounded up, at least 1; null when not locked', () => {
+    const now = Date.UTC(2026, 10, 30, 12);
+    expect(secondsLeft(new Date(now + 900_000), now)).toBe(900);
+    expect(secondsLeft(new Date(now + 1_200), now)).toBe(2);
+    expect(secondsLeft(new Date(now + 1), now)).toBe(1);
+    expect(secondsLeft(new Date(now), now)).toBeNull();
+    expect(secondsLeft(new Date(now - 5_000), now)).toBeNull();
+    expect(secondsLeft(null, now)).toBeNull();
+    expect(secondsLeft('not a date', now)).toBeNull();
+  });
+
+  it('sign-in: after 10 wrong codes the next answer is 429 with the real wait, same body otherwise', async () => {
+    const user = await enrolled();
+    const good = new Set([await code(user.totpURI, -1), await code(user.totpURI), await code(user.totpURI, 1)]);
+    const wrong = ['000000', '111111', '222222', '333333'].find((c) => !good.has(c))!;
+    // Better Auth allows 5 tries per challenge, so sign in again every 5; the lockout counts across them
+    let verify = await challenge(user.email);
+    for (let i = 0; i < LOCKOUT.maxFailedAttempts; i++) {
+      if (i > 0 && i % 5 === 0) verify = await challenge(user.email);
+      expect((await verify('verify-totp', { code: wrong })).status).toBe(401);
+    }
+    verify = await challenge(user.email);
+    const locked = await verify('verify-totp', { code: wrong });
+    expect(locked.status).toBe(429);
+    expect(Object.keys(locked.body).sort()).toEqual(['code', 'message', 'retryAfter']);
+    expect(locked.body.code).toBe('ACCOUNT_TEMPORARILY_LOCKED');
+    expect(locked.body.retryAfter).toBeGreaterThan(LOCKOUT.durationMs / 1000 - 30);
+    expect(locked.body.retryAfter).toBeLessThanOrEqual(LOCKOUT.durationMs / 1000);
+    // A backup code is refused the same way while locked
+    expect((await verify('verify-backup-code', { code: user.backupCodes[0] })).body).toMatchObject({ code: 'ACCOUNT_TEMPORARILY_LOCKED', retryAfter: expect.any(Number) });
+  });
+
+  it('turning it off while locked: 429 with what is left of the lock', async () => {
+    const user = await enrolled();
+    await getStrapi().db.query(TWO_FACTOR).update({ where: { userId: user.documentId }, data: { lockedUntil: new Date(Date.now() + 120_000) } });
+    const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: await code(user.totpURI, 1) });
+    expect(res.status).toBe(429);
+    expect(Object.keys(res.body).sort()).toEqual(['code', 'message', 'retryAfter']);
+    expect(res.body.code).toBe('ACCOUNT_TEMPORARILY_LOCKED');
+    expect(res.body.retryAfter).toBeGreaterThan(110);
+    expect(res.body.retryAfter).toBeLessThanOrEqual(120);
   });
 });
 

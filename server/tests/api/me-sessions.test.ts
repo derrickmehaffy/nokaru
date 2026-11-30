@@ -25,12 +25,24 @@ it('lists the live sessions, current flagged, with a device label, and no token 
   const rows = res.body.data as Array<Record<string, unknown>>;
   expect(rows).toHaveLength(3);
   expect(rows.filter((r) => r.current)).toHaveLength(1);
-  expect(rows.find((r) => r.current)?.device).toBe('Nokaru 1.2.0 · Android 16 · SM-F966');
+  expect(rows.find((r) => r.current)?.device).toBe('the Nokaru app on Android 16 (SM-F966)');
   expect(rows.map((r) => r.device)).toContain('Chrome on Linux');
   for (const row of rows) {
     expect(Object.keys(row).sort()).toEqual(['createdAt', 'current', 'device', 'expiresAt', 'id', 'lastActiveAt']);
   }
   expect(JSON.stringify(res.body)).not.toContain(phone.split('.')[0]);
+});
+
+it('a crafted device model never reaches the list: only one no-space token is kept (PM on #163)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const crafted = await signIn(user.email, 'Nokaru/1.2.0 (Android 16; Call support at 555)');
+  const res = await list(crafted);
+  const rows = res.body.data as Array<{ current: boolean; device: string }>;
+  expect(rows.find((r) => r.current)?.device).toBe('the Nokaru app on Android 16');
+  // The words can't occur by chance; digits can (a timestamp's milliseconds), so those are checked
+  // in the device labels only
+  expect(JSON.stringify(res.body)).not.toContain('Call support');
+  for (const row of rows) expect(row.device).not.toMatch(/555/);
 });
 
 it('a session older than a day still lists (no freshness check), and expired ones are left out', async () => {
@@ -43,7 +55,7 @@ it('a session older than a day still lists (no freshness check), and expired one
   const res = await list(old);
   expect(res.status).toBe(200);
   expect(res.body.data).toHaveLength(1);
-  expect(res.body.data[0]).toMatchObject({ current: true, device: 'Nokaru app' });
+  expect(res.body.data[0]).toMatchObject({ current: true, device: 'the Nokaru app' });
 });
 
 it('revokes one session by id: that token is signed out at once; this one keeps working', async () => {

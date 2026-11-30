@@ -53,3 +53,18 @@ export function versionCodeOf(nativeBuildVersion: string | null | undefined): nu
   const n = Number(nativeBuildVersion);
   return nativeBuildVersion && Number.isInteger(n) && n >= 0 ? n : null;
 }
+
+/**
+ * The notice the background check may post as a notification, if any: the first relevant
+ * *important* notice that is neither dismissed nor already notified (or seen on Today's banner).
+ * One per run, so a burst of notices never becomes a burst of notifications.
+ */
+export function noticeToAlert(
+  list: readonly Notice[],
+  now: number,
+  versionCode: number | null,
+  dismissed: ReadonlySet<string>,
+  notified: ReadonlySet<string>,
+): Notice | null {
+  return relevantNotices(list, now, versionCode).find((n) => n.important && !dismissed.has(n.id) && !notified.has(n.id)) ?? null;
+}

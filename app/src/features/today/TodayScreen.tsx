@@ -264,7 +264,7 @@ export function TodayScreen() {
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
-      <NoticeBanner />
+      <NoticeBanner focused={focused} />
     </>
   );
 

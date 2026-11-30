@@ -25,6 +25,7 @@ import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { SystemBars } from '@/ui/SystemBars';
 
 void SplashScreen.preventAutoHideAsync();
@@ -106,9 +107,12 @@ export default function RootLayout() {
     <ThemeProvider>
       <DbProvider>
         <DevServerFrame>
-          <AuthGate accountGuard={accountGuard}>
-            <ThemedStack />
-          </AuthGate>
+          {/* Every AdaptiveSheet is drawn here, above the app, and is modal for screen readers. */}
+          <SheetRoot>
+            <AuthGate accountGuard={accountGuard}>
+              <ThemedStack />
+            </AuthGate>
+          </SheetRoot>
         </DevServerFrame>
         <MemberSync />
       </DbProvider>

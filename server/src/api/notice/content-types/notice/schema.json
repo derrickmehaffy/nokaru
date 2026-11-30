@@ -5,19 +5,65 @@
     "singularName": "notice",
     "pluralName": "notices",
     "displayName": "Notice",
-    "description": "In-app notices (docs/contracts/notices.md). Edited in the admin only; any signed-in user reads the active ones."
+    "description": "In-app notices (docs/contracts/notices.md). Edited on the admin's Nokaru \u203a Notices page only (audited; hidden in the Content Manager); any signed-in user reads the active ones."
   },
-  "options": { "draftAndPublish": false },
-  "pluginOptions": { "i18n": { "localized": false } },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    },
+    "content-manager": {
+      "visible": false
+    }
+  },
   "attributes": {
-    "title": { "type": "string", "required": true, "minLength": 1, "maxLength": 80 },
-    "body": { "type": "text", "required": true, "minLength": 1, "maxLength": 1000 },
-    "kind": { "type": "enumeration", "enum": ["announcement", "maintenance", "compat"], "required": true, "default": "announcement" },
-    "important": { "type": "boolean", "required": true, "default": false },
-    "startsAt": { "type": "datetime", "required": true },
-    "endsAt": { "type": "datetime" },
-    "minVersionCode": { "type": "integer", "min": 0 },
-    "maxVersionCode": { "type": "integer", "min": 0 },
-    "link": { "type": "string", "maxLength": 512 }
+    "title": {
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "body": {
+      "type": "text",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "announcement",
+        "maintenance",
+        "compat"
+      ],
+      "required": true,
+      "default": "announcement"
+    },
+    "important": {
+      "type": "boolean",
+      "required": true,
+      "default": false
+    },
+    "startsAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "endsAt": {
+      "type": "datetime"
+    },
+    "minVersionCode": {
+      "type": "integer",
+      "min": 0
+    },
+    "maxVersionCode": {
+      "type": "integer",
+      "min": 0
+    },
+    "link": {
+      "type": "string",
+      "maxLength": 512
+    }
   }
 }
