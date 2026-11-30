@@ -16,7 +16,7 @@ design/mockups/
 google-services.json
 
 # --- Node / tooling ---
-node_modules/
+node_modules
 npm-debug.log*
 yarn-error.log*
 .pnpm-store/
