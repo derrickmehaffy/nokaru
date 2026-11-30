@@ -33,6 +33,18 @@ export default {
       config: { policies: ['plugin::end-users.is-authenticated'] },
     },
     {
+      // Only the fields sent (phase 2 follow-up): two devices don't overwrite each other's edits
+      method: 'PATCH',
+      path: '/me/profile',
+      handler: 'me.patchProfile',
+      config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      },
+    },
+    {
       method: 'PUT',
       path: '/me/profile',
       handler: 'me.updateProfile',
