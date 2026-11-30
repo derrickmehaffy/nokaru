@@ -23,6 +23,7 @@ import {
 } from '@strapi/design-system';
 import * as React from 'react';
 
+import { PageNav } from '../components/PageNav';
 import { PERMISSIONS } from '../permissions';
 
 /** A Pending account, as the server lists it (plugin server/services/signups.ts). */
@@ -153,6 +154,7 @@ export const SignupsPage = () => {
         }
       />
       <Layouts.Content>
+        <PageNav />
         {rows.length === 0 ? (
           <Box padding={8} background="neutral0" hasRadius>
             <Typography>Nobody is waiting for approval.</Typography>

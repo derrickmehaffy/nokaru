@@ -3,9 +3,12 @@ import type { Core } from '@strapi/strapi';
 import { ADMIN_ACTIONS } from './actions';
 import auditEntry from './content-types/audit-entry/schema.json';
 import signupsController from './controllers/signups';
+import statsController from './controllers/stats';
+import { errorCounter } from './lib/error-counter';
 import routes from './routes';
 import audit from './services/audit';
 import signups from './services/signups';
+import stats from './services/stats';
 
 /**
  * `nokaru-admin`: the "Nokaru" admin area for running the service (plan:
@@ -14,9 +17,13 @@ import signups from './services/signups';
  */
 export default {
   contentTypes: { 'audit-entry': { schema: auditEntry } },
-  controllers: { signups: signupsController },
-  services: { audit, signups },
+  controllers: { signups: signupsController, stats: statsController },
+  services: { audit, signups, stats },
   routes,
+  register({ strapi }: { strapi: Core.Strapi }) {
+    // Server errors since boot, by status and route pattern, for the Stats page (N3)
+    strapi.server.use(errorCounter() as never);
+  },
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await strapi.service('admin::permission').actionProvider.registerMany(ADMIN_ACTIONS);
     // Audit rows older than a year go, daily
