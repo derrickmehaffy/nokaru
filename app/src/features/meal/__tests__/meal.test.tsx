@@ -539,14 +539,16 @@ describe('Use the label numbers (meal-finetune §A)', () => {
   });
 
   it('works offline: saved locally, sent on sync', async () => {
-    const id = await estimatedMeal();
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    // Offline before the screen opens (the app's own state), and the server unreachable.
     useNetwork.setState({ online: false });
     server.offline = true;
+    await openMeal(id);
     await typeLabel('180', '6');
     await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
     await waitFor(() => expect(row(id)).toMatchObject({ calories: 180, proteinG: 6, estimateExact: true }));
     server.offline = false;
-    useNetwork.setState({ online: true });
     server.clearRequests();
     await sync();
     expect(mealPuts()).toHaveLength(1);
