@@ -283,6 +283,12 @@ A link opened in a browser instead of the app still works, but the app's session
 
 ### Limits
 
+- **Emails to one address** (password reset, verification resend, sign-in code, sign-up): **3 per
+  address per 15 minutes and 10 per address per day, for each endpoint**, whoever asks and from
+  wherever → 429 `TOO_MANY_REQUESTS`. The address is trimmed and lower-cased, and plus-addressing
+  counts as a different address. The 429 is the same whether or not the address has an account. The
+  app shows "Too many requests: try again later" and never suggests whether the address exists.
+
 - Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.
 - The sign-in `verify-totp` and `verify-backup-code`: 10 per 15 minutes per address, plus the lockout.
 
