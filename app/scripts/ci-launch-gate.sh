@@ -7,9 +7,9 @@
 #
 #   app/scripts/ci-launch-gate.sh <app-release-unsigned.apk> [result-file]
 #
-# With a result file, writes `ok` or `crash` to it once the launch check itself has run, so the
-# workflow can tell "the app crashed" (never retried) from "the emulator or setup failed" (no
-# file: retried once, then the job fails closed).
+# With a result file, writes `ok`, `crash` or `install` to it once the launch check itself has
+# run, so the workflow can tell "the app crashed" or "the APK didn't install" (never retried) from
+# "the emulator or setup failed" (no file: retried once, then the job fails closed).
 #
 # The throwaway keystore and the signed copy live in a temp dir and are deleted on exit; the
 # unsigned APK given is never modified (it is what `sign` signs with the real key). No secret is
@@ -42,6 +42,7 @@ if [ -n "$RESULT" ]; then
   case "$rc" in
     0) echo ok >"$RESULT" ;;
     3) echo crash >"$RESULT" ;;
+    4) echo install >"$RESULT" ;;
   esac
 fi
 exit "$rc"

@@ -74,6 +74,13 @@ jobs:
         working-directory: app/android
         run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true
 
+      # Proof for release builds of an older ref (v1.2.2 was cut from v1.2.1, before these scripts
+      # existed): the APK is built, so take the gate scripts out of the checked-out app tree. The
+      # gate below must still run, from .gate-tools (the workflow's commit), as release-apk.yml does.
+      - name: Simulate a release ref without the gate scripts
+        working-directory: .
+        run: rm -f app/scripts/ci-launch-gate.sh app/scripts/release-smoke.sh app/scripts/adb-emu.sh
+
       # The gate's scripts come from the workflow's own commit, as in release-apk.yml (here that is the
       # PR's commit, so this also exercises the same mechanism release builds use).
       - name: Gate scripts from the workflow's commit
@@ -114,9 +121,9 @@ jobs:
           path: ${{ env.SYSIMG_DIR }}
           key: launch-gate-sysimg-android-35-google_apis-x86_64-v1
 
-      # Fails closed: a crash is the verdict (never retried); "no result" means the emulator or the
-      # gate's setup failed, which is retried once on a fresh image, then fails the job. The launch
-      # check is never skipped.
+      # Fails closed: a crash or a failed install is the verdict (never retried); "no result" means
+      # the emulator or the gate's setup failed, which is retried once on a fresh image, then fails
+      # the job. The launch check is never skipped.
       - name: Launch gate, attempt 1 (cold start on an emulator)
         id: gate1
         continue-on-error: true
@@ -126,7 +133,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-boot-timeout: 600
+          # Shorter on attempt 1, so a stuck emulator reaches the retry sooner
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash .gate-tools/app/scripts/ci-launch-gate.sh app/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/launch-gate-1.result"
 
@@ -166,6 +174,9 @@ jobs:
             ok) echo "Launch gate: the release APK cold-started with no crash." ;;
             crash)
               echo "::error::Launch gate: THE APP CRASHED at start-up on the emulator. See the 'Launch gate' step log (release-smoke) for the stack."
+              exit 1 ;;
+            install)
+              echo "::error::Launch gate: THE APK DIDN'T INSTALL on the emulator (signature, parse or SDK error). See the 'Launch gate' step log (release-smoke). This is not an emulator failure, so it wasn't retried."
               exit 1 ;;
             *)
               echo "::error::Launch gate: THE EMULATOR DIDN'T START (two attempts), so the launch check did not run. Failing closed; re-run the job. This is not an app crash."
