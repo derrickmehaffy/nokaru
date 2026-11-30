@@ -12,6 +12,7 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { historyCopy } from '@/features/history/copy';
 import { NoticeBanner } from '@/features/notices/NoticeBanner';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
@@ -260,6 +261,8 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
+      <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
       <NoticeBanner />
     </>
