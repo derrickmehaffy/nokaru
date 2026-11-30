@@ -5,7 +5,7 @@
 import { and, asc, between, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from './db';
-import { mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
+import { dayOffs, mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
 
 /** Non-tombstoned meals for a local day, oldest first. */
 export function mealsForDay(db: Db, localDate: string) {
@@ -57,6 +57,26 @@ export function savedMealChips(db: Db, limit = 6) {
     .all();
 }
 export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
+
+/** The live day off on `localDate`, or undefined (one row: the live-unique index allows no more). */
+export function dayOffOn(db: Db, localDate: string) {
+  return db
+    .select({ clientId: dayOffs.clientId, localDate: dayOffs.localDate })
+    .from(dayOffs)
+    .where(and(eq(dayOffs.localDate, localDate), isNull(dayOffs.deletedAt)))
+    .get();
+}
+
+/** The dates of live days off from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first. */
+export function dayOffsBetween(db: Db, from: string, to: string): string[] {
+  return db
+    .select({ localDate: dayOffs.localDate })
+    .from(dayOffs)
+    .where(and(isNull(dayOffs.deletedAt), between(dayOffs.localDate, from, to)))
+    .orderBy(asc(dayOffs.localDate))
+    .all()
+    .map((r) => r.localDate);
+}
 
 /** The trend reads this many days of weigh-ins, ending with its date (Today and the check-in). */
 export const WEIGH_IN_WINDOW_DAYS = 90;

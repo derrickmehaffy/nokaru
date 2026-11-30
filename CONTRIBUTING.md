@@ -50,7 +50,8 @@ node --test .github/scripts/*.test.mjs   # the PR title and label scripts
 - One change per PR, small enough to review in one sitting.
 - Fill in the PR template: what changed, how you tested it, screenshots for UI changes.
 - **PRs are squash-merged.** Your branch's commits can be messy; the PR title is what lands on
-  `main`.
+  `main`. The one exception is a release PR (`release/vX.Y.Z` → main), which is merged with a merge
+  commit after it's published ([docs/release-github.md](docs/release-github.md)).
 - **No secrets and no personal data,** anywhere: code, tests, fixtures, screenshots, logs or the PR
   text. Use made-up names and values in tests, and redact real ones from screenshots and logs.
   That includes health data: weights, meals, steps.
