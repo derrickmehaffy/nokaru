@@ -7,6 +7,8 @@
  *   address alike, and its text only fits the second (EU-023).
  * - `nokaru.two-factor-enabled`, `nokaru.two-factor-disabled`, `nokaru.backup-codes-regenerated`:
  *   notices to the user's own address, so a change they didn't make doesn't go unnoticed.
+ * None of them carries the user's name (SEC-049): the account holder sets it, so whoever holds a
+ * stolen session could put a convincing message above the real approval link. They greet "Hi,".
  */
 import type { Core } from '@strapi/strapi';
 
@@ -25,16 +27,16 @@ const TEMPLATES: Array<{ name: AccountEmail; description: string; variables: Arr
   {
     name: 'change-email-approve',
     description: 'Sent to the CURRENT address when a user asks to change their email address: the link approves the change.',
-    variables: ['user.name', 'appName', 'newEmailMasked', secretLink('url')],
+    variables: ['appName', 'newEmailMasked', secretLink('url')],
     subject: 'Approve changing your {{ appName }} email address',
     body: lines(
-      'Hi {{ user.name }},',
+      'Hi,',
       'You asked to change the email address of your {{ appName }} account to {{ newEmailMasked }}. Follow this link to approve it; we will then send a confirmation link to the new address.',
       '<p><a href="{{ url }}">Approve the change</a></p>',
       "If you didn't ask for this, ignore this email: nothing changes. Then change your password, since someone signed in as you.",
     ),
     textBody: lines(
-      'Hi {{ user.name }},',
+      'Hi,',
       'You asked to change the email address of your {{ appName }} account to {{ newEmailMasked }}. Follow this link to approve it; we will then send a confirmation link to the new address:',
       '{{ url }}',
       "If you didn't ask for this, ignore this email: nothing changes. Then change your password, since someone signed in as you.",
@@ -43,10 +45,10 @@ const TEMPLATES: Array<{ name: AccountEmail; description: string; variables: Arr
   {
     name: 'two-factor-enabled',
     description: 'Sent when a user turns two-factor authentication on.',
-    variables: ['user.name', 'appName'],
+    variables: ['appName'],
     subject: 'Two-factor authentication is on',
     body: lines(
-      'Hi {{ user.name }},',
+      'Hi,',
       'Two-factor authentication is now on for your {{ appName }} account: signing in needs your password and a code from your authenticator app.',
       'For your security, your other devices were signed out, and connected apps (like Claude) were disconnected. Reconnect them in Connected apps if you use them.',
       "If this wasn't you, change your password right away.",
@@ -55,17 +57,17 @@ const TEMPLATES: Array<{ name: AccountEmail; description: string; variables: Arr
   {
     name: 'two-factor-disabled',
     description: 'Sent when a user turns two-factor authentication off.',
-    variables: ['user.name', 'appName'],
+    variables: ['appName'],
     subject: 'Two-factor authentication was turned off',
-    body: lines('Hi {{ user.name }},', 'Two-factor authentication was turned off for your {{ appName }} account.', NOT_YOU),
+    body: lines('Hi,', 'Two-factor authentication was turned off for your {{ appName }} account.', NOT_YOU),
   },
   {
     name: 'backup-codes-regenerated',
     description: "Sent when a user makes new two-factor backup codes (the old ones stop working).",
-    variables: ['user.name', 'appName'],
+    variables: ['appName'],
     subject: 'New two-factor backup codes',
     body: lines(
-      'Hi {{ user.name }},',
+      'Hi,',
       'New backup codes were made for your {{ appName }} account. The old ones no longer work.',
       NOT_YOU,
     ),
@@ -115,13 +117,12 @@ export const sendAccountEmail = (name: AccountEmail, to: string, data: Record<st
   }) as Promise<void>;
 };
 
-/** The user's address, name and locale, by Better Auth user id (the end-users documentId). */
+/** The user's address and locale, by Better Auth user id (the end-users documentId). No name (SEC-049). */
 export const recipientOf = async (userId: string) =>
   (await strapiOf()
     .db.query('plugin::end-users.user')
-    .findOne({ where: { documentId: userId }, select: ['email', 'name', 'preferredLocale'] })) as {
+    .findOne({ where: { documentId: userId }, select: ['email', 'preferredLocale'] })) as {
     email: string;
-    name: string | null;
     preferredLocale?: string | null;
   } | null;
 
@@ -130,7 +131,7 @@ export const sendChangeEmailApproval = async (input: { user: { email: string; na
   await sendAccountEmail(
     'change-email-approve',
     input.user.email,
-    { user: { name: input.user.name ?? '' }, newEmailMasked: maskEmail(input.newEmail), url: input.url },
+    { newEmailMasked: maskEmail(input.newEmail), url: input.url },
     input.user.preferredLocale,
   );
 };

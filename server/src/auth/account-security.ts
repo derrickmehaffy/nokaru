@@ -208,7 +208,8 @@ const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 /** A notice to the user's own address (P4-3); never fails the request. */
 const notify = async (userId: string, name: AccountEmail) => {
   const to = await recipientOf(userId);
-  if (to?.email) await sendAccountEmail(name, to.email, { user: { name: to.name ?? '' } }, to.preferredLocale);
+  // No name in security emails (SEC-049)
+  if (to?.email) await sendAccountEmail(name, to.email, {}, to.preferredLocale);
 };
 
 /** The signed-in user of a code-checked change, read before Better Auth may replace the session. */

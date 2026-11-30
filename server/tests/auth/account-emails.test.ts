@@ -90,3 +90,36 @@ describe('two-factor notices', () => {
     expect(notice.text).toMatch(/change your password/);
   });
 });
+
+describe('no user-controlled name in security emails (SEC-049)', () => {
+  const BAIT = 'Sam https://evil.example/login Click here to keep your account';
+  const bait = (email: { text: string; html: string; subject: string }) =>
+    [email.text, email.html, email.subject].some((part) => part.includes('evil.example') || part.includes('Click here to keep'));
+
+  it('a name with a URL and instructions appears in none of them (approval, on, new codes, off)', async () => {
+    const user = await createUser({ role: 'Member', name: BAIT });
+    const before = emailCount(user.email);
+    await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: newAddress() });
+    const approval = await latestEmail(user.email, { after: before });
+    expect(approval.subject).toBe('Approve changing your Nokaru email address');
+    expect(bait(approval)).toBe(false);
+    expect(approval.text.startsWith('Hi,')).toBe(true);
+
+    const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
+    let count = emailCount(user.email);
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const token = confirm.headers['set-auth-token'] as string;
+    const on = await latestEmail(user.email, { after: count });
+    expect(bait(on)).toBe(false);
+
+    count = emailCount(user.email);
+    await request().post('/api/auth/two-factor/generate-backup-codes').set(as(token)).send({ password: TEST_PASSWORD, code: (enable.body.backupCodes as string[])[0] });
+    expect(bait(await latestEmail(user.email, { after: count }))).toBe(false);
+
+    count = emailCount(user.email);
+    await request().post('/api/auth/two-factor/disable').set(as(token)).send({ password: TEST_PASSWORD, code: code(enable.body.totpURI, 1) });
+    const off = await latestEmail(user.email, { after: count });
+    expect(off.subject).toBe('Two-factor authentication was turned off');
+    expect(bait(off)).toBe(false);
+  });
+});
