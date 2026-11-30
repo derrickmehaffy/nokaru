@@ -19,6 +19,7 @@ import Constants from 'expo-constants';
 import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
+import { resetAppConfig } from '@/features/appConfig/appConfig';
 import { DEV_STEPS_KEY } from '@/features/health/devSample';
 
 import { isAllowedServerUrl } from '../../api/guardUrl';
@@ -164,6 +165,8 @@ export function wipeLocal(db: Db): void {
   clearAccountDeviceState();
   clearProfilePatch();
   resetSyncRuntime();
+  // The app config (minimum version, connector address) was the old server's: read it again
+  resetAppConfig();
 }
 
 /**

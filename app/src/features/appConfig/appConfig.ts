@@ -22,11 +22,26 @@ export const REFETCH_MS = 15 * 60_000;
 export const APP_CONFIG_KEY = 'appConfig.cache';
 export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
 
-/** Unknown keys are ignored (the contract may add some). */
-const AppConfigSchema = z.object({ minVersionCode: z.number().int().nonnegative().nullable() }).passthrough();
+/**
+ * Unknown keys are ignored (the contract may add some). `connectorUrl` is read loosely here (any
+ * value) and checked by features/claudeAccess/connector.ts, so a bad one can never fail the whole
+ * read and lose `minVersionCode`.
+ */
+const AppConfigSchema = z
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional() })
+  .passthrough();
+
+/**
+ * The Claude connector's address from the server: a string, `null` (the connector is off), or
+ * `undefined` (not sent: an older server, or never read). Only a string or null is kept.
+ */
+export type ConnectorUrlValue = string | null | undefined;
+
+const connectorValueOf = (v: unknown): ConnectorUrlValue => (typeof v === 'string' || v === null ? v : undefined);
 
 interface AppConfigState {
   minVersionCode: number | null;
+  connectorUrl: ConnectorUrlValue;
   fetchedAt: number | null;
   snoozedAt: number | null;
 }
@@ -34,15 +49,16 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; fetchedAt?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; fetchedAt?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
+      connectorUrl: connectorValueOf(cache.connectorUrl),
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, fetchedAt: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, fetchedAt: null, snoozedAt: null };
   }
 }
 
@@ -85,9 +101,10 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
   inFlight = (async () => {
     try {
       const body = await apiFetch('/api/app-config', { schema: AppConfigSchema, auth: false, handleAuthErrors: false });
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, fetchedAt: t });
+      const connectorUrl = connectorValueOf(body.connectorUrl);
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, fetchedAt: t });
       try {
-        Storage.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: body.minVersionCode, fetchedAt: t }));
+        Storage.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, fetchedAt: t }));
       } catch {
         // cache only
       }
@@ -117,5 +134,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, fetchedAt: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, fetchedAt: null, snoozedAt: null });
 }

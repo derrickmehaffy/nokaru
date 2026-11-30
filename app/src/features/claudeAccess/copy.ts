@@ -15,6 +15,8 @@ export const claudeCopy = {
   'app.health': 'Includes Health Connect data',
   'app.disconnect': 'Disconnect',
   'app.disconnect.spoken': 'Disconnect {name}',
+  // App copy, PM-approved: the server says the connector is off (app-config connectorUrl: null)
+  'connector.off': "The Claude connector isn't available on this server yet",
   'all.disconnect': 'Disconnect all',
   'empty.title': 'No apps connected',
   'empty.body': 'To connect Claude, add Nokaru as a custom connector in Claude’s settings, with this address:',

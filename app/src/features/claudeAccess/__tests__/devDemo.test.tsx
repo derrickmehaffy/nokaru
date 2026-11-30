@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { fetchConnectedApps } from '../api';
 import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
 import { DevClaudeRows } from '../DevClaudeRows';
@@ -26,6 +27,8 @@ beforeEach(() => {
   dev.__DEV__ = true;
   setClock(() => NOW);
   useClaudeDemo.setState({ on: false, sharing: true, apps: [] });
+  // The app config was just read (no refresh due): the screen's own public read isn't the demo's
+  useAppConfig.setState({ fetchedAt: NOW });
   fetchSpy = jest.fn(async () => {
     throw new Error('no network in this test');
   });
