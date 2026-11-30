@@ -10,9 +10,12 @@ import {
   Keyboard,
   type LayoutChangeEvent,
   Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   PixelRatio,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   Text,
   TextInput,
   type TextStyle,
@@ -81,6 +84,7 @@ import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
+import { nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
@@ -285,13 +289,121 @@ function GymDay({
     wide ? paneFooterEstimate(fontScale, insets.bottom) : restDockEstimate(fontScale, insets.bottom),
     dockMeasured[dockKey],
   );
-  const onDockLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const h = Math.ceil(e.nativeEvent.layout.height);
-      setDockMeasured((m) => (h > m[dockKey] ? { ...m, [dockKey]: h } : m));
+
+  // --- the open card stays in view (task GD5) ---------------------------------------------------
+  // The rest dock (or the pane's footer) covers the bottom of the list. When a rest starts and the
+  // next set's row would sit under it, the list scrolls by exactly that overlap, animated; when the
+  // row is clear nothing moves (#158). The weight field is brought above the keyboard and the dock
+  // the same way when the keyboard opens. All from onLayout and onScroll: the card's y in the list,
+  // the row's box in the card, the list's offset and window; no async measuring.
+  const cardScroll = useRef<ScrollViewInstance | null>(null);
+  const geom = useRef({ offset: 0, height: 0, card: {} as Record<string, number>, rows: {} as Record<string, Box> });
+  // A finger on the list: it's the user's to move, so a rest starting then doesn't scroll it.
+  const fingerDown = useRef(false);
+  // The row to bring clear of the dock once the dock has been laid out with the bar in it.
+  const pendingReveal = useRef<{ exId: string; row: string } | null>(null);
+  // The dock's height as last laid out, and whether the rest bar was in it.
+  const dockNow = useRef<{ height: number; resting: boolean } | null>(null);
+  const keyboardHeight = useRef(0);
+  // Android also scrolls a focused field when the keyboard opens (short of the keyboard: its own
+  // sum leaves out the navigation bar), and its scroll can land after ours. For a moment after the
+  // keyboard opens, the field is checked again once the list stops moving.
+  const keyboardSettle = useRef<{ until: number; timer: ReturnType<typeof setTimeout> | null }>({ until: 0, timer: null });
+  const weightFocus = useRef<string | null>(null);
+  // The ScrollView that holds the open card (the list on the cover, the right pane at 600 dp and
+  // up). The pane is remounted per selection, so a new one starts at offset 0.
+  const attachCardScroll = useCallback((r: ScrollViewInstance | null) => {
+    cardScroll.current = r;
+    geom.current.offset = 0;
+  }, []);
+  const revealRow = useCallback((exId: string, row: string, cover: number, gap: number) => {
+    const g = geom.current;
+    const cardY = g.card[exId];
+    const box = g.rows[`${exId}/${row}`];
+    if (cardY === undefined || !box || g.height <= 0) return;
+    const dy = revealBy(cardY + box.y, box.height, { offset: g.offset, height: g.height, cover }, gap);
+    if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: true });
+  }, []);
+  const revealPending = useCallback(
+    (cover: number) => {
+      const p = pendingReveal.current;
+      pendingReveal.current = null;
+      if (!p || fingerDown.current) return;
+      revealRow(p.exId, p.row, cover, 0);
     },
-    [dockKey],
+    [revealRow],
   );
+  const revealWeight = useCallback(() => {
+    const exId = weightFocus.current;
+    if (!exId || keyboardHeight.current <= 0) return;
+    // Android's keyboard height leaves out the navigation bar under it; the list runs under both
+    // (edge to edge, the window doesn't resize), so the bar's inset is added back.
+    const cover = Math.max(keyboardHeight.current + insets.bottom, dockNow.current?.height ?? 0);
+    revealRow(exId, 'weight', cover, KEYBOARD_GAP);
+  }, [revealRow, insets.bottom]);
+  const cardScrollProps = {
+    ref: attachCardScroll,
+    scrollEventThrottle: 16,
+    onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      geom.current.offset = e.nativeEvent.contentOffset.y;
+      const k = keyboardSettle.current;
+      if (Date.now() < k.until && weightFocus.current && !fingerDown.current) {
+        if (k.timer) clearTimeout(k.timer);
+        k.timer = setTimeout(() => {
+          k.timer = null;
+          revealWeight();
+        }, KEYBOARD_SETTLE_IDLE_MS);
+      }
+    },
+    onLayout: (e: LayoutChangeEvent) => {
+      geom.current.height = e.nativeEvent.layout.height;
+    },
+    onTouchStart: () => {
+      fingerDown.current = true;
+    },
+    onScrollBeginDrag: () => {
+      fingerDown.current = true;
+    },
+    onTouchEnd: () => {
+      fingerDown.current = false;
+    },
+    onTouchCancel: () => {
+      fingerDown.current = false;
+    },
+    onScrollEndDrag: () => {
+      fingerDown.current = false;
+    },
+  };
+  const onCardLayout = useCallback((exId: string, y: number) => {
+    geom.current.card[exId] = y;
+  }, []);
+  const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
+    geom.current.rows[`${exId}/${row}`] = box;
+  }, []);
+  const onWeightFocus = useCallback(
+    (exId: string | null) => {
+      weightFocus.current = exId;
+      if (exId && Keyboard.isVisible()) revealWeight();
+    },
+    [revealWeight],
+  );
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      keyboardHeight.current = e.endCoordinates.height;
+      keyboardSettle.current.until = Date.now() + KEYBOARD_SETTLE_MS;
+      revealWeight();
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardHeight.current = 0;
+      keyboardSettle.current.until = 0;
+    });
+    const k = keyboardSettle.current;
+    return () => {
+      shown.remove();
+      hidden.remove();
+      if (k.timer) clearTimeout(k.timer);
+    };
+  }, [revealWeight]);
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   // The session has its gym now: a "This session" pick is consumed (after render, since the
@@ -321,6 +433,18 @@ function GymDay({
   );
   const last = useMemo(() => nearestLast(lastAt), [lastAt]);
   const draftRef = useRef(draft);
+
+  const onDockLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const raw = e.nativeEvent.layout.height;
+      const h = Math.ceil(raw);
+      setDockMeasured((m) => (h > m[dockKey] ? { ...m, [dockKey]: h } : m));
+      const resting = draftRef.current.rest !== null;
+      dockNow.current = { height: raw, resting };
+      if (resting) revealPending(raw);
+    },
+    [dockKey, revealPending],
+  );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
     const next = fn(draftRef.current);
@@ -493,11 +617,27 @@ function GymDay({
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
+      // Its next set to do is brought clear of the dock once the dock is laid out (task GD5). The
+      // card's last set: nothing to bring up, since the card stays open until the rest ends.
+      const nextIdx = nextUndoneSet(draftRef.current.exercises[e.slot].sets, setIdx);
+      pendingReveal.current = nextIdx === null ? null : { exId: e.id, row: String(nextIdx) };
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
       startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
     }
   };
+
+  // A set ticked while the bar is already up: the dock isn't laid out again (same bar), so the
+  // next set is brought clear with the dock's last height. A fresh rest waits for the dock's
+  // layout (onDockLayout). When the rest ends, nothing is left to bring up, and the cover's dock is gone.
+  useEffect(() => {
+    if (!draft.rest) {
+      pendingReveal.current = null;
+      if (dockNow.current) dockNow.current = wide ? { ...dockNow.current, resting: false } : null;
+      return;
+    }
+    if (pendingReveal.current && dockNow.current?.resting) revealPending(dockNow.current.height);
+  }, [draft.rest, wide, revealPending]);
 
   // --- cardio cards --------------------------------------------------------
   const startCardio = (kind: 'warmup' | 'finisher') => {
@@ -859,6 +999,9 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
+        onCardLayout={onCardLayout}
+        onRowLayout={onRowLayout}
+        onWeightFocus={onWeightFocus}
         onAddSet={() =>
           patchExercise(cardEx.slot, (x) => {
             const working = x.sets.filter((s) => !s.warmup);
@@ -920,6 +1063,7 @@ function GymDay({
                 <ScrollView
                   key={expanded ?? 'none'}
                   testID="gym-pane-scroll"
+                  {...cardScrollProps}
                   keyboardShouldPersistTaps="handled"
                   contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
                 >
@@ -936,6 +1080,7 @@ function GymDay({
                   collapses (the list advancing after a rest never yanks it). */}
               <ScrollView
                 testID="gym-day-list"
+                {...cardScrollProps}
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
                 contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: dockRoom + 48 }, column]}
@@ -1090,6 +1235,11 @@ const PANE_GAP = 16;
 const PANE_BOTTOM = 24;
 /** The rest dock's padding above and below the bar (the bottom inset is added under it). */
 const DOCK_PAD = 8;
+/** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
+const KEYBOARD_GAP = 8;
+/** How long after the keyboard opens the field is checked again when the list stops moving, and after how long still. */
+const KEYBOARD_SETTLE_MS = 1000;
+const KEYBOARD_SETTLE_IDLE_MS = 120;
 
 /**
  * Room the list keeps under its last item for the rest dock, before the dock has been measured:
@@ -1449,6 +1599,8 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
   return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
 }
 
+const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
+
 function MachineCard({
   index,
   week,
@@ -1464,9 +1616,17 @@ function MachineCard({
   onOpenMore,
   moreRef,
   testID,
+  onCardLayout,
+  onRowLayout,
+  onWeightFocus,
 }: {
   /** Default `machine-<id>`; the right pane's card is `pane-machine-<id>` (its row keeps `machine-<id>`). */
   testID?: string;
+  /** The card's y in the list, and a row's box in the card ('weight', or a set's index): GymDay keeps them in view. */
+  onCardLayout?: (exId: string, y: number) => void;
+  onRowLayout?: (exId: string, row: string, box: Box) => void;
+  /** The weight field gained (the exercise's id) or lost (null) focus. */
+  onWeightFocus?: (exId: string | null) => void;
   index: number;
   week: number;
   draft: SlotDraft;
@@ -1530,7 +1690,7 @@ function MachineCard({
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
 
   return (
-    <Card testID={testID ?? `machine-${e.id}`}>
+    <Card testID={testID ?? `machine-${e.id}`} onLayout={(ev) => onCardLayout?.(e.id, ev.nativeEvent.layout.y)}>
       <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ExerciseImage
           testID={`image-${e.id}`}
@@ -1612,7 +1772,7 @@ function MachineCard({
       ) : null}
 
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
-      <View testID={`weight-row-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <Text style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}>
           {fmt('lift.weight', { unit: draft.unit })}
         </Text>
@@ -1640,8 +1800,16 @@ function MachineCard({
                 key={editingWeight ? 'editing' : 'shown'}
                 autoFocus={editingWeight}
                 testID={`weight-${e.id}`}
-                onFocus={() => setEditingWeight(true)}
-                onBlur={() => setEditingWeight(false)}
+                // Typing replaces what's there: "25" over "0" is 25, not 025 (a 0 left alone stays 0).
+                selectTextOnFocus
+                onFocus={() => {
+                  setEditingWeight(true);
+                  onWeightFocus?.(e.id);
+                }}
+                onBlur={() => {
+                  setEditingWeight(false);
+                  onWeightFocus?.(null);
+                }}
                 accessibilityLabel={`${name} weight in ${draft.unit}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
@@ -1682,6 +1850,7 @@ function MachineCard({
           <View
             key={`${s.warmup ? 'w' : 's'}${s.setIndex}`}
             testID={`set-${e.id}-${i}`}
+            onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
             style={{
               flexDirection: 'row',
               flexWrap: 'wrap',
