@@ -3,8 +3,9 @@
  * the common sync columns (src/data/schema.ts). Column names equal the server attributes:
  * ENTITY_FIELDS derives `fields[]` from them.
  *
- * `localDate` is the phone's own local day (PM ruling: device-local days; the shared
- * DailyStepsInput has no zone field, so none is stored). One live row per `localDate`: the server
+ * `localDate` is the phone's own local day (PM ruling: device-local days), and `timeZone` the
+ * phone's IANA zone it was counted in (server #90, migration 0008). Rows from before 0008, typed-in
+ * days and rows pulled without one have a null zone; it is never backfilled or guessed. One live row per `localDate`: the server
  * keeps no uniqueness, so the app merges a clash on pull (sync.ts NATURAL_KEY, merge.ts) and the
  * partial unique index guards it locally, like day_offs.localDate.
  */
@@ -24,6 +25,8 @@ export const dailySteps = sqliteTable(
     localDate: text('localDate').notNull(),
     steps: integer('steps').notNull(),
     source: text('source').$type<StepsOrigin>().notNull(),
+    /** The phone's IANA zone when the day was counted (readSteps); null when unknown. */
+    timeZone: text('timeZone'),
   },
   (t) => [
     // One live row per day; tombstones may share it.

@@ -10,7 +10,8 @@
  * sheet mounted together still compute it once.
  */
 import { useSyncExternalStore } from 'react';
-import { and, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
 import {
   checkInDecision,
   computeTargets,
@@ -36,8 +37,10 @@ import { sampleStepsHere } from '@/features/health/devSample';
 import { useHealthState } from '@/features/health/healthState';
 import { dailySteps } from '@/features/health/schema';
 import { dailyTargets } from '@/features/today/logic';
-import { useProfile } from '@/state/profile';
+import { syncState } from '@/data/schema';
+import { PROFILE_SERVER_AT_KEY, useProfile } from '@/state/profile';
 import { checkInHistory, findCheckIn, type CheckInRow } from './data';
+import { sampleWeeksHere } from './devSample';
 import { CHECKIN_UI_ENABLED, MEDICATION_MODE_ENABLED } from './flags';
 import * as inputsModule from './inputs';
 import type { CheckInInputs, PlanWithWords, StepsSource } from './inputs';
@@ -50,6 +53,12 @@ export interface CheckInWeekModel {
   medicationMode: boolean;
   /** Whether a steps source exists (Health Connect, PR 13): no steps lines without one. */
   hasSteps: boolean;
+  /**
+   * Whether the automatic steps change (baseline, raise) may be applied: check_ins has been pulled
+   * completely since the server's profile was last stored (stepsAutoReady). Before that this week's
+   * row (another device's change) may just not be here yet.
+   */
+  stepsAutoReady: boolean;
   /** Whether the user has a gym plan to speak of ({@link hasGymPlan}): the gym-session cue needs one. */
   hasGym: boolean;
   targets: { calories: number; proteinG: number; tdee: number; proteinDayG: number };
@@ -89,10 +98,13 @@ export interface CheckInWeekArgs {
  * The check-in's steps input (PR 13): daily_steps, when this phone is connected to Health Connect
  * or any day is stored (another device's, or from before a revoked permission). Otherwise null, so
  * a user who never connected sees no steps lines (K5 decision 3). Null too while Developer options'
- * sample steps are on the device: a sample total must never become a steps target or a stepsChange.
+ * sample steps are on the device: a sample total must never become a steps target or a stepsChange
+ * (unless the sample weeks are here too, whose changes are never sent: devSeed.ts).
  */
 export function checkInStepsSource(db: Db): StepsSource | null {
-  if (sampleStepsHere()) return null;
+  // With the sample weeks here too (the steps variants of "Seed sample weeks"), their steps count:
+  // every check-in answer and profile change is then held on the device (devSeed.ts)
+  if (sampleStepsHere() && !sampleWeeksHere()) return null;
   const anyDay =
     db.select({ clientId: dailySteps.clientId }).from(dailySteps).where(isNull(dailySteps.deletedAt)).limit(1).get() !== undefined;
   return activeConnectedAt() !== null || anyDay ? dailyStepsSource(db) : null;
@@ -121,6 +133,22 @@ export function hasGymPlan(db: Db): boolean {
     .limit(1)
     .all();
   return strength.length > 0;
+}
+
+/**
+ * A completed check_ins pull (sync_state.pulledAt) no older than the server's profile on this
+ * device (state/profile.ts PROFILE_SERVER_AT_KEY). One narrow read.
+ */
+export function stepsAutoReady(db: Db): boolean {
+  const row = db.select({ pulledAt: syncState.pulledAt }).from(syncState).where(eq(syncState.entity, 'check_ins')).get();
+  if (!row?.pulledAt) return false;
+  let serverAt: string | null = null;
+  try {
+    serverAt = Storage.getItemSync(PROFILE_SERVER_AT_KEY);
+  } catch {
+    serverAt = null;
+  }
+  return serverAt === null || Date.parse(row.pulledAt) >= Date.parse(serverAt);
 }
 
 /**
@@ -181,6 +209,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       medicationMode,
       hasSteps: steps !== null,
       hasGym: hasGymPlan(db),
+      stepsAutoReady: stepsAutoReady(db),
       targets: { calories: daily.calories, proteinG: daily.proteinG, tdee, proteinDayG: proteinDayFor(daily.proteinG) },
       inputs,
       rate: input.rate as LossRateResult,
@@ -212,6 +241,8 @@ export const CHECKIN_TABLES: readonly TableName[] = [
   'workout_sessions',
   'gyms',
   'daily_steps',
+  // A completed pull makes the automatic steps change ready (stepsAutoReady)
+  'sync_state',
 ];
 
 let cache: {

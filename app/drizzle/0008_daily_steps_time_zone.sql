@@ -1,0 +1,1 @@
+ALTER TABLE `daily_steps` ADD `timeZone` text;
