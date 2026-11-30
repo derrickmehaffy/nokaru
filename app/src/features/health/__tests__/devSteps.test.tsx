@@ -11,6 +11,7 @@ import type { Db } from '@/data/db';
 import { createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { listOps } from '@/data/outbox';
+import { wipeLocal } from '@/features/settings/serverSwitch';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import rawVectors from '../../../../../server/tests/fixtures/checkin/checkin-vectors.json';
 import { saveDaySteps, stepsBetween } from '../data';
@@ -19,6 +20,12 @@ import { DevStepsRows } from '../DevStepsRows';
 import { insertSampleSteps, removeSampleSteps, SAMPLE_DAILY_STEPS } from '../devSteps';
 import { dailyStepsCarryOver } from '../merge';
 import { dailySteps } from '../schema';
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
 
 let db: Db;
 const fetchMock = jest.fn(() => new Promise<Response>(() => undefined));
@@ -72,6 +79,14 @@ describe('Insert sample steps (dev builds)', () => {
     expect(dailyStepsCarryOver({ steps: 9000, source: 'health_connect' }, { steps: 100, source: 'health_connect' })).toBeNull();
     removeSampleSteps(db);
     expect(dailyStepsCarryOver({ steps: 9000, source: 'health_connect' }, { steps: 100, source: 'health_connect' })).toEqual({ steps: 9000 });
+  });
+
+  it('an account wipe (server switch) forgets the sample with its rows (review M2)', () => {
+    insertSampleSteps(db, TODAY);
+    wipeLocal(db);
+    expect(db.select().from(dailySteps).all()).toHaveLength(0);
+    expect(Storage.getItemSync(DEV_STEPS_KEY)).toBeNull();
+    expect(sampleStepsHere()).toBe(false);
   });
 
   it('the rows show in a dev build', async () => {
