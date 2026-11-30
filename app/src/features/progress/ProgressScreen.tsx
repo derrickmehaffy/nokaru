@@ -172,8 +172,9 @@ export function ProgressScreen() {
             onSubmitEditing={() => void save()}
             keyboardType="decimal-pad"
             inputMode="decimal"
-            // Says what the field is for, not just "Log" (its only visible label)
-            placeholder="Log weight"
+            // Short on purpose: "Log weight" truncates at 200% in the inner column. The field sits by
+            // "lb" and Save, and TalkBack reads "Weight in pounds"
+            placeholder="Log"
             placeholderTextColor={t.muted}
             maxFontSizeMultiplier={HERO_MAX_SCALE}
             maxLength={5}

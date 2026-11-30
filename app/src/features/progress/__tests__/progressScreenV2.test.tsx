@@ -232,12 +232,12 @@ describe('Progress v2', () => {
     expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'row' });
   });
 
-  it('TalkBack: "Trend weight" is a header; the field says what it is for and reads its error (accessibility sweep)', async () => {
+  it('TalkBack: "Trend weight" is a header; the field is named and reads its error (accessibility sweep)', async () => {
     await weighInsFrom('2026-11-20', [224, 223.4, 223.2]);
     await renderProgress();
     expect(screen.getByRole('header', { name: 'Trend weight' })).toBeOnTheScreen();
     const field = screen.getByLabelText('Weight in pounds');
-    expect(field).toHaveProp('placeholder', 'Log weight');
+    expect(field).toHaveProp('placeholder', 'Log');
     expect(field.props.accessibilityHint).toBeUndefined();
     await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
     expect(screen.getByLabelText('Weight in pounds')).toHaveProp('accessibilityHint', 'Enter a weight in pounds.');
