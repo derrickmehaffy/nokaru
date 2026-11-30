@@ -100,7 +100,7 @@ export function OfferCard({
                   o.kind === 'increaseSteps' ? `${optionText(o, floor)}. ${checkinCopy['offer.slow.steps.note']}` : optionText(o, floor)
                 }
                 onPress={() => setPicked(i)}
-                style={[styles.option, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.surfaceHi : 'transparent' }]}
+                style={[styles.option, { borderColor: on ? t.accent : t.inputBorder, backgroundColor: on ? t.surfaceHi : 'transparent' }]}
               >
                 <Icon name={on ? 'radio_button_checked' : 'radio_button_unchecked'} size={20} color={on ? t.accent : t.muted} />
                 <View style={styles.flex}>
