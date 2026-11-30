@@ -21,7 +21,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CHECKIN_CONSTANTS, isCounted, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
 
+import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
 import type { Db } from '@/data/db';
+import { syncAll } from '@/data/sync';
+import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { headline, sectionLabel } from '@/theme/type';
@@ -147,11 +151,18 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   // The baseline and the raise are applied without Accept (A18, A19): at most once per week on this
   // device (the week's marker, set only once it was queued), and only after a completed check_ins
   // pull (week.stepsAutoReady), so another device's change for the week is seen first. Until then
-  // the card is shown without applying (and without Keep).
+  // there is no automatic steps card at all (nothing was applied, so nothing is said), and the sheet
+  // asks for a sync (online) so the pull usually completes while it is open.
   const toApply =
     stepsShown && (stepsShown.kind === 'baselineSet' || stepsShown.kind === 'raised') && stepsShown.apply ? stepsShown : null;
   const autoWaiting = toApply !== null && !week.stepsAutoReady;
   const autoBusy = useRef(false);
+  const syncAsked = useRef(false);
+  useEffect(() => {
+    if (!autoWaiting || syncAsked.current || useNetwork.getState().online === false) return;
+    syncAsked.current = true;
+    syncAll(db, apiFetch, { onForbidden: () => handleForbidden() }).catch((e: unknown) => console.warn('checkin: sync for the steps change failed', e));
+  });
   useEffect(() => {
     if (!toApply || !week.stepsAutoReady || autoBusy.current || busy || !canTryAutoSteps(week.weekOf)) return;
     autoBusy.current = true;
@@ -273,7 +284,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       />
     ) : null;
   const steps =
-    stepsShown && !dismissed.has('steps') ? (
+    stepsShown && !autoWaiting && !dismissed.has('steps') ? (
       <StepsCard
         key="steps"
         view={stepsShown}
@@ -283,7 +294,6 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         onKeep={keepRaise}
         onSet={setStepBack}
         onKeepOffer={() => dismiss('steps')}
-        waiting={autoWaiting}
       />
     ) : null;
 

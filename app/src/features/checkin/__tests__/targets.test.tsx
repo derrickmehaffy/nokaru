@@ -20,6 +20,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { mealEntries, syncState, weightEntries } from '@/data/schema';
+import * as syncModule from '@/data/sync';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
 import { completeCheckIn, findCheckIn, saveCheckIn } from '@/features/checkin/data';
@@ -115,6 +116,7 @@ let online = true;
 let serverProfile: Profile | null;
 let putStatus = 200;
 let meHold: Promise<void> | null = null;
+let syncSpy: jest.SpyInstance;
 const calls: { method: string; path: string; body: unknown }[] = [];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -181,11 +183,13 @@ beforeEach(() => {
   putStatus = 200;
   meHold = null;
   serverProfile = null;
+  syncSpy = jest.spyOn(syncModule, 'syncAll').mockResolvedValue({ sent: 0, remaining: 0 });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   seedWeeks();
 });
 
 afterEach(() => {
+  syncSpy.mockRestore();
   setClock(null);
   setDbChangeSource(null);
   globalThis.fetch = realFetch;
@@ -403,16 +407,44 @@ describe('the steps card at the check-in', () => {
     expect(puts()).toHaveLength(1);
   });
 
-  it('no completed check_ins pull yet (a fresh sign-in, a second device): the card shows, nothing is applied', async () => {
+  it('no completed check_ins pull yet (a fresh sign-in, a second device): no steps card, nothing applied, a sync is asked for', async () => {
     db.delete(syncState).run();
     // Another device already set the baseline: the profile has it, this week's row isn't here yet
     useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
     steps(15, 28, 6500);
     await openSheet();
-    expect(stepsCard().getByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
-    expect(stepsCard().queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('card-steps')).toBeNull();
+    expect(screen.queryByText(/your target is now/)).toBeNull();
     await act(async () => undefined);
     expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record).toBeNull();
+    // Asked when the sheet mounts (the deep link re-anchors it, and syncAll shares one run anyway)
+    expect(syncSpy).toHaveBeenCalled();
+  });
+
+  it('the sync asked for completes the pull while the sheet is open: the card appears and the change applies', async () => {
+    db.delete(syncState).run();
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    steps(15, 28, 6500);
+    syncSpy.mockImplementation(async () => {
+      pulled();
+      return { sent: 0, remaining: 0 };
+    });
+    await openSheet();
+    expect(await stepsCard().findByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
+    await waitFor(() => expect(puts().map((p) => p.stepsTarget)).toEqual([7000]));
+  });
+
+  it('offline while waiting: no sync is asked for; Done records no stepsChange', async () => {
+    db.delete(syncState).run();
+    useNetwork.setState({ online: false });
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    steps(15, 28, 6500);
+    await openSheet();
+    expect(syncSpy).not.toHaveBeenCalled();
+    await press('Done');
+    expect(row()?.completedAt).not.toBeNull();
+    expect(row()?.stepsChange ?? null).toBeNull();
     expect(useProfilePatch.getState().record).toBeNull();
   });
 
