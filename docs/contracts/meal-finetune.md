@@ -167,8 +167,8 @@ the server nor the app ever writes it in full outside the entry itself. That cov
 - the AI usage ledger;
 - crash reports and the console.
 
-At most they record its **length** and a **hash** (SHA-256, first 12 hex characters). This is the
-same rule as for `description`.
+At most they record its **length**, never a hash or a prefix: an unsalted hash of a short phrase
+can be reversed by guessing. The same rule applies to `description`.
 
 **Tests:**
 - the server's correction tests spy on `strapi.log` and on the ledger row, and assert that the text
