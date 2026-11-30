@@ -32,8 +32,12 @@ export const NOTICE_NOTIFICATION_KIND = 'notice';
 export const NOTICE_ALERTS_KEY = 'notices.alerts';
 /** WorkManager's interval, in minutes: notices are rarely urgent, and the battery matters more. */
 export const CHECK_INTERVAL_MINUTES = 60;
-/** The whole check gives up after this: one fetch and one notification, never long-running. */
-export const CHECK_DEADLINE_MS = 20_000;
+/**
+ * The whole check gives up after this: one fetch and one notification, never long-running. Just
+ * above apiFetch's own 20 s request timeout, so a slow network ends as "nothing new" and this
+ * only catches anything else that hangs.
+ */
+export const CHECK_DEADLINE_MS = 25_000;
 const BODY_MAX = 240;
 
 function readOn(): boolean {

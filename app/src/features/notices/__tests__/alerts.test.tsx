@@ -12,6 +12,7 @@ import * as TaskManager from 'expo-task-manager';
 import Storage from 'expo-sqlite/kv-store';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import { REQUEST_TIMEOUT_MS } from '@/api/client';
 import { setClock } from '@/data/clock';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -249,16 +250,37 @@ describe('the background check', () => {
   it('short: the task gives up at its deadline and reports a failure', async () => {
     jest.useFakeTimers();
     try {
-      (globalThis as { fetch: unknown }).fetch = jest.fn(() => new Promise(() => undefined));
+      // Something other than the network hangs (the network has apiFetch's own timeout)
+      server.notices = [IMPORTANT];
+      perm.mockReturnValue(new Promise(() => undefined));
       const result = noticesTask();
       await act(async () => {
         jest.advanceTimersByTime(CHECK_DEADLINE_MS);
       });
       expect(await result).toBe(BackgroundTask.BackgroundTaskResult.Failed);
+      expect(post).not.toHaveBeenCalled();
+      expect(CHECK_DEADLINE_MS).toBeGreaterThan(REQUEST_TIMEOUT_MS);
       expect(CHECK_DEADLINE_MS).toBeLessThanOrEqual(30_000);
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('Developer options › Show a sample notice', () => {
+  it('shows it fresh: not dismissed and not notified, so the background check posts it again', async () => {
+    optIn();
+    const { showSampleNotice, SAMPLE_NOTICE_ID } = jest.requireActual<typeof import('../devSample')>('../devSample');
+    showSampleNotice(NOW);
+    server.fail = 'offline';
+    expect(await runNoticesCheck()).toBe('posted');
+    expect(useNotices.getState().notified.has(SAMPLE_NOTICE_ID)).toBe(true);
+    dismissNotice(SAMPLE_NOTICE_ID);
+    showSampleNotice(NOW);
+    expect(useNotices.getState().notified.has(SAMPLE_NOTICE_ID)).toBe(false);
+    expect(useNotices.getState().dismissed.has(SAMPLE_NOTICE_ID)).toBe(false);
+    expect(await runNoticesCheck()).toBe('posted');
+    expect(post).toHaveBeenCalledTimes(2);
   });
 });
 
