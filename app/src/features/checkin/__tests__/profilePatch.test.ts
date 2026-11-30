@@ -24,6 +24,7 @@ import { resetSyncRuntime, syncAll, type Api } from '@/data/sync';
 import '@/data/useSyncTriggers';
 import { signOut } from '@/auth/client';
 import { expireSession } from '@/auth/state';
+import * as checkinData from '@/features/checkin/data';
 import { findCheckIn } from '@/features/checkin/data';
 import { flushProfileNow, queueProfileChange } from '@/features/checkin/profileSync';
 import { switchServer } from '@/features/settings/serverSwitch';
@@ -357,6 +358,23 @@ describe('queue and flush', () => {
 });
 
 describe('review fixes', () => {
+  // WIP (FU3 review 2): red until the fix lands; flip back to it() with the fix
+  it.failing('an answer that fails to record after the PUT is kept, and the next flush re-sends and records it (finding 2)', async () => {
+    jest.spyOn(checkinData, 'saveCheckIn').mockImplementationOnce(() => {
+      throw new Error('disk busy');
+    });
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('pending');
+    expect(server.puts).toHaveLength(1);
+    expect(findCheckIn(db, MONDAY)).toBeUndefined();
+    // Kept: the answer waits, with nothing left to change in the profile itself
+    expect(useProfilePatch.getState().record).toMatchObject({ patch: {}, checkIns: [ACCEPT] });
+    await expect(flushProfileNow(db, server.api)).resolves.toMatchObject({ result: 'sent' });
+    expect(server.puts).toHaveLength(2);
+    expect(server.puts[1].calorieTarget).toBe(1680);
+    expect(findCheckIn(db, MONDAY)?.adjustmentResponse).toBe('accepted');
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
   it('seq never restarts: a queue after a send or a clear gets a higher seq (finding 5)', async () => {
     queueProfilePatch({ calorieTarget: 1680 });
     const first = useProfilePatch.getState().record!.seq;
