@@ -15,8 +15,9 @@
  *   node scripts/release/cli.mjs check-publish --version X.Y.Z [--branch <ref>] [--repo owner/name]
  *       [--gates-data file.json]
  *     Resolves the release branch (default origin/release/vX.Y.Z) to its exact sha and refuses
- *     anything inconsistent there, then checks the GitHub gates (required checks green on the sha,
- *     a fresh QA: APPROVED on the release PR). --gates-data: {checkRuns, comments} instead of gh.
+ *     anything inconsistent there, then checks the GitHub gates (required checks from GitHub
+ *     Actions green on the sha; the release PR's latest QA verdict, from an owner, member or
+ *     collaborator, is "QA: APPROVED <sha>" for that sha). --gates-data: {checkRuns, comments}.
  *   node scripts/release/cli.mjs notes --version X.Y.Z [--ref <sha>]
  *     Prints that version's CHANGELOG section (the GitHub Release body), from <ref> if given.
  *
@@ -156,11 +157,11 @@ function prepare() {
 /** The required checks on `sha` and the release PR's comments, from GitHub (or --gates-data). */
 const gatesData = (repo, branch, sha) => {
   if (arg('gates-data')) return JSON.parse(fs.readFileSync(arg('gates-data'), 'utf8'));
-  const checkRuns = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '[.check_runs[] | {name, status, conclusion, startedAt: .started_at}]']).replace(/\]\s*\[/g, ','));
+  const checkRuns = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '[.check_runs[] | {name, status, conclusion, startedAt: .started_at, app: .app.slug}]']).replace(/\]\s*\[/g, ','));
   const prs = JSON.parse(run('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--base', 'main', '--state', 'open', '--json', 'number']));
   if (prs.length !== 1) return { checkRuns, comments: [], pr: null, prProblem: `Expected one open PR from ${branch} into main, found ${prs.length}.` };
   const pr = prs[0].number;
-  const comments = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {body, createdAt: .created_at}]']).replace(/\]\s*\[/g, ','));
+  const comments = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {body, createdAt: .created_at, association: .author_association}]']).replace(/\]\s*\[/g, ','));
   return { checkRuns, comments, pr };
 };
 
@@ -197,7 +198,7 @@ function checkPublish() {
   const gates = gatesData(repo, branch, sha);
   const problems = [
     ...(gates.prProblem ? [gates.prProblem] : []),
-    ...releaseGates({ checkRuns: gates.checkRuns, comments: gates.comments, headCommittedAt: git('log', '-1', '--format=%cI', sha) }),
+    ...releaseGates({ checkRuns: gates.checkRuns, comments: gates.comments, sha }),
   ];
   if (problems.length) fail(`Not ready to publish ${tag} (${sha.slice(0, 7)}):\n - ${problems.join('\n - ')}`);
 

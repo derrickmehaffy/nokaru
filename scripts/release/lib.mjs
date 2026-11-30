@@ -261,34 +261,40 @@ export const releaseBranch = (version) => {
 /** The checks branch protection requires on main; a release sha must have both green. */
 export const REQUIRED_CHECKS = ['app-checks', 'server-checks'];
 
+/** Comment authors whose `QA:` verdicts count (the repository is public: anyone can comment). */
+export const QA_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
 /**
  * The GitHub-side gates before publishing a release sha, as a list of problems (empty = go):
- * - every required check's latest run on that sha completed with success;
- * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`) is
- *   `QA: APPROVED`, posted after the sha was committed (an approval of an older head doesn't
- *   count: the PM's notes edits need a fresh one).
- * `checkRuns`: [{ name, status, conclusion, startedAt }]; `comments`: [{ body, createdAt }].
+ * - every required check's latest run **from GitHub Actions** (`app: github-actions`) on that sha
+ *   completed with success; a check run of the same name from another app doesn't count;
+ * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`, from an
+ *   owner, member or collaborator) is `QA: APPROVED` and **names the sha** (its first 7 or more
+ *   hex characters) on that first line, so an approval of another head never counts.
+ * `checkRuns`: [{ name, status, conclusion, startedAt, app }];
+ * `comments`: [{ body, createdAt, association }].
  */
-export const releaseGates = ({ checkRuns = [], comments = [], headCommittedAt, required = REQUIRED_CHECKS }) => {
+export const releaseGates = ({ checkRuns = [], comments = [], sha, required = REQUIRED_CHECKS }) => {
   const problems = [];
   for (const name of required) {
-    const runs = checkRuns.filter((r) => r.name === name).sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+    const runs = checkRuns
+      .filter((r) => r.name === name && r.app === 'github-actions')
+      .sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
     const latest = runs.pop();
-    if (!latest) problems.push(`${name} has not run on this commit.`);
+    if (!latest) problems.push(`${name} has not run on this commit (from GitHub Actions).`);
     else if (latest.status !== 'completed') problems.push(`${name} is still ${latest.status}.`);
     else if (latest.conclusion !== 'success') problems.push(`${name} is ${latest.conclusion}.`);
   }
   const verdicts = comments
-    .filter((c) => /^QA:/.test(String(c.body).trimStart()))
+    .filter((c) => QA_ASSOCIATIONS.includes(c.association) && /^QA:/.test(String(c.body).trimStart()))
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const verdict = verdicts.pop();
   if (!verdict) problems.push('The release PR has no QA verdict.');
   else {
     const first = String(verdict.body).trimStart().split('\n')[0].trim();
+    const named = (first.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some((h) => String(sha ?? '').startsWith(h));
     if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
-    else if (headCommittedAt && Date.parse(verdict.createdAt) < Date.parse(headCommittedAt)) {
-      problems.push('QA approved an earlier head of the release branch; it needs a fresh QA: APPROVED for this commit.');
-    }
+    else if (!named) problems.push(`The QA approval doesn't name this commit: it needs "QA: APPROVED ${String(sha ?? '').slice(0, 7)}" for the current head.`);
   }
   return problems;
 };

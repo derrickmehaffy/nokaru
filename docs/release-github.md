@@ -72,9 +72,10 @@ publishes.
      that fix has already shipped, and leaves it out of its notes.
    - Nothing else is committed to a release branch: the `release branches` ruleset
      ([repo-rulesets.md](repo-rulesets.md)) allows only Actions and admins to update it.
-5. **QA** reviews the release PR and posts `QA: APPROVED` **for its current head**. Any later push,
-   whether notes or a cherry-pick, needs a fresh approval: publish checks that the approval is
-   newer than the head commit.
+5. **QA** reviews the release PR and posts **`QA: APPROVED <sha>`**, naming the branch's current
+   head (7 or more hex characters) on that first line. Any later push, whether notes or a
+   cherry-pick, is a new head and needs a new approval naming it. Only verdicts from the repository
+   owner, members or collaborators count: the repository is public, so anyone can comment.
 6. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z
@@ -84,8 +85,8 @@ publishes.
    - the versionCode is above the latest tag's;
    - `vX.Y.Z` doesn't exist yet;
    - the CHANGELOG has the section;
-   - `app-checks` and `server-checks` are green on that commit;
-   - the latest QA verdict is `QA: APPROVED` and newer than that commit.
+   - `app-checks` and `server-checks` from GitHub Actions are green on that commit;
+   - the latest QA verdict is `QA: APPROVED` naming that commit.
 
    Then it builds **that commit**.
 7. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
@@ -227,9 +228,10 @@ key signed the file, and the build already runs it.
 - the tag already exists (checked again just before tagging);
 - the version or versionCode isn't higher than the latest tag's;
 - `app-checks` or `server-checks` isn't green on that commit (missing, running or failed; the latest
-  run counts);
-- there isn't exactly one open release PR, or its latest `QA:` verdict isn't `QA: APPROVED`, or is
-  older than that commit;
+  run counts; only check runs from the GitHub Actions app count, so a same-named check from another
+  app can't stand in);
+- there isn't exactly one open release PR, or its latest `QA:` verdict (from the owner, a member or
+  a collaborator) isn't `QA: APPROVED`, or doesn't name that commit;
 - the release branch has moved since the check (checked again just before tagging);
 - the build's version differs from the one checked.
 
@@ -257,6 +259,12 @@ key signed the file, and the build already runs it.
 - **No PR builds of the release:** no workflow here runs on `pull_request` or `pull_request_target`.
   The signing secrets reach only the build job, which runs from main (or a `v*` tag, for a rebuild)
   inside the `release` environment.
+- **What the build trusts:** release-apk checks out the release branch's commit, while the
+  `release` environment's deployment rule sees `main` (the ref the workflow was started from). So
+  the guard on that code is the release flow itself: the `release branches` ruleset (only Actions
+  and admins update the branch, with no force-push), green required checks from GitHub Actions on
+  that exact commit, a QA approval naming it, and the owner's approval of the environment. SEC-039
+  (the next PR) also takes the signing key out of the job that runs this code.
 - **Least privilege per job:** every workflow defaults to `{}` or read.
 
   | Job | Permissions | Why |

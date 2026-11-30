@@ -210,34 +210,47 @@ describe('the release', () => {
 });
 
 describe('publish gates', () => {
-  const green = [
-    { name: 'app-checks', status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z' },
-    { name: 'server-checks', status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z' },
-  ];
-  const approved = [{ body: 'QA: APPROVED\n\nAll good on 1a2b3c4.', createdAt: '2026-11-30T12:00:00Z' }];
-  const head = '2026-11-30T09:00:00Z';
+  const SHA = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
+  const run = (name, extra = {}) => ({ name, status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z', app: 'github-actions', ...extra });
+  const green = [run('app-checks'), run('server-checks')];
+  const qa = (body, extra = {}) => ({ body, createdAt: '2026-11-30T12:00:00Z', association: 'OWNER', ...extra });
+  const approved = [qa(`QA: APPROVED ${SHA.slice(0, 7)}\n\nAll good.`)];
+  const gate = (checkRuns, comments) => releaseGates({ checkRuns, comments, sha: SHA }).join(' | ');
 
-  it('green checks and a fresh QA: APPROVED pass', () => {
-    assert.deepEqual(releaseGates({ checkRuns: green, comments: approved, headCommittedAt: head }), []);
+  it('green Actions checks and an owner\'s QA: APPROVED naming the sha pass', () => {
+    assert.equal(gate(green, approved), '');
+    assert.equal(gate(green, [qa(`QA: APPROVED (${SHA})`)]), ''); // the full sha, in brackets, works too
   });
 
-  it('red, missing or running required checks refuse; the latest run of a check counts', () => {
-    const red = [green[0], { ...green[1], conclusion: 'failure' }];
-    assert.match(releaseGates({ checkRuns: red, comments: approved, headCommittedAt: head }).join(), /server-checks is failure/);
-    assert.match(releaseGates({ checkRuns: [green[0]], comments: approved, headCommittedAt: head }).join(), /server-checks has not run/);
-    const running = [green[0], { ...green[1], status: 'in_progress', conclusion: null }];
-    assert.match(releaseGates({ checkRuns: running, comments: approved, headCommittedAt: head }).join(), /still in_progress/);
-    const rerun = [...green, { ...green[1], conclusion: 'failure', startedAt: '2026-11-30T08:00:00Z' }]; // an older failure, then success
-    assert.deepEqual(releaseGates({ checkRuns: rerun, comments: approved, headCommittedAt: head }), []);
+  it('red, missing or running required checks refuse; the latest run counts', () => {
+    assert.match(gate([green[0], run('server-checks', { conclusion: 'failure' })], approved), /server-checks is failure/);
+    assert.match(gate([green[0]], approved), /server-checks has not run/);
+    assert.match(gate([green[0], run('server-checks', { status: 'in_progress', conclusion: null })], approved), /still in_progress/);
+    assert.equal(gate([...green, run('server-checks', { conclusion: 'failure', startedAt: '2026-11-30T08:00:00Z' })], approved), '');
   });
 
-  it('no QA verdict, a non-approval, or an approval of an older head refuses (publish before QA)', () => {
-    assert.match(releaseGates({ checkRuns: green, comments: [], headCommittedAt: head }).join(), /no QA verdict/);
-    const changes = [...approved, { body: 'QA: CHANGES REQUESTED\n\nnotes typo', createdAt: '2026-11-30T13:00:00Z' }];
-    assert.match(releaseGates({ checkRuns: green, comments: changes, headCommittedAt: head }).join(), /not QA: APPROVED/);
-    assert.match(releaseGates({ checkRuns: green, comments: approved, headCommittedAt: '2026-11-30T14:00:00Z' }).join(), /earlier head/);
-    const chatter = [...approved, { body: 'Looks fine to me', createdAt: '2026-11-30T15:00:00Z' }]; // not a verdict
-    assert.deepEqual(releaseGates({ checkRuns: green, comments: chatter, headCommittedAt: head }), []);
+  it('a check run of the same name from another app does not count', () => {
+    assert.match(gate([green[0], run('server-checks', { app: 'some-other-app' })], approved), /server-checks has not run on this commit \(from GitHub Actions\)/);
+    const spoofedLater = [...green, run('server-checks', { app: 'evil', conclusion: 'failure', startedAt: '2026-11-30T11:00:00Z' })];
+    assert.equal(gate(spoofedLater, approved), ''); // ignored either way
+  });
+
+  it('publish before QA: no verdict, a non-approval, or an approval of another sha refuses', () => {
+    assert.match(gate(green, []), /no QA verdict/);
+    assert.match(gate(green, [...approved, qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })]), /not QA: APPROVED/);
+    assert.match(gate(green, [qa('QA: APPROVED 9999999')]), /doesn't name this commit/);
+    assert.match(gate(green, [qa('QA: APPROVED')]), /doesn't name this commit/);
+    assert.match(gate(green, [qa(`QA: APPROVED\n\nfor ${SHA.slice(0, 7)}`)]), /doesn't name this commit/); // the sha must be on the verdict line
+    assert.equal(gate(green, [...approved, qa('Looks fine to me', { createdAt: '2026-11-30T15:00:00Z' })]), ''); // not a verdict
+  });
+
+  it('only owners, members and collaborators give verdicts (the repository is public)', () => {
+    assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE' })]), /no QA verdict/);
+    assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'CONTRIBUTOR' })]), /no QA verdict/);
+    // A stranger's later "approval" can't override a member's request for changes
+    const mixed = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE', createdAt: '2026-11-30T16:00:00Z' })];
+    assert.match(gate(green, mixed), /not QA: APPROVED/);
+    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'COLLABORATOR' })]), '');
   });
 });
 
@@ -365,17 +378,27 @@ describe('cli (on a scratch git repo)', () => {
   });
 
   const gates = (r, data) => {
-    const file = path.join(r.dir, 'gates.json');
+    // Outside the repository, so the release commit never picks it up
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-gates-')), 'gates.json');
     fs.writeFileSync(file, JSON.stringify(data));
     return file;
   };
-  const GREEN = {
-    checkRuns: [
-      { name: 'app-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z' },
-      { name: 'server-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z' },
-    ],
-    comments: [{ body: 'QA: APPROVED', createdAt: '2099-01-01T00:00:00Z' }],
+  const CHECKS = [
+    { name: 'app-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z', app: 'github-actions' },
+    { name: 'server-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z', app: 'github-actions' },
+  ];
+  const headOf = (r, ref) => {
+    try {
+      return r.run('rev-parse', '--verify', '--quiet', ref).trim();
+    } catch {
+      return 'no-such-branch';
+    }
   };
+  /** Green checks and an owner's QA: APPROVED naming the release branch's current head. */
+  const green = (r, version) => ({
+    checkRuns: CHECKS,
+    comments: [{ body: `QA: APPROVED ${headOf(r, `release/v${version}`).slice(0, 7)}`, createdAt: '2099-01-01T00:00:00Z', association: 'OWNER' }],
+  });
   /** What release-prepare does: bump on main's head, then commit that on release/vX.Y.Z. */
   const cutRelease = (r, ...args) => {
     const out = r.node('prepare', '--offline', ...args);
@@ -386,7 +409,7 @@ describe('cli (on a scratch git repo)', () => {
     r.run('switch', '-q', 'main');
     return version;
   };
-  const publish = (r, version, data = GREEN) =>
+  const publish = (r, version, data = green(r, version)) =>
     r.node('check-publish', '--version', version, '--branch', `release/v${version}`, '--gates-data', gates(r, data));
 
   it('the first release after the hand-made v1.1.0 (tag at versionCode 2): cut from main, then publish its exact head', () => {
@@ -425,10 +448,14 @@ describe('cli (on a scratch git repo)', () => {
     r.commit('fix(app): a fix (#2)');
     assert.throws(() => publish(r, '1.1.1'), /no release\/v1\.1\.1 branch/);
     cutRelease(r);
-    const red = { ...GREEN, checkRuns: [GREEN.checkRuns[0], { ...GREEN.checkRuns[1], conclusion: 'failure' }] };
-    assert.throws(() => publish(r, '1.1.1', red), /server-checks is failure/);
-    assert.throws(() => publish(r, '1.1.1', { ...GREEN, comments: [] }), /no QA verdict/);
-    assert.throws(() => publish(r, '1.1.1', { ...GREEN, comments: [{ body: 'QA: APPROVED', createdAt: '2000-01-01T00:00:00Z' }] }), /earlier head/);
+    const ok = green(r, '1.1.1');
+    assert.throws(() => publish(r, '1.1.1', { ...ok, checkRuns: [CHECKS[0], { ...CHECKS[1], conclusion: 'failure' }] }), /server-checks is failure/);
+    assert.throws(() => publish(r, '1.1.1', { ...ok, comments: [] }), /no QA verdict/);
+    // QA approved the head, then the PM pushed a notes edit: the approval names the old head
+    r.run('switch', '-q', 'release/v1.1.1');
+    r.commit('docs: curate the notes', { 'CHANGELOG.md': r.read('CHANGELOG.md') + '\n' });
+    r.run('switch', '-q', 'main');
+    assert.throws(() => publish(r, '1.1.1', ok), /doesn't name this commit/);
     assert.match(publish(r, '1.1.1'), /tag=v1\.1\.1/);
     r.run('tag', 'v1.1.1', 'release/v1.1.1');
     assert.throws(() => publish(r, '1.1.1'), /Tag v1\.1\.1 already exists/);
