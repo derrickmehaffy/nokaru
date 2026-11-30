@@ -208,7 +208,7 @@ export function TwoStepScreen() {
       const { setup } = step;
       content = (
         <>
-          <NoScreenCapture captureKey="nokaru.twoStep.setupKey" />
+          <NoScreenCapture />
           <Heading title={securityCopy['twoStep.add.title']} />
           <Button icon="open_in_new" title={securityCopy['twoStep.add.open']} onPress={() => void open(setup.uri)} />
           {note ? <Banner tone="info">{note}</Banner> : null}
@@ -244,7 +244,7 @@ export function TwoStepScreen() {
     case 'codes':
       content = (
         <>
-          <NoScreenCapture captureKey="nokaru.twoStep.backupCodes" />
+          <NoScreenCapture />
           {step.after === 'on' ? (
             <Banner tone="info" icon="check_circle" title={securityCopy['twoStep.on']}>
               {securityCopy['twoStep.on.othersSignedOut']}
