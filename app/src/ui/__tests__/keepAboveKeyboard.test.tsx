@@ -18,6 +18,7 @@ import { securityCopy } from '@/features/security/copy';
 import { TwoStepScreen } from '@/features/security/TwoStepScreen';
 import { TwoStepSignIn } from '@/features/security/TwoStepSignIn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { KEYBOARD_SETTLE_IDLE_MS, KEYBOARD_SETTLE_MS } from '../keyboard';
 
 jest.mock('expo-router', () => {
@@ -89,7 +90,10 @@ async function open(ui: React.ReactElement) {
   const metrics = { frame: { x: 0, y: 0, width: m.width, height: m.height }, insets: { top: 24, left: 0, right: 0, bottom: NAV } };
   return render(
     <SafeAreaProvider initialMetrics={metrics}>
-      <ThemeProvider>{ui}</ThemeProvider>
+      {/* As in the root layout: the app's sheet host is around every screen. */}
+      <ThemeProvider>
+        <SheetRoot>{ui}</SheetRoot>
+      </ThemeProvider>
     </SafeAreaProvider>,
   );
 }

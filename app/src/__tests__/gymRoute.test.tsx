@@ -17,6 +17,7 @@ import { KEEP_AWAKE_TAG } from '@/features/gym/GymDayScreen';
 import { DRAFT_KEY } from '@/features/gym/draft';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '@/features/gym/readiness';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -42,7 +43,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={createDb('memory')}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );

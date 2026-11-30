@@ -75,6 +75,10 @@ jobs:
     with:
       version: ${{ needs.check.outputs.version }}
       ref: ${{ needs.check.outputs.sha }}
+    # Without this, the called workflow's `sign` job sees the `release` environment's secrets as
+    # empty (v1.2.0's first publish failed with "The keystore secret is empty"). The repository has
+    # no repository-level secrets; only `sign`, gated by the `release` environment, reads them.
+    secrets: inherit
 
   release:
     needs: [check, build]
