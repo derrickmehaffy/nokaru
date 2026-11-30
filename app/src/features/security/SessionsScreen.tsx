@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { signOut } from '@/auth/client';
@@ -219,35 +219,47 @@ function SessionRow({
   onSignOut: () => void;
 }) {
   const { t } = useTheme();
+  // Large text on a narrow screen: Sign out goes under the device, so the name keeps the width
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = fontScale >= 1.5 && width < 600;
   const name = deviceName(session);
   const sub = session.current
     ? securityCopy['sessions.item.current']
     : sfmt('sessions.item.sub', { time: relativeWhen(session.lastActiveAt, now()) });
+  const button = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${securityCopy['sessions.signOut']}, ${name}`}
+      disabled={disabled}
+      onPress={onSignOut}
+      style={({ pressed }) => [styles.signOut, stacked && styles.signOutStacked, { opacity: pressed ? 0.85 : 1 }]}
+    >
+      <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{securityCopy['sessions.signOut']}</Text>
+    </Pressable>
+  );
   return (
     <View
       testID={`session-${session.id}`}
-      style={[styles.row, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}
+      style={[styles.item, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}
     >
-      <Icon name={session.current ? 'smartphone' : 'devices'} size={22} color={t.text} />
-      <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={`${name}. ${sub}`}>
-        <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{name}</Text>
-        <Text style={[caption, { color: t.muted }]}>{sub}</Text>
+      <View style={styles.row}>
+        <Icon name={session.current ? 'smartphone' : 'devices'} size={22} color={t.text} />
+        <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={`${name}. ${sub}`}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{name}</Text>
+          <Text style={[caption, { color: t.muted }]}>{sub}</Text>
+        </View>
+        {stacked ? null : button}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${securityCopy['sessions.signOut']}, ${name}`}
-        disabled={disabled}
-        onPress={onSignOut}
-        style={({ pressed }) => [styles.signOut, { opacity: pressed ? 0.85 : 1 }]}
-      >
-        <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{securityCopy['sessions.signOut']}</Text>
-      </Pressable>
+      {stacked ? button : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 18, paddingRight: 8, paddingVertical: 12, minHeight: 64 },
+  item: { paddingLeft: 18, paddingRight: 8, paddingVertical: 12, minHeight: 64, justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   signOut: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  // Under the device name (icon 22 + gap 14), the label lined up with the name
+  signOutStacked: { alignSelf: 'flex-start', marginLeft: 36 - 12 },
   warn: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: radii.md, alignItems: 'flex-start' },
 });
