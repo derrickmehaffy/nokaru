@@ -1,0 +1,236 @@
+name: release-apk
+
+# Builds the signed release APK (docs/release-github.md, docs/release-checklist.md).
+# - A `v*` tag on main: build, verify, then publish a GitHub Release with the APK and its sha256.
+# - workflow_dispatch: build and verify, uploaded as a workflow artifact only.
+# The build job uses the `release` environment, so it waits for the owner's approval, and only
+# runs for main and v* tags (the environment's deployment rule). Never pull_request(_target): no
+# secret ever reaches a PR build.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      version_code: ${{ steps.config.outputs.version_code }}
+      apk: ${{ steps.package.outputs.apk }}
+    defaults:
+      run:
+        working-directory: app
+    env:
+      # The same values reach prebuild and Gradle (the JS bundle is built inside assembleRelease);
+      # the release guard (app/plugins/withReleaseGuard.js) checks both.
+      EXPO_PUBLIC_SERVER_URL: ${{ vars.EXPO_PUBLIC_SERVER_URL }}
+      EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # All history, to check the build commit is on main; no token left in .git
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No dependency cache: a release build installs from the lockfile only
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # JDK 17, as the local release builds (docs/dev-environment.md)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: The commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main: releases are built from main only."
+            exit 1
+          fi
+
+      - name: Clean checkout (no .env files, no dev flags)
+        run: |
+          shopt -s nullglob
+          files=(.env .env*.local .env.production* .env.development*)
+          if (( ${#files[@]} )); then
+            echo "::error::app/ has ${files[*]}: Expo's bundler would read it."
+            exit 1
+          fi
+          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE; do
+            if [ -n "${!flag+x}" ]; then
+              echo "::error::$flag is set: it is a dev-only flag."
+              exit 1
+            fi
+          done
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Version from app.config
+        id: config
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          npx expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
+          version=$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/expo-config.json")
+          code=$(node -p "require(process.argv[1]).android?.versionCode ?? 1" "$RUNNER_TEMP/expo-config.json")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::app.config version '$version' is not X.Y.Z."
+            exit 1
+          fi
+          if ! [[ "$code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::android.versionCode '$code' is not a positive integer."
+            exit 1
+          fi
+          echo "version $version, versionCode $code"
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $REF_NAME does not match app.config version $version (expected v$version)."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "version_code=$code"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: versionCode is higher than the latest release's
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          CODE: ${{ steps.config.outputs.version_code }}
+        run: |
+          latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -z "$latest" ]; then
+            echo "No earlier GitHub Release: versionCode $CODE is the first."
+            exit 0
+          fi
+          previous=$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body | sed -n 's/^versionCode: \([0-9][0-9]*\)$/\1/p' | head -1)
+          if [ -z "$previous" ]; then
+            echo "::warning::Release $latest records no versionCode; cannot compare (this build: $CODE)."
+            exit 0
+          fi
+          echo "Latest release $latest: versionCode $previous; this build: $CODE"
+          if (( CODE <= previous )); then
+            msg="versionCode $CODE is not higher than $previous ($latest): Android refuses it as an update. Bump android.versionCode in app/app.config.ts."
+            if [ "$REF_TYPE" = tag ]; then
+              echo "::error::$msg"
+              exit 1
+            fi
+            echo "::warning::$msg"
+          fi
+
+      - name: Prebuild
+        run: npx expo prebuild -p android --clean --no-install
+
+      - name: Write the upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NOKARU_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nokaru-upload.jks"
+          if [ ! -s "$RUNNER_TEMP/nokaru-upload.jks" ]; then
+            echo "::error::The keystore secret is empty or not base64."
+            exit 1
+          fi
+
+      # The signing plugin (app/plugins/withReleaseSigning.js) reads NOKARU_UPLOAD_* Gradle project
+      # properties; Gradle takes ORG_GRADLE_PROJECT_<name> environment variables as those.
+      - name: assembleRelease
+        working-directory: app/android
+        env:
+          ORG_GRADLE_PROJECT_NOKARU_UPLOAD_STORE_FILE: ${{ runner.temp }}/nokaru-upload.jks
+          ORG_GRADLE_PROJECT_NOKARU_UPLOAD_STORE_PASSWORD: ${{ secrets.NOKARU_UPLOAD_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_NOKARU_UPLOAD_KEY_ALIAS: ${{ vars.NOKARU_UPLOAD_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_NOKARU_UPLOAD_KEY_PASSWORD: ${{ secrets.NOKARU_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --no-configuration-cache
+
+      - name: Delete the upload keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nokaru-upload.jks"
+
+      - name: Verify signer, version and manifest
+        env:
+          EXPECTED_SHA256: ${{ vars.NOKARU_SIGNER_SHA256 }}
+          VERSION: ${{ steps.config.outputs.version }}
+          CODE: ${{ steps.config.outputs.version_code }}
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+          cat "$RUNNER_TEMP/certs.txt"
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
+          mapfile -t signers < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: \([0-9a-f]*\)$/\1/p' "$RUNNER_TEMP/certs.txt")
+          if [ -z "$expected" ] || [ "${#signers[@]}" -ne 1 ] || [ "${signers[0]}" != "$expected" ]; then
+            echo "::error::Signer mismatch: expected one signer with SHA-256 $expected, got: ${signers[*]:-none}."
+            exit 1
+          fi
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          head -1 "$RUNNER_TEMP/badging.txt"
+          if ! head -1 "$RUNNER_TEMP/badging.txt" | grep -q "^package: name='app.nokaru' versionCode='$CODE' versionName='$VERSION'"; then
+            echo "::error::The APK's package, versionCode or versionName is not app.nokaru $CODE $VERSION."
+            exit 1
+          fi
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::The APK is debuggable."
+            exit 1
+          fi
+
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          apk="nokaru-$VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/$apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum "$apk" > "$apk.sha256" && cat "$apk.sha256")
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nokaru-apk
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Tags only: publish the APK built and verified above. No secrets here.
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nokaru-apk
+          path: out
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          APK: ${{ needs.build.outputs.apk }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          cd out
+          sha=$(cut -d' ' -f1 "$APK.sha256")
+          # The versionCode line is read back by the next release's check: keep its format
+          notes=$(printf 'Nokaru %s\n\nversionCode: %s\ncommit: %s\nsha256: %s\n' "$VERSION" "$CODE" "$GITHUB_SHA" "$sha")
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Nokaru $VERSION" --notes "$notes"
