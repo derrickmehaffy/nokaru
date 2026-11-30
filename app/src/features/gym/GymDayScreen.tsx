@@ -3,10 +3,11 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   type GestureResponderEvent,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -1113,8 +1114,13 @@ function MachineCard({
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
-  const weightRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [editingWeight, setEditingWeight] = useState(false);
+  // Back closes the keyboard but leaves an Android field focused: hand touches back to the list then too.
+  useEffect(() => {
+    if (!editingWeight) return;
+    const sub = Keyboard.addListener('keyboardDidHide', () => setEditingWeight(false));
+    return () => sub.remove();
+  }, [editingWeight]);
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
   const stacked = useWindowDimensions().fontScale > 1.3;
   const name = swap ? swap.name : e.name;
@@ -1217,47 +1223,50 @@ function MachineCard({
           onMinus={() => onStepWeight(-1)}
           onPlus={() => onStepWeight(1)}
         >
-          {/* An Android text field keeps a drag that starts on it, so the list wouldn't scroll from
-              here. Until it's tapped, the field takes no touches: they land on this Pressable, which
-              hands a drag to the list and turns a tap into editing. */}
+          {/* An Android text field keeps a drag that starts on it (it asks its parents not to
+              intercept), so the list wouldn't scroll from here. Until it's tapped, the View around
+              the field takes no touches for it (a native view group honours pointerEvents; the field
+              itself doesn't): they land on this Pressable, which hands a drag to the list and turns
+              a tap into editing. */}
           <Pressable
             testID={`weight-tap-${e.id}`}
             accessible={false}
-            onPress={() => {
-              setEditingWeight(true);
-              weightRef.current?.focus();
-            }}
+            onPress={() => setEditingWeight(true)}
           >
-            <TextInput
-              ref={weightRef}
-              testID={`weight-${e.id}`}
-              pointerEvents={editingWeight ? 'auto' : 'none'}
-              onFocus={() => setEditingWeight(true)}
-              onBlur={() => setEditingWeight(false)}
-              accessibilityLabel={`${e.name} weight in ${draft.unit}`}
-              value={draft.weightText}
-              onChangeText={(raw) => {
-                const { text, capped } = sanitizeWeightText(raw);
-                setCapNote(capped);
-                onWeightText(text);
-              }}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={t.muted}
-              maxFontSizeMultiplier={1.6}
-              style={[
-                headline,
-                {
-                  color: t.text,
-                  minHeight: GYM_TARGET,
-                  minWidth: 72,
-                  textAlign: 'center',
-                  backgroundColor: t.surface2,
-                  borderRadius: radii.md,
-                  paddingHorizontal: 8,
-                },
-              ]}
-            />
+            <View testID={`weight-field-${e.id}`} pointerEvents={editingWeight ? 'auto' : 'none'}>
+              {/* Remounted with autoFocus on a tap, in the same commit that lets it take touches
+                  again (a focus() call from JS was undone right away on Android). */}
+              <TextInput
+                key={editingWeight ? 'editing' : 'shown'}
+                autoFocus={editingWeight}
+                testID={`weight-${e.id}`}
+                onFocus={() => setEditingWeight(true)}
+                onBlur={() => setEditingWeight(false)}
+                accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+                value={draft.weightText}
+                onChangeText={(raw) => {
+                  const { text, capped } = sanitizeWeightText(raw);
+                  setCapNote(capped);
+                  onWeightText(text);
+                }}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={t.muted}
+                maxFontSizeMultiplier={1.6}
+                style={[
+                  headline,
+                  {
+                    color: t.text,
+                    minHeight: GYM_TARGET,
+                    minWidth: 72,
+                    textAlign: 'center',
+                    backgroundColor: t.surface2,
+                    borderRadius: radii.md,
+                    paddingHorizontal: 8,
+                  },
+                ]}
+              />
+            </View>
           </Pressable>
         </Stepper>
       </View>

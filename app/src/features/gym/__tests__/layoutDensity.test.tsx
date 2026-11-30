@@ -4,8 +4,8 @@
  * and the gym folded into the header once a set is logged. Checked at the 360 dp cover and
  * the 752 dp inner sizes, and at 200% font.
  */
-import { Alert, StyleSheet } from 'react-native';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { Alert, Keyboard, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -261,14 +261,21 @@ describe('the weight lets a drag scroll the list', () => {
     ['inner 752', INNER],
   ] as const)('at %s a drag that starts on the weight reaches the list; a tap edits it', async (_name, size) => {
     setDims({ ...size, fontScale: 1 });
+    const keyboardHidden: (() => void)[] = [];
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((type, listener) => {
+      if (type === 'keyboardDidHide') keyboardHidden.push(listener as () => void);
+      return { remove: jest.fn() } as never;
+    });
     await openDay();
     const input = screen.getByTestId('weight-chest-press');
-    // Not editing: the field takes no touches itself (an Android text field keeps a drag that
-    // starts on it), so the touch lands on its tap target, a Pressable that hands a drag to the
-    // ScrollView.
-    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('none');
+    // Not editing: the View around the field takes no touches for it (an Android text field keeps
+    // a drag that starts on it, and only a native view group honours pointerEvents), so the touch
+    // lands on its tap target, a Pressable that hands a drag to the ScrollView.
+    const field = screen.getByTestId('weight-field-chest-press');
+    expect(input.parent).toBe(field);
+    expect(field.props.pointerEvents).toBe('none');
     const tap = screen.getByTestId('weight-tap-chest-press');
-    between(input, tap); // the field sits inside its tap target
+    between(field, tap); // the field sits inside its tap target
     expect(tap.props.onResponderTerminationRequest?.()).toBe(true);
     expect(tap.props.onStartShouldSetResponder?.()).toBe(true);
     // The list itself still scrolls from there (the ScrollView is the tap target's ancestor).
@@ -276,12 +283,22 @@ describe('the weight lets a drag scroll the list', () => {
     between(tap, list);
     await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 400 } } });
     // A tap makes it the field (focused, takes touches) and leaving it hands touches back.
+    const fieldEvents = () => screen.getByTestId('weight-field-chest-press').props.pointerEvents;
     await fireEvent.press(tap);
-    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('auto');
-    await fireEvent(input, 'blur');
-    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('none');
+    expect(fieldEvents()).toBe('auto');
+    expect(screen.getByTestId('weight-chest-press').props.autoFocus).toBe(true);
+    await fireEvent(screen.getByTestId('weight-chest-press'), 'blur');
+    expect(fieldEvents()).toBe('none');
+    // Back closes the keyboard but leaves an Android field focused: touches go back to the list too.
+    await fireEvent.press(tap);
+    expect(fieldEvents()).toBe('auto');
+    expect(keyboardHidden.length).toBeGreaterThan(0);
+    await act(async () => {
+      keyboardHidden.at(-1)?.();
+    });
+    expect(fieldEvents()).toBe('none');
     // Typing still edits the weight, as before.
-    await fireEvent.changeText(input, '42.5');
+    await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '42.5');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('42.5');
   });
 });
