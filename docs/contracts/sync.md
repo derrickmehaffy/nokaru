@@ -53,6 +53,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   is exact: the server sets its one item and its totals from the label, `source: "label"` and
   `estimateExact: true`, and never estimates it. A `PUT` with a new `label` (a change of
   `servingsEaten`) rescales it. `source: "label"` without a `label` is 400.
+- **Meal fine-tune** (v1.3.0, [`meal-finetune.md`](meal-finetune.md)). Item `quantity`, `unit` and
+  `fixed`, the stored `correction` that re-estimates, and saved-meal use counts. Agreed, not built yet.
 - **Meal estimate fields** (roadmap §3.4). `estimateStatus` is `pending`, `done`, `low` or `failed`.
   When it's `failed`, `estimateError` says why:
 
