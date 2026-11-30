@@ -50,6 +50,10 @@
       ],
       "required": true
     },
+    "timeZone": {
+      "type": "string",
+      "maxLength": 64
+    },
     "deletedAt": {
       "type": "datetime"
     }
