@@ -265,7 +265,11 @@ jobs:
           "$TOOLS/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
           cat "$RUNNER_TEMP/certs.txt"
           expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
-          mapfile -t signers < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: \([0-9a-f]*\)$/\1/p' "$RUNNER_TEMP/certs.txt")
+          # apksigner's prefix varies by build-tools ("Signer #1 certificate …", from 37 "V3.0 Signer:
+          # certificate …", and "Signer (minSdkVersion=33) certificate …" for rotation). Count every
+          # SHA-256 line whatever its prefix, so no signer is skipped; there must be exactly one
+          # distinct digest, and it must be ours.
+          mapfile -t signers < <(sed -n -E 's/.*certificate SHA-256 digest: ([0-9a-f]+)$/\1/p' "$RUNNER_TEMP/certs.txt" | sort -u)
           if [ -z "$expected" ] || [ "${#signers[@]}" -ne 1 ] || [ "${signers[0]}" != "$expected" ]; then
             echo "::error::Signer mismatch: expected one signer with SHA-256 $expected, got: ${signers[*]:-none}."
             exit 1

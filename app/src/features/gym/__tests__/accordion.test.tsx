@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -220,6 +220,31 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     expect(within(row).queryByText('check_circle', { includeHiddenElements: true })).toBeNull();
   });
 
+  it('QA: an assisted move done at 0 says "no help" on its row, never "0 lb of help"', async () => {
+    const view = await openDay();
+    await act(async () => view.unmount());
+    const d = loadDraft()!;
+    const x = d.exercises['lat-pulldown'];
+    saveDraft({
+      ...d,
+      exercises: {
+        ...d.exercises,
+        'lat-pulldown': { ...x, exercise: 'assisted-pullup', weightText: '0', sets: x.sets.map((st) => ({ ...st, done: true })) },
+      },
+    });
+    await openDay();
+    const row = screen.getByTestId('row-lat-pulldown');
+    const n = x.sets.filter((st) => !st.warmup).length;
+    const name = row.props.accessibilityLabel.split(',')[0];
+    expect(within(row).getByText(fmt('lift.row.done', { machine: name, n, sets: n, weight: copy['lift.help.none'] }))).toBeOnTheScreen();
+    expect(within(row).queryByText(/0 lb of help/)).toBeNull();
+    // Some help still reads "{weight} of help".
+    await act(async () => screen.unmount());
+    saveDraft({ ...loadDraft()!, exercises: { ...loadDraft()!.exercises, 'lat-pulldown': { ...loadDraft()!.exercises['lat-pulldown'], weightText: '20' } } });
+    await openDay();
+    expect(within(screen.getByTestId('row-lat-pulldown')).getByText(new RegExp(`· ${fmt('lift.help', { weight: '20 lb' })}$`))).toBeOnTheScreen();
+  });
+
   it('keeps the visible content in place: maintainVisibleContentPosition, with every card a direct child', async () => {
     await openDay();
     const list = screen.getByTestId('gym-day-list');
@@ -311,8 +336,9 @@ describe('F. warm-up and finisher as rows', () => {
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     expect(screen.getByTestId('warmup-card-remaining').props.children).toBe('5:00');
     expect(screen.getByTestId('warmup-card-stop')).toBeOnTheScreen();
-    // The words keep at least 140 dp, so the controls wrap under them rather than break a word.
-    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ minWidth: 140 });
+    // The words keep at least 140 dp per unit of font scale, so the controls wrap under them rather
+    // than break a word.
+    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ minWidth: 140 * PixelRatio.getFontScale() });
     await advance(5 * 60_000 + 500);
     const warm = screen.getByTestId('warmup-card');
     expect(within(warm).getByText(fmt('warmup.row.done', { min: 5 }))).toBeOnTheScreen();
@@ -381,5 +407,72 @@ describe('card titles wrap at words beside the ⋯ button', () => {
     // The collapsed rows' words shrink and wrap the same way.
     const rowText = screen.getByTestId('row-text-chest-press');
     expect(flat(rowText)).toMatchObject({ flexShrink: 1, minWidth: 0 });
+  });
+});
+
+describe('an added optional set on the collapsed row', () => {
+  it.each(SIZES)('at %s: "+1 optional", then "+1 optional done", in the text and the label, never clipped', async (_n, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    await expand('chest-press');
+
+    let row = screen.getByTestId('row-leg-press');
+    const added = fmt('lift.row.optional.count', { n: 1 });
+    expect(added).toBe('+1 optional');
+    const text = fmt('lift.row.optional', { machine: 'Leg press', n: 1, sets: 1, optional: added, weight: '25 lb' });
+    expect(text).toBe('Leg press · 1 of 1 · +1 optional · 25 lb');
+    expect(within(row).getByText(text)).toBeOnTheScreen();
+    // Done keeps its check icon: the state isn't colour alone.
+    expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional · 25 lb' }));
+    expectNoClipping(row);
+
+    // Ticked: "+1 optional done".
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('chest-press');
+    row = screen.getByTestId('row-leg-press');
+    const doneText = fmt('lift.row.optional', {
+      machine: 'Leg press',
+      n: 1,
+      sets: 1,
+      optional: fmt('lift.row.optional.countDone', { n: 1 }),
+      weight: '25 lb',
+    });
+    expect(doneText).toBe('Leg press · 1 of 1 · +1 optional done · 25 lb');
+    expect(within(row).getByText(doneText)).toBeOnTheScreen();
+    expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional done · 25 lb' }));
+    expectNoClipping(row);
+  });
+
+  it('a row without an added set is unchanged: no "optional" in its text or label', async () => {
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    const row = screen.getByTestId('row-leg-press');
+    expect(within(row).getByText(fmt('lift.row.done', { machine: 'Leg press', n: 1, sets: 1, weight: '25 lb' }))).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · 25 lb' }));
+    expect(within(row).queryByText(/optional/)).toBeNull();
+  });
+
+  it('with no weight to show: "Leg press · 1 of 1 · +1 optional"', async () => {
+    await openDay();
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    await expand('chest-press');
+    const row = screen.getByTestId('row-leg-press');
+    expect(within(row).getByText('Leg press · 1 of 1 · +1 optional')).toBeOnTheScreen();
+    // The saved draft is the same shape: the added set is one more set row, nothing else.
+    expect(loadDraft()!.exercises['leg-press'].sets).toHaveLength(3);
   });
 });

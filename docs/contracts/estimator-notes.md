@@ -82,3 +82,27 @@ unbiased on average, but its spread is wide on restaurant and dressed dishes.
   to use chains' published values (spec memo) should look them up rather than recall them.
 - **Cost:** about $0.0042 per estimate at the current default. A full golden run (39 × 3) costs
   about $0.50.
+
+## `GET /api/meal-entries/:documentId/estimate-info` (developer options)
+
+For the app's developer options (spec §8.8: "show the model used and the token count per
+estimate"). A signed-in **Member's own** meal only: anyone else's meal is **404**, the same as
+none (and so is a deleted, tombstoned meal); no token or a Pending user gets 403.
+
+```json
+{
+  "data": {
+    "estimateStatus": "done",
+    "attempts": [
+      { "model": "claude-sonnet-5-5", "inputTokens": 900, "outputTokens": 0, "at": "2026-11-30T12:00:00.000Z" },
+      { "model": "claude-opus-4-8", "inputTokens": 900, "outputTokens": 300, "at": "2026-11-30T12:00:01.000Z" }
+    ]
+  }
+}
+```
+
+- `attempts` are the usage ledger's rows for the meal (by its `clientId`), oldest first, at most 20:
+  the model that answered and its tokens.
+- `[]` means no estimate ran, as for a label or manual entry.
+- Never the prompt, the cost or another user's data.
+- The estimate itself (the `items`) is the meal entry's own fields, as everywhere else.

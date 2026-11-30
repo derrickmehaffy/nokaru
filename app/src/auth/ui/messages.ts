@@ -1,3 +1,4 @@
+import { securityCopy } from '../../features/security/copy';
 import type { AuthErrorKind } from '../client';
 
 /** Calm, sentence-case copy for auth failures. Never says whether an account exists. */
@@ -16,6 +17,17 @@ export const AUTH_MESSAGES: Record<AuthErrorKind, string> = {
   weakPassword: 'Choose a stronger password.',
   passwordTooLong: 'Use 128 characters or fewer.',
   invalidInput: 'Check the email address.',
+  // Settings › Security deck (copy-deck-security.md): `signin.emailCode.blocked`
+  passwordSignInRequired: securityCopy['signin.emailCode.blocked'],
+  twoFactorRequired: securityCopy['signin.twoStepRequired'],
+  // The deck's `limit.later`: an hourly limit, so never "wait a minute"
+  tryLater: securityCopy['limit.later'],
+  // The contract's wording for an email-send limit (codes, links, reset, change of email)
+  tooManyEmails: securityCopy['limit.emails'],
+  wrongPassword: securityCopy['password.err.current'],
+  wrongTwoStepCode: securityCopy['signin.code.wrong'],
+  twoStepLocked: securityCopy['signin.code.locked'],
+  challengeExpired: securityCopy['signin.code.restart'],
   localCheck: "Couldn't check local data, try again",
   server: 'Something went wrong on the server. Try again in a moment.',
 };

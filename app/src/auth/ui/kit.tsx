@@ -4,7 +4,7 @@
  * Touch targets are ≥48 dp, heights are minimums so 200% font scale grows
  * them, and state always carries an icon or text as well as colour.
  */
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import {
   Image,
   Pressable,
@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -23,6 +24,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 
 // The real app icon (the mockups draw a placeholder gauge).
@@ -39,6 +41,10 @@ export function useWide(): boolean {
  * Scrolling screen frame. Cover: one 28 dp-padded column. Inner (≥600 dp):
  * with `aside`, the Login-inner two-pane layout (304 dp panel + form column);
  * without, a centred column of at most 400 dp.
+ *
+ * While the keyboard is up the column (scroll and footer) ends at the keyboard's top, as if the
+ * window resized (it doesn't, edge to edge), and a `KeepAboveKeyboard` button in it is scrolled
+ * into view (ui/keyboard.tsx).
  */
 export function AuthScreen({
   children,
@@ -56,15 +62,22 @@ export function AuthScreen({
   const insets = useSafeAreaInsets();
   const wide = useWide();
   const twoPane = wide && aside != null;
+  // What the keyboard covers of the column: two-pane, the frame already pads by the bottom inset.
+  const cover = useKeyboardCover();
+  const lift = Math.max(0, cover - (twoPane ? insets.bottom : 0));
+  const { scrollProps, host } = useKeepAboveKeyboard(lift);
+  // Lifted, the column ends above the navigation bar, so the bottom inset is already clear.
+  const bottomInset = twoPane || lift > 0 ? 0 : insets.bottom;
 
   // The footer (e.g. "Verified it? Sign in") is pinned outside the scroll and pads itself
   // by the bottom inset, so it is never under the navigation bar (two-pane: the frame
   // already pads by the inset). The scroll content stops above it.
-  const footerPad = (twoPane ? 0 : insets.bottom) + 12;
+  const footerPad = bottomInset + 12;
   const column = (
-    <View style={{ flex: 1 }}>
+    <View testID="auth-column" style={{ flex: 1, paddingBottom: lift }}>
       <ScrollView
         testID="auth-scroll"
+        {...scrollProps}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -72,13 +85,17 @@ export function AuthScreen({
           {
             paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
             // With a footer, the last control (e.g. Check email's Resend) keeps clear of it.
-            paddingBottom: footer ? FOOTER_CLEARANCE : (twoPane ? 0 : insets.bottom) + 24,
+            paddingBottom: footer ? FOOTER_CLEARANCE : bottomInset + 24,
             paddingHorizontal: twoPane ? 48 : 28,
           },
           wide && { justifyContent: 'center' },
         ]}
       >
-        <View style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>{children}</View>
+        <KeyboardHost host={host}>
+          <KeyboardGroup testID="auth-content" style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>
+            {children}
+          </KeyboardGroup>
+        </KeyboardHost>
       </ScrollView>
       {footer ? (
         <View
@@ -95,7 +112,14 @@ export function AuthScreen({
     <View testID={testID} style={{ flex: 1, backgroundColor: t.bg }}>
       {twoPane ? (
         <View testID="auth-two-pane" style={[styles.twoPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-          <View style={[styles.aside, { backgroundColor: t.surface }]}>{aside}</View>
+          {/* Scrolls when large text makes it taller than the screen, rather than clip or overlap */}
+          <ScrollView
+            testID="auth-aside"
+            style={[styles.aside, { backgroundColor: t.surface }]}
+            contentContainerStyle={styles.asideContent}
+          >
+            {aside}
+          </ScrollView>
           {column}
         </View>
       ) : (
@@ -170,6 +194,8 @@ export function BackButton() {
 
 type FieldProps = Omit<TextInputProps, 'style'> & {
   label: string;
+  /** The input itself (React 19 passes ref as a prop), e.g. to move focus to it from the field above. */
+  ref?: Ref<TextInputInstance>;
   /** Adds the show/hide toggle and hides the text by default. */
   password?: boolean;
   /** Accent outline (the field that's being validated). */
@@ -189,7 +215,8 @@ export function Field({ label: text, password, active, error, ...input }: FieldP
         style={[
           styles.inputBox,
           { backgroundColor: t.surface2 },
-          (active || error) && { borderColor: error ? t.text : t.accentSoft, borderWidth: 1 },
+          // A visible edge at rest (3:1, WCAG 1.4.11), solid accent while typing, text colour on error
+          { borderColor: error ? t.text : active ? t.accent : t.inputBorder },
         ]}
       >
         <TextInput
@@ -263,11 +290,11 @@ export function Button({
       ]}
     >
       {icon ? <Icon name={icon} size={20} color={fg} /> : null}
-      <Text style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, { color: fg }]}>
+      <Text style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, styles.buttonText, { color: fg }]}>
         {busy ? `${title}…` : title}
       </Text>
       {detail ? (
-        <Text style={[caption, { color: fg, fontFamily: fonts.numeral500, fontVariant: ['tabular-nums'] }]}>
+        <Text style={[caption, styles.buttonText, { color: fg, fontFamily: fonts.numeral500, fontVariant: ['tabular-nums'] }]}>
           {detail}
         </Text>
       ) : null}
@@ -414,7 +441,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   column: { flexGrow: 1, width: '100%', alignSelf: 'center', gap: 20 },
   twoPane: { flex: 1, flexDirection: 'row' },
-  aside: { width: 304, margin: 24, marginRight: 8, borderRadius: radii.lg, padding: 28, overflow: 'hidden' },
+  aside: { width: 304, flexGrow: 0, margin: 24, marginRight: 8, borderRadius: radii.lg, overflow: 'hidden' },
+  asideContent: { flexGrow: 1, padding: 28 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   tile: { width: 72, height: 72, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.numeral700, fontSize: 40, lineHeight: 44 },
@@ -427,7 +455,6 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 4,
     borderWidth: 1,
-    borderColor: 'transparent',
   },
   input: { flex: 1, minWidth: 0, minHeight: 48, fontFamily: fonts.body400, fontSize: 18, paddingVertical: 10 },
   eye: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
@@ -435,16 +462,16 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 56,
     borderRadius: radii.md,
+    // No flexWrap: at large text the icon stays beside the title and the title wraps instead
+    // (with wrap, the icon took a line of its own above it).
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    // With wrapping, lines pack to the top unless alignContent centres them.
-    alignContent: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
+  buttonText: { flexShrink: 1 },
   primaryLabel: { fontFamily: fonts.body600, fontSize: 18, lineHeight: 24, textAlign: 'center' },
   secondaryLabel: { fontFamily: fonts.body600, fontSize: 15, lineHeight: 22, textAlign: 'center' },
   link: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 },

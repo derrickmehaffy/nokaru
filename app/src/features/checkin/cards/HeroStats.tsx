@@ -58,7 +58,14 @@ export function HeroCard({
   return (
     <Card testID="card-hero" tone="surfaceHi" style={{ borderWidth: 1, borderColor: t.accentSoft }}>
       {change !== null ? (
-        <Text accessible={false} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.accent }]}>
+        // Shown only: the hero line below says it in words. accessible={false} doesn't hide a Text on Android
+        <Text
+          accessible={false}
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+          maxFontSizeMultiplier={HERO_MAX_SCALE}
+          style={[display, { color: t.accent }]}
+        >
           {signedWeight(change, units)}
         </Text>
       ) : null}
@@ -72,10 +79,17 @@ export function HeroCard({
   );
 }
 
-function StatRow({ icon, color, line, bars }: { icon: string; color: string; line: string; bars?: ReactNode }) {
+function StatRow({ icon, color, name, line, bars }: { icon: string; color: string; name: string; line: string; bars?: ReactNode }) {
   const { t } = useTheme();
+  // With no data every row shows the same line and its icon is hidden: say which stat it is
+  const empty = line === checkinCopy['checkin.stat.noData'];
   return (
-    <View style={styles.row}>
+    <View
+      testID={`stat-${name}`}
+      accessible={empty}
+      accessibilityLabel={empty ? cfmt('checkin.stat.noData.spoken', { name }) : undefined}
+      style={styles.row}
+    >
       <Icon name={icon} size={20} color={color} />
       <Text style={[body, styles.flex, { color: t.text }]}>{line}</Text>
       {bars}
@@ -100,12 +114,14 @@ export function StatsCard({
     <Card testID="card-stats">
       <StatRow
         icon="local_fire_department"
+        name={checkinCopy['checkin.stat.name.kcal']}
         color={t.accent}
         line={stats.avgKcal === null ? none : cfmt('checkin.stat.kcal', { n: groupThousands(stats.avgKcal) })}
         bars={stats.avgKcal === null ? null : <MiniBars values={stats.daily.kcal} target={targets.calories} color={t.accent} />}
       />
       <StatRow
         icon="egg_alt"
+        name={checkinCopy['checkin.stat.name.protein']}
         color={t.protein}
         line={stats.proteinDays.of === 0 ? none : cfmt('checkin.stat.protein', { n: stats.proteinDays.reached, m: stats.proteinDays.of })}
         bars={stats.proteinDays.of === 0 ? null : <MiniBars values={stats.daily.proteinG} target={targets.proteinDayG} color={t.protein} />}
@@ -113,22 +129,26 @@ export function StatsCard({
       {showSteps ? (
         <StatRow
           icon="directions_walk"
+          name={checkinCopy['checkin.stat.name.steps']}
           color={t.steps}
           line={stats.avgSteps === null ? none : cfmt('checkin.stat.steps', { n: groupThousands(stats.avgSteps) })}
         />
       ) : null}
       <StatRow
         icon="timer"
+        name={checkinCopy['checkin.stat.name.active']}
         color={t.muted}
         line={sessions === 0 && stats.activeMinutes === 0 ? none : cfmt('checkin.stat.active', { n: stats.activeMinutes })}
       />
       <StatRow
         icon="fitness_center"
+        name={checkinCopy['checkin.stat.name.strength']}
         color={t.accent}
         line={sessions === 0 ? none : cfmt('checkin.stat.strength', { n: stats.strength, b: stats.bonus })}
       />
       <StatRow
         icon="edit_calendar"
+        name={checkinCopy['checkin.stat.name.logged']}
         color={t.muted}
         line={stats.loggedDays === 0 ? none : cfmt('checkin.stat.logged', { n: stats.loggedDays })}
       />

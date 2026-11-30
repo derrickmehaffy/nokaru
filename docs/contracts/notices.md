@@ -102,6 +102,11 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
 
 ## Writing notices (admin only)
 
-Notices and `minVersionCode` are written **only in the Strapi admin** (the Nokaru plugin, Super
-Admin). There are no Content API write routes. Every change is audited, and the admin page checks
+Notices and `minVersionCode` are written **only on the admin's Nokaru › Notices page** (the
+`notices.manage` action; Super Admin). Both types are hidden in the Content Manager, and there are no
+Content API write routes. Every change is audited in the same transaction (a failed audit write
+rolls it back). Every write, whatever its path, is checked by a Document Service middleware against
 the limits above, plus `startsAt < endsAt` and `minVersionCode <= maxVersionCode`.
+
+- **Ending** a notice sets its `endsAt` to now. A scheduled one also gets a start just before that,
+  so it never shows. There's no delete: an ended notice stays in the admin's list for 30 days.

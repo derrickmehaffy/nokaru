@@ -143,7 +143,7 @@ describe('History list', () => {
     expect(screen.getByLabelText('Mon, Nov 23. Nothing logged.')).toBeOnTheScreen();
     expect(screen.getByTestId('history-bar-off')).toBeOnTheScreen();
     // The day off isn't counted: (2,070 + 1,720) / 2; protein day = 120 g: 1 of 2
-    expect(screen.getByLabelText('Avg kcal: 1,895, target 1,860')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Last 7 days. Avg kcal: 1,895, target 1,860')).toBeOnTheScreen();
     expect(screen.getByLabelText('Protein days: 1 of 2, avg 126 g')).toBeOnTheScreen();
     expect(screen.getByText('Last 7 days. Days off aren’t counted. Tap a day to add or fix something.')).toBeOnTheScreen();
     expect(screen.getByText('Week of Nov 23 · avg 1,895 · protein 1 of 2')).toBeOnTheScreen();

@@ -14,11 +14,14 @@ import { NoticesEnvelope, parseNotices, type Notice } from './schema';
 
 export const NOTICES_CACHE_KEY = 'notices.cache';
 export const NOTICES_DISMISSED_KEY = 'notices.dismissed';
+/** Ids already posted as a notification or seen on Today's banner: never notified (again). */
+export const NOTICES_NOTIFIED_KEY = 'notices.notified';
 
 interface NoticesState {
   notices: Notice[];
   fetchedAt: number | null;
   dismissed: Set<string>;
+  notified: Set<string>;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -44,6 +47,7 @@ function load(): NoticesState {
     notices: parseNotices(Array.isArray(cache.notices) ? cache.notices : []),
     fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
     dismissed: new Set(readJson<string[]>(NOTICES_DISMISSED_KEY, []).filter((x) => typeof x === 'string')),
+    notified: new Set(readJson<string[]>(NOTICES_NOTIFIED_KEY, []).filter((x) => typeof x === 'string')),
   };
 }
 
@@ -70,9 +74,11 @@ export function refreshNotices(opts: { force?: boolean } = {}): Promise<void> {
       const body = await apiFetch('/api/notices', { schema: NoticesEnvelope, handleAuthErrors: false });
       const notices = parseNotices(body.data);
       const dismissed = pruneDismissed(useNotices.getState().dismissed, notices);
-      useNotices.setState({ notices, fetchedAt: t, dismissed });
+      const notified = pruneDismissed(useNotices.getState().notified, notices);
+      useNotices.setState({ notices, fetchedAt: t, dismissed, notified });
       writeJson(NOTICES_CACHE_KEY, { notices, fetchedAt: t });
       writeJson(NOTICES_DISMISSED_KEY, [...dismissed]);
+      writeJson(NOTICES_NOTIFIED_KEY, [...notified]);
     } catch {
       // offline, signed out, server error: keep what we have, try again later
     }
@@ -88,13 +94,24 @@ export function dismissNotice(id: string): void {
   writeJson(NOTICES_DISMISSED_KEY, [...dismissed]);
 }
 
+/** Marks notices as already brought to the user's attention (posted, or shown on Today). */
+export function markNoticesNotified(ids: readonly string[]): void {
+  const current = useNotices.getState().notified;
+  if (ids.every((id) => current.has(id))) return;
+  const notified = new Set(current);
+  ids.forEach((id) => notified.add(id));
+  useNotices.setState({ notified });
+  writeJson(NOTICES_NOTIFIED_KEY, [...notified]);
+}
+
 /** Tests and the Developer screen: forget everything. */
 export function resetNotices(): void {
   try {
     Storage.removeItemSync(NOTICES_CACHE_KEY);
     Storage.removeItemSync(NOTICES_DISMISSED_KEY);
+    Storage.removeItemSync(NOTICES_NOTIFIED_KEY);
   } catch {
     // ignore
   }
-  useNotices.setState({ notices: [], fetchedAt: null, dismissed: new Set() });
+  useNotices.setState({ notices: [], fetchedAt: null, dismissed: new Set(), notified: new Set() });
 }

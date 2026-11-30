@@ -129,6 +129,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       }
       const data: Record<string, unknown> = Object.fromEntries(PROFILE_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
       if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
+      if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
       Object.assign(data, stepsChangeOf(current, patch));
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });
@@ -156,6 +157,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       for (const f of ['medicationMode', 'medicationStartDate'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
+      // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
+      if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
+      else delete data.hiddenRecipes;
       // The week of a change to an existing steps target (two devices, one automatic change)
       const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone'] })) as {
         stepsTarget?: number | null;

@@ -10,6 +10,8 @@ export const ACTIONS = {
   signupsApprove: `plugin::${PLUGIN_ID}.signups.approve`,
   statsRead: `plugin::${PLUGIN_ID}.stats.read`,
   accountsRead: `plugin::${PLUGIN_ID}.accounts.read`,
+  accountsManage: `plugin::${PLUGIN_ID}.accounts.manage`,
+  noticesManage: `plugin::${PLUGIN_ID}.notices.manage`,
 } as const;
 
 const action = (uid: string, displayName: string, subCategory: string) => ({ section: 'plugins', displayName, uid, subCategory, pluginName: PLUGIN_ID });
@@ -18,5 +20,7 @@ export const ADMIN_ACTIONS = [
   action('signups.read', 'Read', 'signups'),
   action('signups.approve', 'Approve and reject', 'signups'),
   action('stats.read', 'Read', 'stats'),
-  action('accounts.read', 'Read', 'accounts'),
+  action('accounts.read', 'Look up', 'accounts'),
+  action('accounts.manage', 'Sign out, disconnect apps, resend verification, unlock', 'accounts'),
+  action('notices.manage', 'Read, write and end notices; set the minimum app version', 'notices'),
 ];

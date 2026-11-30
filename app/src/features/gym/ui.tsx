@@ -2,7 +2,7 @@
  * Gym-mode primitives: ≥56 dp targets, state shown by text/icon as well as colour.
  */
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -76,11 +76,22 @@ export function GymButton({
   );
 }
 
-export function Card({ children, active, testID }: { children: ReactNode; active?: boolean; testID?: string }) {
+export function Card({
+  children,
+  active,
+  testID,
+  onLayout,
+}: {
+  children: ReactNode;
+  active?: boolean;
+  testID?: string;
+  onLayout?: (e: LayoutChangeEvent) => void;
+}) {
   const { t } = useTheme();
   return (
     <View
       testID={testID}
+      onLayout={onLayout}
       style={{
         backgroundColor: active ? t.surfaceHi : t.surface,
         borderRadius: radii.lg,

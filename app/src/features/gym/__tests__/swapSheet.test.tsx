@@ -34,6 +34,7 @@ import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
@@ -108,7 +109,10 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        {/* As in the root layout: every sheet is drawn by the app's one host. */}
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -405,9 +409,14 @@ describe('layout', () => {
     const inner = StyleSheet.flatten(screen.getByTestId('swap-sheet-leg-press-panel').props.style);
     expect(inner).toMatchObject({ position: 'absolute', right: 0, top: 0, bottom: 0, width: 360 });
     expect(inner.left).toBeUndefined();
-    // The slots stay on the screen beside it.
-    expect(screen.getByTestId('machine-chest-press')).toBeOnTheScreen();
-    expect(screen.getByTestId('machine-leg-press')).toBeOnTheScreen();
+    // The slots stay on the screen beside it, but a screen reader stays in the sheet (no native
+    // Modal, so the gym day behind it is hidden from accessibility while it's open).
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByTestId('machine-chest-press', hidden)).toBeOnTheScreen();
+    expect(screen.getByTestId('machine-leg-press', hidden)).toBeOnTheScreen();
+    expect(screen.queryByTestId('machine-chest-press')).toBeNull();
+    expect(screen.getByTestId('sheet-root-content', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(within(screen.getByTestId('swap-sheet-leg-press-panel')).getAllByRole('button').length).toBeGreaterThan(0);
   });
 
   it("the sheet's targets are at least 56 dp (gym mode)", async () => {
@@ -475,8 +484,8 @@ describe('review fixes: logged sets are never lost', () => {
     await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
     expect(loadDraft()!.equipment).not.toHaveProperty('dumbbells');
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
-    // The gym is locked after a set (named in the header now, gym density G).
-    await fireEvent.press(screen.getByTestId('gym-header-gym'));
+    // The gym is locked after a set (gym density G; on this visit the chip stays where it was, read-only).
+    await fireEvent.press(screen.getByTestId('gym-chip'));
     expect(screen.getByTestId('gym-locked-hint')).toBeOnTheScreen();
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);

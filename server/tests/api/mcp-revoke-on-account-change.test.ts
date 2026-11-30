@@ -6,10 +6,10 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base32Decode, hotp } from '../../src/auth/account-security';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { latestEmail, emailCount } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { as, createUser, TEST_PASSWORD } from '../helpers/users';
 
 const HOST = 'localhost:1337';
@@ -88,8 +88,7 @@ it('turning on two-step sign-in disconnects every app', async () => {
   expect(await mcpStatus(tokens.access_token)).not.toBe(401);
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
-  const secret = base32Decode(new URL(enable.body.totpURI).searchParams.get('secret')!);
-  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: hotp(secret, Math.floor(Date.now() / 30_000) - 1) });
+  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await totpCode(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
   await expectDisconnected(user.documentId, tokens);
 });
@@ -150,8 +149,7 @@ describe('security probes B and F (a token issued directly)', () => {
     const { raw, grantId } = await issue(u.id);
     expect((await listTools(raw)).status).toBe(200);
     const enable = await request().post('/api/auth/two-factor/enable').set(as(u.token)).send({ password: TEST_PASSWORD });
-    const secret = base32Decode(new URL(enable.body.totpURI).searchParams.get('secret')!);
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(u.token)).send({ code: hotp(secret, Math.floor(Date.now() / 30_000) - 1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(u.token)).send({ code: await totpCode(enable.body.totpURI) });
     expect(confirm.status).toBe(200);
     expect((await listTools(raw)).status).toBe(401);
     expect(await revokedAt(grantId)).toBeTruthy();

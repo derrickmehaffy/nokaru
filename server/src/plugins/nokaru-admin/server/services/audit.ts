@@ -1,8 +1,20 @@
 import type { Core } from '@strapi/strapi';
 
 export const AUDIT_UID = 'plugin::nokaru-admin.audit-entry';
-export type AuditAction = 'signup.approve' | 'signup.reject';
-export type AuditResult = 'ok' | 'not_found' | 'not_pending' | 'not_verified' | 'has_data';
+export type AuditAction =
+  | 'signup.approve'
+  | 'signup.reject'
+  | 'account.lookup'
+  | 'account.connected-apps'
+  | 'account.sign-out'
+  | 'account.disconnect-apps'
+  | 'account.resend-verification'
+  | 'account.unlock'
+  | 'notice.create'
+  | 'notice.update'
+  | 'notice.end'
+  | 'app-config.update';
+export type AuditResult = 'ok' | 'not_found' | 'not_pending' | 'not_verified' | 'has_data' | 'already_verified' | 'failed' | 'invalid' | 'started';
 
 /** Audit rows are kept a year, then purged daily. */
 export const AUDIT_RETENTION_DAYS = 365;
@@ -14,8 +26,17 @@ export const AUDIT_RETENTION_DAYS = 365;
  * closed).
  */
 export default ({ strapi }: { strapi: Core.Strapi }) => ({
-  async record(entry: { adminId: number; action: AuditAction; targetDocumentId: string; result: AuditResult }) {
-    await strapi.db.query(AUDIT_UID).create({ data: { ...entry, at: new Date() } });
+  async record(entry: { adminId: number; action: AuditAction; targetDocumentId: string; result: AuditResult }): Promise<{ id: number }> {
+    return (await strapi.db.query(AUDIT_UID).create({ data: { ...entry, at: new Date() } })) as { id: number };
+  },
+
+  /**
+   * Settles a row written as `started` before its action (SEC-058): `ok` once the action is done,
+   * `failed` when it threw. A row that stays `started` says, honestly, that the outcome wasn't
+   * recorded (a crash, or this write failing).
+   */
+  async settle(id: number, result: 'ok' | 'failed') {
+    await strapi.db.query(AUDIT_UID).update({ where: { id }, data: { result } });
   },
 
   async purge(now = new Date()): Promise<number> {

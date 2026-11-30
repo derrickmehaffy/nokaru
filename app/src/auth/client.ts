@@ -19,13 +19,22 @@
 import * as SecureStore from 'expo-secure-store';
 import { createAuthClient } from 'better-auth/react';
 
-import { AUTH_TOKEN_KEY, REQUEST_TIMEOUT_MS } from '../api/client';
+import {
+  AUTH_TOKEN_KEY,
+  clampRetryAfter,
+  reportTwoFactorRequired,
+  REQUEST_TIMEOUT_MS,
+  retryAfterOf,
+  settledTokenSwap,
+  TWO_FACTOR_REQUIRED,
+} from '../api/client';
 import { isAllowedServerUrl } from '../api/guardUrl';
+import { userAgent } from '../api/userAgent';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
-import { clearReminders } from '../features/reminders/notify';
-import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
+import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
+import { challengeCookieOf, clearChallenge, setChallenge } from './twoStepChallenge';
 
 export { getMe };
 
@@ -43,6 +52,22 @@ export type AuthErrorKind =
   | 'weakPassword'
   | 'passwordTooLong'
   | 'invalidInput'
+  /** 403 PASSWORD_SIGN_IN_REQUIRED: an email-code sign-in for an account with two-step sign-in on. */
+  | 'passwordSignInRequired'
+  /** 403 TWO_FACTOR_REQUIRED: this session never passed the second step (the app signs out). */
+  | 'twoFactorRequired'
+  /** 429 TOO_MANY_ATTEMPTS: an hourly per-user limit; "try again later", never "a minute". */
+  | 'tryLater'
+  /** 429 TOO_MANY_REQUESTS: the per-address email-send limit (codes, links, reset, change of email). */
+  | 'tooManyEmails'
+  /** 400 INVALID_PASSWORD: the password given to confirm a security change didn't match. */
+  | 'wrongPassword'
+  /** A two-step code that didn't work: 401 INVALID_CODE / INVALID_BACKUP_CODE, 403 INVALID_CODE, 400 CODE_REQUIRED. */
+  | 'wrongTwoStepCode'
+  /** 429 ACCOUNT_TEMPORARILY_LOCKED: too many wrong two-step codes; paused for 15 minutes. */
+  | 'twoStepLocked'
+  /** The sign-in challenge is gone (expired after 10 minutes, or its tries used up): sign in again. */
+  | 'challengeExpired'
   /** The cross-account check couldn't read local state (fail closed). */
   | 'localCheck'
   | 'server';
@@ -51,19 +76,23 @@ export class AuthError extends Error {
   readonly kind: AuthErrorKind;
   readonly status?: number;
   readonly code?: string;
+  /** A 429's wait in seconds, when the server sent `Retry-After` / `X-Retry-After`. */
+  readonly retryAfterS?: number;
 
-  constructor(kind: AuthErrorKind, opts: { status?: number; code?: string } = {}) {
+  constructor(kind: AuthErrorKind, opts: { status?: number; code?: string; retryAfterS?: number } = {}) {
     super(`Auth error: ${kind}${opts.code ? ` (${opts.code})` : ''}`);
     this.name = 'AuthError';
     this.kind = kind;
     this.status = opts.status;
     this.code = opts.code;
+    this.retryAfterS = opts.retryAfterS;
   }
 }
 
 interface FetchError {
   status: number;
   code?: string;
+  retryAfterS?: number;
 }
 
 /**
@@ -71,11 +100,38 @@ interface FetchError {
  * For sign-in routes, any other 401/403 is "could not sign in" (the contract
  * says to treat unknown sign-in codes that way).
  */
+/**
+ * A wait the server put in the 429 body: `retryAfter` in seconds (the two-step lockout, PM ruling;
+ * the header has none there). A positive finite number only, at most a day (SEC-060).
+ */
+export function bodyRetryAfterOf(body: unknown): number | undefined {
+  const v = body && typeof body === 'object' ? (body as { retryAfter?: unknown }).retryAfter : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? clampRetryAfter(v) : undefined;
+}
+
 export function toAuthError(err: FetchError, { signIn = false }: { signIn?: boolean } = {}): AuthError {
-  const { status, code } = err;
-  const opts = { status, code };
-  if (status === 429) return new AuthError('rateLimited', opts);
+  const { status, code, retryAfterS } = err;
+  const opts = { status, code, retryAfterS };
+  if (status === 429) {
+    if (code === 'TOO_MANY_ATTEMPTS') return new AuthError('tryLater', opts);
+    if (code === 'TOO_MANY_REQUESTS') return new AuthError('tooManyEmails', opts);
+    if (code === 'ACCOUNT_TEMPORARILY_LOCKED') return new AuthError('twoStepLocked', opts);
+    return new AuthError('rateLimited', opts);
+  }
   switch (code) {
+    case 'INVALID_PASSWORD':
+      return new AuthError('wrongPassword', opts);
+    case 'INVALID_CODE':
+    case 'INVALID_BACKUP_CODE':
+    case 'CODE_REQUIRED':
+      return new AuthError('wrongTwoStepCode', opts);
+    case 'INVALID_TWO_FACTOR_COOKIE':
+    case 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE':
+      return new AuthError('challengeExpired', opts);
+    case 'PASSWORD_SIGN_IN_REQUIRED':
+      return new AuthError('passwordSignInRequired', opts);
+    case TWO_FACTOR_REQUIRED:
+      return new AuthError('twoFactorRequired', opts);
     case 'INVALID_EMAIL_OR_PASSWORD':
       return new AuthError('invalidCredentials', opts);
     case 'ACCOUNT_LOCKED':
@@ -105,7 +161,13 @@ function serverBase(): string {
   return resolveServerUrl();
 }
 
-const originOf = (url: string) => /^(https?:\/\/[^/?#]+)/i.exec(url)?.[1].toLowerCase() ?? null;
+export const originOf = (url: string) => /^(https?:\/\/[^/?#]+)/i.exec(url)?.[1].toLowerCase() ?? null;
+
+/**
+ * The wait of the last 429 guardedFetch saw (Better Auth's limiter sends `X-Retry-After`), read
+ * once by call(). Better Auth's error object carries no headers, so it is handed over here.
+ */
+let lastRetryAfterS: number | undefined;
 
 /** fetch for the auth client: timeout, offline → AuthError, and no redirects off the server. */
 async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -117,9 +179,12 @@ async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): P
   if (callerSignal?.aborted) controller.abort();
   else callerSignal?.addEventListener('abort', onAbort, { once: true });
   let res: Response;
+  // The app's User-Agent on every auth call too (the session list labels devices by it).
+  const headers = new Headers(init.headers);
+  headers.set('User-Agent', userAgent());
   try {
     // Read fetch at call time (not captured at client creation).
-    res = await globalThis.fetch(input, { ...init, redirect: 'manual', signal: controller.signal });
+    res = await globalThis.fetch(input, { ...init, headers, redirect: 'manual', signal: controller.signal });
   } catch {
     throw new AuthError('offline');
   } finally {
@@ -132,6 +197,7 @@ async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): P
     res.status === 0 ||
     (!!res.url && (originOf(res.url) !== originOf(base) || !isAllowedServerUrl(res.url)));
   if (redirected) throw new AuthError('server', { status: res.status });
+  if (res.status === 429) lastRetryAfterS = retryAfterOf(res.headers);
   return res;
 }
 
@@ -175,6 +241,7 @@ async function call<T>(
   opts: { signIn?: boolean } = {},
 ): Promise<T | null> {
   let res: FetchResult<T>;
+  lastRetryAfterS = undefined;
   try {
     res = await fn(authClient());
   } catch (e) {
@@ -183,12 +250,75 @@ async function call<T>(
     console.warn('auth: unexpected client error', e);
     throw e;
   }
-  if (res.error) throw toAuthError(res.error, opts);
+  if (res.error) {
+    const retryAfterS = res.error.status === 429 ? (bodyRetryAfterOf(res.error) ?? lastRetryAfterS) : undefined;
+    lastRetryAfterS = undefined;
+    // Under /api/auth the code is top-level: the gate signs out and shows sign-in with a note.
+    if (res.error.code === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
+    throw toAuthError({ ...res.error, retryAfterS }, opts);
+  }
   return res.data;
 }
 
 /** The Bearer token goes only to routes that act on the current session (sign-out). */
-const bearer = { type: 'Bearer' as const, token: async () => (await SecureStore.getItemAsync(AUTH_TOKEN_KEY)) ?? undefined };
+const bearer = {
+  type: 'Bearer' as const,
+  token: async () => {
+    // Never the old token of a swap in flight
+    await settledTokenSwap();
+    return (await SecureStore.getItemAsync(AUTH_TOKEN_KEY)) ?? undefined;
+  },
+};
+
+/**
+ * A plain call under /api/auth through guardedFetch (timeout, User-Agent, no redirects), for the
+ * calls whose headers matter: the two-step challenge needs `Cookie` and `Origin` sent and the
+ * challenge cookie read, and the token swaps read `set-auth-token` themselves. No cookie jar
+ * (`credentials: 'omit'`); the answer's other cookies (`strapi.session_token`) are ignored.
+ * Never logs a body or a header.
+ */
+export async function authRequest<T = unknown>(
+  path: string,
+  opts: {
+    method?: 'GET' | 'POST';
+    body?: Record<string, unknown>;
+    token?: string | null;
+    cookie?: string;
+    origin?: string;
+    signIn?: boolean;
+  } = {},
+): Promise<{ data: T; headers: Headers }> {
+  const base = serverBase();
+  if (!base || !isAllowedServerUrl(base)) throw new AuthError('noServer');
+  const headers = new Headers({ Accept: 'application/json' });
+  if (opts.body) headers.set('Content-Type', 'application/json');
+  if (opts.token) headers.set('Authorization', `Bearer ${opts.token}`);
+  if (opts.cookie) headers.set('Cookie', opts.cookie);
+  if (opts.origin) headers.set('Origin', opts.origin);
+  const res = await guardedFetch(`${base}/api/auth${path}`, {
+    method: opts.method ?? 'POST',
+    headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: 'omit',
+  });
+  let data: unknown = null;
+  try {
+    const text = await res.text();
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    if (res.ok) throw new AuthError('server', { status: res.status });
+  }
+  if (!res.ok) {
+    const code = data && typeof (data as { code?: unknown }).code === 'string' ? (data as { code: string }).code : undefined;
+    // Under /api/auth the code is top-level: the gate signs out and shows sign-in with a note.
+    if (code === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
+    throw toAuthError(
+      { status: res.status, code, retryAfterS: res.status === 429 ? (bodyRetryAfterOf(data) ?? retryAfterOf(res.headers)) : undefined },
+      { signIn: opts.signIn },
+    );
+  }
+  return { data: data as T, headers: res.headers };
+}
 
 const post = <T>(path: string, body: Record<string, unknown>, opts: { withToken?: boolean; signIn?: boolean } = {}) =>
   call<T>(
@@ -197,9 +327,27 @@ const post = <T>(path: string, body: Record<string, unknown>, opts: { withToken?
     { signIn: opts.signIn },
   );
 
-/** Email + password. On success the token is stored and status follows /api/me. */
-export async function signIn(email: string, password: string): Promise<AuthStatus> {
-  await call((c) => c.signIn.email({ email: email.trim(), password }), { signIn: true });
+/**
+ * Email + password. On success the token is stored and status follows /api/me.
+ * For an account with two-step sign-in on, the answer is `{ twoFactorRedirect: true }` with no
+ * token and a challenge cookie: that cookie is kept in memory only (twoStepChallenge.ts) and
+ * 'twoStep' is returned, so the screen asks for the code.
+ */
+export async function signIn(email: string, password: string): Promise<AuthStatus | 'twoStep'> {
+  clearChallenge();
+  const { data, headers } = await authRequest<{ twoFactorRedirect?: unknown } | null>('/sign-in/email', {
+    body: { email: email.trim(), password },
+    signIn: true,
+  });
+  if (data?.twoFactorRedirect === true) {
+    const cookie = challengeCookieOf(headers);
+    if (!cookie) throw new AuthError('server');
+    setChallenge(cookie, email.trim());
+    return 'twoStep';
+  }
+  // The header is the usable token; the body's `token` is the stored form (refused).
+  const token = headers.get('set-auth-token');
+  if (token) await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
   return afterSignIn();
 }
 
@@ -229,18 +377,17 @@ export async function resendVerification(email: string): Promise<void> {
  * and so is the pending profile patch (PM ruling, deviating from plan L5): the account guard and
  * the server switch count it as one unsynced entry.
  */
-export async function signOut(): Promise<void> {
+export async function signOut(notice: AuthNotice = null): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
-  // The reminders are this account's too: nothing fires for a signed-out phone (both off again)
-  clearReminders();
+  // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {
     // Offline or already invalid: signing out locally is what matters.
   }
-  await clearLocalSession();
+  await clearLocalSession(notice);
 }
 
 /** Send a 6-digit sign-in code. Answers the same for unknown addresses. */

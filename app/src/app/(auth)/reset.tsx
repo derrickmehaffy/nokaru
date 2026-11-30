@@ -9,6 +9,7 @@ import { AuthScreen, Banner, BrandMark, Button, Checklist, Field, Note, TextLink
 import { AUTH_MESSAGES } from '@/auth/ui/messages';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts } from '@/theme/type';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 
 /**
  * Choose a new password. The reset token arrives as `?token=` (the App Link
@@ -94,7 +95,9 @@ export default function Reset() {
       />
       <Checklist items={rules} />
       <Note icon="devices">This signs you out everywhere, this device too.</Note>
-      <Button title="Set new password" disabled={!ready} busy={busy} onPress={() => void submit()} />
+      <KeepAboveKeyboard testID="reset-submit-wrap">
+        <Button title="Set new password" disabled={!ready} busy={busy} onPress={() => void submit()} />
+      </KeepAboveKeyboard>
     </AuthScreen>
   );
 }

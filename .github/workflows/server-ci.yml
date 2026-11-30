@@ -65,3 +65,41 @@ jobs:
       - run: npm test
       # The shared library runs in the app on the phone's timezone: check it under three
       - run: npm run test:tz
+
+  # The server suite on Postgres, what Strapi Cloud runs (the other jobs use SQLite). Each Jest
+  # worker gets a schema of its own (tests/helpers/strapi.ts). Non-blocking until it has run green for
+  # a while; then it can become a required check.
+  server-postgres:
+    name: server-postgres (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: nokaru_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DATABASE_CLIENT: postgres
+      # A throwaway service container that exists only for this job
+      DATABASE_URL: postgres://postgres:ci-only@localhost:5432/nokaru_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test

@@ -129,10 +129,20 @@ export const copy = {
   'lift.row.next': '{machine} · {sets} {setsWord}',
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
+  'lift.row.current': '{machine} · set {n} of {sets}',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
   'lift.row.noWeight': '{machine} · {n} of {sets}',
+  // App copy, PM-approved: a done or partial row whose exercise has added optional
+  // sets ("+ 2nd set (optional)") says so; {n} of {sets} counts the required sets only.
+  'lift.row.optional': '{machine} · {n} of {sets} · {optional} · {weight}',
+  // App copy, PM-approved: the same with no weight to show.
+  'lift.row.optional.noWeight': '{machine} · {n} of {sets} · {optional}',
+  // App copy, PM-approved: {optional} above, while an added set isn't ticked.
+  'lift.row.optional.count': '+{n} optional',
+  // App copy, PM-approved: {optional} above, once every added set is ticked.
+  'lift.row.optional.countDone': '+{n} optional done',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',

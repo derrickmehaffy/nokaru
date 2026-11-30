@@ -7,16 +7,63 @@
     "displayName": "Nokaru admin audit entry",
     "description": "What an admin did in the Nokaru area: the admin by id, the action, the target by documentId and the result. No emails or names."
   },
-  "options": { "draftAndPublish": false },
+  "options": {
+    "draftAndPublish": false
+  },
   "pluginOptions": {
-    "content-manager": { "visible": false },
-    "content-type-builder": { "visible": false }
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
   },
   "attributes": {
-    "adminId": { "type": "integer", "required": true },
-    "action": { "type": "enumeration", "enum": ["signup.approve", "signup.reject"], "required": true },
-    "targetDocumentId": { "type": "string", "maxLength": 64, "required": true },
-    "result": { "type": "enumeration", "enum": ["ok", "not_found", "not_pending", "not_verified", "has_data"], "required": true },
-    "at": { "type": "datetime", "required": true }
+    "adminId": {
+      "type": "integer",
+      "required": true
+    },
+    "action": {
+      "type": "enumeration",
+      "enum": [
+        "signup.approve",
+        "signup.reject",
+        "account.lookup",
+        "account.connected-apps",
+        "account.sign-out",
+        "account.disconnect-apps",
+        "account.resend-verification",
+        "account.unlock",
+        "notice.create",
+        "notice.update",
+        "notice.end",
+        "app-config.update"
+      ],
+      "required": true
+    },
+    "targetDocumentId": {
+      "type": "string",
+      "maxLength": 64,
+      "required": true
+    },
+    "result": {
+      "type": "enumeration",
+      "enum": [
+        "ok",
+        "not_found",
+        "not_pending",
+        "not_verified",
+        "has_data",
+        "already_verified",
+        "failed",
+        "invalid",
+        "started"
+      ],
+      "required": true
+    },
+    "at": {
+      "type": "datetime",
+      "required": true
+    }
   }
 }

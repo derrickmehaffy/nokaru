@@ -88,6 +88,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::photo.photo.scale'),
   route('api::photo.photo.createMeal'),
   route('api::photo.photo.thumbnail'),
+  // Developer options: the model and tokens of the user's own estimate (spec §8.8)
+  route('api::meal-entry.estimate-info.find'),
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];
