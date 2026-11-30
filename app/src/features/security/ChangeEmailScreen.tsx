@@ -10,6 +10,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 import { requestEmailChange, securityErrorMessage } from './api';
 import { securityCopy, sfmt } from './copy';
 
@@ -78,7 +79,7 @@ export function ChangeEmailScreen() {
   }
 
   return (
-    <SettingsScreen title={securityCopy['email.title']}>
+    <SettingsScreen title={securityCopy['email.title']} keyboard>
       {current ? (
         <Text style={[body, { color: t.muted, paddingHorizontal: 6 }]}>{sfmt('email.current', { email: current })}</Text>
       ) : null}
@@ -99,7 +100,9 @@ export function ChangeEmailScreen() {
         onSubmitEditing={() => void send()}
         error={fieldError}
       />
-      <Button title={securityCopy['email.submit']} icon="send" disabled={!value.trim()} busy={busy} onPress={() => void send()} />
+      <KeepAboveKeyboard testID="email-submit-wrap">
+        <Button title={securityCopy['email.submit']} icon="send" disabled={!value.trim()} busy={busy} onPress={() => void send()} />
+      </KeepAboveKeyboard>
     </SettingsScreen>
   );
 }

@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 
 export default function Forgot() {
   const { t } = useTheme();
@@ -57,13 +58,15 @@ export default function Forgot() {
         inputMode="email"
         error={error === 'invalidInput' ? AUTH_MESSAGES.invalidInput : null}
       />
-      <Button
-        title={sent ? 'Send again' : 'Send reset link'}
-        accessibilityLabel={sent ? 'Send again' : 'Send reset link'}
-        disabled={!looksLikeEmail(email) || remaining > 0}
-        busy={busy}
-        onPress={() => void send()}
-      />
+      <KeepAboveKeyboard testID="forgot-submit-wrap">
+        <Button
+          title={sent ? 'Send again' : 'Send reset link'}
+          accessibilityLabel={sent ? 'Send again' : 'Send reset link'}
+          disabled={!looksLikeEmail(email) || remaining > 0}
+          busy={busy}
+          onPress={() => void send()}
+        />
+      </KeepAboveKeyboard>
       {sent ? (
         <View style={{ gap: 10 }}>
           <SectionLabel>After you send</SectionLabel>

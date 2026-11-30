@@ -16,6 +16,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 import { securityErrorMessage } from './api';
 import { copySensitive } from './clipboard';
 import { securityCopy } from './copy';
@@ -197,7 +198,9 @@ export function TwoStepScreen() {
           <Heading title={securityCopy['twoStep.password.title']} sub={securityCopy['twoStep.password.body']} />
           {passwordField(() => password && void start())}
           {errorLine}
-          <Button title={securityCopy['twoStep.continue']} disabled={!password} busy={busy} onPress={() => void start()} />
+          <KeepAboveKeyboard testID="two-step-password-submit-wrap">
+            <Button title={securityCopy['twoStep.continue']} disabled={!password} busy={busy} onPress={() => void start()} />
+          </KeepAboveKeyboard>
         </>
       );
       break;
@@ -231,7 +234,9 @@ export function TwoStepScreen() {
           <Heading title={securityCopy['twoStep.verify.title']} sub={securityCopy['twoStep.verify.body']} />
           {codeField(securityCopy['twoStep.verify.label'], true, () => ready && void confirm(setup))}
           {errorLine}
-          <Button title={securityCopy['twoStep.verify.submit']} disabled={!ready} busy={busy} onPress={() => void confirm(setup)} />
+          <KeepAboveKeyboard testID="two-step-verify-submit-wrap">
+            <Button title={securityCopy['twoStep.verify.submit']} disabled={!ready} busy={busy} onPress={() => void confirm(setup)} />
+          </KeepAboveKeyboard>
         </>
       );
       break;
@@ -310,7 +315,9 @@ export function TwoStepScreen() {
           {passwordField()}
           {codeField(securityCopy['twoStep.code.label'], false, () => ready && void regenerate())}
           {errorLine}
-          <Button title={securityCopy['backup.regenerate.submit']} disabled={!ready} busy={busy} onPress={() => void regenerate()} />
+          <KeepAboveKeyboard testID="two-step-regenerate-submit-wrap">
+            <Button title={securityCopy['backup.regenerate.submit']} disabled={!ready} busy={busy} onPress={() => void regenerate()} />
+          </KeepAboveKeyboard>
           <Button variant="plain" title={securityCopy['sessions.signOutOthers.confirm.cancel']} disabled={busy} onPress={() => go({ s: 'on' })} />
         </>
       );
@@ -354,7 +361,7 @@ export function TwoStepScreen() {
   ) : null;
 
   return (
-    <SettingsScreen title={securityCopy['twoStep.title']} overlay={sheet}>
+    <SettingsScreen title={securityCopy['twoStep.title']} overlay={sheet} keyboard>
       {content}
     </SettingsScreen>
   );

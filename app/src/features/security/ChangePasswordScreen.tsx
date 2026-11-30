@@ -11,6 +11,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 import { securityErrorMessage } from './api';
 import { securityCopy, sfmt, SHOW_APPS_DISCONNECTED } from './copy';
 import { SECURITY_PATH } from './SecurityScreen';
@@ -77,7 +78,7 @@ export function ChangePasswordScreen() {
   }
 
   return (
-    <SettingsScreen title={securityCopy['password.title']}>
+    <SettingsScreen title={securityCopy['password.title']} keyboard>
       {error ? <Banner>{error}</Banner> : null}
       <Field
         testID="password-current"
@@ -113,12 +114,14 @@ export function ChangePasswordScreen() {
           <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{sfmt('password.new.help', { n })}</Text>
         )}
       </View>
-      <Button
-        title={securityCopy['password.submit']}
-        disabled={!current || !next}
-        busy={busy}
-        onPress={() => void submit()}
-      />
+      <KeepAboveKeyboard testID="password-submit-wrap">
+        <Button
+          title={securityCopy['password.submit']}
+          disabled={!current || !next}
+          busy={busy}
+          onPress={() => void submit()}
+        />
+      </KeepAboveKeyboard>
     </SettingsScreen>
   );
 }

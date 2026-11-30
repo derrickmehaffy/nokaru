@@ -23,6 +23,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 
 // The real app icon (the mockups draw a placeholder gauge).
@@ -39,6 +40,10 @@ export function useWide(): boolean {
  * Scrolling screen frame. Cover: one 28 dp-padded column. Inner (≥600 dp):
  * with `aside`, the Login-inner two-pane layout (304 dp panel + form column);
  * without, a centred column of at most 400 dp.
+ *
+ * While the keyboard is up the column (scroll and footer) ends at the keyboard's top, as if the
+ * window resized (it doesn't, edge to edge), and a `KeepAboveKeyboard` button in it is scrolled
+ * into view (ui/keyboard.tsx).
  */
 export function AuthScreen({
   children,
@@ -56,15 +61,22 @@ export function AuthScreen({
   const insets = useSafeAreaInsets();
   const wide = useWide();
   const twoPane = wide && aside != null;
+  // What the keyboard covers of the column: two-pane, the frame already pads by the bottom inset.
+  const cover = useKeyboardCover();
+  const lift = Math.max(0, cover - (twoPane ? insets.bottom : 0));
+  const { scrollProps, host } = useKeepAboveKeyboard(lift);
+  // Lifted, the column ends above the navigation bar, so the bottom inset is already clear.
+  const bottomInset = twoPane || lift > 0 ? 0 : insets.bottom;
 
   // The footer (e.g. "Verified it? Sign in") is pinned outside the scroll and pads itself
   // by the bottom inset, so it is never under the navigation bar (two-pane: the frame
   // already pads by the inset). The scroll content stops above it.
-  const footerPad = (twoPane ? 0 : insets.bottom) + 12;
+  const footerPad = bottomInset + 12;
   const column = (
-    <View style={{ flex: 1 }}>
+    <View testID="auth-column" style={{ flex: 1, paddingBottom: lift }}>
       <ScrollView
         testID="auth-scroll"
+        {...scrollProps}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -72,13 +84,17 @@ export function AuthScreen({
           {
             paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
             // With a footer, the last control (e.g. Check email's Resend) keeps clear of it.
-            paddingBottom: footer ? FOOTER_CLEARANCE : (twoPane ? 0 : insets.bottom) + 24,
+            paddingBottom: footer ? FOOTER_CLEARANCE : bottomInset + 24,
             paddingHorizontal: twoPane ? 48 : 28,
           },
           wide && { justifyContent: 'center' },
         ]}
       >
-        <View style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>{children}</View>
+        <KeyboardHost host={host}>
+          <KeyboardGroup testID="auth-content" style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>
+            {children}
+          </KeyboardGroup>
+        </KeyboardHost>
       </ScrollView>
       {footer ? (
         <View

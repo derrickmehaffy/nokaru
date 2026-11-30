@@ -7,6 +7,7 @@ import { verifySignInCode, type SignInCodeKind } from '@/auth/twoStep';
 import { challengeEmail, clearChallenge, getChallenge } from '@/auth/twoStepChallenge';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import { AuthScreen, BackButton, Banner, Button, Field, IconTile, TextLink, Title } from '@/auth/ui/kit';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 import { securityErrorMessage } from './api';
 import { securityCopy } from './copy';
 
@@ -101,7 +102,9 @@ export function TwoStepSignIn() {
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
-      <Button title={securityCopy['signin.code.submit']} disabled={!ready} busy={busy} onPress={() => void submit()} />
+      <KeepAboveKeyboard testID="two-step-submit-wrap">
+        <Button title={securityCopy['signin.code.submit']} disabled={!ready} busy={busy} onPress={() => void submit()} />
+      </KeepAboveKeyboard>
     </AuthScreen>
   );
 }
