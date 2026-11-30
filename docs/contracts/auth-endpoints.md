@@ -228,6 +228,13 @@ Statements that are true of the server today:
 Don't promise backups are purged at once. That depends on the hosting provider's backup policy,
 which isn't documented here.
 
+## Sessions keep no IP address
+
+A sign-in session stores no IP address (`ipAddress` is always `null`, in the database and in
+`list-sessions`). Expired sessions are deleted daily (SEC-046). The privacy policy can say: a
+session keeps the device (from the app's User-Agent) and when it was created and last used, until
+it expires (7 days, refreshed while the app is used), and is deleted within a day after.
+
 ## Not in phase 1
 
 Two-factor, passkeys, magic links, change email and the sessions list exist in the plugin but are
