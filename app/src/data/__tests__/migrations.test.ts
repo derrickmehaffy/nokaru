@@ -84,7 +84,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0010 in order, 0010_meal_correction last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0011 in order, 0011_saved_meal_use last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -98,8 +98,9 @@ describe('migrations (append-only)', () => {
       '0008_daily_steps_time_zone',
       '0009_meal_estimate_exact',
       '0010_meal_correction',
+      '0011_saved_meal_use',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -108,7 +109,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_saved_meal_use.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -165,12 +166,28 @@ describe('migrations (append-only)', () => {
     expect(statements('0010_meal_correction.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `correction` text;']);
   });
 
+  it('0011 only adds lastUsedAt and useCount (0 by default) to saved_meals', () => {
+    expect(statements('0011_saved_meal_use.sql')).toEqual([
+      'ALTER TABLE `saved_meals` ADD `lastUsedAt` text;',
+      'ALTER TABLE `saved_meals` ADD `useCount` integer DEFAULT 0 NOT NULL;',
+    ]);
+  });
+
+  it('upgrading a 0010 database to 0011 keeps every saved meal, unused', () => {
+    const h = memoryDbUpTo('0010_meal_correction');
+    h.db.run(sql`insert into saved_meals (clientId, documentId, updatedAt, name, description, items, calories, proteinG)
+      values ('a4000000-0000-4000-8000-000000000001', 'sdoc', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30)`);
+    const before = h.db.all(sql`select * from saved_meals`) as Record<string, unknown>[];
+    h.upgrade();
+    expect(h.db.all(sql`select * from saved_meals`)).toEqual(before.map((r) => ({ ...r, lastUsedAt: null, useCount: 0 })));
+  });
+
   it('upgrading a 0009 database to 0010 keeps every meal with a null correction', () => {
     const h = memoryDbUpTo('0009_meal_estimate_exact');
     h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source, estimateExact)
       values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[]', 420, 24, 'text', 1)`);
     const before = h.db.all(sql`select * from meal_entries`) as Record<string, unknown>[];
-    h.upgrade();
+    h.upgradeTo('0010_meal_correction');
     expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...r, correction: null })));
   });
 

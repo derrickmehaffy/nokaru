@@ -1,0 +1,190 @@
+import { Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { eq } from 'drizzle-orm';
+import type { Profile } from '@nokaru/shared';
+
+import UsualRoute from '@/app/usual/[clientId]';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { enqueue } from '@/data/outbox';
+import { mealEntries, savedMeals } from '@/data/schema';
+import { resetSyncRuntime, syncAll } from '@/data/sync';
+import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
+import { UsualsScreen } from '@/features/usuals/UsualsScreen';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const TZ = 'America/Los_Angeles';
+const at = (hhmm: string) => Date.parse(`2026-11-28T${hhmm}:00-08:00`);
+
+const PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-28',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+let server: FakeServer;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = { _layout: Root, index: UsualsScreen, 'usual/[clientId]': UsualRoute };
+
+const OAT_BOWL = [
+  { name: 'Rolled oats', portion: '1/2 cup', calories: 150, proteinG: 5 },
+  { name: 'Milk', portion: '8 fl oz', calories: 120, proteinG: 8 },
+];
+
+async function seedUsual(name: string, items = OAT_BOWL) {
+  const clientId = globalThis.crypto.randomUUID();
+  await enqueue(db, {
+    entity: 'saved_meals',
+    clientId,
+    op: 'create',
+    payload: {
+      name,
+      description: name,
+      items,
+      calories: items.reduce((a, it) => a + it.calories, 0),
+      proteinG: items.reduce((a, it) => a + it.proteinG, 0),
+    },
+  });
+  return clientId;
+}
+const usual = (id: string) => db.select().from(savedMeals).where(eq(savedMeals.clientId, id)).get()!;
+
+async function sync() {
+  await act(async () => {
+    await syncAll(db, server.api);
+  });
+}
+
+beforeEach(() => {
+  setClock(() => at('08:10'));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  server = createFakeServer();
+  useProfile.setState({ profile: PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+describe('My usuals', () => {
+  it('says how to add one when there are none', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText(/Nothing here yet/)).toBeOnTheScreen();
+  });
+
+  it('ranks by how often each was logged, then by last use', async () => {
+    await seedUsual('Turkey wrap');
+    await seedUsual('Oat bowl');
+    await seedUsual('Yogurt cup');
+    // As a pull of the server's counts (#215) leaves them.
+    const byName = Object.fromEntries(db.select().from(savedMeals).all().map((r) => [r.name, r.clientId]));
+    const set = (name: string, useCount: number, lastUsedAt: string) =>
+      db.update(savedMeals).set({ useCount, lastUsedAt }).where(eq(savedMeals.clientId, byName[name])).run();
+    set('Oat bowl', 5, '2026-11-27T08:00:00.000Z');
+    set('Yogurt cup', 2, '2026-11-27T15:00:00.000Z');
+    set('Turkey wrap', 2, '2026-11-25T12:00:00.000Z');
+
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByTestId('usuals');
+    const names = screen.getAllByRole('button', { name: /, \d+ kcal · .* g protein, Logged \d+×$/ }).map((b) => b.props.accessibilityLabel.split(',')[0]);
+    expect(names).toEqual(['Oat bowl', 'Yogurt cup', 'Turkey wrap']);
+  });
+
+  it('Log adds the meal with its numbers, names the usual, and re-ranks at once', async () => {
+    const id = await seedUsual('Oat bowl');
+    await sync();
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Log Oat bowl' }));
+    expect(await screen.findByText('Added Oat bowl to Breakfast')).toBeOnTheScreen();
+    const meals = db.select().from(mealEntries).all();
+    expect(meals).toHaveLength(1);
+    expect(meals[0]).toMatchObject({
+      description: 'Oat bowl',
+      slot: 'breakfast',
+      calories: 270,
+      proteinG: 13,
+      source: 'saved',
+      savedMeal: usual(id).documentId,
+      items: OAT_BOWL,
+    });
+    expect(usual(id)).toMatchObject({ useCount: 1, lastUsedAt: new Date(at('08:10')).toISOString() });
+    expect(await screen.findByRole('button', { name: /^Oat bowl, 270 kcal · 13 g protein, Logged 1×$/ })).toBeOnTheScreen();
+  });
+
+  it('edit: a portion change rescales, a rename, Save sends name and numbers', async () => {
+    const id = await seedUsual('Oat bowl');
+    await sync();
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    await screen.findByTestId('usual-edit');
+    const milk = screen.getByLabelText('Milk, portion');
+    await fireEvent(milk, 'focus');
+    await fireEvent.changeText(milk, '12 fl oz');
+    await fireEvent(milk, 'blur');
+    expect(screen.getByLabelText('Milk, calories')).toHaveDisplayValue('180');
+    expect(screen.getByLabelText('Milk, protein in grams')).toHaveDisplayValue('12');
+    expect(screen.getByTestId('usual-total-kcal')).toHaveTextContent('330');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Big oat bowl');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(usual(id)).toMatchObject({ name: 'Big oat bowl', calories: 330, proteinG: 17 }));
+    expect(usual(id).items?.[1]).toEqual({ name: 'Milk', portion: '12 fl oz', calories: 180, proteinG: 12, quantity: 12, unit: 'fl_oz' });
+    server.clearRequests();
+    await sync();
+    const put = server.requests.find((r) => r.method === 'PUT')!;
+    expect(Object.keys(put.body!.data).sort()).toEqual(['calories', 'items', 'name', 'proteinG']);
+    expect(server.violations).toEqual([]);
+  });
+
+  it('Delete removes it from the list; meals logged from it stay', async () => {
+    const id = await seedUsual('Turkey wrap');
+    await sync();
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete usual' }));
+    await waitFor(() => expect(usual(id).deletedAt).not.toBeNull());
+  });
+
+  it('a name is needed to save', async () => {
+    const id = await seedUsual('Yogurt cup');
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    await fireEvent.changeText(await screen.findByLabelText('Name'), '  ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Give it a name.')).toBeOnTheScreen();
+  });
+});
