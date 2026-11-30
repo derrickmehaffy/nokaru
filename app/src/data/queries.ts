@@ -94,10 +94,18 @@ const daysBefore = (date: string, days: number): string => {
  * live rows only, one per date (the later `measuredAt` wins, A1), oldest first.
  */
 export function weighInWindow(db: Db, endDate: string, days: number = WEIGH_IN_WINDOW_DAYS): { localDate: string; weightKg: number }[] {
+  return weighInsSince(db, daysBefore(endDate, days - 1), endDate);
+}
+
+/**
+ * Live weigh-ins from `from` to `to` (inclusive), one per date (the later `measuredAt` wins, A1),
+ * oldest first. Progress's "All" range and its best-so-far read it from the profile's start date.
+ */
+export function weighInsSince(db: Db, from: string, to: string): { localDate: string; weightKg: number }[] {
   const rows = db
     .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
     .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, daysBefore(endDate, days - 1), endDate)))
+    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
     .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
     .all();
   const byDate = new Map<string, number>();
