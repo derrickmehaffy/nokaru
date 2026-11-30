@@ -10,7 +10,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
-import { Linking, Text } from 'react-native';
+import { Linking, Text, StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 
@@ -24,7 +24,7 @@ import SecurityPassword from '@/app/settings/security/password';
 import SecurityTwoStep from '@/app/settings/security/two-step';
 import { apiFetch, AUTH_TOKEN_KEY, onUnauthorized, resetUnauthorized } from '@/api/client';
 import { USER_ID_KEY } from '@/auth/accountGuard';
-import { AuthError, getMe } from '@/auth/client';
+import { AuthError, bodyRetryAfterOf, getMe } from '@/auth/client';
 import { AuthGate } from '@/auth/gate';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { changePassword, confirmTwoStep, groupKey, newBackupCodes, setupKeyOf, startTwoStep, turnOffTwoStep } from '@/auth/twoStep';
@@ -165,6 +165,9 @@ describe('turning two-step sign-in on', () => {
     expect(screen.getByText(securityCopy['twoStep.on.othersSignedOut'])).toBeOnTheScreen();
     expect(screen.getByText(securityCopy['backup.body'])).toBeOnTheScreen();
     expect(screen.getByTestId('backup-codes').children).toHaveLength(10);
+    // A monospace face keeps I, l and 1 apart (PM ruling); the codes are shown exactly as issued
+    const first = screen.getByText(server.twoFactor.get('sam1')!.backupCodes[0]);
+    expect(StyleSheet.flatten(first.props.style).fontFamily).toBe('monospace');
 
     // The token was swapped; the old one and every other session are dead
     const next = secure.__store.get(AUTH_TOKEN_KEY)!;
@@ -384,6 +387,22 @@ describe('signing in with a second step', () => {
     const at = new Date(NOW + 600_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     expect(await screen.findByText(sfmt('signin.code.locked.time', { time: at }))).toBeOnTheScreen();
     expect(secure.__store.get(AUTH_TOKEN_KEY)).toBeUndefined();
+  });
+
+  it('the lockout wait from the body (`retryAfter`, the server follow-up) wins; junk falls back to 15 minutes', async () => {
+    await signInWithPassword();
+    server.twoFactor.get('sam1')!.lockedUntil = NOW + 15 * 60_000;
+    server.lockoutBodyRetryAfterS = 240;
+    await type(securityCopy['signin.code.label'], APP_CODE);
+    await press(securityCopy['signin.code.submit']);
+    const at = new Date(NOW + 240_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    expect(await screen.findByText(sfmt('signin.code.locked.time', { time: at }))).toBeOnTheScreen();
+  });
+
+  it('bodyRetryAfterOf takes a positive number of seconds only', () => {
+    expect(bodyRetryAfterOf({ retryAfter: 90 })).toBe(90);
+    for (const junk of [{ retryAfter: 0 }, { retryAfter: -5 }, { retryAfter: '90' }, { retryAfter: Infinity }, {}, null, 'x'])
+      expect(bodyRetryAfterOf(junk)).toBeUndefined();
   });
 
   it('a challenge past its 10 minutes: back to the password sign-in, prefilled, with a note', async () => {
@@ -645,7 +664,8 @@ describe('helpers', () => {
   });
 
   it('lists the strings waiting for the PM', () => {
-    expect(PM_COPY_NEEDED).toEqual(['twoStep.add.noApp', 'backup.regenerate.done', 'signin.code.restart']);
+    expect(PM_COPY_NEEDED).toEqual([]);
+    expect(securityCopy['signin.code.restart']).toBe('That code has expired or had too many tries. Sign in again.');
     for (const key of PM_COPY_NEEDED) expect(securityCopy[key]).toBeTruthy();
   });
 

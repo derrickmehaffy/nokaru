@@ -99,6 +99,15 @@ interface FetchError {
  * For sign-in routes, any other 401/403 is "could not sign in" (the contract
  * says to treat unknown sign-in codes that way).
  */
+/**
+ * A wait the server put in the 429 body: `retryAfter` in seconds (the two-step lockout, PM ruling;
+ * the header has none there). A positive finite number only.
+ */
+export function bodyRetryAfterOf(body: unknown): number | undefined {
+  const v = body && typeof body === 'object' ? (body as { retryAfter?: unknown }).retryAfter : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+}
+
 export function toAuthError(err: FetchError, { signIn = false }: { signIn?: boolean } = {}): AuthError {
   const { status, code, retryAfterS } = err;
   const opts = { status, code, retryAfterS };
@@ -241,7 +250,7 @@ async function call<T>(
     throw e;
   }
   if (res.error) {
-    const retryAfterS = res.error.status === 429 ? lastRetryAfterS : undefined;
+    const retryAfterS = res.error.status === 429 ? (bodyRetryAfterOf(res.error) ?? lastRetryAfterS) : undefined;
     lastRetryAfterS = undefined;
     // Under /api/auth the code is top-level: the gate signs out and shows sign-in with a note.
     if (res.error.code === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
@@ -303,7 +312,7 @@ export async function authRequest<T = unknown>(
     // Under /api/auth the code is top-level: the gate signs out and shows sign-in with a note.
     if (code === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
     throw toAuthError(
-      { status: res.status, code, retryAfterS: res.status === 429 ? retryAfterOf(res.headers) : undefined },
+      { status: res.status, code, retryAfterS: res.status === 429 ? (bodyRetryAfterOf(data) ?? retryAfterOf(res.headers)) : undefined },
       { signIn: opts.signIn },
     );
   }

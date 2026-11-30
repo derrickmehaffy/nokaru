@@ -249,7 +249,7 @@ export function TwoStepScreen() {
           <Card>
             <View testID="backup-codes" style={styles.codes}>
               {step.codes.map((c, i) => (
-                <Text key={i} selectable style={[styles.secret, { color: t.text }]}>
+                <Text key={i} selectable style={[styles.code, { color: t.text }]}>
                   {c}
                 </Text>
               ))}
@@ -413,6 +413,9 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   secret: { fontFamily: fonts.numeral500, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 6 },
+  // Backup codes are mixed case: a monospace face keeps I, l and 1 apart (PM ruling). Shown exactly as
+  // the server issued them; the copy button gives the raw codes.
+  code: { fontFamily: 'monospace', fontSize: 18, lineHeight: 24, letterSpacing: 1 },
   copy: {
     flexDirection: 'row',
     alignItems: 'center',

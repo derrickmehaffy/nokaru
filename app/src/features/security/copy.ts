@@ -107,7 +107,7 @@ export const securityCopy = {
   'twoStep.add.manual.body': 'In your authenticator app, add an account and type this key:',
   'twoStep.add.copyKey': 'Copy key',
   'twoStep.add.copied': 'Copied',
-  // PM_COPY_NEEDED: no app on this phone opened the otpauth link
+  // App copy, PM-approved: no app on this phone opened the otpauth link
   'twoStep.add.noApp': "No authenticator app on this phone opened the link. Type the key below into your app instead.",
   'twoStep.verify.title': 'Enter the code',
   'twoStep.verify.body': 'Type the 6-digit code your authenticator app shows for Nokaru.',
@@ -126,7 +126,7 @@ export const securityCopy = {
   'backup.regenerate.body':
     'New codes replace the old ones, which stop working. Enter your password and a code from your authenticator app.',
   'backup.regenerate.submit': 'Get new codes',
-  // PM_COPY_NEEDED: after new codes, say again that the old ones stopped working (deck rule 4)
+  // App copy, PM-approved: after new codes, say again that the old ones stopped working (deck rule 4)
   'backup.regenerate.done': 'Your old backup codes no longer work.',
   // Sign-in code screen
   'signin.code.title': 'Enter your code',
@@ -142,8 +142,8 @@ export const securityCopy = {
   'signin.backup.wrong': "That backup code didn't work. Check it, or use your authenticator app.",
   'signin.code.locked': 'Sign-in is paused for this account. Try again in 15 minutes.',
   'signin.code.locked.time': 'Sign-in is paused for this account. Try again at {time}.',
-  // PM_COPY_NEEDED: the 10-minute sign-in challenge expired (or its tries ran out): back to the password
-  'signin.code.restart': 'Sign in again with your password, then enter a new code.',
+  // App copy, PM-approved: the 10-minute sign-in challenge expired (or its tries ran out): back to the password
+  'signin.code.restart': 'That code has expired or had too many tries. Sign in again.',
   // Turn off
   'twoStep.off.button': 'Turn off two-step sign-in',
   'twoStep.off.confirm.title': 'Turn off two-step sign-in?',
@@ -184,8 +184,8 @@ export const securityCopy = {
   'signin.twoStepRequired': 'Sign in again with your password and authenticator code.',
 } as const;
 
-/** Strings this PR drafted that the deck lacks: waiting for the PM (listed in the PR). */
-export const PM_COPY_NEEDED: readonly SecurityCopyKey[] = ['twoStep.add.noApp', 'backup.regenerate.done', 'signin.code.restart'];
+/** Strings drafted that the deck lacks and still waiting for the PM: none (all three were approved). */
+export const PM_COPY_NEEDED: readonly SecurityCopyKey[] = [];
 
 /**
  * `password.done.appsDisconnected`: off until MCP is deployed (PM ruling). The server's answer

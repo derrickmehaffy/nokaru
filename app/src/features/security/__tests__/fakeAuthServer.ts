@@ -145,6 +145,8 @@ export class FakeAuthServer {
   emailLimited = false;
   /** A wait the lockout 429 sends as Retry-After (seconds), when set. */
   lockoutRetryAfterS: number | null = null;
+  /** A wait the lockout 429 sends in its body as `retryAfter` (seconds), when set (the server follow-up). */
+  lockoutBodyRetryAfterS: number | null = null;
   /** The fake's clock (tests move it). */
   clock: () => number = () => Date.now();
   private serial = 0;
@@ -217,7 +219,13 @@ export class FakeAuthServer {
   /** Checks a code for a signed-in change (disable, new backup codes): the server's spendCode. */
   private spend(row: TwoFactorRow, code: unknown): Response | null {
     if (typeof code !== 'string' || code.trim() === '') return json(400, { code: 'CODE_REQUIRED', message: 'Enter a code.' });
-    if (row.lockedUntil > this.clock()) return json(429, { code: 'ACCOUNT_TEMPORARILY_LOCKED', message: 'Locked' });
+    if (row.lockedUntil > this.clock()) {
+      return json(429, {
+        code: 'ACCOUNT_TEMPORARILY_LOCKED',
+        message: 'Locked',
+        ...(this.lockoutBodyRetryAfterS !== null ? { retryAfter: this.lockoutBodyRetryAfterS } : {}),
+      });
+    }
     const c = code.trim();
     if (c === APP_CODE) {
       row.failures = 0;
@@ -307,7 +315,11 @@ export class FakeAuthServer {
       if (row.lockedUntil > this.clock()) {
         return json(
           429,
-          { code: 'ACCOUNT_TEMPORARILY_LOCKED', message: 'Locked' },
+          {
+            code: 'ACCOUNT_TEMPORARILY_LOCKED',
+            message: 'Locked',
+            ...(this.lockoutBodyRetryAfterS !== null ? { retryAfter: this.lockoutBodyRetryAfterS } : {}),
+          },
           this.lockoutRetryAfterS ? { 'Retry-After': String(this.lockoutRetryAfterS) } : {},
         );
       }
