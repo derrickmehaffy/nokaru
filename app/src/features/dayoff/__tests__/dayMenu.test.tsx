@@ -141,6 +141,9 @@ describe('Day off on Today', () => {
     await renderToday();
     await openMenu();
     expect(screen.queryByRole('menuitem', { name: 'Mark as day off' })).toBeNull();
+    // The hint describes what unmarking does, not what marking does (QA 2, #101).
+    expect(screen.getByText('Counts in your averages again.')).toBeOnTheScreen();
+    expect(screen.queryByText('A day off drops out of your averages. You can undo it.')).toBeNull();
     await fireEvent.press(screen.getByRole('menuitem', { name: 'Not a day off' }));
     await waitFor(() => expect(screen.queryByTestId('day-off-line')).toBeNull());
     expect(live()).toEqual([]);
