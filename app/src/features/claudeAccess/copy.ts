@@ -20,6 +20,8 @@ export const claudeCopy = {
   'all.disconnect': 'Disconnect all',
   'empty.title': 'No apps connected',
   'empty.body': 'To connect Claude, add Nokaru as a custom connector in Claude’s settings, with this address:',
+  // App copy, PM-approved: the line above the "not available" note, when the connector is off
+  'empty.body.off': 'You can connect Claude once the server turns the connector on.',
   'empty.link': 'How to connect Claude',
   'confirm.one.title': 'Disconnect {name}?',
   'confirm.one.body': 'It loses access right away. Your other apps keep working.',

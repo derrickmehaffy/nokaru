@@ -194,6 +194,9 @@ describe('Claude access', () => {
     await renderIt();
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
     expect(screen.getByTestId('claude-connector-off')).toHaveTextContent("The Claude connector isn't available on this server yet");
+    // The line above doesn't promise an address ("…with this address:")
+    expect(screen.getByText('You can connect Claude once the server turns the connector on.')).toBeOnTheScreen();
+    expect(screen.queryByText(claudeCopy['empty.body'])).toBeNull();
     expect(screen.queryByTestId('claude-connector-url')).toBeNull();
   });
 

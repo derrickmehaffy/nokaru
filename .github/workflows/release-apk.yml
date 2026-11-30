@@ -40,7 +40,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 95
     permissions:
       contents: read
     outputs:
@@ -224,8 +224,23 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          echo "SYSIMG_DIR=$ANDROID_HOME/system-images/android-35/google_apis/x86_64" >> "$GITHUB_ENV"
 
-      - name: Launch gate (cold start on an emulator)
+      # The system image is cached: v1.2.2's first gate run failed downloading it ("Error reading
+      # Zip content"). It only boots the emulator; the APK was already uploaded and its sha256
+      # recorded above, so a bad cache can't change what `sign` signs.
+      - name: Cache the emulator system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SYSIMG_DIR }}
+          key: launch-gate-sysimg-android-35-google_apis-x86_64-v1
+
+      # Fails closed: a crash is the verdict (never retried); "no result" means the emulator or the
+      # gate's setup failed, which is retried once on a fresh image, then fails the job. The launch
+      # check is never skipped.
+      - name: Launch gate, attempt 1 (cold start on an emulator)
+        id: gate1
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -234,7 +249,49 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-1.result"
+
+      - name: Did attempt 1 run the launch check?
+        id: after1
+        working-directory: .
+        run: |
+          if [ -s "$RUNNER_TEMP/launch-gate-1.result" ]; then
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The emulator or the gate's setup failed on attempt 1; retrying once on a fresh system image."
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            rm -rf "$SYSIMG_DIR" "$HOME/.android/avd"
+          fi
+
+      - name: Launch gate, attempt 2 (the emulator didn't start on attempt 1)
+        if: steps.after1.outputs.ran == 'false'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-2.result"
+
+      - name: Launch gate verdict
+        working-directory: .
+        run: |
+          result=""
+          for n in 1 2; do
+            if [ -s "$RUNNER_TEMP/launch-gate-$n.result" ]; then result=$(cat "$RUNNER_TEMP/launch-gate-$n.result"); fi
+          done
+          case "$result" in
+            ok) echo "Launch gate: the release APK cold-started with no crash." ;;
+            crash)
+              echo "::error::Launch gate: THE APP CRASHED at start-up on the emulator. See the 'Launch gate' step log (release-smoke) for the stack."
+              exit 1 ;;
+            *)
+              echo "::error::Launch gate: THE EMULATOR DIDN'T START (two attempts), so the launch check did not run. Failing closed; re-run the job. This is not an app crash."
+              exit 1 ;;
+          esac
 
   # The only job with the signing key. No checkout and no repository code: GitHub's own artifact
   # and attestation actions, and zipalign, apksigner and aapt2 from the runner's Android SDK.

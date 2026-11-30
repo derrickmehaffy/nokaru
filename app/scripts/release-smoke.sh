@@ -9,6 +9,9 @@
 # already be signed (the CI-signed release, or for a pre-release check an unsigned CI artifact
 # signed locally with a throwaway or debug key, never the upload key). It uninstalls app.nokaru
 # first (a different signature can't install over it), so the emulator's local app data is lost.
+#
+# Exit codes: 0 the app cold-started and is running; 3 it crashed or died at start-up (the
+# verdict); anything else the check itself couldn't run (no emulator, install failed, …).
 set -euo pipefail
 
 APK="${1:?usage: release-smoke.sh <signed-release.apk>}"
@@ -30,10 +33,10 @@ crash="$("$adb_emu" logcat -d -b crash || true)"
 if grep -q "Process: $PKG" <<<"$crash"; then
   echo "release-smoke: FAIL, $PKG crashed on a cold start:" >&2
   grep -E "FATAL|Exception|Caused by" <<<"$crash" | head -20 >&2
-  exit 1
+  exit 3
 fi
 if ! "$adb_emu" shell pidof "$PKG" >/dev/null; then
   echo "release-smoke: FAIL, $PKG is not running ${WAIT_S}s after a cold start." >&2
-  exit 1
+  exit 3
 fi
 echo "release-smoke: OK, $PKG cold-started and is still running after ${WAIT_S}s with no crash."

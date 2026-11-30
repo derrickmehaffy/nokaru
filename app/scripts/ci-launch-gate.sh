@@ -5,14 +5,19 @@
 # reaches `sign` (which needs `build`) or publishing. v1.2.0 shipped an R8 start-up crash that only
 # a minified release APK could show.
 #
-#   app/scripts/ci-launch-gate.sh <app-release-unsigned.apk>
+#   app/scripts/ci-launch-gate.sh <app-release-unsigned.apk> [result-file]
+#
+# With a result file, writes `ok` or `crash` to it once the launch check itself has run, so the
+# workflow can tell "the app crashed" (never retried) from "the emulator or setup failed" (no
+# file: retried once, then the job fails closed).
 #
 # The throwaway keystore and the signed copy live in a temp dir and are deleted on exit; the
 # unsigned APK given is never modified (it is what `sign` signs with the real key). No secret is
 # used or needed.
 set -euo pipefail
 
-UNSIGNED="${1:?usage: ci-launch-gate.sh <app-release-unsigned.apk>}"
+UNSIGNED="${1:?usage: ci-launch-gate.sh <app-release-unsigned.apk> [result-file]}"
+RESULT="${2:-}"
 [ -s "$UNSIGNED" ] || { echo "ci-launch-gate: no APK at $UNSIGNED" >&2; exit 2; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -29,4 +34,14 @@ keytool -genkeypair -noprompt -keystore "$work/throwaway.jks" -storepass "$pass"
 "$bt/apksigner" sign --ks "$work/throwaway.jks" --ks-pass "pass:$pass" --ks-key-alias gate \
   --out "$work/gate.apk" "$work/aligned.apk"
 
-"$here/release-smoke.sh" "$work/gate.apk"
+rc=0
+"$here/release-smoke.sh" "$work/gate.apk" || rc=$?
+if [ -n "$RESULT" ]; then
+  # 3: a crash or a dead process at start-up (release-smoke.sh). Anything else non-zero means the
+  # check couldn't run (the emulator or setup): no result, so the workflow retries.
+  case "$rc" in
+    0) echo ok >"$RESULT" ;;
+    3) echo crash >"$RESULT" ;;
+  esac
+fi
+exit "$rc"
