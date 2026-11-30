@@ -3,7 +3,8 @@
  * that happens (the Content Manager's Roles field, `npm run user:approve`, the admin plugin). It's
  * a Document Service middleware on the user's update, so every path is covered, and it sends only
  * after the update commits. A marker on the profile (`approvedEmailSentAt`, private) is claimed
- * first, so a second approval, a retry or two approvals at once never send it twice.
+ * first, so a second approval, a retry or two approvals at once never send it twice. It greets by
+ * name, so it goes only to a verified address (the admin plugin approves verified accounts only).
  */
 import type { Core } from '@strapi/strapi';
 
@@ -16,7 +17,7 @@ const PROFILE = 'plugin::end-users.profile';
 export const appUrl = () => process.env.APP_URL || 'https://nokaru.app';
 
 type Context = { uid: string; action: string; params?: { documentId?: string; data?: Record<string, unknown> | null } };
-type UserRow = { id: number; email: string; name?: string | null; preferredLocale?: string | null; roles?: Array<{ name: string }> };
+type UserRow = { id: number; email: string; name?: string | null; emailVerified?: boolean | null; preferredLocale?: string | null; roles?: Array<{ name: string }> };
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const localeOf = (l: unknown) => (typeof l === 'string' && l.length <= 16 && LOCALE.test(l) ? l : undefined);
@@ -24,7 +25,7 @@ const localeOf = (l: unknown) => (typeof l === 'string' && l.length <= 16 && LOC
 const read = (strapi: Core.Strapi, documentId: string) =>
   strapi.db.query(USER).findOne({
     where: { documentId },
-    select: ['id', 'email', 'name', 'preferredLocale'],
+    select: ['id', 'email', 'name', 'emailVerified', 'preferredLocale'],
     populate: { roles: { select: ['name'] } },
   }) as Promise<UserRow | null>;
 
@@ -59,7 +60,8 @@ export const approvedEmailMiddleware =
     if (!before || isMember(before) || !before.roles?.some((r) => r.name === 'Pending')) return result;
     const work = async () => {
       const after = await read(strapi, documentId);
-      if (after && isMember(after)) await sendApprovedOnce(strapi, after);
+      // It greets by name, so only to a verified address (an unverified one may not be the account holder's)
+      if (after && isMember(after) && after.emailVerified === true) await sendApprovedOnce(strapi, after);
     };
     // Inside a transaction: after it commits, never on a rollback. Otherwise the update has
     // committed already, so it's sent before this returns

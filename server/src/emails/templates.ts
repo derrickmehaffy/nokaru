@@ -16,6 +16,10 @@
  *  - headings are fixed text, never a placeholder;
  *  - codes and security notices greet "Hi," and declare no name: the account holder sets the name, so
  *    whoever holds a stolen session could otherwise write a convincing line into them (SEC-049);
+ *  - an email that can reach an address nobody has verified yet (verify-email, reset-password,
+ *    change-email-confirm) greets "Hi there," with no name: anyone can sign up with someone else's
+ *    address and up to 200 characters of name, and that text would be delivered to them;
+ *  - no subject holds a code: lock screens show subjects;
  *  - the notices carry no link at all;
  *  - `expiresIn` is a number of minutes (60 for links, 10 for the email code), from the real expiry.
  */
@@ -70,14 +74,14 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
   {
     name: 'verify-email',
     description: 'Sent at sign-up: confirms the address. Then the owner approves the account by hand.',
-    variables: ['appName', 'user.name', 'user.email', secretLink('url'), 'expiresIn'],
+    variables: ['appName', 'user.email', secretLink('url'), 'expiresIn'],
     subject: 'Confirm your email for {{ appName }}',
     content: {
       kind: 'account',
       preheader: "One tap to confirm it's you.",
       heading: 'Confirm your email',
       intro: [
-        'Hi {{ user.name }},',
+        'Hi there,',
         'Thanks for signing up. Tap the button to confirm that {{ user.email }} is yours.',
         "After that, the owner approves new accounts by hand, usually within a day. We'll email you when you're in.",
       ],
@@ -131,14 +135,14 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
   {
     name: 'reset-password',
     description: 'Gives a user a link to choose a new password.',
-    variables: ['appName', 'user.name', 'user.email', secretLink('url'), 'expiresIn'],
+    variables: ['appName', 'user.email', secretLink('url'), 'expiresIn'],
     subject: 'Reset your {{ appName }} password',
     content: {
       kind: 'account',
       preheader: 'Choose a new password with the link inside.',
       heading: 'Choose a new password',
       intro: [
-        'Hi {{ user.name }},',
+        'Hi there,',
         'Someone asked to reset the password for {{ user.email }}. If it was you, tap the button and choose a new one.',
         'Your current password keeps working until you do.',
       ],
@@ -152,7 +156,7 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
     description:
       'A one-time code by email. The type (sign-in, email-verification, forget-password, change-email) is declared for an edited copy; the default fits every type.',
     variables: ['appName', 'email', secret('otp'), 'type', 'expiresIn'],
-    subject: 'Your {{ appName }} code: {{ otp }}',
+    subject: 'Your {{ appName }} sign-in code',
     content: {
       kind: 'code',
       preheader: 'Enter it in the app to continue.',
@@ -192,14 +196,14 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
   {
     name: 'change-email-confirm',
     description: 'Sent to the NEW address once the change is approved: the link confirms the address.',
-    variables: ['appName', 'user.name', 'newEmail', secretLink('url'), 'expiresIn'],
+    variables: ['appName', 'newEmail', secretLink('url'), 'expiresIn'],
     subject: 'Confirm your new email for {{ appName }}',
     content: {
       kind: 'account',
       preheader: 'One tap and this address is your sign-in.',
       heading: 'Confirm your new email',
       intro: [
-        'Hi {{ user.name }},',
+        'Hi there,',
         "Tap the button to confirm that {{ newEmail }} is yours. After that, you'll use it to sign in to {{ appName }}.",
         'Your other devices will be signed out, so sign in again there with this address.',
       ],

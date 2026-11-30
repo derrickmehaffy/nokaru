@@ -29,6 +29,9 @@ describe('the plugin’s emails use Nokaru’s templates', () => {
     await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
     const mail = await latestEmail(email);
     expect(mail.subject).toBe('Confirm your email for Nokaru');
+    // Before verification: no name (the sign-up's author typed it)
+    expect(mail.text).toContain('Hi there,');
+    expect(mail.text).not.toContain('Sam Sample');
     expect(mail.text).toContain('60 minutes');
     expect(mail.links.some((l) => l.includes('/verify-email'))).toBe(true);
   });
@@ -55,7 +58,10 @@ describe('the plugin’s emails use Nokaru’s templates', () => {
     const res = await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' });
     expect(res.status).toBe(200);
     const mail = await latestEmail(user.email, { after: before });
-    expect(mail.subject).toMatch(/^Your Nokaru code: \d{6}$/);
+    // No code in the subject (lock screens show it); the code is in the body
+    expect(mail.subject).toBe('Your Nokaru sign-in code');
+    expect(mail.subject).not.toMatch(/\d{6}/);
+    expect(mail.text).toMatch(/\b\d{6}\b/);
     expect(mail.text).toContain('10 minutes');
   });
 
@@ -113,10 +119,41 @@ describe('"You’re in", once, when an account is approved', () => {
     expect(await subjects(user.email, before)).toEqual([]);
   });
 
+  it('nothing to an unverified address (the email greets by name)', async () => {
+    const email = newAddress();
+    await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
+    const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { email } });
+    const member = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name: 'Member' } });
+    const before = emailCount(email);
+    await getStrapi().documents('plugin::end-users.user').update({ documentId: row.documentId, data: { roles: [member.id] } } as never);
+    expect(await subjects(email, before)).toEqual([]);
+  });
+
   it('nothing for a change that is not Pending → Member', async () => {
     const user = await createUser({ role: 'Pending' });
     const before = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Pending');
     expect(await subjects(user.email, before)).toEqual([]);
+  });
+});
+
+describe('with the send limits (#116): the ceiling still counts every typed-address email', () => {
+  it('a reset, a sign-in code and a sign-up verification each count once; the welcome does not', async () => {
+    const { everything } = await import('../../src/auth/email-send-limits');
+    const count = () => everything.count('all');
+    const user = await createUser({ role: 'Member' });
+    const step = async (send: () => Promise<unknown>) => {
+      const before = count();
+      await send();
+      await sleep(200);
+      return count() - before;
+    };
+    expect(await step(() => request().post('/api/auth/request-password-reset').send({ email: user.email }))).toBe(1);
+    expect(await step(() => request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' }))).toBe(1);
+    const fresh = newAddress();
+    expect(await step(() => request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email: fresh, password: TEST_PASSWORD }))).toBe(1);
+    // Verifying sends the welcome to the account's own, now verified, address: not counted
+    const link = (await latestEmail(fresh)).links.find((l) => l.includes('/verify-email'))!;
+    expect(await step(() => request().get(new URL(link).pathname + new URL(link).search))).toBe(0);
   });
 });
