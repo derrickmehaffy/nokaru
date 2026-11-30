@@ -2,6 +2,8 @@ import type { Core } from '@strapi/strapi';
 
 import { limitAuthSends } from './auth/email-send-limits';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
+import { registerNokaruEmails, routeAuthEmails } from './emails/senders';
+import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
@@ -42,9 +44,15 @@ export default {
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    // "You're in": once, when an account goes from Pending to Member, whoever approves it
+    strapi.documents.use(approvedEmailMiddleware(strapi) as never);
+    registerNokaruEmails(strapi);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // The plugin's auth emails go out with Nokaru's templates (src/emails/senders). First, so the
+    // ceiling below wraps it and still sees the plugin's own end-users.* keys
+    routeAuthEmails(strapi);
     // SEC-053: the daily ceiling on auth emails, counted at the real send
     limitAuthSends(strapi);
     // The Claude connector's read-only tools (the plugin's services exist by now)
