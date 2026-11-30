@@ -23,6 +23,7 @@ import { resetSyncRuntime, syncAll, type Api } from '@/data/sync';
 // Registers the profile step before every flush, as the app does at start-up
 import '@/data/useSyncTriggers';
 import { signOut } from '@/auth/client';
+import * as authState from '@/auth/state';
 import { expireSession } from '@/auth/state';
 import * as checkinData from '@/features/checkin/data';
 import { findCheckIn } from '@/features/checkin/data';
@@ -417,6 +418,24 @@ describe('review fixes', () => {
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0].goalWeightKg).toBe(82);
     expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a 403 keeps the patch and calls onForbidden in a sync pass, like the outbox (finding 7)', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    server.failNext.push(new ApiError('forbidden', { status: 403 }));
+    const onForbidden = jest.fn();
+    await syncAll(db, server.api, { onForbidden });
+    expect(onForbidden).toHaveBeenCalled();
+    expect(useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1680 });
+  });
+
+  it('a 403 on a send now (the check-in, setup) calls handleForbidden (finding 7)', async () => {
+    const spy = jest.spyOn(authState, 'handleForbidden').mockImplementation(() => undefined);
+    queueProfilePatch({ calorieTarget: 1680 });
+    server.failPut.push(new ApiError('forbidden', { status: 403 }));
+    await expect(flushProfileNow(db, server.api)).resolves.toMatchObject({ result: 'offline', kind: 'forbidden' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(useProfilePatch.getState().record).not.toBeNull();
   });
 
   it('a 400 with nothing queued meanwhile still discards everything (finding 3)', async () => {

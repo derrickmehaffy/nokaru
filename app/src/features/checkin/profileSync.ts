@@ -12,6 +12,7 @@
  * profile never reaches the server.
  */
 import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
 import type { Db } from '@/data/db';
 import { runGuarded, type Api } from '@/data/sync';
 import { useNetwork } from '@/state/network';
@@ -30,14 +31,17 @@ import { sampleWeeksHere } from './devSample';
  * Sends the pending patch with `api` (already guarded by the caller's sync run) and records the
  * answers that waited for it. Held while the dev sample is here.
  */
-export function flushProfileChanges(db: Db | null, api: Api): Promise<ProfileFlushDetail> {
+export function flushProfileChanges(db: Db | null, api: Api, onForbidden?: () => void): Promise<ProfileFlushDetail> {
   if (sampleWeeksHere()) return Promise.resolve({ result: 'offline' });
-  return flushProfilePatchDetailed(api, db ? { onSent: (sent) => recordPendingCheckIns(db, sent.checkIns) } : {});
+  return flushProfilePatchDetailed(api, {
+    onForbidden,
+    ...(db ? { onSent: (sent) => recordPendingCheckIns(db, sent.checkIns) } : {}),
+  });
 }
 
 /** `flushProfileChanges` now, as a guarded sync run (it stops with sync on sign-out or a wipe). */
 export async function flushProfileNow(db: Db | null, api: Api = apiFetch): Promise<ProfileFlushDetail> {
-  return (await runGuarded(api, (guarded) => flushProfileChanges(db, guarded))) ?? { result: 'offline' };
+  return (await runGuarded(api, (guarded) => flushProfileChanges(db, guarded, () => handleForbidden()))) ?? { result: 'offline' };
 }
 
 /**

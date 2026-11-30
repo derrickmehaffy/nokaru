@@ -11,6 +11,7 @@
 import { localDateOf, Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
 
 import { apiFetch } from '../api/client';
+import { handleForbidden } from '../auth/state';
 import { now } from '../data/clock';
 import { runGuarded, type Api } from '../data/sync';
 import { clearProfilePatch, flushProfilePatchDetailed, queueProfilePatch } from '../state/profilePatch';
@@ -115,7 +116,7 @@ export async function saveProfile(input: ProfileDraftInput, api: Api = apiFetch)
   }
   try {
     const queued = queueProfilePatch(parsed.data);
-    const sent = await runGuarded(api, (guarded) => flushProfilePatchDetailed(guarded));
+    const sent = await runGuarded(api, (guarded) => flushProfilePatchDetailed(guarded, { onForbidden: () => handleForbidden() }));
     // Joined a flight that was already sending an older patch: this input wasn't sent (review 6)
     if (sent?.seq !== undefined && sent.seq < queued) {
       clearProfilePatch();

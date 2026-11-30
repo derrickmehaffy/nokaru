@@ -196,13 +196,17 @@ export interface ProfileFlushOptions {
    * flush that has one.
    */
   onSent?: (sent: PatchRecord) => PendingCheckIn[] | void;
+  /** A 403 with a token: re-fetch /api/me (handleForbidden), as the outbox does. */
+  onForbidden?: () => void;
 }
 
 /** Keep the patch and say why (a non-ApiError is a bug or an abort: it propagates). */
-function notSent(e: unknown): ProfileFlushDetail {
+function notSent(e: unknown, opts: ProfileFlushOptions): ProfileFlushDetail {
   if (!(e instanceof ApiError)) throw e;
   // A 401 pauses sync like the outbox does (the gate signs in again; the patch waits)
   if (e.kind === 'unauthorized') useSession.getState().setExpired(true);
+  // A 403: the role may have changed; the outbox's caller re-fetches /api/me, so does this one
+  if (e.kind === 'forbidden') opts.onForbidden?.();
   return { result: 'offline', kind: e.kind };
 }
 
@@ -269,7 +273,7 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
       fresh = p.data;
     }
   } catch (e) {
-    return notSent(e);
+    return notSent(e, opts);
   }
 
   const body = ProfileInput.safeParse(fresh ? profileInputOf(fresh, rec.patch) : rec.patch);
@@ -280,7 +284,7 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
     raw = await api('/api/me/profile', { method: 'PUT', body: JSON.stringify({ data: body.data }) });
   } catch (e) {
     if (e instanceof ApiError && e.kind === 'invalid' && e.status === 400) return refuse(rec, fresh, e.issues ?? []);
-    return notSent(e);
+    return notSent(e, opts);
   }
 
   // Acknowledged. An answer that doesn't parse is still a save: the fresh copy with the body on it.

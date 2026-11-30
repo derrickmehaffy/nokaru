@@ -59,9 +59,10 @@ afterEach(() => {
 describe('useSyncTriggers', () => {
   it('registers the pending profile patch as the step before every flush (follow-up 3)', () => {
     expect(setBeforeFlush).toHaveBeenCalledTimes(1);
-    const step = (setBeforeFlush as jest.Mock).mock.calls[0][0] as (d: Db, a: unknown) => unknown;
-    void step(db, api);
-    expect(flushProfileChanges).toHaveBeenCalledWith(db, api);
+    const step = (setBeforeFlush as jest.Mock).mock.calls[0][0] as (d: Db, a: unknown, o: object) => unknown;
+    const onForbidden = jest.fn();
+    void step(db, api, { onForbidden });
+    expect(flushProfileChanges).toHaveBeenCalledWith(db, api, onForbidden);
   });
 
   it('syncs on foreground, on reconnect, after an enqueue and every 5 min while active', async () => {

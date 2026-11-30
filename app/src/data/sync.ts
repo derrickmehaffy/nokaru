@@ -274,7 +274,7 @@ export function runGuarded<T>(api: Api, fn: (guarded: Api) => Promise<T>): Promi
  * A step every sync pass runs before the outbox flush, in the same guarded run. The app registers
  * the pending profile patch (data/useSyncTriggers.ts); its errors never block the outbox.
  */
-export type BeforeFlush = (db: Db, api: Api) => Promise<unknown>;
+export type BeforeFlush = (db: Db, api: Api, opts: SyncOptions) => Promise<unknown>;
 let beforeFlush: BeforeFlush | null = null;
 
 export function setBeforeFlush(step: BeforeFlush | null): void {
@@ -1189,7 +1189,7 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
   if (beforeFlush) {
     try {
       checkpoint(run);
-      await beforeFlush(db, guardedApi(run, api));
+      await beforeFlush(db, guardedApi(run, api), opts);
     } catch (e) {
       if (e instanceof SyncAborted) return { sent: 0, remaining: outboxSize(db), stoppedBy: e.reason };
       console.warn('sync: the step before the flush failed', e);

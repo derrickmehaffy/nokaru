@@ -26,7 +26,7 @@ import type { Db } from './db';
 import { onEnqueued } from './outbox';
 import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
 
-setBeforeFlush((db, api) => flushProfileChanges(db, api));
+setBeforeFlush((db, api, opts) => flushProfileChanges(db, api, opts.onForbidden));
 
 export const ENQUEUE_DEBOUNCE_MS = 500;
 export const FOREGROUND_INTERVAL_MS = 5 * 60_000;
