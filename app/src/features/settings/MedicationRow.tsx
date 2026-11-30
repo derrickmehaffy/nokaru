@@ -4,6 +4,10 @@
  * carries `medicationMode` (an older server doesn't). A tap turns it on or off through the offline
  * profile patch; turning it on the first time also sets the start date to today (the profile's
  * zone). The deck's note for the change shows under the row.
+ *
+ * PM ruling for when MEDICATION_MODE_ENABLED flips (not built yet; no behaviour change here): each
+ * off → on sets the start date to today (a date picker may come later), and turning it off clears
+ * the date. Today's code sets the date only when there is none and leaves it on off.
  */
 import { useState } from 'react';
 import { Text } from 'react-native';
