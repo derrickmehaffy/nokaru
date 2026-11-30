@@ -16,5 +16,5 @@ tags:
     visible: "No apps connected"
     timeout: 20000
 - assertVisible: "Let apps I connect read my data.*"
-- assertVisible: ".*/api/end-users-mcp/mcp"
+- assertVisible: ".*/api/fitness/mcp"
 - assertVisible: "How to connect Claude.*"
