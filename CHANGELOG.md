@@ -5,6 +5,16 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-11-30
+
+Updates the Claude connector address shown in the app. Install it over 1.2.1; your data is kept.
+
+### Fixed
+- Settings › Claude access shows the connector's new address, `https://api.nokaru.app/api/fitness/mcp` (#198)
+
+**Install:** download `nokaru-1.2.2.apk`, check it against `nokaru-1.2.2.apk.sha256`, and install it over 1.2.1.
+**Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
+
 ## [1.2.1] - 2026-11-30
 
 Fixes 1.2.0 closing straight away when you open it. Install it over 1.2.0; your data is kept.
@@ -52,5 +62,6 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.2.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.1.0...v1.2.0
