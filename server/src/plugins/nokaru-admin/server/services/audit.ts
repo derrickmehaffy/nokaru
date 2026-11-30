@@ -9,8 +9,12 @@ export type AuditAction =
   | 'account.sign-out'
   | 'account.disconnect-apps'
   | 'account.resend-verification'
-  | 'account.unlock';
-export type AuditResult = 'ok' | 'not_found' | 'not_pending' | 'not_verified' | 'has_data' | 'already_verified' | 'failed';
+  | 'account.unlock'
+  | 'notice.create'
+  | 'notice.update'
+  | 'notice.end'
+  | 'app-config.update';
+export type AuditResult = 'ok' | 'not_found' | 'not_pending' | 'not_verified' | 'has_data' | 'already_verified' | 'failed' | 'invalid';
 
 /** Audit rows are kept a year, then purged daily. */
 export const AUDIT_RETENTION_DAYS = 365;

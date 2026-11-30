@@ -33,7 +33,11 @@
         "account.sign-out",
         "account.disconnect-apps",
         "account.resend-verification",
-        "account.unlock"
+        "account.unlock",
+        "notice.create",
+        "notice.update",
+        "notice.end",
+        "app-config.update"
       ],
       "required": true
     },
@@ -51,7 +55,8 @@
         "not_verified",
         "has_data",
         "already_verified",
-        "failed"
+        "failed",
+        "invalid"
       ],
       "required": true
     },

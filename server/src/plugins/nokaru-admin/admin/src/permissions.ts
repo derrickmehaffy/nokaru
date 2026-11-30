@@ -5,4 +5,5 @@ export const PERMISSIONS = {
   statsRead: [{ action: 'plugin::nokaru-admin.stats.read', subject: null }],
   accountsRead: [{ action: 'plugin::nokaru-admin.accounts.read', subject: null }],
   accountsManage: [{ action: 'plugin::nokaru-admin.accounts.manage', subject: null }],
+  noticesManage: [{ action: 'plugin::nokaru-admin.notices.manage', subject: null }],
 };

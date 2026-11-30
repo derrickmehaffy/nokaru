@@ -3,12 +3,14 @@ import type { Core } from '@strapi/strapi';
 import { ADMIN_ACTIONS } from './actions';
 import auditEntry from './content-types/audit-entry/schema.json';
 import accountsController from './controllers/accounts';
+import noticesController from './controllers/notices';
 import signupsController from './controllers/signups';
 import statsController from './controllers/stats';
 import { errorCounter } from './lib/error-counter';
 import routes from './routes';
 import accounts from './services/accounts';
 import audit from './services/audit';
+import notices from './services/notices';
 import signups from './services/signups';
 import stats from './services/stats';
 
@@ -19,8 +21,8 @@ import stats from './services/stats';
  */
 export default {
   contentTypes: { 'audit-entry': { schema: auditEntry } },
-  controllers: { accounts: accountsController, signups: signupsController, stats: statsController },
-  services: { accounts, audit, signups, stats },
+  controllers: { accounts: accountsController, notices: noticesController, signups: signupsController, stats: statsController },
+  services: { accounts, audit, notices, signups, stats },
   routes,
   register({ strapi }: { strapi: Core.Strapi }) {
     // Server errors since boot, by status and route pattern, for the Stats page (N3)
