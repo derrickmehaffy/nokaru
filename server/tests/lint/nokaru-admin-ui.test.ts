@@ -1,7 +1,7 @@
 /**
  * The Nokaru admin UI (src/plugins/nokaru-admin/admin): security's rules for it, checked on the
  * source. User data is rendered as React text only: no dangerouslySetInnerHTML, no innerHTML, and
- * no link built from data (no href or to= with an expression).
+ * no link built from data (no href, and no `to=` on any *Link, with an expression).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,5 +23,6 @@ it.each(files(ADMIN).map((f) => [path.relative(ADMIN, f), f]))('%s renders text 
   const src = fs.readFileSync(file, 'utf8');
   expect(src).not.toMatch(/dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/);
   expect(src).not.toMatch(/\bhref=\{/);
-  expect(src).not.toMatch(/<(Link|a)\b[^>]*\bto=\{/);
+  // Any router link (Link, NavLink, ...): its `to` is a literal string, never an expression
+  expect(src).not.toMatch(/<\w*Link\b[^>]*\bto=\{/);
 });
