@@ -159,6 +159,11 @@ function makeServer(profile: Profile | null = SAM): ProfileServer {
 
 let db: Db;
 let server: ProfileServer;
+/** Signed in with no profile on the device yet (setup). */
+const setProfileNull = () => {
+  useProfile.setState({ profile: null });
+  Storage.removeItemSync(PROFILE_KEY);
+};
 const weekOps = (d: Db = db) => d.select().from(outbox).where(eq(outbox.entity, 'check_ins')).all();
 const stored = () => Storage.getItemSync(PROFILE_PATCH_KEY);
 
@@ -516,6 +521,66 @@ describe('review fixes', () => {
     clearProfilePatch();
     queueProfilePatch({ stepsTarget: 9100 });
     expect(useProfilePatch.getState().record!.seq).toBeGreaterThan(second);
+  });
+});
+
+describe('the setup kill window (PM on #95)', () => {
+  /** What setup's Finish queues (setup/profile.ts saveProfile, before its flush): a full ProfileInput. */
+  const SETUP = {
+    heightCm: 178,
+    birthDate: '1990-03-10',
+    formulaBasis: 'male' as const,
+    activityLevel: 'sedentary' as const,
+    startWeightKg: 100,
+    goalWeightKg: 78,
+    startDate: '2026-11-30',
+    units: 'metric' as const,
+    timezone: 'UTC',
+    theme: 'dark' as const,
+  };
+
+  it('a fresh account (no server profile): killed after the queue, before the PUT, the restart sends the setup answers whole', async () => {
+    server = makeServer(null);
+    setProfileNull();
+    queueProfilePatch(SETUP);
+    // Killed here: no flush ran. The restart's first sync pass (sync runs while on setup) sends it
+    const app = restart();
+    expect(app.patch.useProfilePatch.getState().record?.patch).toMatchObject(SETUP);
+    await app.sync.syncAll(db, server.api);
+    expect(server.log.slice(0, 2)).toEqual(['GET /api/me', 'PUT /api/me/profile']);
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0]).toMatchObject(SETUP);
+    // The server has the profile: the next /api/me refresh routes to the tabs
+    expect(server.profile).toMatchObject({ goalWeightKg: 78, startDate: '2026-11-30' });
+    expect(app.patch.useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a fresh account still offline after the restart: the answers stay queued, never discarded', async () => {
+    server = makeServer(null);
+    setProfileNull();
+    queueProfilePatch(SETUP);
+    const app = restart();
+    server.offline = true;
+    await app.sync.syncAll(db, server.api);
+    expect(app.patch.useProfilePatch.getState().record?.patch).toMatchObject(SETUP);
+    // Finish again (re-asked on setup): the new answers coalesce over the kept ones, one PUT
+    server.offline = false;
+    app.patch.queueProfilePatch({ ...SETUP, goalWeightKg: 76 });
+    await app.sync.syncAll(db, server.api);
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0].goalWeightKg).toBe(76);
+  });
+
+  it('an existing server profile (setup finished on another device): the answers merge over it, the same profile is updated', async () => {
+    server = makeServer({ ...SAM, goalWeightKg: 80 });
+    setProfileNull();
+    queueProfilePatch(SETUP);
+    const app = restart();
+    await app.sync.syncAll(db, server.api);
+    expect(server.puts).toHaveLength(1);
+    // Setup's answers win; what setup doesn't set (favoriteRecipes) is kept
+    expect(server.puts[0]).toMatchObject({ goalWeightKg: 78, units: 'metric', favoriteRecipes: ['rec1'] });
+    expect(server.profile?.documentId).toBe('prof1');
   });
 });
 
