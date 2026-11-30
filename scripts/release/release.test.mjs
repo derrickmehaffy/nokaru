@@ -527,3 +527,35 @@ describe('cli (on a scratch git repo)', () => {
     assert.doesNotMatch(section, /cherry-picked|Merge pull request/);
   });
 });
+
+describe('env-files.sh (the release build\'s clean-checkout check)', () => {
+  const script = path.join(here, 'env-files.sh');
+  const runIn = (files) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-env-'));
+    for (const f of files) fs.writeFileSync(path.join(dir, f), 'X=1\n');
+    try {
+      return { code: 0, out: execFileSync('bash', [script, dir], { encoding: 'utf8' }) };
+    } catch (e) {
+      return { code: e.status, out: String(e.stdout) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('passes with no env files (the bug: a literal .env was always listed)', () => {
+    assert.equal(runIn([]).code, 0);
+    assert.equal(runIn(['.env.example', 'app.config.ts']).code, 0);
+  });
+
+  it('fails, naming them, for each file the bundler would read', () => {
+    for (const f of ['.env', '.env.local', '.env.production', '.env.development.local', '.env.production.local']) {
+      const r = runIn([f]);
+      assert.equal(r.code, 1, f);
+      assert.ok(r.out.includes(f), f);
+    }
+    const both = runIn(['.env', '.env.production.local']);
+    assert.equal(both.code, 1);
+    // A name two patterns match is listed once
+    assert.equal(both.out.match(/\.env\.production\.local/g).length, 1);
+  });
+});

@@ -88,26 +88,30 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
             { top: anchor?.top ?? insets.top + 68, right: anchor?.right ?? 16 + insets.right, backgroundColor: t.surfaceHi },
           ]}
         >
-          {items.map((item) => (
-            <Pressable
-              key={item.key}
-              accessibilityRole="menuitem"
-              accessibilityLabel={item.title}
-              onPress={() => {
-                setOpen(false);
-                item.onPress();
-              }}
-              style={styles.item}
-            >
-              <Icon name={item.icon} color={t.muted} />
-              <Text style={[body, styles.itemText, { color: t.text }]} maxFontSizeMultiplier={1.6}>
-                {item.title}
-              </Text>
-            </Pressable>
+          {items.map((item, i) => (
+            <View key={item.key}>
+              <Pressable
+                accessibilityRole="menuitem"
+                accessibilityLabel={item.title}
+                onPress={() => {
+                  setOpen(false);
+                  item.onPress();
+                }}
+                style={styles.item}
+              >
+                <Icon name={item.icon} color={t.muted} />
+                <Text style={[body, styles.itemText, { color: t.text }]} maxFontSizeMultiplier={1.6}>
+                  {item.title}
+                </Text>
+              </Pressable>
+              {i === 0 ? (
+                // The hint belongs to the day-off item, so it sits right under it
+                <Text style={[caption, styles.hint, { color: t.muted }]} maxFontSizeMultiplier={1.6}>
+                  {dayOffCopy[isDayOff ? 'menu.hint.off' : 'menu.hint']}
+                </Text>
+              ) : null}
+            </View>
           ))}
-          <Text style={[caption, styles.hint, { color: t.muted }]} maxFontSizeMultiplier={1.6}>
-            {dayOffCopy['menu.hint']}
-          </Text>
         </View>
       </Modal>
     </>
@@ -125,5 +129,5 @@ const styles = StyleSheet.create({
   },
   item: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   itemText: { flex: 1, fontFamily: fonts.body500 },
-  hint: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8 },
+  hint: { paddingHorizontal: 16, paddingLeft: 52, paddingBottom: 8, marginTop: -6 },
 });

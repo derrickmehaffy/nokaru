@@ -1,0 +1,73 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_mcp_clients",
+  "info": {
+    "singularName": "mcp-client",
+    "pluralName": "mcp-clients",
+    "displayName": "MCP client",
+    "description": "A client that may ask for access: a fetched client ID metadata document (CIMD) or a dynamic registration (DCR). Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 512
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "cimd",
+        "dcr"
+      ],
+      "required": true
+    },
+    "clientName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "clientHost": {
+      "type": "string",
+      "required": true,
+      "maxLength": 255
+    },
+    "redirectUris": {
+      "type": "json",
+      "required": true
+    },
+    "fetchedAt": {
+      "type": "datetime"
+    },
+    "expiresAt": {
+      "type": "datetime"
+    },
+    "lastUsedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "eu_mcp_clients_expires_idx",
+      "columns": [
+        "expires_at"
+      ]
+    }
+  ]
+}

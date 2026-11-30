@@ -142,6 +142,8 @@ const config: ExpoConfig = {
     './plugins/withReleaseSigning',
     './plugins/withReleaseGuard',
     './plugins/withNetworkSecurity',
+    // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
+    './plugins/withAppShortcuts',
     [
       'expo-splash-screen',
       {

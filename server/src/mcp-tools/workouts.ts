@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { CardioBlock, WorkoutSet } from '../shared/schemas';
+import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userSetup, userText, type Ctx } from './common';
+
+const SESSION = 'api::workout-session.workout-session';
+const GYM = 'api::gym.gym';
+const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'];
+
+type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean };
+/**
+ * SEC-035: stored JSON is re-parsed on read. A set that isn't a valid WorkoutSet with library
+ * exercise ids (written past the API, say) is left out, never returned raw.
+ */
+const setsOf = (row: Record<string, unknown>): StoredSet[] =>
+  (Array.isArray(row.sets) ? row.sets : []).flatMap((raw) => {
+    const set = WorkoutSet.safeParse(raw);
+    if (!set.success || !isExerciseSlug(set.data.exerciseId) || (set.data.swapId != null && !isExerciseSlug(set.data.swapId))) return [];
+    return [{ ...set.data, swapId: set.data.swapId ?? null } as StoredSet];
+  });
+const cardioOf = (row: Record<string, unknown>) => (Array.isArray(row.cardio) ? row.cardio : []).flatMap((raw) => {
+  const block = CardioBlock.safeParse(raw);
+  return block.success ? [block.data] : [];
+});
+/** SEC-036: whether an id is one of the bundled library's exercises (a main or a swap). */
+const LIBRARY_IDS = new Set(
+  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)])
+);
+const inLibrary = (id: string) => LIBRARY_IDS.has(id);
+
+/** The exercise actually done: the swap when there was one. */
+const doneId = (s: StoredSet) => s.swapId ?? s.exerciseId;
+
+export const SessionSummary = z.object({
+  date: z.string(),
+  sequenceNo: z.number(),
+  planWeek: z.number(),
+  exercises: z.array(
+    z.object({
+      /** A library exercise id; null when the stored id isn't one (then it's in `userExercise`). */
+      exercise: z.string().nullable(),
+      /** SEC-036: an id that isn't in the library, returned only as user data. */
+      userExercise: z.string().nullable(),
+      slot: z.string().nullable(),
+      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean() })),
+    })
+  ),
+  cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable() })),
+  userNote: z.string().nullable(),
+});
+
+export function sessionSummary(row: Record<string, unknown>): z.infer<typeof SessionSummary> {
+  const byExercise = new Map<string, StoredSet[]>();
+  for (const s of [...setsOf(row)].sort((a, b) => a.setIndex - b.setIndex)) {
+    const id = doneId(s);
+    byExercise.set(id, [...(byExercise.get(id) ?? []), s]);
+  }
+  const cardio = cardioOf(row);
+  return {
+    date: row.localDate as string,
+    sequenceNo: Number(row.sequenceNo),
+    planWeek: Number(row.planWeek),
+    exercises: [...byExercise].map(([id, sets]) => ({
+      exercise: inLibrary(id) ? id : null,
+      userExercise: inLibrary(id) ? null : id,
+      slot: slotOf(id),
+      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })),
+    })),
+    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null })),
+    userNote: userText(row.notes),
+  };
+}
+
+const topWorking = (sets: StoredSet[]) => {
+  const working = sets.filter((s) => s.done && !s.warmup);
+  if (working.length === 0) return null;
+  const toKg = (s: StoredSet) => (s.unit === 'lb' ? s.weight * 0.45359237 : s.weight);
+  const top = working.reduce((a, b) => (toKg(b) > toKg(a) ? b : a));
+  return { weight: top.weight, unit: top.unit };
+};
+
+export const workoutTools = () => [
+  {
+    name: 'list_workouts',
+    title: 'Gym sessions',
+    description: `Gym sessions from \`from\` to \`to\` (at most 31 days, user-local dates), oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    scope: READ_SCOPE,
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
+    outputSchema: z.object({ sessions: z.array(SessionSummary), nextCursor: z.string().nullable() }),
+    handler: async (args: { from: string; to: string; cursor?: string }, ctx: Ctx) => {
+      daysBetween(args.from, args.to);
+      const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
+      const page = await ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'sequenceNo', limit: 10, after });
+      return { sessions: page.rows.map(sessionSummary), nextCursor: page.next ? ctx.cursor(page.next) : null };
+    },
+  },
+  {
+    name: 'get_next_session',
+    title: 'Next gym session',
+    description: `The user’s next gym session in their 12-week plan: the session number and week, and for each exercise slot the exercise their default gym allows, the sets to do and the progression hint from their last sessions (the same rules as the app). ${NO_DIAGNOSIS}`,
+    scope: READ_SCOPE,
+    annotations: { readOnlyHint: true },
+    outputSchema: z.object({
+      sequenceNo: z.number(),
+      planWeek: z.number(),
+      slotInWeek: z.number(),
+      beyondPlan: z.boolean(),
+      gymName: z.string().nullable(),
+      exercises: z.array(
+        z.object({
+          slot: z.string(),
+          exercise: z.string().nullable(),
+          status: z.string(),
+          requiredSets: z.number().nullable(),
+          optionalSets: z.number().nullable(),
+          hint: z.object({ type: z.string(), nextWeight: z.number().optional(), unit: z.string().optional(), targetReps: z.number().optional() }).nullable(),
+        })
+      ),
+    }),
+    handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
+      const setup = await userSetup(ctx);
+      const sessions = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 });
+      const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
+      const gym = gyms.rows[0];
+      const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
+      const next = (sessions[0] ? Number(sessions[0].sequenceNo) : 0) + 1;
+      const week = weekOf(next);
+      const defaultUnit: WeightUnit = setup.units === 'metric' ? 'kg' : 'lb';
+
+      const exercises = SLOTS.map((slot) => {
+        const lastUsed = sessions.flatMap((s) => setsOf(s)).map(doneId).find((id) => slotOf(id) === slot) ?? null;
+        const selection = equipment?.success ? selectExercise({ equipment: equipment.data, slot, lastUsed }) : { exercise: lastUsed ?? slot, status: 'noDefaultGym' as const };
+        if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null };
+        const exercise = selection.exercise;
+        const sets = setsFor({ planWeek: week.planWeek, exercise, lighterWeek: false });
+        const history = sessions.map((s) => setsOf(s).filter((x) => doneId(x) === exercise)).filter((x) => x.length > 0);
+        const last = history[0] ?? null;
+        const unit = last?.[0]?.unit ?? defaultUnit;
+        const hint = progressionHint({
+          lastSessionSets: last ? last.map((s): LoggedSet => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })) : null,
+          increment: { value: unit === 'lb' ? 5 : 2.5, unit },
+          previousTopWeight: history[1] ? topWorking(history[1]) : null,
+        });
+        const { copyKey: _copyKey, ...hintData } = hint as Record<string, unknown> & { copyKey: string };
+        return { slot, exercise, status: selection.status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hintData as { type: string } };
+      });
+      return { sequenceNo: next, planWeek: week.planWeek, slotInWeek: week.slotInWeek, beyondPlan: week.beyondPlan, gymName: gym ? userText(gym.name, 100) : null, exercises };
+    },
+  },
+];

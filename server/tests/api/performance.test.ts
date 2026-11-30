@@ -60,14 +60,15 @@ describe('schema', () => {
     expect(getStrapi().contentType(uid as never).options?.draftAndPublish).toBe(false);
   });
 
-  it('no uniqueness on weight externalId or day-off localDate (the app merges clashes)', async () => {
+  it('one live row per owner: a second weight with the same externalId, or day-off on the same localDate, is 409', async () => {
+    // Was "no uniqueness (the app merges clashes)"; the server enforces it now (live-key-unique.ts)
     const externalId = `hc-${uuid()}`;
-    for (let i = 0; i < 2; i += 1) {
-      const w = await request().post(weights.path).set(as(A.token)).send({ data: { ...weights.input(), externalId } });
-      expect(w.status).toBe(201);
-      const d = await request().post(dayOffs.path).set(as(A.token)).send({ data: { ...dayOffs.input(), localDate: '2026-11-20' } });
-      expect(d.status).toBe(201);
-    }
+    const w = await request().post(weights.path).set(as(A.token)).send({ data: { ...weights.input(), externalId } });
+    expect(w.status).toBe(201);
+    expect((await request().post(weights.path).set(as(A.token)).send({ data: { ...weights.input(), externalId } })).status).toBe(409);
+    const d = await request().post(dayOffs.path).set(as(A.token)).send({ data: { ...dayOffs.input(), localDate: '2026-11-20' } });
+    expect(d.status).toBe(201);
+    expect((await request().post(dayOffs.path).set(as(A.token)).send({ data: { ...dayOffs.input(), localDate: '2026-11-20' } })).status).toBe(409);
   });
 });
 
