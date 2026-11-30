@@ -20,9 +20,10 @@ const updated = '2026-11-29';
       <h2 id="short">The short version</h2>
       <ul>
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
+        <li>The person who runs that server can see what is stored on it, to operate and support the service, and uses it for nothing else.</li>
         <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
-        <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
+        <li>Your server keeps a record of each signed-in session and its device type, for security. It doesn't keep the session's IP address.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
       </ul>
     </section>
@@ -40,10 +41,17 @@ const updated = '2026-11-29';
     </p>
 
     <h2 id="stored">What the app stores, and where</h2>
-    <p>Everything below is stored on the server you use, and is visible only to your account.</p>
+    <p>
+      Everything below is stored on the server you use. In the app, only your account can see it.
+    </p>
+    <p id="operator">
+      The person who runs this Nokaru server can see the data stored on it, in the server's admin, to
+      operate and support the service. They don't use it for anything else. For the default server,
+      that's the owner. Your password can't be read by anyone, because only its hash is stored.
+    </p>
     <ul>
       <li><strong>Account:</strong> your name and email address, and your password (stored hashed, never in plain text). A sign-in code sent by email is kept only until it is used or expires, after 10 minutes.</li>
-      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>IP address</strong> and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. A session is removed when you sign out of it.</li>
+      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. It doesn't store the session's IP address. A session is removed when you sign out of it, and expired sessions are deleted daily.</li>
       <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. These counters are short-lived.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
       <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites.</li>
@@ -102,7 +110,7 @@ const updated = '2026-11-29';
     <ul>
       <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
-      <li><strong>Sessions:</strong> signing out removes that session and its IP address and device type.</li>
+      <li><strong>Sessions:</strong> signing out removes that session and its device type.</li>
       <li>
         <strong>Your whole account:</strong> you can delete your account at any time. You are asked
         for your password to confirm. Deleting it signs you out on every device and permanently
