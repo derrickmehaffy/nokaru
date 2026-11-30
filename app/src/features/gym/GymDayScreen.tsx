@@ -1321,7 +1321,8 @@ function MachineCard({
         <Text
           testID={`name-${e.id}`}
           accessibilityRole="header"
-          accessibilityLabel={swap ? `${name}, ${instead}` : undefined}
+          // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
+          accessibilityLabel={swap ? `${name}, ${instead}` : name}
           style={[headline, { color: t.text, flex: 1 }]}
         >
           {name}
