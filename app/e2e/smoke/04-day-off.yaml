@@ -1,0 +1,29 @@
+# Mark today as a day off from the day menu, see the day-off line, then unmark it.
+appId: app.nokaru
+name: Mark a day off, then unmark it
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+# Start from a normal day (a previous run may have stopped half-way)
+- runFlow:
+    when:
+      visible:
+        id: "day-off-line"
+    commands:
+      - tapOn: "Day menu"
+      - tapOn: "Not a day off"
+- tapOn: "Day menu"
+- tapOn: "Mark as day off"
+- extendedWaitUntil:
+    visible:
+      id: "day-off-line"
+    timeout: 10000
+- tapOn: "Day menu"
+- tapOn: "Not a day off"
+- extendedWaitUntil:
+    notVisible:
+      id: "day-off-line"
+    timeout: 10000

@@ -1,0 +1,20 @@
+# Signs in with the local test account (SMOKE_EMAIL, SMOKE_PASSWORD) and waits for Today.
+appId: app.nokaru
+---
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: ${SMOKE_EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${SMOKE_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "Sign in"
+    index: -1
+- extendedWaitUntil:
+    visible:
+      id: "today"
+    timeout: 60000

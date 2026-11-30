@@ -55,6 +55,38 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
 - [ ] Developer options › Test connection reaches `api.nokaru.app`, and the http presets are disabled.
 - [ ] At most one `@example.test` sign-up reaches "Check your email". Never create real-looking accounts on the live server.
 
+## 6a. Release smoke flows (Maestro, emulator, local server)
+Eight scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in CI yet: run them by hand before each release, on the **release commit**. They take about 6 minutes.
+
+| Flow | Checks |
+|---|---|
+| 01 | Cold start from a cleared app, sign in, Today |
+| 02 | Log a meal and give it numbers by hand |
+| 03 | Log a weigh-in on Progress |
+| 04 | Mark today as a day off, then unmark it |
+| 05 | A gym day: swap the first lift, Do later on the next, Finish (answers the readiness check on a new account) |
+| 06 | The weekly check-in on the dev seed's sample weeks (then removes the seed) |
+| 07 | Settings › Claude access, empty state |
+| 08 | Each launcher shortcut's deep link (#118) |
+
+**Setup**
+- **Emulator:** the Fold emulator, through `app/scripts/adb-emu.sh`. The script refuses anything that isn't an emulator, so a real phone is never touched.
+- **App:** a **development build** from the release commit, with Metro on 8084. Flow 06 needs Developer options, which only development builds have; the release APK keeps its own checks in step 6.
+- **Server:**
+  - a local Strapi built from the same commit (`npm run build`, then `strapi start`);
+  - `PUBLIC_URL` must be `http://localhost:<port>` or https, or the connector plugin won't start;
+  - `smoke.sh --start-strapi` starts it for you, only after checking that `server/config/admin.ts` has `autoOpen: false`.
+- **Account:** a local test account with **pounds** as its unit (flow 03 types a weight in lb). Never a real account. The server needs no AI key: flow 02 expects the estimate to fail, so it can add numbers by hand.
+- **Maestro:** Maestro CLI, from the official `mobile-dev-inc/maestro` GitHub release. Check `maestro.zip` against the release's `checksums_sha256.txt`.
+
+**Run**
+```bash
+SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=http://127.0.0.1:1337 app/scripts/smoke.sh
+```
+- Add flow numbers to run just those, for example `app/scripts/smoke.sh 02 05`.
+- Maestro's output goes to a temp dir outside the repo (or `SMOKE_OUTPUT`). **It records the test password**: delete it after the run, and never attach it to a PR or issue.
+- [ ] All 8 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
+
 ## 7. Hand-off
 - [ ] Put the APK at `app/dist/nokaru-<version>.apk` (git-ignored). Send the PM the path, sha256, signer check, manifest results and smoke-test results.
 - [ ] **The owner installs it** on their own phone. Nobody else installs anything on the real device.

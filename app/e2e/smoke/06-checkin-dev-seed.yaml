@@ -1,0 +1,39 @@
+# Open the weekly check-in on the dev seed's sample weeks (development builds only), then remove
+# the seed. The seed is local only (no sync); see features/checkin/devSeed.ts.
+appId: app.nokaru
+name: Check-in with the dev seed
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+- runFlow: common/developer-options.yaml
+- scrollUntilVisible:
+    element: "(Seed sample weeks|Remove sample weeks)"
+    direction: DOWN
+    timeout: 20000
+# A run that stopped half-way may have left the seed in place
+- runFlow:
+    when:
+      notVisible: "Remove sample weeks"
+    commands:
+      - tapOn: "Seed sample weeks"
+- openLink: "nokaru:///checkin"
+- extendedWaitUntil:
+    visible:
+      id: "checkin-sheet"
+    timeout: 20000
+- assertVisible: "Week [0-9]+.*"
+- tapOn: "Later"
+- extendedWaitUntil:
+    notVisible:
+      id: "checkin-sheet"
+    timeout: 10000
+# Clean up
+- runFlow: common/developer-options.yaml
+- scrollUntilVisible:
+    element: "Remove sample weeks"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Remove sample weeks"

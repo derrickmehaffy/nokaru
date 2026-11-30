@@ -1,0 +1,10 @@
+# Cold start from a cleared app, sign in, land on Today.
+appId: app.nokaru
+name: Cold start, sign in, Today
+---
+- clearState
+- runFlow: common/launch.yaml
+- runFlow: common/sign-in.yaml
+- assertVisible:
+    id: "today"
+- assertVisible: "Today"

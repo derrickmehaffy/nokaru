@@ -1,0 +1,32 @@
+# Each launcher shortcut (#118) is a deep link; open each one and check where it lands.
+# The URLs must match plugins/withAppShortcuts.js (SHORTCUTS).
+appId: app.nokaru
+name: App shortcuts
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+# Log food: Today, with the log box ready to type in
+- openLink: "nokaru:///?focus=log"
+- extendedWaitUntil:
+    visible:
+      id: "today"
+    timeout: 20000
+- assertVisible: "What did you eat?"
+- hideKeyboard
+# Log weight: Progress, with the weight field
+- openLink: "nokaru:///progress?focus=weight"
+- extendedWaitUntil:
+    visible:
+      id: "progress"
+    timeout: 20000
+- assertVisible: "Weight in (pounds|kilograms)"
+- hideKeyboard
+# Start workout: today's gym day (or its readiness check on a new account)
+- openLink: "nokaru:///gym/day"
+- extendedWaitUntil:
+    visible:
+      id: "(gym-day|gym-summary|q-symptoms-no|first-gym)"
+    timeout: 20000
