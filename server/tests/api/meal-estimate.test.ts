@@ -402,6 +402,18 @@ describe('a failed estimate never erases what the user entered (data-loss fix)',
     }
   });
 
+  it("the model's notes from an earlier estimate survive a failed re-estimate", async () => {
+    useFake({ kind: 'ok', output: burgerEstimate });
+    const created = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+    expect(created.body.data.notes).toMatch(/quarter-pound/);
+    useFake({ kind: 'throw' });
+    const res = await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+    const stored = await request().get(`${MEALS}/${created.body.data.documentId}`).set(as(member.token));
+    for (const row of [res.body.data, stored.body.data]) {
+      expect(row).toMatchObject({ notes: created.body.data.notes, calories: created.body.data.calories, estimateStatus: 'failed', estimateError: 'model' });
+    }
+  });
+
   it('a successful re-estimate still replaces them, as before', async () => {
     const { answer } = await reEstimateFailing(async () => useFake({ kind: 'ok', output: burgerEstimate }));
     expect(answer).toMatchObject({ calories: 620, proteinG: 32, estimateStatus: 'done', estimateError: null });
