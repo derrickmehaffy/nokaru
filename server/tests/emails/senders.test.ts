@@ -80,12 +80,15 @@ describe('the plugin’s emails use Nokaru’s templates', () => {
   it('change of email: the new address gets "Confirm your new email"', async () => {
     const user = await createUser({ role: 'Member' });
     const newEmail = newAddress();
+    const before = emailCount(user.email);
     const res = await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail });
     expect(res.status).toBe(200);
-    // With a verified account the plugin asks the current address first; follow that link
-    const approve = await latestEmail(user.email, { after: emailCount(user.email) - 1 });
+    // With a verified account the plugin asks the current address first (sent after the commit, so
+    // wait for it); follow that link
+    const approve = await latestEmail(user.email, { after: before });
     const link = approve.links.find((l) => l.includes('/verify-email'));
-    if (link) await request().get(new URL(link).pathname + new URL(link).search);
+    expect(link).toBeTruthy();
+    await request().get(new URL(link!).pathname + new URL(link!).search);
     const mail = await latestEmail(newEmail);
     expect(mail.subject).toBe('Confirm your new email for Nokaru');
     expect(mail.text).toContain('60 minutes');

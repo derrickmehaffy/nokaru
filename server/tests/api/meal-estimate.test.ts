@@ -89,13 +89,19 @@ it('a server-side fallback is charged per attempt, the rescue at the serving mod
 });
 
 it('a reservation for a model with fallbacks covers a full rescue at the dearest price', async () => {
-  const slow = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  const slow = fakeAnthropicWithLatency(1500, { kind: 'ok', output: burgerEstimate });
   getStrapi()
     .service('api::estimator.estimator')
     .use(createEstimator({ client: slow.client, model: 'claude-sonnet-5-5' }));
   const pending = request().post(MEALS).set(as(member.token)).send({ data: meal() }).then((r) => r);
-  await new Promise((r) => setTimeout(r, 150));
-  const [reserved] = await usageRows().findMany({});
+  // The reservation is written before the (slow) model call: wait for it rather than a fixed time,
+  // which a slower database (Postgres) can overrun
+  let reserved: { costUsd: unknown } | undefined;
+  for (let waited = 0; !reserved && waited < 1200; waited += 25) {
+    [reserved] = await usageRows().findMany({});
+    if (!reserved) await new Promise((r) => setTimeout(r, 25));
+  }
+  if (!reserved) throw new Error('no reservation while the estimate was running');
   // 4,000 in / 8,000 out at Sonnet 5.5 ($0.088) + the same at the dearest listed ($0.22)
   expect(Number(reserved.costUsd)).toBeCloseTo(0.088 + 0.22, 6);
   await pending;
