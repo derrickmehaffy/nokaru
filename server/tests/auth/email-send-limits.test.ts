@@ -191,7 +191,12 @@ describe('the daily ceiling, at the real send (SEC-053)', () => {
     expect([...CEILING_TEMPLATES].sort()).toEqual(
       ['end-users.change-email', 'end-users.email-otp', 'end-users.magic-link', 'end-users.reset-password', 'end-users.verify-email']
     );
-    for (const k of ['end-users.two-factor-otp', 'end-users.email-changed', 'end-users.welcome']) expect(CEILING_TEMPLATES.has(k)).toBe(false);
+    // To the account's own address, not a typed one: the change-email approval (#109) and the notices
+    for (const k of ['end-users.two-factor-otp', 'end-users.email-changed', 'end-users.welcome', 'nokaru.change-email-approve', 'nokaru.password-changed']) {
+      expect(CEILING_TEMPLATES.has(k)).toBe(false);
+    }
+    // The confirmation to the NEW (typed) address of a change of email is counted
+    expect(CEILING_TEMPLATES.has('end-users.change-email')).toBe(true);
   });
 
   it('a call for an address with no account sends nothing and uses none of it', async () => {

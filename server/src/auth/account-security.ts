@@ -24,6 +24,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
+import { recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
@@ -213,6 +214,16 @@ const revokeConnectedApps = async (userId: string) => {
 
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 
+/** A notice to the user's own address (P4-3); never fails the request. */
+const notify = async (userId: string, name: AccountEmail) => {
+  const to = await recipientOf(userId);
+  // No name in security emails (SEC-049)
+  if (to?.email) await sendAccountEmail(name, to.email, {}, to.preferredLocale);
+};
+
+/** The signed-in user of a code-checked change, read before Better Auth may replace the session. */
+const codeCheckedFor = new WeakMap<object, string>();
+
 /** The user a password reset is for, read before Better Auth spends the reset token. */
 const resetFor = new WeakMap<object, string>();
 
@@ -298,6 +309,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           // The password first: a wrong one leaves the code unspent (Better Auth then refuses it)
           if (!(await passwordMatches(userId, bodyOf(ctx).password))) return;
           await spendCode(ctx, userId, bodyOf(ctx).code);
+          codeCheckedFor.set(ctx.context, userId);
         }),
       },
       {
@@ -322,7 +334,20 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if (failed(ctx)) return;
           const signedIn = (ctx.context.newSession ?? ctx.context.session) as SessionRef | null | undefined;
           const userId = ctx.path === PATHS.resetPassword ? reset : signedIn?.user?.id;
-          if (userId) await revokeConnectedApps(userId);
+          if (!userId) return;
+          await revokeConnectedApps(userId);
+          // The account-takeover alarm (P4-3): sent after commit, on success only
+          await notify(userId, 'password-changed');
+        }),
+      },
+      {
+        // Notices (P4-3): two-factor turned off, new backup codes
+        matcher: (c) => CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = codeCheckedFor.get(ctx.context);
+          codeCheckedFor.delete(ctx.context);
+          if (failed(ctx) || !userId) return;
+          await notify(userId, ctx.path === PATHS.disable ? 'two-factor-disabled' : 'backup-codes-regenerated');
         }),
       },
       {
@@ -350,6 +375,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           };
           await engine.revokeSessions(created.session.userId, { except: created.session.id });
           await revokeConnectedApps(created.session.userId);
+          await notify(created.session.userId, 'two-factor-enabled');
         }),
       },
     ],

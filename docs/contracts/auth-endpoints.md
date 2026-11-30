@@ -279,7 +279,8 @@ says otherwise.
 | A 2FA user whose session didn't pass the second factor | 403 `TWO_FACTOR_REQUIRED` (the 2FA-required gate, SEC-041b): sign in again with the code |
 | Too many | 429: Better Auth limits `/change-password` to 3 per 10 seconds per address |
 
-No email is sent for a password change; the user is the one who just typed the current password.
+After a successful change (and after a password reset by email), the user's address gets
+**"Your password was changed"** (`nokaru.password-changed`, below).
 
 ### Change email
 
@@ -292,6 +293,27 @@ No email is sent for a password change; the user is the one who just typed the c
 The app tells the three kinds of `verify-email` link apart by the token's payload `requestType`
 (`change-email-confirmation`, `change-email-verification`, or none for sign-up), for display only.
 A link opened in a browser instead of the app still works, but the app's session then ends.
+
+### Emails (P4-3)
+
+All are email-plugin templates the owner can edit in the admin, per locale:
+- **`nokaru.change-email-approve`**, to the **current** address at step 1 of a change of email:
+  "Approve changing your Nokaru email address", with the new address **masked** (`s•••@example.com`)
+  and the approval link. The confirmation to the new address is still the plugin's `change-email`,
+  and the notice to the old address after the change is still `email-changed`.
+- **`nokaru.two-factor-enabled`**: two-factor is on. It says other devices were signed out and
+  connected apps disconnected.
+- **`nokaru.two-factor-disabled`**: two-factor was turned off.
+- **`nokaru.backup-codes-regenerated`**: new backup codes; the old ones stop working.
+- **`nokaru.password-changed`**: the password was changed or reset; other devices were signed out
+  and connected apps disconnected. It contains **no link**: "If this wasn't you, reset your
+  password" points to the app's own "Forgot password".
+
+None of these carries the user's name; they greet "Hi," (SEC-049). The name is set by whoever holds
+the account, so it can't be trusted next to a security message.
+
+Each is sent only when the change succeeded. A sending failure is logged and never undoes the
+change.
 
 ### Limits
 

@@ -5,6 +5,7 @@ import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 import { accountSecurity } from '../src/auth/account-security';
 import { emailSendLimits } from '../src/auth/email-send-limits';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
@@ -62,6 +63,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
           accountSecurity(),
           emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
         ],
+        // The approval mail to the current address has its own template (EU-023)
+        user: { changeEmail: { sendChangeEmailConfirmation: sendChangeEmailApproval } },
       }),
     },
   },
