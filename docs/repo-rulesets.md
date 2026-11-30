@@ -1,6 +1,6 @@
 # Repository rulesets (proposal)
 
-These are the rules for `main` and for release tags. **Nothing here is applied yet.** The owner (or
+These are the rules for `main`, release branches and release tags. **Nothing here is applied yet.** The owner (or
 the PM, with the owner's go-ahead) runs the commands below once, after `pr-title` has run on at
 least one PR, so GitHub knows the check exists.
 
@@ -14,10 +14,15 @@ and can be turned off without being deleted (`"enforcement": "disabled"`).
 
 | Rule | Why |
 |---|---|
-| Changes go through a pull request, merged with **squash** only | The PR title becomes the one commit on `main`, which the release notes read |
+| Changes go through a pull request, merged with **squash**, except release PRs | The PR title becomes the one commit on `main`, which the release notes read |
+| **Release PRs (`release/vX.Y.Z` → main) are merged with a merge commit**, the one exception | The tag sits on the release branch's head; a merge commit keeps that commit, so the tag is reachable from `main` ([release-github.md](release-github.md)). A squash would leave the tag on a commit `main` never contains |
 | Required checks: `app-checks`, `server-checks`, `pr-title` | Tests, typecheck and lint for the app and server, and a valid title. None of them has path filters, so they report on every PR |
-| Linear history | Follows from squash-only; also blocks merge commits pushed directly |
 | No force-push, no deletion | `main` is never rewritten |
+
+- **No linear-history rule:** it would refuse the release merge commits. A ruleset can't allow
+  merge commits for some PRs only, so the merge method is a convention: **squash** for every PR,
+  **merge commit** only for `release/vX.Y.Z` → main. The release notes skip merge commits either
+  way (`scripts/release`).
 
 - No approving review is required (`required_approving_review_count: 0`): QA reviews in
   comments, and the PM merges. Raise it to 1 if a second human reviewer joins.
@@ -28,21 +33,29 @@ and can be turned off without being deleted (`"enforcement": "disabled"`).
   Admin role) to `bypass_actors`: admins could then merge a PR without its checks, but still not
   push to `main` directly.
 
+**Release branches `release/v*`** (ruleset `release branches`): only GitHub Actions
+(`release-prepare` creates the branch with `GITHUB_TOKEN`) and repository admins (the PM merging a
+cherry-pick PR or a notes edit, as the owner's account) can create, update or delete them, and
+force-pushes are refused. So a release branch only changes through the release flow, and
+release-publish builds exactly what QA approved.
+
+- After the merge back into main, GitHub's "delete branch on merge" removes the branch, as an admin.
+  The tag keeps the commit.
+
 **Tags `v*`** (ruleset `release tags`): only GitHub Actions (the `release-publish` workflow, which
 creates the tag with `GITHUB_TOKEN`) and repository admins can create, move or delete a `v*` tag.
 Anyone else's `git push origin v1.2.3` is refused.
 
-- If `release-publish` is changed to create tags with the release bot's GitHub App token instead of
-  `GITHUB_TOKEN`, add that app to `bypass_actors` (`"actor_type": "Integration"`, its app ID).
-
 ## 1. Merge settings (repository settings, not a ruleset)
 
-Squash only, and the squash commit takes the PR title, so what `pr-title` checked is what lands:
+Squash for every PR, and merge commits allowed for the release PRs. Both take the PR title, so
+what `pr-title` checked is what lands, and a release merge commit reads `release: vX.Y.Z (#N)`:
 
 ```bash
 gh api -X PATCH repos/derrickmehaffy/nokaru \
-  -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false \
+  -F allow_squash_merge=true -F allow_merge_commit=true -F allow_rebase_merge=false \
   -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY \
+  -f merge_commit_title=PR_TITLE -f merge_commit_message=PR_BODY \
   -F delete_branch_on_merge=true
 ```
 
@@ -59,11 +72,10 @@ gh api -X POST repos/derrickmehaffy/nokaru/rulesets --input - <<'EOF'
   "rules": [
     { "type": "deletion" },
     { "type": "non_fast_forward" },
-    { "type": "required_linear_history" },
     {
       "type": "pull_request",
       "parameters": {
-        "allowed_merge_methods": ["squash"],
+        "allowed_merge_methods": ["squash", "merge"],
         "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": false,
         "require_code_owner_review": false,
@@ -91,7 +103,33 @@ EOF
   `main` before merging. Squash merges of unrelated PRs rarely clash, and this saves a CI run per
   PR. Set it to `true` if two PRs ever pass separately and break `main` together.
 
-## 3. The `release tags` ruleset
+## 3. The `release branches` ruleset
+
+```bash
+gh api -X POST repos/derrickmehaffy/nokaru/rulesets --input - <<'EOF'
+{
+  "name": "release branches",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/release/v*"], "exclude": [] } },
+  "bypass_actors": [
+    { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" },
+    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }
+  ],
+  "rules": [
+    { "type": "creation" },
+    { "type": "update" },
+    { "type": "deletion" },
+    { "type": "non_fast_forward" }
+  ]
+}
+EOF
+```
+
+- `non_fast_forward` stays on, so a release branch QA has approved isn't rewritten. Bypass actors
+  can still force-push past rules, so the convention holds too: no force-push.
+
+## 4. The `release tags` ruleset
 
 ```bash
 gh api -X POST repos/derrickmehaffy/nokaru/rulesets --input - <<'EOF'

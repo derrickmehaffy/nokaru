@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,10 +15,12 @@ interface Props {
   eyebrow?: string;
   /** Show a Back button instead of the Settings avatar (pushed screens). */
   back?: boolean;
+  /** Extra header control(s) left of the avatar (Today's ⋯ day menu). */
+  right?: ReactNode;
 }
 
-/** Cover header: eyebrow over title, avatar button to Settings on the right. */
-export function ScreenHeader({ title, eyebrow, back }: Props) {
+/** Cover header: eyebrow over title; optional `right` controls, then the Settings avatar, on the right. */
+export function ScreenHeader({ title, eyebrow, back, right }: Props) {
   const { t } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -39,25 +42,28 @@ export function ScreenHeader({ title, eyebrow, back }: Props) {
           {title}
         </Text>
       </View>
-      {back ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
-        >
-          <Icon name="arrow_back" color={t.text} />
-        </Pressable>
-      ) : wide ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          onPress={() => router.push('/settings')}
-          style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
-        >
-          <Icon name="person" color={t.text} />
-        </Pressable>
-      )}
+      <View style={styles.actions}>
+        {right}
+        {back ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
+          >
+            <Icon name="arrow_back" color={t.text} />
+          </Pressable>
+        ) : wide ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            onPress={() => router.push('/settings')}
+            style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
+          >
+            <Icon name="person" color={t.text} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -74,6 +80,7 @@ const styles = StyleSheet.create({
   // The mockup header is Space Grotesk 700 (the headline token is 600).
   title: { ...headline, fontFamily: fonts.numeral700 },
   titles: { flexShrink: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   eyebrow: { ...caption, fontSize: 13, lineHeight: 18 },
   avatar: {
     width: 48,
