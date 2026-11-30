@@ -22,13 +22,16 @@ import {
   NOTICE_ALERTS_KEY,
   NOTICES_CHANNEL_ID,
   NOTICES_TASK,
+  noticeAlertsAvailable,
   noticesTask,
+  resetNativeTasksForTest,
   runNoticesCheck,
   setNoticeAlerts,
   syncNoticeAlerts,
   useNoticeAlerts,
 } from '../alerts';
 import { noticeToAlert } from '../logic';
+import { defineNoticesTask } from '../task';
 import { NoticeAlertsRow } from '../NoticeAlertsRow';
 import { NoticeBanner } from '../NoticeBanner';
 import { dismissNotice, refreshNotices, resetNotices, useNotices } from '../store';
@@ -359,8 +362,8 @@ describe('the task is defined at start-up', () => {
     const root = path.resolve(__dirname, '../../../..');
     expect(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).main).toBe('index.ts');
     const entry = fs.readFileSync(path.join(root, 'index.ts'), 'utf8');
-    const task = entry.indexOf("import './src/features/notices/task'");
-    const router = entry.indexOf("import 'expo-router/entry'");
+    const task = entry.indexOf("require('./src/features/notices/task')");
+    const router = entry.indexOf("require('expo-router/entry')");
     expect(task).toBeGreaterThan(-1);
     expect(router).toBeGreaterThan(task);
   });
@@ -372,3 +375,57 @@ describe('the task is defined at start-up', () => {
     expect(src).toMatch(/Never make it long-running/);
   });
 });
+
+describe('a build without the background-task modules (QA on #140: an older dev client went white)', () => {
+  const missing = () => {
+    throw new Error("Cannot find native module 'ExpoTaskManager'");
+  };
+
+  afterEach(() => resetNativeTasksForTest());
+
+  it('the modules load as missing: unavailable, nothing to register, the task is not defined, no throw', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    resetNativeTasksForTest(missing);
+    expect(noticeAlertsAvailable()).toBe(false);
+    expect(defineNoticesTask()).toBe(false);
+    expect(TaskManager.defineTask).not.toHaveBeenCalled();
+    expect(await setNoticeAlerts(true)).toBe('unavailable');
+    expect(useNoticeAlerts.getState().on).toBe(false);
+    await expect(syncNoticeAlerts()).resolves.toBeUndefined();
+    expect(BackgroundTask.registerTaskAsync).not.toHaveBeenCalled();
+  });
+
+  it('the app entry always goes on to expo-router, even when defining the task throws', () => {
+    let entered = false;
+    jest.isolateModules(() => {
+      jest.doMock('../task', missing);
+      jest.doMock('expo-router/entry', () => {
+        entered = true;
+        return {};
+      });
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../../../../index');
+    });
+    expect(entered).toBe(true);
+    jest.dontMock('../task');
+    jest.dontMock('expo-router/entry');
+  });
+
+  it('the switch is off and disabled, and says it is not available on this build', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    resetNativeTasksForTest(missing);
+    optIn();
+    await render(
+      <ThemeProvider>
+        <NoticeAlertsRow />
+      </ThemeProvider>,
+    );
+    const sw = screen.getByRole('switch', { name: /^Tell me about important notices, Not available on this build/ });
+    expect(sw).toHaveProp('accessibilityState', expect.objectContaining({ checked: false, disabled: true }));
+    expect(screen.getByTestId('notice-alerts-sub')).toHaveTextContent('Not available on this build.');
+    await fireEvent.press(sw);
+    expect(BackgroundTask.registerTaskAsync).not.toHaveBeenCalled();
+  });
+});
+

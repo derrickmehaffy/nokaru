@@ -4,7 +4,7 @@ import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native
 import { Section } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, fonts, label, body } from '@/theme/type';
-import { setNoticeAlerts, useNoticeAlerts } from './alerts';
+import { noticeAlertsAvailable, setNoticeAlerts, useNoticeAlerts } from './alerts';
 import { noticesCopy } from './copy';
 
 /**
@@ -17,6 +17,9 @@ export function NoticeAlertsRow() {
   const on = useNoticeAlerts((s) => s.on);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
+  // A build without the background-task modules (e.g. an older dev client): off, and says why
+  const available = noticeAlertsAvailable();
+  const off = busy || !available;
 
   const toggle = async () => {
     setBusy(true);
@@ -34,18 +37,20 @@ export function NoticeAlertsRow() {
         <Pressable
           testID="notice-alerts"
           accessibilityRole="switch"
-          accessibilityLabel={`${noticesCopy['alerts.title']}, ${noticesCopy['alerts.sub']}`}
-          accessibilityState={{ checked: on, disabled: busy }}
-          disabled={busy}
+          accessibilityLabel={`${noticesCopy['alerts.title']}, ${available ? noticesCopy['alerts.sub'] : noticesCopy['alerts.unavailable']}`}
+          accessibilityState={{ checked: on && available, disabled: off }}
+          disabled={off}
           onPress={() => void toggle()}
           style={styles.row}
         >
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{noticesCopy['alerts.title']}</Text>
-            <Text style={[caption, { color: t.muted }]}>{noticesCopy['alerts.sub']}</Text>
+            <Text testID="notice-alerts-sub" style={[caption, { color: t.muted }]}>
+              {available ? noticesCopy['alerts.sub'] : noticesCopy['alerts.unavailable']}
+            </Text>
           </View>
           <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-            <Switch value={on} trackColor={{ false: t.track, true: t.accentSoft }} thumbColor={on ? t.accent : t.muted} />
+            <Switch value={on && available} disabled={!available} trackColor={{ false: t.track, true: t.accentSoft }} thumbColor={on ? t.accent : t.muted} />
           </View>
         </Pressable>
       </Section>

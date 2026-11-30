@@ -14,10 +14,10 @@
  *   asks, and posts nothing when it isn't granted.
  * - Each notice is notified at most once, and never once dismissed.
  */
-import * as BackgroundTask from 'expo-background-task';
+import type * as BackgroundTaskModule from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import Storage from 'expo-sqlite/kv-store';
-import * as TaskManager from 'expo-task-manager';
+import type * as TaskManagerModule from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
@@ -39,6 +39,52 @@ export const CHECK_INTERVAL_MINUTES = 60;
  */
 export const CHECK_DEADLINE_MS = 25_000;
 const BODY_MAX = 240;
+
+/** expo-background-task's BackgroundTaskResult, without loading the module to read it. */
+export const TASK_RESULT = { Success: 1, Failed: 2 } as const;
+
+interface NativeTasks {
+  BackgroundTask: typeof BackgroundTaskModule;
+  TaskManager: typeof TaskManagerModule;
+}
+let nativeTasks: NativeTasks | null | undefined;
+
+function requireNativeTasks(): NativeTasks {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    BackgroundTask: require('expo-background-task') as typeof BackgroundTaskModule,
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    TaskManager: require('expo-task-manager') as typeof TaskManagerModule,
+  };
+}
+let loader: () => NativeTasks = requireNativeTasks;
+
+/** Tests: forget the loaded modules and load them with `load` next time (e.g. one that throws). */
+export function resetNativeTasksForTest(load: () => NativeTasks = requireNativeTasks): void {
+  nativeTasks = undefined;
+  loader = load;
+}
+
+/**
+ * The two native modules, loaded lazily and guarded: a build without them (a dev client from before
+ * #121) must still start. Null when either is missing; this screen then says the feature isn't
+ * available on this build, and nothing else changes.
+ */
+export function loadNativeTasks(): NativeTasks | null {
+  if (nativeTasks !== undefined) return nativeTasks;
+  try {
+    nativeTasks = loader();
+  } catch (e) {
+    console.warn('notices: background tasks are not available on this build', e);
+    nativeTasks = null;
+  }
+  return nativeTasks;
+}
+
+/** Whether this build can run the background check at all. */
+export function noticeAlertsAvailable(): boolean {
+  return loadNativeTasks() != null;
+}
 
 function readOn(): boolean {
   try {
@@ -81,6 +127,9 @@ async function ensureChannel(): Promise<void> {
 
 /** Registers or unregisters the WorkManager task to match the opt-in. Fails soft. */
 export async function syncNoticeAlerts(): Promise<void> {
+  const native = loadNativeTasks();
+  if (!native) return;
+  const { BackgroundTask, TaskManager } = native;
   try {
     const registered = await TaskManager.isTaskRegisteredAsync(NOTICES_TASK);
     const on = useNoticeAlerts.getState().on;
@@ -95,7 +144,8 @@ export async function syncNoticeAlerts(): Promise<void> {
  * The switch. On asks for notification permission (in the foreground, from the user's tap) and
  * stays off when it's denied. Returns the result for the screen to explain.
  */
-export async function setNoticeAlerts(on: boolean): Promise<'on' | 'off' | 'denied'> {
+export async function setNoticeAlerts(on: boolean): Promise<'on' | 'off' | 'denied' | 'unavailable'> {
+  if (on && !noticeAlertsAvailable()) return 'unavailable';
   if (!on) {
     writeOn(false);
     await syncNoticeAlerts();
@@ -151,16 +201,16 @@ export async function runNoticesCheck(): Promise<CheckResult> {
 }
 
 /** The task body: the check under a hard deadline, so a slow network can't keep it running. */
-export async function noticesTask(): Promise<BackgroundTask.BackgroundTaskResult> {
+export async function noticesTask(): Promise<BackgroundTaskModule.BackgroundTaskResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('notices check: deadline')), CHECK_DEADLINE_MS);
     });
     await Promise.race([runNoticesCheck(), deadline]);
-    return BackgroundTask.BackgroundTaskResult.Success;
+    return TASK_RESULT.Success as BackgroundTaskModule.BackgroundTaskResult;
   } catch {
-    return BackgroundTask.BackgroundTaskResult.Failed;
+    return TASK_RESULT.Failed as BackgroundTaskModule.BackgroundTaskResult;
   } finally {
     if (timer) clearTimeout(timer);
   }
