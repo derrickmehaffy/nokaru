@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -18,6 +18,10 @@ import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { catchUpGymRekeys } from '@/features/gym/gymToday';
+import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
+// Registers the gyms feature's first-pull step with core sync (side effect).
+import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -51,10 +55,31 @@ export default function RootLayout() {
     () => useSettings.persist.hasHydrated(),
   );
   const { ready: dbReady, error: dbError } = useDbMigrations();
+  // A gym re-key whose follow-up a kill interrupted (data/rekeyMap) is caught up once the
+  // database is ready and BEFORE the tree renders: the draft, the trip and the pick are
+  // translated outside any render, so no screen reads (or renders over) a stale clientId.
+  const [caughtUp, setCaughtUp] = useState(false);
+  useEffect(() => {
+    if (!dbReady) return;
+    let live = true;
+    // A microtask after the commit: never inside a render, and the flag is set from a callback.
+    void Promise.resolve().then(() => {
+      catchUpGymRekeys(getAppDb());
+      if (live) setCaughtUp(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [dbReady]);
   const fontsDone = loaded || error != null;
-  const ready = fontsDone && hydrated && (dbReady || dbError != null);
+  const ready = fontsDone && hydrated && ((dbReady && caughtUp) || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
+  useEffect(() => {
+    if (hydrated && dbReady) clearStaleRestCountdown();
+  }, [hydrated, dbReady]);
 
   useEffect(() => {
     if (error) console.warn('Font load failed; falling back to system fonts', error);

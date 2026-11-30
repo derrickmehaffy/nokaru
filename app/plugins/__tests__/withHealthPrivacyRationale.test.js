@@ -1,0 +1,177 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const withHealthConnect = require('react-native-health-connect/app.plugin');
+const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
+const { allowDevWrite, applyDebugManifest, buildActivitySource, PRIVACY_POLICY_URL, READ_STEPS, WRITE_STEPS } =
+  withHealthPrivacyRationale;
+
+const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
+const VIEW_USAGE = 'android.intent.action.VIEW_PERMISSION_USAGE';
+
+const manifest = () => ({
+  manifest: {
+    $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android', package: 'app.nokaru' },
+    'uses-permission': [
+      { $: { 'android:name': 'android.permission.INTERNET' } },
+      { $: { 'android:name': 'android.permission.health.READ_HEART_RATE' } },
+    ],
+    application: [
+      {
+        $: { 'android:name': '.MainApplication' },
+        activity: [
+          {
+            $: { 'android:name': '.MainActivity', 'android:exported': 'true' },
+            'intent-filter': [
+              {
+                action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+                category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+const DEBUG_TEMPLATE = `<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+
+    <application android:usesCleartextTraffic="true" />
+</manifest>
+`;
+
+const actions = (el) => (el['intent-filter'] || []).flatMap((f) => (f.action || []).map((a) => a.$['android:name']));
+const perms = (m) => m.manifest['uses-permission'].map((p) => p.$['android:name']);
+
+// Expo runs manifest mods in REVERSE plugin order (the last plugin's mod runs first). Ours must
+// see the library's output, so app.config.ts lists ours BEFORE "react-native-health-connect".
+// Apply the two in exactly the order app.config.ts lists them.
+const LIB = 'react-native-health-connect';
+const OURS = './plugins/withHealthPrivacyRationale';
+const PLUGINS = { [LIB]: withHealthConnect, [OURS]: withHealthPrivacyRationale };
+const appConfigOrder = () =>
+  require('../../app.config')
+    .default.plugins.map((p) => (Array.isArray(p) ? p[0] : p))
+    .filter((name) => name in PLUGINS);
+
+/** Both plugins, in app.config.ts order, with their mods run by hand against `root`. */
+async function runMods(root, base = manifest()) {
+  let config = { name: 'n', slug: 'n', android: { package: 'app.nokaru' } };
+  for (const name of appConfigOrder()) config = PLUGINS[name](config);
+  const { mods } = config;
+  const modRequest = { projectRoot: root, platformProjectRoot: path.join(root, 'android'), platform: 'android' };
+  const m = await mods.android.manifest({ ...config, modResults: base, modRequest });
+  await mods.android.dangerous({ ...config, modResults: {}, modRequest });
+  return m.modResults;
+}
+
+describe('withHealthPrivacyRationale', () => {
+  const saved = process.env.NOKARU_HC_DEV_WRITE;
+  let root;
+  beforeEach(() => {
+    delete process.env.NOKARU_HC_DEV_WRITE;
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
+    fs.mkdirSync(path.join(root, 'android/app/src/debug'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), DEBUG_TEMPLATE);
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.NOKARU_HC_DEV_WRITE;
+    else process.env.NOKARU_HC_DEV_WRITE = saved;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('app.config.ts lists both plugins, ours first', () => {
+    expect(appConfigOrder()).toEqual([OURS, LIB]);
+  });
+
+  it('the plugin adds the rationale activity and the VIEW_PERMISSION_USAGE alias, and points neither at MainActivity', async () => {
+    const out = await runMods(root);
+    const app = out.manifest.application[0];
+
+    const main = app.activity.find((a) => a.$['android:name'] === '.MainActivity');
+    expect(actions(main)).toEqual(['android.intent.action.MAIN']);
+
+    const handlers = app.activity.filter((a) => actions(a).includes(RATIONALE));
+    expect(handlers.map((a) => a.$['android:name'])).toEqual(['.HealthPrivacyActivity']);
+    expect(handlers[0].$['android:exported']).toBe('true');
+
+    const aliases = app['activity-alias'];
+    expect(aliases).toHaveLength(1); // the library's ViewPermissionUsageActivity is gone
+    const [alias] = aliases;
+    expect(alias.$).toEqual({
+      'android:name': '.HealthPermissionUsageActivity',
+      'android:exported': 'true',
+      'android:targetActivity': '.HealthPrivacyActivity',
+      'android:permission': 'android.permission.START_VIEW_PERMISSION_USAGE',
+    });
+    expect(alias['intent-filter']).toEqual([
+      {
+        action: [{ $: { 'android:name': VIEW_USAGE } }],
+        category: [{ $: { 'android:name': 'android.intent.category.HEALTH_PERMISSIONS' } }],
+      },
+    ]);
+  });
+
+  it('is idempotent: a second run leaves one activity and one alias', async () => {
+    const once = await runMods(root);
+    const twice = await runMods(root, once);
+    const app = twice.manifest.application[0];
+    expect(app.activity.filter((a) => a.$['android:name'] === '.HealthPrivacyActivity')).toHaveLength(1);
+    expect(app['activity-alias']).toHaveLength(1);
+    expect(perms(twice).filter((p) => p === READ_STEPS)).toHaveLength(1);
+  });
+
+  it('writes the rationale activity, which opens the privacy policy URL', async () => {
+    await runMods(root);
+    const kt = fs.readFileSync(
+      path.join(root, 'android/app/src/main/java/app/nokaru/HealthPrivacyActivity.kt'),
+      'utf8',
+    );
+    expect(kt).toBe(buildActivitySource('app.nokaru'));
+    expect(kt).toMatch(/^package app\.nokaru$/m);
+    expect(kt).toContain(`const val PRIVACY_POLICY_URL = "${PRIVACY_POLICY_URL}"`);
+    expect(kt).toMatch(/Intent\.ACTION_VIEW/);
+    expect(kt).toMatch(/finish\(\)/);
+    expect(PRIVACY_POLICY_URL).toBe('https://nokaru.app/privacy/#health-connect');
+  });
+
+  describe('the plugin adds READ_STEPS and adds WRITE_STEPS only when NOKARU_HC_DEV_WRITE is set', () => {
+    const debugManifest = () => fs.readFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), 'utf8');
+
+    it('opt-in is exactly NOKARU_HC_DEV_WRITE=1', () => {
+      expect(allowDevWrite({})).toBe(false);
+      expect(allowDevWrite({ NOKARU_HC_DEV_WRITE: 'true' })).toBe(false);
+      expect(allowDevWrite({ NOKARU_HC_DEV_WRITE: '1' })).toBe(true);
+    });
+
+    it('without the flag: READ_STEPS is the only health permission, anywhere', async () => {
+      const out = await runMods(root);
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual([READ_STEPS]);
+      expect(perms(out)).toContain('android.permission.INTERNET');
+      expect(debugManifest()).toBe(DEBUG_TEMPLATE);
+      expect(debugManifest()).not.toContain(WRITE_STEPS);
+    });
+
+    it('with NOKARU_HC_DEV_WRITE=1: WRITE_STEPS goes into the debug manifest only', async () => {
+      process.env.NOKARU_HC_DEV_WRITE = '1';
+      const out = await runMods(root);
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual([READ_STEPS]);
+      expect(debugManifest().match(new RegExp(WRITE_STEPS.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
+      expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
+    });
+
+    it('a later prebuild without the flag removes WRITE_STEPS again', async () => {
+      const devXml = applyDebugManifest(DEBUG_TEMPLATE, { devWrite: true });
+      expect(devXml).toContain(WRITE_STEPS);
+      expect(applyDebugManifest(applyDebugManifest(devXml, { devWrite: true }), { devWrite: true })).toBe(devXml);
+      fs.writeFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), devXml);
+      await runMods(root);
+      expect(debugManifest()).toBe(DEBUG_TEMPLATE);
+    });
+  });
+});

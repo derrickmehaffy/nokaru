@@ -115,9 +115,22 @@ export async function apiFetch<T = unknown>(
      * Public reads (recipes) must go without a token so the server's response cache serves them.
      */
     auth?: boolean;
+    /**
+     * Default true. false: a 401 or 403 is only thrown as an ApiError. The token is not deleted
+     * and neither onUnauthorized nor onForbidden fires: the caller handles them itself (DELETE
+     * /api/me, whose 403 means a wrong password, not a role change).
+     */
+    handleAuthErrors?: boolean;
   } = {},
 ): Promise<T> {
-  const { schema, auth = true, headers: initHeaders, signal: callerSignal, ...rest } = init;
+  const {
+    schema,
+    auth = true,
+    handleAuthErrors = true,
+    headers: initHeaders,
+    signal: callerSignal,
+    ...rest
+  } = init;
   const base = baseUrl();
   if (!base || !isAllowedServerUrl(base)) {
     throw new ApiError('invalid', { message: 'Server URL is missing or not allowed' });
@@ -198,7 +211,8 @@ export async function apiFetch<T = unknown>(
 
   const status = res.status;
   // A public request sent no token: its 401/403 says nothing about the session.
-  if (!auth && (status === 401 || status === 403)) {
+  // A caller that handles them itself gets them as they are.
+  if ((!auth || !handleAuthErrors) && (status === 401 || status === 403)) {
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
   }
   if (status === 401) {

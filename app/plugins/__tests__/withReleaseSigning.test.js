@@ -15,10 +15,14 @@ describe('withReleaseSigning', () => {
     }
   });
 
-  it('release build type never uses the debug key', () => {
+  it('release build type never uses the debug key: the release key, or none when CI signs afterwards', () => {
     const releaseBlock = release.slice(release.indexOf('release {'));
-    expect(releaseBlock).toMatch(/signingConfig signingConfigs\.release/);
+    expect(releaseBlock).toContain("signingConfig ((project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true') ? null : signingConfigs.release)");
     expect(releaseBlock.split('debug {')[0]).not.toMatch(/signingConfigs\.debug/);
+  });
+
+  it('the missing-properties check is skipped only in the "CI signs afterwards" mode', () => {
+    expect(out).toContain("if (releaseTask != null && !(project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true')) {");
   });
 
   it('keeps debug builds on the debug key', () => {

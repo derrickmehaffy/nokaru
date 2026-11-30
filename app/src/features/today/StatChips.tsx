@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -16,30 +16,73 @@ export interface Chip {
   sub: string;
   /** For screen readers, with the unit ("218.3 lb"); defaults to value. */
   spoken?: string;
+  /** Makes the chip a button (the steps chip opens Connect while not connected). */
+  onPress?: () => void;
+  accessibilityHint?: string;
 }
 
-/** Steps, trend weight, next milestone: a compact row under the hero. */
-export function StatChips({ chips }: { chips: Chip[] }) {
+/**
+ * Steps, trend weight, next milestone: a compact row under the hero. `notes`: short lines under the
+ * row (the steps baseline caption, the time-zone note); they wrap rather than clip.
+ */
+export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string[] }) {
   const { t } = useTheme();
-  return (
+  const row = (
     <View style={styles.row}>
-      {chips.map((c) => (
-        <View
-          key={c.name}
-          accessible
-          accessibilityLabel={`${c.name}: ${c.spoken ?? c.value}`}
-          style={[styles.chip, { backgroundColor: t.surface }]}
-        >
-          <Icon name={c.icon} size={20} color={c.tint} />
-          <View style={{ alignSelf: 'stretch' }}>
-            <Text numberOfLines={1} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.value, { color: t.text }]}>
-              {c.value}
-            </Text>
-            <Text numberOfLines={1} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[caption, { color: t.muted }]}>
-              {c.sub}
-            </Text>
+      {chips.map((c) => {
+        const inner = (
+          <>
+            <Icon name={c.icon} size={20} color={c.tint} testID={`chip-icon-${c.name}`} />
+            <View style={{ alignSelf: 'stretch' }}>
+              <Text
+                testID={`chip-value-${c.name}`}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={HERO_MAX_SCALE}
+                style={[styles.value, { color: t.text }]}
+              >
+                {c.value}
+              </Text>
+              <Text
+                testID={`chip-sub-${c.name}`}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={HERO_MAX_SCALE}
+                style={[caption, { color: t.muted }]}
+              >
+                {c.sub}
+              </Text>
+            </View>
+          </>
+        );
+        const label = `${c.name}: ${c.spoken ?? c.value}`;
+        return c.onPress ? (
+          <Pressable
+            key={c.name}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityHint={c.accessibilityHint}
+            onPress={c.onPress}
+            style={({ pressed }) => [styles.chip, { backgroundColor: t.surface, opacity: pressed ? 0.85 : 1 }]}
+          >
+            {inner}
+          </Pressable>
+        ) : (
+          <View key={c.name} accessible accessibilityLabel={label} style={[styles.chip, { backgroundColor: t.surface }]}>
+            {inner}
           </View>
-        </View>
+        );
+      })}
+    </View>
+  );
+  if (notes.length === 0) return row;
+  return (
+    <View style={{ gap: 6 }}>
+      {row}
+      {notes.map((n) => (
+        <Text key={n} style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>
+          {n}
+        </Text>
       ))}
     </View>
   );

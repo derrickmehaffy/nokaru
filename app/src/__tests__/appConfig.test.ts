@@ -1,0 +1,100 @@
+/**
+ * SEC-018 / SEC-019 on the resolved Expo config (what prebuild writes to the
+ * manifest). The prebuilt manifest itself is checked by hand, see the PR notes.
+ */
+import type { ExpoConfig } from 'expo/config';
+
+const ENV_KEYS = ['NOKARU_DEV_CLIENT', 'NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP'] as const;
+
+function loadConfig(env: Partial<Record<(typeof ENV_KEYS)[number], string>> = {}): ExpoConfig {
+  const saved = ENV_KEYS.map((k) => [k, process.env[k]] as const);
+  for (const k of ENV_KEYS) delete process.env[k];
+  Object.assign(process.env, env);
+  try {
+    let config: ExpoConfig | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+      config = (require('../../app.config') as { default: ExpoConfig }).default;
+    });
+    return config!;
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const devClientOptions = (config: ExpoConfig) => {
+  const entry = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-dev-client');
+  return Array.isArray(entry) ? (entry[1] as { addGeneratedScheme?: boolean }) : undefined;
+};
+
+describe('SEC-018: blocked permissions', () => {
+  it('blocks the unused Expo default permissions', () => {
+    expect(loadConfig().android?.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ]),
+    );
+  });
+
+  it('blocks library-merged permissions we never use (biometrics, install referrer, badges)', () => {
+    const blocked = loadConfig().android?.blockedPermissions ?? [];
+    expect(blocked).toEqual(
+      expect.arrayContaining([
+        'android.permission.USE_BIOMETRIC',
+        'android.permission.USE_FINGERPRINT',
+        'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE',
+        'android.permission.READ_APP_BADGE',
+        'com.sec.android.provider.badge.permission.WRITE',
+        'me.everything.badger.permission.BADGE_COUNT_WRITE',
+        'com.google.android.c2dm.permission.RECEIVE',
+      ]),
+    );
+    expect(blocked.filter((p) => /launcher|badge|badger/i.test(p)).length).toBeGreaterThanOrEqual(16);
+  });
+
+  it('keeps what the app needs', () => {
+    const blocked = loadConfig().android?.blockedPermissions ?? [];
+    for (const p of ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'RECEIVE_BOOT_COMPLETED']) {
+      expect(blocked.some((b) => b.endsWith('.' + p))).toBe(false);
+    }
+  });
+
+  it('never asks for them either', () => {
+    const asked = loadConfig().android?.permissions ?? [];
+    for (const p of ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
+      expect(asked.some((a) => a.endsWith(p))).toBe(false);
+    }
+  });
+});
+
+describe('on-time rest alerts: exact alarms', () => {
+  it('declares SCHEDULE_EXACT_ALARM as the one permitted addition', () => {
+    const config = loadConfig();
+    expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM']);
+    expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
+  });
+
+  it('never USE_EXACT_ALARM: not asked, and blocked even if a library merges it', () => {
+    const config = loadConfig();
+    expect((config.android?.permissions ?? []).some((a) => a.endsWith('USE_EXACT_ALARM'))).toBe(false);
+    expect(config.android?.blockedPermissions).toContain('android.permission.USE_EXACT_ALARM');
+  });
+});
+
+describe('SEC-019: dev-client scheme', () => {
+  it('a release-style prebuild registers no exp+nokaru scheme', () => {
+    const config = loadConfig();
+    expect(devClientOptions(config)).toEqual({ addGeneratedScheme: false });
+    expect(config.scheme).toBe('nokaru');
+  });
+
+  it('a dev-client prebuild keeps it', () => {
+    expect(devClientOptions(loadConfig({ NOKARU_DEV_CLIENT: '1' }))).toEqual({ addGeneratedScheme: true });
+    expect(devClientOptions(loadConfig({ NOKARU_ALLOW_DEV_HTTP: '1' }))).toEqual({ addGeneratedScheme: true });
+  });
+});

@@ -11,7 +11,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 /**
  * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
- * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed.
+ * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; from
+ * week 5 the bonus walk card opens app/gym/walk.tsx.
  */
 export default function Move() {
   const { t } = useTheme();
@@ -19,14 +20,25 @@ export default function Move() {
   const router = useRouter();
   // Re-read on focus: an unfinished draft (Resume) shows on return.
   const focused = useIsFocused();
-  // Sessions pulled from another device refresh the summary and the sequence.
-  useEffect(() => onPulled((entity) => entity === 'workout_sessions' && notifySessionsChanged()), []);
+  // Sessions pulled from another device refresh the summary and the sequence; a gyms pull
+  // refreshes the gym chip and the recent rows' gym names (brief §6.2).
+  useEffect(
+    () => onPulled((entity) => (entity === 'workout_sessions' || entity === 'gyms') && notifySessionsChanged()),
+    [],
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Move" />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-        <MoveSummary db={db} refreshKey={focused} onStart={() => router.push('/gym/day')} />
+        <MoveSummary
+          db={db}
+          refreshKey={focused}
+          focused={focused}
+          onStart={() => router.push('/gym/day')}
+          onWalk={() => router.push('/gym/walk')}
+          onAddGym={() => router.push('/settings/gyms/add')}
+        />
       </ScrollView>
     </View>
   );

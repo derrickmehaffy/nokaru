@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+/**
+ * `npm run test:tz`: the zone-sensitive suites, each in its own process under its own TZ
+ * (TZ is read once per process). Extra args (e.g. CI's `--ci`) go to every run. Every
+ * zone runs even if an earlier one fails; the exit status is the worst one.
+ *  - America/New_York: the hours DST cases (the file skips itself in other zones).
+ *  - Pacific/Auckland (UTC+13): setup's weigh-in date, a day ahead of UTC at the pinned noon;
+ *    the Monday check-in banner's device-local Monday boundary, and the check-in sheet's
+ *    completion time and device-local week, and the offline profile patch's check-in answers.
+ *  - America/New_York and Pacific/Auckland: the check-in's steps week alignment (daily_steps, PR 13)
+ *    and readSteps' device-local days.
+ */
+import { spawnSync } from 'node:child_process';
+
+const RUNS = [
+  ['America/New_York', 'src/features/gyms/__tests__/hours.dst.test.ts'],
+  ['Pacific/Auckland', 'src/__tests__/setup.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/banner.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/sheet.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/profilePatch.test.ts'],
+  ['America/New_York', 'src/features/checkin/__tests__/steps.test.ts'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/steps.test.ts'],
+  ['America/New_York', 'src/features/health/__tests__/readSteps.test.ts'],
+  ['Pacific/Auckland', 'src/features/health/__tests__/readSteps.test.ts'],
+];
+
+const extra = process.argv.slice(2);
+// Every zone runs, even after a failure, so one CI run reports all of them; the exit
+// status is the worst one (a run killed by a signal counts as 1).
+let worst = 0;
+for (const [tz, path] of RUNS) {
+  console.log(`\ntest:tz ${tz}: ${path}`);
+  const r = spawnSync('npx', ['jest', path, ...extra], { stdio: 'inherit', env: { ...process.env, TZ: tz } });
+  const status = r.status ?? 1;
+  if (status !== 0) console.log(`test:tz ${tz}: failed (exit ${status})`);
+  worst = Math.max(worst, status);
+}
+process.exit(worst);

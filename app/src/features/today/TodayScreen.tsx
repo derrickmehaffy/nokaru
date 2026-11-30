@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useIsFocused, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { dayOffCopy } from '@/features/dayoff/copy';
+import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
+import { DayMenu } from '@/features/dayoff/DayMenu';
+import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
+import { checkinCopy } from '@/features/checkin/copy';
+import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { useHealthConnection } from '@/features/health/connect';
+import { healthCopy, hfmt } from '@/features/health/copy';
+import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
+import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
 import { deviceTimeZone } from '@/setup/profile';
@@ -47,6 +59,8 @@ export function TodayScreen() {
   const db = useDb();
   const router = useRouter();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  // Re-read on focus: a session opened or saved on Move shows here on return.
+  const focused = useIsFocused();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -77,8 +91,43 @@ export function TodayScreen() {
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
   const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
   const unit = units === 'imperial' ? 'lb' : 'kg';
+  // Steps: the phone's own day (PM ruling), Health Connect asked only once connected
+  const stepsDay = useDeviceToday();
+  const todaySteps = useTodaySteps(db, stepsDay);
+  const hc = useHealthConnection({ probe: 'whenConnected' });
+  const stepsState = stepsChipState({
+    today: stepsDay,
+    startDate: profile?.startDate ?? null,
+    stepsTarget: profile?.stepsTarget ?? null,
+    todaySteps,
+    // Until Health Connect answers, a connected phone shows its stored day
+    connected: hc.kind === 'connected' || hc.kind === 'checking',
+  });
+  const stepsChip: Chip =
+    stepsState.kind === 'notConnected'
+      ? {
+          icon: 'footprint',
+          tint: t.steps,
+          name: 'Steps',
+          value: '—',
+          sub: healthCopy['steps.chip.sub'],
+          spoken: healthCopy['steps.spoken.notConnected'],
+          onPress: () => router.push('/settings/health' as Href),
+          accessibilityHint: healthCopy['health.connect.cta'],
+        }
+      : (() => {
+          const value = stepsState.steps != null ? stepsState.steps.toLocaleString('en-US') : '—';
+          const sub = stepsState.kind === 'target' ? hfmt('steps.chip.of', { n: stepsState.target.toLocaleString('en-US') }) : healthCopy['steps.chip.sub'];
+          const spoken = stepsState.steps != null ? `${value} ${sub}` : healthCopy['steps.spoken.none'];
+          return { icon: 'footprint', tint: t.steps, name: 'Steps', value, sub, spoken };
+        })();
+  const stepsNotes: string[] = [];
+  if (stepsState.kind === 'baseline') stepsNotes.push(checkinCopy['steps.baseline'].replace('{n}', String(stepsState.day)));
+  if (stepsState.kind !== 'notConnected' && profile?.timezone && profile.timezone !== deviceTimeZone()) {
+    stepsNotes.push(healthCopy['steps.tz']);
+  }
   const chips: Chip[] = [
-    { icon: 'footprint', tint: t.steps, name: 'Steps', value: '—', sub: 'steps' },
+    stepsChip,
     {
       icon: 'monitor_weight',
       tint: t.accent,
@@ -173,6 +222,17 @@ export function TodayScreen() {
     });
   }
 
+  // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
+  const isDayOff = useIsDayOff(db, localDate);
+  const setDayOff = (off: boolean, withToast = true) => {
+    const date = localDate;
+    (off ? markDayOff(db, date) : unmarkDayOff(db, date))
+      .then(() => {
+        if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
+      })
+      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -191,6 +251,10 @@ export function TodayScreen() {
     />
   );
 
+  // The Monday check-in, under the sync slot (both can show); local reads only.
+  const checkIn = useCheckInBanner(db);
+  const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
+
   const heroEl = (
     <Hero
       state={hero}
@@ -204,6 +268,8 @@ export function TodayScreen() {
   const logEl = (
     <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} />
   );
+  // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
+  const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
   const listEl = (
     <MealList
       meals={meals}
@@ -216,16 +282,23 @@ export function TodayScreen() {
 
   return (
     <View testID="today" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title="Today" eyebrow={dateLabel(now(), tz)} />
+      <ScreenHeader
+        title="Today"
+        eyebrow={dateLabel(now(), tz)}
+        right={<DayMenu isDayOff={isDayOff} onToggleDayOff={() => setDayOff(!isDayOff)} />}
+      />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
         {wide ? (
           <View testID="today-wide" style={styles.columns}>
             <View style={styles.left}>
               {heroEl}
-              <StatChips chips={chips} />
+              <StatChips chips={chips} notes={stepsNotes} />
             </View>
             <View style={styles.right}>
               {bannerEl}
+              {checkInEl}
+              {workoutEl}
               {logEl}
               {listEl}
             </View>
@@ -233,8 +306,10 @@ export function TodayScreen() {
         ) : (
           <>
             {bannerEl}
+            {checkInEl}
             {heroEl}
-            <StatChips chips={chips} />
+            <StatChips chips={chips} notes={stepsNotes} />
+            {workoutEl}
             {logEl}
             {listEl}
           </>

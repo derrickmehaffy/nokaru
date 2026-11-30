@@ -30,7 +30,11 @@ import { ApiError } from '../api/client';
 import { nowIso } from './clock';
 import type { Db } from './db';
 import { workoutSessions } from '../features/gym/schema';
+import { gyms } from '../features/gyms/schema';
+import { checkIns } from '../features/checkin/schema';
+import { dailySteps } from '../features/health/schema';
 import { validateInput } from './inputValidators';
+import { bumpOutbox } from '../state/syncStatus';
 import {
   dayOffs,
   mealEntries,
@@ -49,7 +53,10 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'weight_entries',
   'saved_meals',
   'day_offs',
+  'gyms',
   'workout_sessions',
+  'check_ins',
+  'daily_steps',
 ];
 
 export const ENTITY_TABLES = {
@@ -57,9 +64,22 @@ export const ENTITY_TABLES = {
   weight_entries: weightEntries,
   saved_meals: savedMeals,
   day_offs: dayOffs,
+  gyms,
   workout_sessions: workoutSessions,
+  check_ins: checkIns,
+  daily_steps: dailySteps,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
+
+/**
+ * entity → { ref field → the local-only column that keeps the target's clientId when
+ * the ref went out as null because the target's create had failed } (refs.ts, backfill).
+ * Every column here is in LOCAL_ONLY_FIELDS (sync.ts): never requested, never sent,
+ * never pulled over. Defined here (re-exported by refs.ts) because writeOp clears it.
+ */
+export const REF_KEEP_COLUMNS: Partial<Record<EntityName, Record<string, string>>> = {
+  workout_sessions: { gymId: 'gymClientId' },
+};
 
 /** Fields the server owns after create; never sent in PUT bodies (roadmap §3.4). */
 export const IMMUTABLE_FIELDS = ['clientId', 'owner'] as const;
@@ -127,6 +147,21 @@ export function hasPendingOps(db: Db, entity: EntityName, clientId: string): boo
     .get();
 }
 
+/**
+ * The (entity, clientId) op, if any is still waiting, and whether a send to the server has
+ * been tried for it (an attempt counted, an error recorded, or failed). A ref still waiting
+ * for its target counts as not tried.
+ */
+export function pendingOpState(db: Db, entity: EntityName, clientId: string): { pending: boolean; attempted: boolean } {
+  const rows = db
+    .select({ attempts: outbox.attempts, lastError: outbox.lastError, status: outbox.status })
+    .from(outbox)
+    .where(and(eq(outbox.entity, entity), eq(outbox.clientId, clientId)))
+    .all();
+  if (rows.length === 0) return { pending: false, attempted: false };
+  return { pending: true, attempted: rows.some((r) => r.attempts > 0 || r.lastError != null || r.status === 'failed') };
+}
+
 function invalid(message: string, issues?: unknown[]): ApiError {
   return new ApiError('invalid', { message, issues });
 }
@@ -169,6 +204,7 @@ export function enqueueInTx(tx: Db, input: OutboxOp): void {
 }
 
 export function emitEnqueued(): void {
+  bumpOutbox();
   for (const l of [...enqueuedListeners]) {
     try {
       l();
@@ -186,13 +222,19 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
   if (op !== 'create' && (!row || row.deletedAt)) throw invalid(`${entity} ${clientId} is missing or deleted`);
 
   // 1. The local row (the UI reads this immediately; never awaits the network).
+  //    A local write of a ref field is the user's choice: it clears the field's keep
+  //    column, so a later backfill (refs.ts) can never undo it.
+  const cleared: Record<string, null> = {};
+  for (const [field, col] of Object.entries(REF_KEEP_COLUMNS[entity] ?? {})) {
+    if (op !== 'delete' && field in payload) cleared[col] = null;
+  }
   if (op === 'create') {
     tx.insert(table)
-      .values({ ...pickColumns(table, payload), clientId, updatedAt: stamp, deletedAt: null } as never)
+      .values({ ...pickColumns(table, payload), ...cleared, clientId, updatedAt: stamp, deletedAt: null } as never)
       .run();
   } else {
     tx.update(table)
-      .set({ ...pickColumns(table, payload), updatedAt: stamp } as never)
+      .set({ ...pickColumns(table, payload), ...cleared, updatedAt: stamp } as never)
       .where(eq(table.clientId, clientId))
       .run();
   }

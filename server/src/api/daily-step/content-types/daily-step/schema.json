@@ -1,0 +1,76 @@
+{
+  "kind": "collectionType",
+  "collectionName": "daily_steps",
+  "info": {
+    "singularName": "daily-step",
+    "pluralName": "daily-steps",
+    "displayName": "Daily steps",
+    "description": "A day's step count (Health Connect or typed in). The app keeps one live row per localDate, merging clashes."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "steps": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 100000
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "health_connect",
+        "manual"
+      ],
+      "required": true
+    },
+    "timeZone": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "daily_steps_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "daily_steps_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

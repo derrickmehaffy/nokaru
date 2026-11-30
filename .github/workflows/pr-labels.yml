@@ -1,0 +1,46 @@
+name: pr-labels
+
+# Sets labels from the PR title (docs/release-labels.md):
+#   feat -> semver:minor; fix, perf -> semver:patch; `!` or a `BREAKING CHANGE:` footer -> semver:major;
+#   docs, test, ci, chore, build, refactor -> changelog:skip; release -> release; scope -> area:<scope>.
+# It only changes labels it added itself. A label a person added is never removed, and a
+# `semver:*` label a person added wins over the title.
+#
+# Security: `pull_request`, never `pull_request_target`. Fork PRs get a read-only token, so the
+# job is skipped for them (add the labels by hand). The script runs from the base commit, not the
+# PR's, so a PR can't change the code that holds the write token.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  pr-labels:
+    name: pr-labels
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Sync labels from the title
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f .github/scripts/pr-title.mjs ]; then
+            echo "The base branch has no label script yet; nothing to do."
+            exit 0
+          fi
+          node .github/scripts/pr-title.mjs labels
