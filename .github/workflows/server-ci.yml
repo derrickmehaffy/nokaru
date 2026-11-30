@@ -6,6 +6,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # release-prepare starts the required checks on its release branch this way: a PR opened with
+  # GITHUB_TOKEN starts no pull_request runs, and workflow_dispatch is the event it may trigger.
+  workflow_dispatch:
 
 permissions:
   contents: read

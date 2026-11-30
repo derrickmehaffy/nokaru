@@ -4,8 +4,9 @@ Status: **confirmed** by `server/tests/api/ownership.test.ts`, `sync.test.ts` an
 `validation.test.ts` and `performance.test.ts`. Roadmap §3.4 is the source; this file records the exact server behaviour.
 Owner: Server session. Changes go through the PM.
 
-Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`
-([`gym.md`](gym.md)) (all under `/api`, Bearer, role **Member**).
+Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`, `gyms`
+([`gym.md`](gym.md)), `check-ins` and `daily-steps` (phase 2; shapes in `CheckInInput` and
+`DailyStepsInput` in `server/src/shared/schemas.ts`) (all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
 token, and with any token (Pending included). The app should call them **without**
@@ -21,7 +22,7 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 | Delete (tombstone) | `PUT /api/<type>/:documentId` with `{ "data": { "deletedAt": "<iso>" } }` | **200**; there is no `DELETE` (it answers 403) |
 
 - **Validation.** `data` is checked against the shared zod schemas in `@nokaru/shared`:
-  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput`, `DayOffInput` and `WorkoutSessionInput`. Updates use their
+  `MealEntryInput`, `WeightEntryInput`, `SavedMealInput`, `DayOffInput`, `WorkoutSessionInput` and `GymInput`. Updates use their
   `.partial()`, plus `deletedAt` (ISO or `null`). Strings are trimmed, and unknown keys are dropped.
   A mismatch is **400**:
   ```json
@@ -64,8 +65,15 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   | `not_food` | **phase 1b:** the photo shows no food (or a scale, on a meal create) |
 
   The meal is saved in every case; the app offers manual entry.
-- **No uniqueness on `day-offs.localDate` or `weight-entries.externalId`** in phase 1. Duplicates
-  are accepted, and the app merges clashes on its side and keeps the server's row.
+- **No uniqueness on `day-offs.localDate`, `weight-entries.externalId`, `check-ins.weekOf` or
+  `daily-steps.localDate`.** Duplicates are accepted, and the app merges clashes on its side and
+  keeps the server's row (for daily steps, carrying a higher Health Connect total over as an
+  update). A `check-ins.weekOf` must be a Monday.
+- **`daily-steps.timeZone`** (optional, additive): the phone's IANA zone name when the day was
+  counted (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, and one this server's
+  runtime knows. A bare offset (`+05:00`) or an unknown name is **400**. It is stored and returned
+  as sent; leaving it out (older apps) is fine and reads back `null`, and an update may set or
+  clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
 
@@ -103,6 +111,11 @@ GET /api/<type>
   must drop its local copy of the per-user types and pull everything again from offset 0.
   `needsFullResync(lastPullAt)` in `@nokaru/shared` answers this. The server sends no flag: the rule
   is the signal.
+  - **The outbox is kept, never dropped.** First flush it: send every pending create, update and
+    tombstone, with the usual 409 handling. Then drop **only the synced copy** (rows the server
+    already returned) and re-pull. Unsent local changes are never discarded by a re-pull.
+  - If a flushed update or tombstone answers 404 (the row was purged meanwhile), drop that outbox
+    item: there is nothing left to change.
 - **Account deletion:** deleting an end user (the admin, the plugin's user service, or a future
   self-delete) deletes everything they own in the same transaction:
   - every per-user row, tombstones included, and their meal thumbnails;

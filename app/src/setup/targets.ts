@@ -1,16 +1,10 @@
 /**
- * The setup 2 targets reveal (spec §8.1, §10): computeTargets from
- * @nokaru/shared, each target with one line of *why*. Copy is calm and
- * factual: the deficit is "moderate", never "−500".
+ * The setup 2 targets reveal (spec §8.1, §10): the shared computeTargets
+ * (×1.2 always, whatever the usual day), each target
+ * with one line of *why*. Copy is calm and factual: the deficit is "moderate",
+ * never "−500". The usual-day answer is context only and never changes the target.
  */
-import {
-  CALORIE_FLOOR,
-  computeTargets,
-  kgToLb,
-  type ActivityLevel,
-  type Sex,
-  type Units,
-} from '@nokaru/shared';
+import { CALORIE_FLOOR, computeTargets, kgToLb, type FormulaBasis, type Units } from '@nokaru/shared';
 
 export interface RevealTarget {
   key: 'calories' | 'protein' | 'steps';
@@ -25,18 +19,10 @@ export interface RevealTarget {
 /** 1830 → "1,830" (fixed grouping; no locale data needed). */
 export const groupThousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-const DAY_LABEL: Record<ActivityLevel, string> = {
-  sedentary: 'a desk day',
-  light: 'a day on your feet',
-  moderate: 'a physical work day',
-  active: 'a very active day',
-};
-
 export interface RevealInput {
-  sex: Sex;
+  formulaBasis: FormulaBasis;
   birthDate: string;
   heightCm: number;
-  activityLevel: ActivityLevel;
   startWeightKg: number;
   goalWeightKg: number;
   units: Units;
@@ -47,16 +33,17 @@ export interface RevealInput {
 export function revealTargets(p: RevealInput): RevealTarget[] {
   const targets = computeTargets(
     {
-      sex: p.sex,
+      formulaBasis: p.formulaBasis,
       birthDate: p.birthDate,
       heightCm: p.heightCm,
       weightKg: p.startWeightKg,
-      activityLevel: p.activityLevel,
+      // Context only: the shared starting target is ×1.2 whatever this says.
+      activityLevel: 'sedentary',
       goalWeightKg: p.goalWeightKg,
     },
     p.asOf,
   );
-  const floored = targets.tdee - 500 < CALORIE_FLOOR[p.sex];
+  const floored = targets.tdee - 500 < CALORIE_FLOOR[p.formulaBasis];
   const perWeek = p.units === 'imperial' ? '1 lb' : '0.5 kg';
   return [
     {
@@ -67,7 +54,7 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       unit: 'kcal a day',
       why: floored
         ? 'The lowest target the app sets. Your trend guides any change from here.'
-        : `A moderate deficit below what ${DAY_LABEL[p.activityLevel]} burns, so roughly ${perWeek} a week.`,
+        : `A moderate deficit below a mostly sitting day, so roughly ${perWeek} a week. From week 4 it follows your real results.`,
     },
     {
       key: 'protein',

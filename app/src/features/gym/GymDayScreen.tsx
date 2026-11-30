@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -16,45 +15,76 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useKeepAwake } from 'expo-keep-awake';
+import { eq, or } from 'drizzle-orm';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { gyms } from '@/features/gyms/schema';
+import { pendingOpState } from '@/data/outbox';
+import { useGymChoice } from '@/state/gymChoice';
+import { useNetwork } from '@/state/network';
+import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
+import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
-import { copy, fmt } from './copy';
-import { lastWeights, nextSequenceNo, saveSession, type LastWeight } from './data';
+import { gfmt, gymsCopy } from '@/features/gyms/copy';
+import { findGym, gymRefLabel, listGyms, updateGym } from '@/features/gyms/data';
+import { matchingPreset, removeFamily } from '@/features/gyms/equipment';
+import { GymsToastView } from '@/features/gyms/GymsList';
+import { useGymsNotice } from '@/features/gyms/notice';
+import { useHoursChipText } from '@/features/gyms/HoursChip';
+import { useAddGymDraft } from '@/state/addGymDraft';
+import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { cardioFor, cardioLine, finisherCard, warmupSetsLine } from './cardio';
+import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
+import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
+  changeGym,
   clearDraft,
   createDraft,
+  doLater,
+  hasLoggedSet,
   doneSetCount,
   loadDraft,
+  onDraftGymRekeyed,
+  possibleSlots,
   MAX_WEIGHT,
+  nextLabelAfter,
+  restNextLabel,
   parseWeight,
   PLANNED_MINUTES,
   sanitizeWeightText,
   saveDraft,
   setsLeft,
+  slotOrder,
   toSessionInput,
   type CardioTimer,
-  type DraftExercise,
   type GymDraft,
+  type SlotDraft,
 } from './draft';
+import { GymChip, type Anchor } from './GymChip';
+import { GymPicker } from './GymPicker';
+import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
+import { chipWords, gymLabelText } from './MoveSummary';
+import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
-import { installForegroundHandler, setRestNotification } from './notify';
+import { lastUsedBySlot, type GymKey } from './lastUsed';
+import { useRestAlerts } from './restAlerts';
+import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
+import { notHere, pickBusy, skipForSession, swapTo } from './swap';
+import { SwapSheet, type SwapReason } from './SwapSheet';
 import {
-  exercises,
   formatClock,
   formatWeight,
-  planWeek,
   weekLabel,
   SESSION_MINUTES,
-  setPlan,
   weightStep,
 } from './plan';
-import { progressionHint } from './progression';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -66,7 +96,6 @@ import {
   StopSignsIconButton,
   StopSignsRow,
   StopSignsSheet,
-  SwapSheet,
 } from './ui';
 import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
@@ -84,21 +113,59 @@ export function deviceLocalDate(now: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Load the persisted draft, or start session N. A stale draft (already saved) is replaced. */
-function initDraft(db: Db): GymDraft {
+/**
+ * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
+ * A new session is at today's gym (gymForSession: the "This session" pick, else the
+ * trip, the default, the most recently used), with that gym's equipment frozen into the
+ * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
+ */
+export function initDraft(db: Db): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
-  const now = Date.now();
+  const now = clockNow();
+  const localDate = deviceLocalDate(now);
+  const gym = gymForSession(db, localDate);
   const draft = createDraft({
     clientId: newId(),
     sequenceNo: next,
-    localDate: deviceLocalDate(now),
+    localDate,
     now,
-    last: lastWeights(db),
+    gym,
+    lastUsed: lastUsedBySlot(db, gym),
+    last: nearestLast(lastWeights(db, { gym })),
   });
   saveDraft(draft);
   return draft;
+}
+
+/** The session's gym as its sessions name it; a removed gym still matches its own history. */
+function gymKeyOf(db: Db, ref: string | null): GymKey | null {
+  if (!ref) return null;
+  // Tombstones included: a gym removed mid-session still knows its documentId, so its
+  // synced history (keyed by documentId) keeps matching.
+  const row = db
+    .select({ clientId: gyms.clientId, documentId: gyms.documentId })
+    .from(gyms)
+    .where(or(eq(gyms.clientId, ref), eq(gyms.documentId, ref)))
+    .get();
+  return row ?? { clientId: ref, documentId: null };
+}
+
+/**
+ * "at {gym}" for last time's sets from another gym (brief §3.2, §6.1): its name, or "a gym
+ * you removed"; nothing for the null gym, or a gym this device hasn't pulled yet.
+ */
+function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
+  const ref = at && !at.here ? (at.elsewhere?.gymRef ?? null) : null;
+  if (!ref) return null;
+  const l = gymRefLabel(db, ref);
+  if (l.kind === 'live') return l.name;
+  if (l.kind === 'removed') {
+    const removed = gymsCopy['gyms.deleted.label'];
+    return removed.charAt(0).toLowerCase() + removed.slice(1);
+  }
+  return null;
 }
 
 /** Re-render every TICK_MS while something is counting down. `bump` resyncs at once. */
@@ -119,34 +186,99 @@ export interface GymDayScreenProps {
   onDone?: () => void;
   /** "Back" from the readiness check or the held screen; defaults to onDone. */
   onExit?: () => void;
+  /**
+   * Keep the screen awake while the gym day is shown (default true). The route passes
+   * its focus state, so the wake lock is released whenever the screen isn't focused
+   * (another route pushed on top, a tab switch) as well as on unmount.
+   */
+  keepAwake?: boolean;
+  /** Whether the host route is focused (the gym picker reopens after Add a gym only then). Default true. */
+  focused?: boolean;
+  /** "+ Add a gym" in the gym picker: open Add a gym (the picker reopens on return). */
+  onAddGym?: () => void;
+  /** A skipped slot's "Change equipment": open that gym's equipment editor. */
+  onOpenGymEquipment?: (gymClientId: string) => void;
+}
+
+/** The keep-awake tag: only the gym day holds it. */
+export const KEEP_AWAKE_TAG = 'gym-day';
+
+/** Holds the keep-awake lock while `active`; released on change and on unmount. */
+function useGymKeepAwake(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    return () => {
+      deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+    };
+  }, [active]);
 }
 
 /**
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onExit }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment }: GymDayScreenProps) {
   return (
-    <ReadinessGate onExit={onExit ?? onDone}>
-      <GymDay db={db} onDone={onDone} />
+    <ReadinessGate onExit={onExit ?? onDone} db={db}>
+      <GymDay
+        db={db}
+        onDone={onDone}
+        keepAwake={keepAwake}
+        focused={focused}
+        onAddGym={onAddGym}
+        onOpenGymEquipment={onOpenGymEquipment}
+      />
     </ReadinessGate>
   );
 }
 
-function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
-  useKeepAwake('gym-day');
+function GymDay({
+  db,
+  onDone,
+  keepAwake,
+  focused,
+  onAddGym,
+  onOpenGymEquipment,
+}: {
+  db: Db;
+  onDone?: () => void;
+  keepAwake: boolean;
+  focused: boolean;
+  onAddGym?: () => void;
+  onOpenGymEquipment?: (gymClientId: string) => void;
+}) {
+  useGymKeepAwake(keepAwake);
   const { t } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= 600;
   const insets = useSafeAreaInsets();
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
-  const [saved, setSaved] = useState<{ minutes: number; sets: number } | null>(null);
+  // The session has its gym now: a "This session" pick is consumed (after render, since the
+  // Move card underneath listens to it).
+  useEffect(() => useGymChoice.getState().clear(), []);
+  const [saved, setSaved] = useState<{
+    minutes: number;
+    sets: number;
+    skipped: number;
+    /** The saved session (the "will sync" line reads its outbox op). */
+    clientId: string;
+  } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
-  const last = useMemo(() => lastWeights(db), [db]);
+  // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
+  // React Compiler can't memoize it on `db` alone).
+  const sessionsVersion = useSessionsVersion();
+  // By gym (brief §3.2): this gym's last sets when there are any, else any gym's.
+  const lastAt = useMemo(
+    () => lastWeights(db, { gym: gymKeyOf(db, draft.gymClientId) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+    [db, sessionsVersion, draft.gymClientId],
+  );
+  const last = useMemo(() => nearestLast(lastAt), [lastAt]);
   const draftRef = useRef(draft);
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
@@ -156,35 +288,104 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
     setDraftState(next);
   }, []);
 
+  // A foreign 409 re-keyed the session's gym: follow it, so the next edit keeps the new clientId.
   useEffect(() => {
-    installForegroundHandler();
+    const off = onDraftGymRekeyed((from, to) => {
+      if (draftRef.current.gymClientId === from) update((d) => ({ ...d, gymClientId: to }));
+    });
+    // Fallback for a re-key whose follow-up is still pending (the root layout normally
+    // catches up before any screen renders): run now, outside render; the listener above
+    // hears the draft move.
+    catchUpGymRekeys(db);
+    // A re-key between initDraft's read and this subscription moved only the stored draft:
+    // adopt its gym (same session only), so it isn't written back over.
+    const stored = loadDraft();
+    const cur = draftRef.current;
+    if (stored && stored.clientId === cur.clientId && stored.gymClientId !== cur.gymClientId) {
+      const gymClientId = stored.gymClientId;
+      update((d) => ({ ...d, gymClientId }));
+    }
+    return off;
+  }, [db, update]);
+
+  // The gym chip and picker (brief §3.1): changeable until the first set is logged.
+  const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
+  // Back from + Add a gym: the picker is open on the gym just added, until it closes.
+  const pickerReturn = useGymPickerReturn();
+  const returned = focused && pickerReturn.host === 'session' ? pickerReturn.added : null;
+  const pickerOpen = picker.open || returned !== null;
+  const closePicker = useCallback(() => {
+    setPicker({ open: false, ask: null });
+    if (useGymPickerReturn.getState().host === 'session') useGymPickerReturn.getState().clear();
   }, []);
+  const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
+  const [lockedHint, setLockedHint] = useState(false);
+  const locked = hasLoggedSet(draft);
+  // gymEdits: a Remove in the swap sheet edits the gym mid-visit, so the row is re-read.
+  const [gymEdits, bumpGymEdits] = useState(0);
+  const gym = useMemo(
+    () => findGym(db, draft.gymClientId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits are refresh keys
+    [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits],
+  );
+  const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
+  const gymHours = useHoursChipText(gym);
+  const gymChipText = gym
+    ? chipWords(gym, gymHours, '')
+    : draft.gymClientId
+      ? gymLabelText(gymRefLabel(db, draft.gymClientId))
+      : gymsCopy['gyms.none.label'];
+  const lifts = possibleSlots(draft).length;
+  // The warm-up and finisher follow this session's snapshot (brief §3.5).
+  const cardio = cardioFor(draft);
+  const warmupSets = warmupSetsLine(draft);
+  const warmupLines = [cardioLine('warmup', cardio.warmup), ...(warmupSets ? [warmupSets] : [])];
+
+  // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
+  useEffect(() => {
+    if (!focused) return;
+    const r = useGymPickerReturn.getState();
+    if (r.host === 'session' && r.added === null) r.clear();
+  }, [focused]);
 
   const counting =
     draft.rest !== null || draft.warmup.endAt !== null || draft.finisher.endAt !== null;
   const [now, bumpNow] = useNow(counting && !saved);
 
   // --- rest timer --------------------------------------------------------
-
-  const notifyRest = (endAt: number | null, nextLabel = '') =>
-    void setRestNotification(endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
+  // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
+  // AppState handling live in useRestAlerts; the screen only reports rest changes.
+  const alerts = useRestAlerts(() => draftRef.current.rest, bumpNow);
+  const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
-    (nextLabel: string) => {
-      const rest = newRest(Date.now(), nextLabel);
+    (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }) => {
+      const rest = newRest(Date.now(), nextLabel, undefined, after);
       bumpNow();
       update((d) => ({ ...d, rest }));
-      // The notifier cancels any previous rest notification first.
-      void setRestNotification(rest.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: nextLabel }));
+      restStarted(rest);
     },
-    [update, bumpNow],
+    [update, bumpNow, restStarted],
   );
+
+  // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
+  // and in the "Rest done" notification, which is rescheduled with the new text.
+  const changedRest = alerts.changed;
+  useEffect(() => {
+    const r = draft.rest;
+    if (!r || r.endAt <= Date.now()) return;
+    const label = restNextLabel(draft, r);
+    if (label === r.nextLabel) return;
+    const renamed = { ...r, nextLabel: label };
+    update((d) => (d.rest ? { ...d, rest: { ...d.rest, nextLabel: label } } : d));
+    changedRest(renamed);
+  }, [draft, update, changedRest]);
 
   const endRest = useCallback(() => {
     if (!draftRef.current.rest) return;
-    void setRestNotification(null);
+    restEnded();
     update((d) => ({ ...d, rest: null }));
-  }, [update]);
+  }, [update, restEnded]);
 
   const addRest = () => {
     const r = draftRef.current.rest;
@@ -192,7 +393,7 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
     const extended = extendRest(r, Date.now(), 30);
     bumpNow();
     update((d) => ({ ...d, rest: extended }));
-    notifyRest(extended.endAt, extended.nextLabel);
+    alerts.changed(extended);
   };
 
   // Timer ends: vibrate, clear the notification, credit cardio minutes.
@@ -212,39 +413,24 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
     }
   }, [now, saved, endRest, update]);
 
-  // Foreground: the screen shows the timer, so drop the pending notification.
-  // Background: schedule one for the rest end.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const r = draftRef.current.rest;
-      if (state === 'active') {
-        bumpNow();
-        void setRestNotification(null);
-      } else if (state === 'background' && r && r.endAt > Date.now()) {
-        void setRestNotification(r.endAt, copy['rest.notif.title'], fmt('rest.notif.next', { exercise: r.nextLabel }));
-      }
-    });
-    return () => sub.remove();
-  }, [bumpNow]);
-
   // --- sets ----------------------------------------------------------------
-  const week = planWeek(draft.sequenceNo);
+  const week = weekOf(draft.sequenceNo).planWeek;
 
-  const patchExercise = (id: string, fn: (e: DraftExercise) => DraftExercise) =>
+  const patchExercise = (id: SlotId, fn: (e: SlotDraft) => SlotDraft) =>
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
 
   const toggleSet = (exIdx: number, setIdx: number) => {
-    const e = exercises[exIdx];
-    const cur = draftRef.current.exercises[e.id].sets[setIdx];
+    const e = SLOT_EXERCISES[exIdx];
+    const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
-    patchExercise(e.id, (x) => ({
+    patchExercise(e.slot, (x) => ({
       ...x,
       sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
     }));
     if (nowDone) {
-      const remainingHere = draftRef.current.exercises[e.id].sets.some((s) => !s.done);
-      const nextName = remainingHere ? e.name : (exercises[exIdx + 1]?.name ?? copy['finisher.short']);
-      startRest(nextName);
+      // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
+      const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
+      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
     }
   };
 
@@ -276,18 +462,22 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
       Alert.alert(copy['lift.saveFailed']);
       return;
     }
-    void setRestNotification(null);
+    restEnded();
+    // The summary stays mounted: nothing is resting any more (no countdown on background).
+    draftRef.current = { ...d, rest: null };
     clearDraft();
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
+      skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
+      clientId: d.clientId,
     });
   };
 
   const finish = () => {
     const left = setsLeft(draftRef.current);
     if (left === 0) return doSave();
-    Alert.alert(fmt('lift.finish.confirm', { n: left }), undefined, [
+    Alert.alert(fmt('lift.finish.confirm', { n: left, setsWord: plural(left, 'set', 'sets') }), undefined, [
       { text: copy['lift.finish.no'], style: 'cancel' },
       { text: copy['lift.finish.yes'], onPress: doSave },
     ]);
@@ -300,12 +490,78 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
         text: copy['lift.discard.yes'],
         style: 'destructive',
         onPress: () => {
-          void setRestNotification(null);
+          restEnded();
           clearDraft();
           onDone?.();
         },
       },
     ]);
+  };
+
+  // --- the session's gym ---------------------------------------------------
+  const pickGym = (p: GymPick) => {
+    closePicker();
+    if (p.gymClientId && p.until) saveTrip({ gymClientId: p.gymClientId, until: p.until });
+    if (hasLoggedSet(draftRef.current)) return;
+    if (p.gymClientId === draftRef.current.gymClientId) return;
+    const next = p.gymClientId ? findGym(db, p.gymClientId) : null;
+    // `last` is the pre-fill source at the gym being left: an untouched pre-fill follows the move.
+    update((d) =>
+      changeGym(d, { gym: next, lastUsed: lastUsedBySlot(db, next), last: nearestLast(lastWeights(db, { gym: next })), prevLast: last }),
+    );
+  };
+  const addGym = () => {
+    closePicker();
+    useGymPickerReturn.getState().start('session');
+    onAddGym?.();
+  };
+  const tapChip = () => {
+    if (hasLoggedSet(draftRef.current)) setLockedHint(true);
+    else setPicker({ open: true, ask: null });
+  };
+
+  // --- the swap sheet (brief §3.3) ------------------------------------------
+  const [swapFor, setSwapFor] = useState<SlotId | null>(null);
+  const closeSwap = () => setSwapFor(null);
+  const swapPick = (slot: SlotId, exercise: string, reason: SwapReason) => {
+    closeSwap();
+    update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
+  };
+  // Not at this gym, Remove: the gym loses the family (one local write plus its op), and so
+  // does this session's snapshot, the one live edit an open session takes (§3.1).
+  const swapRemove = (slot: SlotId, family: EquipmentFamily) => {
+    closeSwap();
+    // The gym as it is now (an earlier Remove in this visit already edited it).
+    const live = findGym(db, draftRef.current.gymClientId);
+    if (live && (live.equipment as Record<string, unknown>)[family] !== undefined) {
+      try {
+        updateGym(db, live.clientId, { equipment: removeFamily(live.equipment, family) });
+        useGymsNotice.getState().show({ message: gfmt('equip.notHere.done', { gym: live.name }) });
+        bumpGymEdits((n) => n + 1);
+      } catch {
+        // The gym couldn't be saved (e.g. a family this app doesn't know fails the schema):
+        // this session still takes the edit below.
+        useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+      }
+    }
+    update((d) => notHere(d, slot, family, last));
+  };
+  // No gym for this session: Add a gym opens with the edit applied (and this session takes it).
+  const swapAddGym = (slot: SlotId, family: EquipmentFamily) => {
+    closeSwap();
+    const equipment = removeFamily(draftRef.current.equipment, family);
+    useAddGymDraft.getState().setEquipment({ preset: matchingPreset(equipment) ?? 'big-box', equipment });
+    update((d) => notHere(d, slot, family, last));
+    useGymPickerReturn.getState().start('session');
+    onAddGym?.();
+  };
+  const swapSkip = (slot: SlotId) => {
+    closeSwap();
+    update((d) => skipForSession(d, slot));
+  };
+  const swapLater = (slot: SlotId) => {
+    closeSwap();
+    update((d) => doLater(d, slot));
   };
 
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
@@ -321,9 +577,12 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
             <StopSignsIconButton />
           </View>
           <Text style={[title, { color: t.text }]}>
-            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets })}
+            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') })}
           </Text>
-          <Muted>{copy['summary.saved.offline']}</Muted>
+          {saved.skipped > 0 ? (
+            <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
+          ) : null}
+          <WillSyncLine db={db} clientId={saved.clientId} />
           <GymButton testID="summary-done" primary label={copy['summary.done']} onPress={() => onDone?.()} />
         </ScrollView>
       </View>
@@ -342,7 +601,7 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
           <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
             {headerText}
           </Text>
-          <Muted>{fmt('gym.header.sub', { min: SESSION_MINUTES })}</Muted>
+          <Muted>{fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) })}</Muted>
         </View>
         <StopSignsIconButton />
       </View>
@@ -359,12 +618,28 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}
       >
+        {/* The session's gym: in the scrolling content, so large text never grows the fixed header. */}
+        <View style={{ gap: 8 }}>
+          <GymChip
+            text={gymChipText}
+            locked={locked}
+            hint={copy['session.gym.locked']}
+            onAnchor={setAnchor}
+            onPress={tapChip}
+            onLongPress={tapChip}
+          />
+          {lockedHint ? (
+            <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
+              {copy['session.gym.locked']}
+            </Text>
+          ) : null}
+        </View>
         <StopSignsRow />
 
         <CardioCard
           testID="warmup-card"
           title={copy['warmup.title']}
-          lines={[copy['warmup.body'], copy['warmup.sets']]}
+          lines={warmupLines}
           timer={draft.warmup}
           planned={PLANNED_MINUTES.warmup}
           now={now}
@@ -378,63 +653,66 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
             wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
           }
         >
-          {exercises.map((e, exIdx) => (
-            <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
-              <MachineCard
-                index={exIdx}
-                week={week}
-                draft={draft.exercises[e.id]}
-                last={last[draft.exercises[e.id].swapId ?? e.id]}
-                onWeightText={(text) => patchExercise(e.id, (x) => ({ ...x, weightText: text }))}
-                onStepWeight={(dir) =>
-                  patchExercise(e.id, (x) => {
-                    const cur = parseWeight(x.weightText);
-                    const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
-                    return { ...x, weightText: formatWeight(nextW) };
-                  })
-                }
-                onSwap={(swapId) =>
-                  patchExercise(e.id, (x) => {
-                    // Each variant has its own history: prefill from the last session that used it.
-                    const prev = last[swapId ?? e.id];
-                    return {
+          {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). A slot not
+              possible here (or skipped for this session) is one collapsed row, not a machine card. */}
+          {slotOrder(draft).map((slot) => SLOT_EXERCISES.findIndex((x) => x.slot === slot)).map((exIdx) => {
+            const e = SLOT_EXERCISES[exIdx];
+            return !possibleSlots(draft).includes(e.slot) ? (
+              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
+                <SkippedSlotRow
+                  slot={e.slot}
+                  machine={e.name}
+                  onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
+                />
+              </View>
+            ) : (
+              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
+                <MachineCard
+                  index={exIdx}
+                  week={week}
+                  draft={draft.exercises[e.slot]}
+                  last={last[draft.exercises[e.slot].exercise ?? e.id]}
+                  atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
+                  onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
+                  onStepWeight={(dir) =>
+                    patchExercise(e.slot, (x) => {
+                      const cur = parseWeight(x.weightText);
+                      const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
+                      return { ...x, weightText: formatWeight(nextW) };
+                    })
+                  }
+                  onOpenSwap={() => setSwapFor(e.slot)}
+                  onStepReps={(setIdx, dir) =>
+                    patchExercise(e.slot, (x) => ({
                       ...x,
-                      swapId,
-                      weightText: prev ? formatWeight(prev.weight) : '',
-                      unit: prev?.unit ?? x.unit,
-                    };
-                  })
-                }
-                onStepReps={(setIdx, dir) =>
-                  patchExercise(e.id, (x) => ({
-                    ...x,
-                    sets: x.sets.map((s, i) =>
-                      i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
-                    ),
-                  }))
-                }
-                onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
-                onAddSet={() =>
-                  patchExercise(e.id, (x) => {
-                    const working = x.sets.filter((s) => !s.warmup);
-                    return {
-                      ...x,
-                      sets: [
-                        ...x.sets,
-                        { setIndex: working.length + 1, warmup: false, reps: e.repRange[0], done: false },
-                      ],
-                    };
-                  })
-                }
-              />
-            </View>
-          ))}
+                      sets: x.sets.map((s, i) =>
+                        i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
+                      ),
+                    }))
+                  }
+                  onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
+                  onAddSet={() =>
+                    patchExercise(e.slot, (x) => {
+                      const working = x.sets.filter((s) => !s.warmup);
+                      return {
+                        ...x,
+                        sets: [
+                          ...x.sets,
+                          { setIndex: working.length + 1, warmup: false, reps: e.repRange[0], done: false },
+                        ],
+                      };
+                    })
+                  }
+                />
+              </View>
+            );
+          })}
         </View>
 
         <CardioCard
           testID="finisher-card"
-          title={copy['cardio.finisher']}
-          lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
+          title={finisherCard(cardio.finisher).title}
+          lines={finisherCard(cardio.finisher).lines}
           timer={draft.finisher}
           planned={PLANNED_MINUTES.finisher}
           now={now}
@@ -463,6 +741,33 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
           setFirstStops(false);
         }}
       />
+      {alerts.sheet}
+      {swapFor ? (
+        <SwapSheet
+          key={swapFor}
+          slot={swapFor}
+          draft={draft}
+          gymName={gym ? gym.name : null}
+          onClose={closeSwap}
+          onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
+          onRemove={(family) => swapRemove(swapFor, family)}
+          onAddGym={(family) => swapAddGym(swapFor, family)}
+          onSkip={() => swapSkip(swapFor)}
+          onLater={() => swapLater(swapFor)}
+        />
+      ) : null}
+      <GymsToastView />
+      <GymPicker
+        open={pickerOpen}
+        ask={returned ?? picker.ask}
+        onClose={closePicker}
+        gyms={pickerGyms}
+        selected={draft.gymClientId}
+        today={draft.localDate}
+        anchor={anchor}
+        onPick={pickGym}
+        onAdd={addGym}
+      />
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
         <ReadinessFlow onDone={() => setReadinessOpen(false)} />
       </Modal>
@@ -471,6 +776,20 @@ function GymDay({ db, onDone }: { db: Db; onDone?: () => void }) {
 }
 
 // --- pieces -------------------------------------------------------------------
+
+/**
+ * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
+ * still in the outbox AND either the device is offline or a send was tried and didn't land.
+ * Online with the push accepted, it never shows. It re-reads the outbox on every outbox
+ * change (`outboxVersion`), so an ack after reconnecting hides it with no reload.
+ */
+function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
+  const online = useNetwork((s) => s.online);
+  useSyncStatus((s) => s.outboxVersion);
+  const { pending, attempted } = pendingOpState(db, 'workout_sessions', clientId);
+  const show = pending && (online === false || attempted);
+  return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
+}
 
 function RestPanel({
   remaining,
@@ -594,76 +913,123 @@ function CardioCard({
   );
 }
 
+/**
+ * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
+ * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
+ */
+export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
+  const unit = last?.unit ?? 'lb';
+  return progressionHint({
+    lastSessionSets: last ? last.sets : null,
+    increment: { value: weightStep(unit), unit },
+    previousTopWeight: last?.previousTop ?? null,
+    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
+    load: variantId ? exerciseLoad(variantId) : 'external',
+  });
+}
+
+/**
+ * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
+ * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
+ * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
+ * has one, else the generic line.
+ */
+export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  if (assisted && hint.copyKey === 'hint.holdWeight') {
+    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
+  }
+  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
+  if (hint.copyKey === 'hint.harder') {
+    const own = `harder.${variantId}`;
+    if (own in copy) return own as CopyKey;
+  }
+  return hint.copyKey as CopyKey;
+}
+
+/**
+ * "Last time" for this variant, by its load: a weight for external moves, help for assisted
+ * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ */
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null): string {
+  const reps = last.reps.map((r) => r ?? '–').join('/');
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band') {
+    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
+  }
+  const w = `${formatWeight(last.weight)} ${last.unit}`;
+  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
+}
+
 function MachineCard({
   index,
   week,
   draft,
   last,
+  atGym,
   onWeightText,
   onStepWeight,
   onStepReps,
   onToggle,
   onAddSet,
-  onSwap,
+  onOpenSwap,
 }: {
   index: number;
   week: number;
-  draft: DraftExercise;
+  draft: SlotDraft;
   last: LastWeight | undefined;
+  /** Last time's sets are from another gym: its words for "at {gym}". */
+  atGym: string | null;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
-  onSwap: (swapId: string | null) => void;
+  onOpenSwap: () => void;
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
 }) {
   const { t } = useTheme();
-  const e = exercises[index];
-  const plan = setPlan(week, e);
+  const e = SLOT_EXERCISES[index];
+  const plan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
-  const canAdd = working < plan.base + plan.optional;
-  const hint = last
-    ? progressionHint({
-        lastSessionSets: last.sets,
-        increment: { value: weightStep(last.unit), unit: last.unit },
-        previousTopWeight: last.previousTop,
-      })
-    : null;
+  const canAdd = working < plan.maxSets;
+  const variantId = draft.exercise ?? e.id;
+  const hint = hintFor(last, variantId);
   const target =
-    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.base, rir: plan.rir });
+    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
-  const swap = draft.swapId ? e.swaps.find((x) => x.id === draft.swapId) : undefined;
+  // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
+  const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
-  const [swapOpen, setSwapOpen] = useState(false);
   const [capNote, setCapNote] = useState(false);
 
   return (
     <Card testID={`machine-${e.id}`}>
-      <Text testID={`name-${e.id}`} accessibilityRole="header" style={[headline, { color: t.text }]}>
-        {swap ? swap.name : e.name}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <ExerciseImage
+          testID={`image-${e.id}`}
+          imageId={swap ? swap.imageId : e.imageId}
+          name={swap ? swap.name : e.name}
+        />
+        <Text
+          testID={`name-${e.id}`}
+          accessibilityRole="header"
+          style={[headline, { color: t.text, flex: 1 }]}
+        >
+          {swap ? swap.name : e.name}
+        </Text>
+      </View>
       {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
       <Muted>{target}</Muted>
       <Pressable
         testID={`swap-open-${e.id}`}
         accessibilityRole="button"
-        onPress={() => setSwapOpen(true)}
+        onPress={onOpenSwap}
         style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
       >
         <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['lift.swap']}</Text>
       </Pressable>
-      <SwapSheet
-        open={swapOpen}
-        exerciseId={e.id}
-        machineName={e.name}
-        swaps={e.swaps}
-        selected={draft.swapId ?? null}
-        onClose={() => setSwapOpen(false)}
-        onPick={(id) => {
-          setSwapOpen(false);
-          onSwap(id);
-        }}
-      />
       {cues.map((c) => (
         <Text key={c} style={[body, { color: t.text }]}>
           {c}
@@ -671,10 +1037,7 @@ function MachineCard({
       ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
-          {fmt('lift.last', {
-            weight: `${formatWeight(last.weight)} ${last.unit}`,
-            reps: last.reps.map((r) => r ?? '–').join('/'),
-          })}
+          {lastLine(last, variantId, atGym)}
         </Muted>
       ) : (
         <Muted>{copy['lift.firstTime']}</Muted>
@@ -683,14 +1046,18 @@ function MachineCard({
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
           <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hint.copyKey, {
+            {fmt(hintCopyKey(hint, variantId), {
               nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
               prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
             })}
           </Text>
         </View>
       ) : null}
-      {e.warmupSet ? <Muted>{copy['lift.warmup']}</Muted> : null}
+      {e.warmupSet ? (
+        <Muted testID={`warmup-note-${e.id}`}>
+          {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+        </Muted>
+      ) : null}
 
       <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>
       <Stepper
@@ -745,7 +1112,7 @@ function MachineCard({
           >
             <Text style={[label, { color: t.muted }]}>
               {setName}
-              {!s.warmup && s.setIndex > plan.base ? ` · ${optionalLabel}` : ''}
+              {!s.warmup && s.setIndex > plan.requiredSets ? ` · ${optionalLabel}` : ''}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               <View style={{ flexGrow: 1, minWidth: 180 }}>

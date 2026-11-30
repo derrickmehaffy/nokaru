@@ -199,6 +199,34 @@ export function StopSignsIconButton() {
   );
 }
 
+/**
+ * The hold tier's emergency line (`ready.result.hold.urgent`, verbatim). Shown on the
+ * result, the held gym screen and the held Move card, in the text colour with an icon
+ * (never colour alone), and announced as an alert by screen readers.
+ */
+export function UrgentLine() {
+  const { t } = useTheme();
+  return (
+    <View
+      testID="ready-hold-urgent"
+      accessible
+      accessibilityRole="alert"
+      accessibilityLabel={copy['ready.result.hold.urgent']}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        padding: 12,
+        borderRadius: radii.sm,
+        backgroundColor: t.surface2,
+      }}
+    >
+      <Icon name="emergency" size={22} color={t.text} />
+      <Text style={[body, { color: t.text, flex: 1 }]}>{copy['ready.result.hold.urgent']}</Text>
+    </View>
+  );
+}
+
 /** One calm line plus a text button that opens the full list. */
 export function StopSignsRow() {
   const { t } = useTheme();
@@ -224,82 +252,6 @@ export function StopSignsRow() {
       </Pressable>
       <StopSignsSheet open={open} onClose={() => setOpen(false)} />
     </View>
-  );
-}
-
-/** Plain list of a machine's swaps (from library.json), plus the machine itself. */
-export function SwapSheet({
-  open,
-  exerciseId,
-  machineName,
-  swaps,
-  selected,
-  onClose,
-  onPick,
-}: {
-  open: boolean;
-  exerciseId: string;
-  machineName: string;
-  swaps: { id: string; name: string; equipment: string; reason: string }[];
-  selected: string | null;
-  onClose: () => void;
-  onPick: (swapId: string | null) => void;
-}) {
-  const { t } = useTheme();
-  const insets = useSafeAreaInsets();
-  const options = [
-    { id: null as string | null, name: fmt('lift.swap.machine', { machine: machineName }), detail: '' },
-    ...swaps.map((x) => ({ id: x.id as string | null, name: x.name, detail: `${x.equipment} · ${x.reason}` })),
-  ];
-  return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel={copy['stop.close']} onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }} />
-      <View
-        testID={`swap-sheet-${exerciseId}`}
-        style={{
-          maxHeight: '85%',
-          backgroundColor: t.surface,
-          borderTopLeftRadius: radii.lg,
-          borderTopRightRadius: radii.lg,
-          paddingBottom: insets.bottom,
-        }}
-      >
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 8, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
-          <Text accessibilityRole="header" style={[title, { color: t.text }]}>
-            {copy['lift.swap.list']}
-          </Text>
-          {options.map((o) => {
-            const isSel = o.id === selected;
-            return (
-              <Pressable
-                key={o.id ?? 'machine'}
-                testID={`swap-${exerciseId}-${o.id ?? 'machine'}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSel }}
-                onPress={() => onPick(o.id)}
-                style={{
-                  minHeight: GYM_TARGET,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingVertical: 8,
-                  paddingHorizontal: 12,
-                  borderRadius: radii.md,
-                  backgroundColor: isSel ? t.surfaceHi : t.surface2,
-                }}
-              >
-                <Icon name={isSel ? 'check_circle' : 'radio_button_unchecked'} color={isSel ? t.accent : t.muted} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[body, { color: t.text }]}>{o.name}</Text>
-                  {o.detail ? <Text style={[label, { color: t.muted }]}>{o.detail}</Text> : null}
-                </View>
-              </Pressable>
-            );
-          })}
-          <GymButton label={copy['stop.close']} onPress={onClose} />
-        </ScrollView>
-      </View>
-    </Modal>
   );
 }
 

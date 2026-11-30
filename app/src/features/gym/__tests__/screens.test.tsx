@@ -1,20 +1,31 @@
-import { Alert, AppState, Vibration, type AppStateStatus } from 'react-native';
+import { Alert, AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { GymDayScreen } from '../GymDayScreen';
+import { copy } from '../copy';
+import { GymDayScreen, KEEP_AWAKE_TAG } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
 import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
+import { EXACT_ASK_KEY } from '../exactAlarm';
+import { setImageSourcesForTests } from '../images';
+import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
-import { READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
+import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
 import type { WorkoutSet } from '../schema';
+import V1_DRAFT from './fixtures/draft-v1.json';
 
-jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: jest.fn(async () => undefined),
+  deactivateKeepAwake: jest.fn(async () => undefined),
+}));
+const keepAwake = jest.requireMock<{ activateKeepAwakeAsync: jest.Mock; deactivateKeepAwake: jest.Mock }>(
+  'expo-keep-awake',
+);
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => 'c0000000-0000-4000-8000-000000000001') }));
 jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
@@ -23,13 +34,24 @@ jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
   cancelScheduledNotificationAsync: jest.fn(async () => undefined),
   setNotificationHandler: jest.fn(),
+  getExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: false })),
+  requestExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   AndroidImportance: { HIGH: 4 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 const notif = jest.requireMock<{
+  getPermissionsAsync: jest.Mock;
+  requestPermissionsAsync: jest.Mock;
   scheduleNotificationAsync: jest.Mock;
   cancelScheduledNotificationAsync: jest.Mock;
+  getExactAlarmPermissionsAsync: jest.Mock;
+  requestExactAlarmPermissionsAsync: jest.Mock;
+  addNotificationReceivedListener: jest.Mock;
 }>('expo-notifications');
+jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+const countdown = jest.requireMock<{ showRestCountdown: jest.Mock; clearRestCountdown: jest.Mock }>('../restCountdown');
 
 const T0 = Date.parse('2026-11-29T18:00:00.000Z');
 
@@ -42,6 +64,11 @@ beforeEach(() => {
   Storage.removeItemSync('gym.notifAsked');
   Storage.removeItemSync('gym.restNotifId');
   Storage.removeItemSync('gym.stopSignsSeen');
+  Storage.removeItemSync(EXACT_ASK_KEY);
+  countdown.showRestCountdown.mockClear();
+  countdown.clearRestCountdown.mockClear();
+  notif.getExactAlarmPermissionsAsync.mockClear();
+  notif.requestExactAlarmPermissionsAsync.mockClear();
   resetReadinessCache();
   notif.scheduleNotificationAsync.mockClear();
   notif.cancelScheduledNotificationAsync.mockClear();
@@ -412,7 +439,8 @@ describe('MoveSummary while held', () => {
     expect(screen.getByTestId('move-start')).toBeTruthy();
     expect(onStart).not.toHaveBeenCalled();
     const stored = JSON.parse(Storage.getItemSync(READINESS_KEY)!);
-    expect(stored).toMatchObject({ tier: 'refer', cleared: true, date: '2026-11-29' });
+    // The device-local date (T0 is already Nov 30 east of UTC+6).
+    expect(stored).toMatchObject({ tier: 'refer', cleared: true, date: localToday(T0) });
   });
 });
 
@@ -456,18 +484,41 @@ describe('swap sheet', () => {
     const legSets = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(legSets.every((x) => x.swapId === 'goblet-squat')).toBe(true);
     // Summary counts working sets only (the warm-up set isn't counted).
-    expect(screen.getByText('1 min · 1 sets')).toBeTruthy();
+    expect(screen.getByText('1 min · 1 set')).toBeTruthy();
   });
 
-  it('lists every library swap for the machine (no equipment filter)', async () => {
+  it('each machine card shows a decorative exercise image that follows the swap', async () => {
+    const goblet = { uri: 'file:///fixtures/goblet-squat.png' };
+    setImageSourcesForTests({ 'goblet-squat': goblet });
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      const hidden = { includeHiddenElements: true } as const;
+      for (const id of ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']) {
+        expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
+      }
+      expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
+    } finally {
+      setImageSourcesForTests(null);
+    }
+  });
+
+  it('lists the swaps this gym can do', async () => {
+    // No gym: the big-box plan, which has no resistance bands.
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
     await fireEvent.press(screen.getByTestId('swap-open-shoulder-press'));
-    for (const id of ['machine', 'db-shoulder-press', 'high-incline-db-press', 'standing-db-press', 'band-overhead-press']) {
+    for (const id of ['db-shoulder-press', 'high-incline-db-press', 'standing-db-press']) {
       expect(screen.getByTestId(`swap-shoulder-press-${id}`)).toBeTruthy();
     }
+    // The current exercise isn't offered, and neither is what the gym can't do.
+    expect(screen.queryByTestId('swap-shoulder-press-machine')).toBeNull();
+    expect(screen.queryByTestId('swap-shoulder-press-band-overhead-press')).toBeNull();
+    await fireEvent.press(screen.getByTestId('swap-close'));
     await fireEvent.press(screen.getByTestId('swap-open-lat-pulldown'));
     expect(screen.getByTestId('swap-lat-pulldown-db-pullover')).toBeTruthy();
-    expect(screen.getByTestId('swap-lat-pulldown-band-pulldown')).toBeTruthy();
+    expect(screen.queryByTestId('swap-lat-pulldown-band-pulldown')).toBeNull();
   });
 
   it('switching back to the machine restores the machine history', async () => {
@@ -523,5 +574,312 @@ describe('weight input and notifications', () => {
     expect(ours.shouldShowBanner).toBe(false);
     expect(other.shouldShowBanner).toBe(true);
     expect(other.shouldShowList).toBe(true);
+  });
+});
+
+const URGENT = 'If you have chest pain or discomfort right now, or it comes on at rest, call emergency services.';
+
+describe('hold: the emergency line', () => {
+  const held = { tier: 'hold' as const, date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } };
+
+  it('the copy is verbatim from the readiness research (Option C)', () => {
+    expect(copy['ready.result.hold.urgent']).toBe(URGENT);
+  });
+
+  it('shows on the hold result', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await answer({ symptoms: 'yes' });
+    expect(screen.getByTestId('ready-hold-urgent')).toBeTruthy();
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('shows on the held gym screen, announced as an alert', async () => {
+    setReadiness(held);
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(screen.getByTestId('ready-held')).toBeTruthy();
+    const line = screen.getByTestId('ready-hold-urgent');
+    expect(line.props.accessibilityRole).toBe('alert');
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('shows on the held Move card', async () => {
+    setReadiness(held);
+    await render(wrap(<MoveSummary db={createDb('memory')} onStart={jest.fn()} />));
+    expect(screen.getByTestId('move-held')).toBeTruthy();
+    expect(screen.getByText(URGENT)).toBeTruthy();
+  });
+
+  it('is not shown for the refer tier', async () => {
+    setReadiness({ ...held, tier: 'refer' });
+    await render(wrap(<MoveSummary db={createDb('memory')} onStart={jest.fn()} />));
+    expect(screen.queryByTestId('ready-hold-urgent')).toBeNull();
+  });
+});
+
+describe('keep-awake', () => {
+  beforeEach(() => {
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    keepAwake.activateKeepAwakeAsync.mockClear();
+    keepAwake.deactivateKeepAwake.mockClear();
+  });
+
+  it('is held while the gym day shows and released on unmount', async () => {
+    const view = await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledWith(KEEP_AWAKE_TAG);
+    expect(keepAwake.deactivateKeepAwake).not.toHaveBeenCalled();
+    await view.unmount();
+    expect(keepAwake.deactivateKeepAwake).toHaveBeenCalledWith(KEEP_AWAKE_TAG);
+  });
+
+  it('follows focus: released on blur, held again on focus', async () => {
+    const db = createDb('memory');
+    const view = await render(wrap(<GymDayScreen db={db} keepAwake />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    await view.rerender(wrap(<GymDayScreen db={db} keepAwake={false} />));
+    expect(keepAwake.deactivateKeepAwake).toHaveBeenCalledTimes(1);
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    await view.rerender(wrap(<GymDayScreen db={db} keepAwake />));
+    expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('is never held on the held (readiness) screen', async () => {
+    setReadiness({ ...CLEARED, tier: 'hold' });
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(keepAwake.activateKeepAwakeAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('rest countdown notification (background only)', () => {
+  async function startRestOnGymDay() {
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    const db = createDb('memory');
+    seed(db, 3);
+    const view = await render(wrap(<GymDayScreen db={db} />));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await flush();
+    return view;
+  }
+
+  it('background during rest shows it, counting to the rest end, with no digits in the text', async () => {
+    await startRestOnGymDay();
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).toHaveBeenCalledTimes(1);
+    const [endAt, title, body] = countdown.showRestCountdown.mock.calls[0];
+    expect(endAt).toBe(T0 + 90_000);
+    expect(title).toBe(copy['rest.title']);
+    expect(body).toBe('Next: Chest press');
+    expect(`${title} ${body}`).not.toMatch(/\d:\d\d/);
+  });
+
+  it('return to the app (active) clears it', async () => {
+    await startRestOnGymDay();
+    await act(async () => appStateHandler?.('background'));
+    countdown.clearRestCountdown.mockClear();
+    await act(async () => appStateHandler?.('active'));
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+  });
+
+  it('rest end (the endAt timer) clears it', async () => {
+    await startRestOnGymDay();
+    countdown.clearRestCountdown.mockClear();
+    await advance(90_250);
+    expect(screen.queryByTestId('rest-panel')).toBeNull();
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+  });
+
+  it('"Rest done" delivered clears it', async () => {
+    let received: ((n: unknown) => void) | undefined;
+    notif.addNotificationReceivedListener.mockImplementation((h: (n: unknown) => void) => {
+      received = h;
+      return { remove: jest.fn() };
+    });
+    await startRestOnGymDay();
+    await act(async () => appStateHandler?.('background'));
+    countdown.clearRestCountdown.mockClear();
+    await act(async () => received?.({ request: { content: { data: { kind: REST_KIND } } } }));
+    expect(countdown.clearRestCountdown).toHaveBeenCalledTimes(1);
+  });
+
+  it('skip clears it', async () => {
+    await startRestOnGymDay();
+    countdown.clearRestCountdown.mockClear();
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+  });
+
+  it('finish clears it, and backgrounding on the summary shows nothing', async () => {
+    await startRestOnGymDay();
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
+    });
+    countdown.clearRestCountdown.mockClear();
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    expect(screen.getByTestId('gym-summary')).toBeTruthy();
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+  });
+
+  it('discard clears it', async () => {
+    await startRestOnGymDay();
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
+    });
+    countdown.clearRestCountdown.mockClear();
+    await fireEvent.press(screen.getByTestId('discard'));
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+  });
+
+  it('unmount of the gym day clears it', async () => {
+    const view = await startRestOnGymDay();
+    await act(async () => appStateHandler?.('background'));
+    countdown.clearRestCountdown.mockClear();
+    await view.unmount();
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+  });
+
+  it('background outside rest shows nothing', async () => {
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    // ...and after a rest that already ended.
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await advance(90_250);
+    await act(async () => appStateHandler?.('active'));
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+  });
+});
+
+describe('on-time rest alerts: the one-time ask (Android)', () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+  });
+
+  async function tick(label: string) {
+    await fireEvent.press(screen.getByTestId(label));
+    await flush();
+  }
+
+  it('asks once, when rest first starts, if not granted; "Not now" is remembered', async () => {
+    const view = await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    await tick('toggle-chest-press-0');
+    expect(screen.getByText(copy['rest.exact.ask'])).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('exact-alarm-not-now'));
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('declined');
+    expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+    // A second rest in the same session: no ask.
+    await tick('toggle-leg-press-1');
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    await view.unmount();
+    // A new session: still never again.
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await tick('toggle-chest-press-0');
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+  });
+
+  it('"Allow" opens the system request and is not asked again', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await tick('toggle-chest-press-0');
+    await fireEvent.press(screen.getByTestId('exact-alarm-allow'));
+    await flush();
+    expect(notif.requestExactAlarmPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('asked');
+  });
+
+  it('never asks when already granted', async () => {
+    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: true });
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await tick('toggle-chest-press-0');
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: false });
+  });
+});
+
+describe('stale countdown (app swiped away mid-rest)', () => {
+  it('gym-day mount clears a leftover countdown', async () => {
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+  });
+
+  it('clears unless a rest is running and the app is in the background', () => {
+    const running = { endAt: T0 + 60_000, durationMs: 90_000, nextLabel: 'Leg press' };
+    const over = { ...running, endAt: T0 - 1 };
+    expect(clearStaleRestCountdown('background', running, T0)).toBe(false);
+    expect(countdown.clearRestCountdown).not.toHaveBeenCalled();
+    expect(clearStaleRestCountdown('active', running, T0)).toBe(true);
+    expect(clearStaleRestCountdown('background', over, T0)).toBe(true);
+    expect(clearStaleRestCountdown('background', null, T0)).toBe(true);
+    expect(clearStaleRestCountdown('active', null, T0)).toBe(true);
+    expect(countdown.clearRestCountdown).toHaveBeenCalledTimes(4);
+  });
+
+  it('app launch reads the persisted draft: a backgrounded launch mid-rest keeps it', () => {
+    const rest = { endAt: T0 + 60_000, durationMs: 90_000, nextLabel: 'Leg press' };
+    // A phase 1 (v1) draft, as the APK stored it: it loads as v2 and keeps its rest.
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify({ ...V1_DRAFT, rest }));
+    expect(clearStaleRestCountdown('background')).toBe(false);
+    expect(clearStaleRestCountdown('active')).toBe(true);
+  });
+});
+
+describe('first-rest prompts never overlap (Android)', () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    notif.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+  });
+  afterEach(() => {
+    notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    notif.requestPermissionsAsync.mockResolvedValue({ granted: true });
+  });
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it('asks notifications first, once; the Alarms & reminders sheet opens only after a yes', async () => {
+    const answer = deferred<{ granted: boolean }>();
+    notif.requestPermissionsAsync.mockReset().mockReturnValue(answer.promise);
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await flush();
+    await flush();
+    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    await act(async () => answer.resolve({ granted: true }));
+    await flush();
+    await flush();
+    expect(screen.getByTestId('exact-alarm-sheet')).toBeTruthy();
+    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('notifications denied: no exact-alarm sheet, and the ask stays unanswered for later', async () => {
+    notif.requestPermissionsAsync.mockReset().mockResolvedValue({ granted: false });
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await flush();
+    await flush();
+    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    expect(notif.getExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
   });
 });

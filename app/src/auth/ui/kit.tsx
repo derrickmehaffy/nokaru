@@ -28,6 +28,9 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 // The real app icon (the mockups draw a placeholder gauge).
 const ICON = require('../../../assets/nokaru-icon-1024.png');
 
+/** Space under the scroll content when a footer is pinned below it. */
+export const FOOTER_CLEARANCE = 32;
+
 export function useWide(): boolean {
   return useWindowDimensions().width >= WIDE_BREAKPOINT;
 }
@@ -54,26 +57,38 @@ export function AuthScreen({
   const wide = useWide();
   const twoPane = wide && aside != null;
 
+  // The footer (e.g. "Verified it? Sign in") is pinned outside the scroll and pads itself
+  // by the bottom inset, so it is never under the navigation bar (two-pane: the frame
+  // already pads by the inset). The scroll content stops above it.
+  const footerPad = (twoPane ? 0 : insets.bottom) + 12;
   const column = (
-    <ScrollView
-      style={{ flex: 1 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[
-        styles.scroll,
-        {
-          paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
-          paddingBottom: (twoPane ? 0 : insets.bottom) + 24,
-          paddingHorizontal: twoPane ? 48 : 28,
-        },
-        wide && { justifyContent: 'center' },
-      ]}
-    >
-      <View style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>
-        {children}
-        <View style={{ flexGrow: 1, minHeight: 24 }} />
-        {footer}
-      </View>
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        testID="auth-scroll"
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingTop: (twoPane ? 24 : insets.top) + (wide ? 48 : 40),
+            // With a footer, the last control (e.g. Check email's Resend) keeps clear of it.
+            paddingBottom: footer ? FOOTER_CLEARANCE : (twoPane ? 0 : insets.bottom) + 24,
+            paddingHorizontal: twoPane ? 48 : 28,
+          },
+          wide && { justifyContent: 'center' },
+        ]}
+      >
+        <View style={[styles.column, wide && { maxWidth: twoPane ? 360 : 400 }]}>{children}</View>
+      </ScrollView>
+      {footer ? (
+        <View
+          testID="auth-footer"
+          style={{ paddingTop: 8, paddingBottom: footerPad, paddingHorizontal: twoPane ? 48 : 28, backgroundColor: t.bg }}
+        >
+          <View style={[{ width: '100%', alignSelf: 'center' }, wide && { maxWidth: twoPane ? 360 : 400 }]}>{footer}</View>
+        </View>
+      ) : null}
+    </View>
   );
 
   return (

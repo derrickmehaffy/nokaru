@@ -1,12 +1,14 @@
 import type { Core } from '@strapi/strapi';
 
 import { ensureAuthSettings } from './bootstrap/auth-settings';
+import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
+import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
@@ -29,12 +31,15 @@ export default {
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
+    strapi.documents.use(gymDefaultMiddleware(strapi) as never);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+    // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
+    await seedDevAdmin(strapi);
 
     const appLinks = appLinksWarning(process.env);
     if (appLinks) strapi.log.warn(appLinks);

@@ -1,0 +1,2987 @@
+{
+ "version": "1.4",
+ "date": "2026-11-29",
+ "sources": [
+  "exercise-library.json (program, progressionRules)",
+  "spec §9.1, §9.2",
+  "copy-deck-gym.md (copy keys)"
+ ],
+ "sequence": [
+  {
+   "input": {
+    "sequenceNo": 1
+   },
+   "expected": {
+    "planWeek": 1,
+    "rawWeek": 1,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 2
+   },
+   "expected": {
+    "planWeek": 1,
+    "rawWeek": 1,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 3
+   },
+   "expected": {
+    "planWeek": 1,
+    "rawWeek": 1,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 4
+   },
+   "expected": {
+    "planWeek": 2,
+    "rawWeek": 2,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 5
+   },
+   "expected": {
+    "planWeek": 2,
+    "rawWeek": 2,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 6
+   },
+   "expected": {
+    "planWeek": 2,
+    "rawWeek": 2,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 7
+   },
+   "expected": {
+    "planWeek": 3,
+    "rawWeek": 3,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 8
+   },
+   "expected": {
+    "planWeek": 3,
+    "rawWeek": 3,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 9
+   },
+   "expected": {
+    "planWeek": 3,
+    "rawWeek": 3,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 10
+   },
+   "expected": {
+    "planWeek": 4,
+    "rawWeek": 4,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 11
+   },
+   "expected": {
+    "planWeek": 4,
+    "rawWeek": 4,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 12
+   },
+   "expected": {
+    "planWeek": 4,
+    "rawWeek": 4,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 13
+   },
+   "expected": {
+    "planWeek": 5,
+    "rawWeek": 5,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 14
+   },
+   "expected": {
+    "planWeek": 5,
+    "rawWeek": 5,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 15
+   },
+   "expected": {
+    "planWeek": 5,
+    "rawWeek": 5,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 16
+   },
+   "expected": {
+    "planWeek": 6,
+    "rawWeek": 6,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 17
+   },
+   "expected": {
+    "planWeek": 6,
+    "rawWeek": 6,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 18
+   },
+   "expected": {
+    "planWeek": 6,
+    "rawWeek": 6,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 19
+   },
+   "expected": {
+    "planWeek": 7,
+    "rawWeek": 7,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 20
+   },
+   "expected": {
+    "planWeek": 7,
+    "rawWeek": 7,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 21
+   },
+   "expected": {
+    "planWeek": 7,
+    "rawWeek": 7,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 22
+   },
+   "expected": {
+    "planWeek": 8,
+    "rawWeek": 8,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 23
+   },
+   "expected": {
+    "planWeek": 8,
+    "rawWeek": 8,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 24
+   },
+   "expected": {
+    "planWeek": 8,
+    "rawWeek": 8,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 25
+   },
+   "expected": {
+    "planWeek": 9,
+    "rawWeek": 9,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 26
+   },
+   "expected": {
+    "planWeek": 9,
+    "rawWeek": 9,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 27
+   },
+   "expected": {
+    "planWeek": 9,
+    "rawWeek": 9,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 28
+   },
+   "expected": {
+    "planWeek": 10,
+    "rawWeek": 10,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 29
+   },
+   "expected": {
+    "planWeek": 10,
+    "rawWeek": 10,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 30
+   },
+   "expected": {
+    "planWeek": 10,
+    "rawWeek": 10,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 31
+   },
+   "expected": {
+    "planWeek": 11,
+    "rawWeek": 11,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 32
+   },
+   "expected": {
+    "planWeek": 11,
+    "rawWeek": 11,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 33
+   },
+   "expected": {
+    "planWeek": 11,
+    "rawWeek": 11,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 34
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 12,
+    "slotInWeek": 1,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 35
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 12,
+    "slotInWeek": 2,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 36
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 12,
+    "slotInWeek": 3,
+    "beyondPlan": false
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 37
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 13,
+    "slotInWeek": 1,
+    "beyondPlan": true
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 38
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 13,
+    "slotInWeek": 2,
+    "beyondPlan": true
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 39
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 13,
+    "slotInWeek": 3,
+    "beyondPlan": true
+   }
+  },
+  {
+   "input": {
+    "sequenceNo": 40
+   },
+   "expected": {
+    "planWeek": 12,
+    "rawWeek": 14,
+    "slotInWeek": 1,
+    "beyondPlan": true
+   }
+  }
+ ],
+ "sets": [
+  {
+   "input": {
+    "planWeek": 1,
+    "exercise": "leg-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 1,
+    "maxSets": 2
+   }
+  },
+  {
+   "input": {
+    "planWeek": 1,
+    "exercise": "leg-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 1,
+    "exercise": "shoulder-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 1,
+    "maxSets": 2
+   }
+  },
+  {
+   "input": {
+    "planWeek": 1,
+    "exercise": "shoulder-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 2,
+    "exercise": "leg-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 1,
+    "maxSets": 3
+   }
+  },
+  {
+   "input": {
+    "planWeek": 2,
+    "exercise": "leg-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 2,
+    "exercise": "shoulder-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 0,
+    "maxSets": 2
+   }
+  },
+  {
+   "input": {
+    "planWeek": 2,
+    "exercise": "shoulder-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 3,
+    "exercise": "leg-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 1,
+    "maxSets": 3
+   }
+  },
+  {
+   "input": {
+    "planWeek": 3,
+    "exercise": "leg-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 3,
+    "exercise": "shoulder-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 0,
+    "maxSets": 2
+   }
+  },
+  {
+   "input": {
+    "planWeek": 3,
+    "exercise": "shoulder-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 12,
+    "exercise": "leg-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 1,
+    "maxSets": 3
+   }
+  },
+  {
+   "input": {
+    "planWeek": 12,
+    "exercise": "leg-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  },
+  {
+   "input": {
+    "planWeek": 12,
+    "exercise": "shoulder-press",
+    "lighterWeek": false
+   },
+   "expected": {
+    "requiredSets": 2,
+    "optionalSets": 0,
+    "maxSets": 2
+   }
+  },
+  {
+   "input": {
+    "planWeek": 12,
+    "exercise": "shoulder-press",
+    "lighterWeek": true
+   },
+   "expected": {
+    "requiredSets": 1,
+    "optionalSets": 0,
+    "maxSets": 1
+   }
+  }
+ ],
+ "progression": [
+  {
+   "name": "first session, no history",
+   "input": {
+    "lastSessionSets": null,
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "firstTime",
+    "copyKey": "lift.firstTime"
+   }
+  },
+  {
+   "name": "all sets 12 → add plate (10 lb on 100 = 10%, not >10%)",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 110,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "reps over 12 count as ≥12",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 14,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 110,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "one set at 11 → hold",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 11,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 100,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "light weight, big jump: 10 lb on 50 = 20% → reps to 15",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 13,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "repsTo15",
+    "nextWeight": 50,
+    "unit": "lb",
+    "targetReps": 15,
+    "copyKey": "hint.repsTo15"
+   }
+  },
+  {
+   "name": "big jump but already 15 → add plate",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 15,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 16,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 60,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "big jump, one set at 15 and one at 14 → still reps to 15",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 15,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 14,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "repsTo15",
+    "nextWeight": 50,
+    "unit": "lb",
+    "targetReps": 15,
+    "copyKey": "hint.repsTo15"
+   }
+  },
+  {
+   "name": "reps below 8 after an increase → back off",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 110,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 110,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 100,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "backOff",
+    "nextWeight": 100,
+    "unit": "lb",
+    "copyKey": "hint.backOff"
+   }
+  },
+  {
+   "name": "reps below 8 without an increase → hold (no back-off)",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 100,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 100,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "increase, reps 8+ but under 12 → hold at new weight",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 110,
+      "unit": "lb",
+      "reps": 9,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 110,
+      "unit": "lb",
+      "reps": 8,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 100,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 110,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "warm-up set ignored",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": true
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 110,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "warm-up only, no working sets done → hold",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": true
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "reason": "noCompletedWorkingSets",
+    "copyKey": "hint.none"
+   }
+  },
+  {
+   "name": "partial: set 2 not done → judged on done sets only",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 0,
+      "done": false,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 110,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "mixed weights: judged on top working weight's sets",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 90,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 10,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 10,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 100,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "kg machine: 5 kg on 40 kg = 12.5% → reps to 15",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 40,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 40,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "repsTo15",
+    "nextWeight": 40,
+    "unit": "kg",
+    "targetReps": 15,
+    "copyKey": "hint.repsTo15"
+   }
+  },
+  {
+   "name": "kg machine: 5 kg on 60 kg = 8.3% → add plate",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 60,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 60,
+      "unit": "kg",
+      "reps": 13,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 65,
+    "unit": "kg",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "mixed units in one session (lb log, kg machine) → compared in kg, answered in machine unit",
+   "input": {
+    "lastSessionSets": [
+     {
+      "weight": 88.2,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 40,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 2.5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 42.5,
+    "unit": "kg",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "swapped exercise (db-bench) has its own empty history → first time",
+   "input": {
+    "lastSessionSets": null,
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null,
+    "exercise": "db-bench",
+    "note": "chest-press history exists but is not used for the swap"
+   },
+   "expected": {
+    "type": "firstTime",
+    "copyKey": "lift.firstTime"
+   }
+  }
+ ],
+ "cardio": [
+  {
+   "name": "before week 5 → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 4,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "first walk ever → hold at start",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 5,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "easy → +5 min first",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 6,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 30,
+    "peakInclinePct": 4,
+    "lastChange": "duration"
+   }
+  },
+  {
+   "name": "moderate after a duration change → +1% peak",
+   "input": {
+    "state": {
+     "durationMin": 30,
+     "peakInclinePct": 4,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "moderate",
+     "painOverADay": false
+    },
+    "planWeek": 7,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 30,
+    "peakInclinePct": 5,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "already changed this week → hold",
+   "input": {
+    "state": {
+     "durationMin": 30,
+     "peakInclinePct": 5,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 7,
+    "changedThisWeek": true
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 30,
+    "peakInclinePct": 5,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "hard → undo last duration change",
+   "input": {
+    "state": {
+     "durationMin": 35,
+     "peakInclinePct": 5,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "hard",
+     "painOverADay": false
+    },
+    "planWeek": 8,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 30,
+    "peakInclinePct": 5,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "very hard → undo last incline change",
+   "input": {
+    "state": {
+     "durationMin": 35,
+     "peakInclinePct": 6,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "veryHard",
+     "painOverADay": false
+    },
+    "planWeek": 8,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 35,
+    "peakInclinePct": 5,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "easy but pain over a day → step back",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": true
+    },
+    "planWeek": 9,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 35,
+    "peakInclinePct": 6,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "hard with no recorded last change → repeat",
+   "input": {
+    "state": {
+     "durationMin": 30,
+     "peakInclinePct": 5,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "hard",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "repeat",
+    "durationMin": 30,
+    "peakInclinePct": 5,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "at 45 min → incline only",
+   "input": {
+    "state": {
+     "durationMin": 45,
+     "peakInclinePct": 6,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 10,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 45,
+    "peakInclinePct": 7,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "40 min after incline change → duration to 45",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 7,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 10,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 45,
+    "peakInclinePct": 7,
+    "lastChange": "duration"
+   }
+  },
+  {
+   "name": "at 45 min and 8% → maxed",
+   "input": {
+    "state": {
+     "durationMin": 45,
+     "peakInclinePct": 8,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 12,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "maxed",
+    "durationMin": 45,
+    "peakInclinePct": 8,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "incline capped at 8 but duration below cap → duration",
+   "input": {
+    "state": {
+     "durationMin": 35,
+     "peakInclinePct": 8,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "moderate",
+     "painOverADay": false
+    },
+    "planWeek": 11,
+    "changedThisWeek": false
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 40,
+    "peakInclinePct": 8,
+    "lastChange": "duration"
+   }
+  },
+  {
+   "name": "pain right after a same-week step up → step back (changedThisWeek)",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": true
+    },
+    "planWeek": 9,
+    "changedThisWeek": true
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 35,
+    "peakInclinePct": 6,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "hard right after a same-week step up → step back (changedThisWeek)",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "hard",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "changedThisWeek": true
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 35,
+    "peakInclinePct": 6,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "very hard the day after an incline step up → step back (dates)",
+   "input": {
+    "state": {
+     "durationMin": 35,
+     "peakInclinePct": 6,
+     "lastChange": "incline"
+    },
+    "lastSession": {
+     "rating": "veryHard",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "lastChangeDate": "2026-12-07",
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "stepBack",
+    "durationMin": 35,
+    "peakInclinePct": 5,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "easy 6 days after a change → hold",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "lastChangeDate": "2026-12-01",
+    "today": "2026-12-07"
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 40,
+    "peakInclinePct": 6,
+    "lastChange": "duration"
+   }
+  },
+  {
+   "name": "easy 7 days after a change → step up",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "lastChangeDate": "2026-12-01",
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 40,
+    "peakInclinePct": 7,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "7 days across a year end → step up",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "lastChangeDate": "2026-12-29",
+    "today": "2027-01-05"
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 40,
+    "peakInclinePct": 7,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "a step back counts as a change: easy 3 days later → hold",
+   "input": {
+    "state": {
+     "durationMin": 35,
+     "peakInclinePct": 6,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "lastChangeDate": "2026-12-05",
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 35,
+    "peakInclinePct": 6,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "with today, the dates decide and changedThisWeek is ignored",
+   "input": {
+    "state": {
+     "durationMin": 40,
+     "peakInclinePct": 6,
+     "lastChange": "duration"
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 9,
+    "changedThisWeek": true,
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 40,
+    "peakInclinePct": 7,
+    "lastChange": "incline"
+   }
+  },
+  {
+   "name": "unlock: week 4, no walk logged → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 4,
+    "firstWalkDate": null,
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 0
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "unlock: week 4, first walk 27 days ago → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 4,
+    "firstWalkDate": "2026-11-11",
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 8
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "unlock: week 4, first walk 28 days ago → unlocked, starting prescription (hold)",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 4,
+    "firstWalkDate": "2026-11-10",
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 6
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock: week 1 (walks only), 28 days, no structured walk yet → hold at start",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 1,
+    "firstWalkDate": "2026-11-10",
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 9
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock: 28 days across a year end → unlocked (hold at start)",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 2,
+    "firstWalkDate": "2026-12-08",
+    "lastChangeDate": null,
+    "today": "2027-01-05",
+    "walksLogged": 7
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock: week 5 with no walk logged → unlocked by plan week (hold at start)",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 5,
+    "firstWalkDate": null,
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 0
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock: without today only the plan week counts → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 4,
+    "changedThisWeek": false,
+    "firstWalkDate": "2026-01-01",
+    "walksLogged": 12
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "unlock: unlocked by days, first structured walk easy, no change yet → +5 min",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 3,
+    "firstWalkDate": "2026-11-01",
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 10
+   },
+   "expected": {
+    "action": "progress",
+    "durationMin": 30,
+    "peakInclinePct": 4,
+    "lastChange": "duration"
+   }
+  },
+  {
+   "name": "unlock: unlocked by days, first structured walk hard → repeat (nothing to undo)",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "hard",
+     "painOverADay": false
+    },
+    "planWeek": 3,
+    "firstWalkDate": "2026-11-01",
+    "lastChangeDate": null,
+    "today": "2026-12-08",
+    "walksLogged": 10
+   },
+   "expected": {
+    "action": "repeat",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock guard: 5 walks at day 40 → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 3,
+    "firstWalkDate": "2026-10-29",
+    "walksLogged": 5,
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "unlock guard: 6 walks at day 28 → unlocked (hold at start)",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 3,
+    "firstWalkDate": "2026-11-10",
+    "walksLogged": 6,
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock guard: 6 walks at day 27 → locked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 3,
+    "firstWalkDate": "2026-11-11",
+    "walksLogged": 6,
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  },
+  {
+   "name": "unlock guard: plan week 5 overrides (2 walks, first 3 days ago) → unlocked",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 5,
+    "firstWalkDate": "2026-12-05",
+    "walksLogged": 2,
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "hold",
+    "durationMin": 25,
+    "peakInclinePct": 4,
+    "lastChange": null
+   }
+  },
+  {
+   "name": "unlock guard: walksLogged left out counts as 0 → locked by days",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": null,
+    "planWeek": 4,
+    "firstWalkDate": "2026-10-01",
+    "lastChangeDate": null,
+    "today": "2026-12-08"
+   },
+   "expected": {
+    "action": "locked",
+    "durationMin": 25,
+    "peakInclinePct": 4
+   }
+  }
+ ],
+ "progressionByLoad": [
+  {
+   "name": "assisted: 12 on every set → take 5 lb of help off",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 60,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 60,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 55,
+    "unit": "lb",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted: never the 10% rule (5 of 30 lb of help is 17%)",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 30,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 30,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 25,
+    "unit": "lb",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted: 2.5 lb of help, under one 5 lb increment, 12 on every set → unassisted (not 0 help)",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 2.5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 2.5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: 12 on every set at 0 help → unassisted",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: under 12 → hold the same help",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 60,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 60,
+      "unit": "lb",
+      "reps": 10,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 60,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "assisted: the top is the least help (the 50 lb sets, not the 60 lb one)",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 60,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 45,
+    "unit": "lb",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted: help cut and reps under 8 → back to the previous help",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 55,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 55,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 60,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "backOff",
+    "nextWeight": 60,
+    "unit": "lb",
+    "copyKey": "hint.backOff"
+   }
+  },
+  {
+   "name": "assisted: help added (easier) and reps under 8 → no back-off, hold",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 65,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 65,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 60,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 65,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "bodyweight: under 12 → reps to 12, no weight",
+   "input": {
+    "load": "bodyweight",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 9,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "repsTo12",
+    "targetReps": 12,
+    "copyKey": "hint.repsTo12"
+   }
+  },
+  {
+   "name": "bodyweight: 12 on every set → harder, never \"try 5 lb\"",
+   "input": {
+    "load": "bodyweight",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 15,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 15,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "harder",
+    "copyKey": "hint.harder"
+   }
+  },
+  {
+   "name": "band: 12 on every set → harder",
+   "input": {
+    "load": "band",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "harder",
+    "copyKey": "hint.harder"
+   }
+  },
+  {
+   "name": "band: under 12 → reps to 12",
+   "input": {
+    "load": "band",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 11,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "repsTo12",
+    "targetReps": 12,
+    "copyKey": "hint.repsTo12"
+   }
+  },
+  {
+   "name": "band: no completed working set → hint.none",
+   "input": {
+    "load": "band",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": false,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "reason": "noCompletedWorkingSets",
+    "copyKey": "hint.none"
+   }
+  },
+  {
+   "name": "external (explicit): 12 on every set → add weight",
+   "input": {
+    "load": "external",
+    "lastSessionSets": [
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 100,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "addWeight",
+    "nextWeight": 105,
+    "unit": "lb",
+    "copyKey": "hint.addWeight"
+   }
+  },
+  {
+   "name": "assisted, kg machine: 12 on every set → 5 kg of help off",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 30,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 30,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 25,
+    "unit": "kg",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted, kg machine: under 12 → hold the same help",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 30,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 30,
+      "unit": "kg",
+      "reps": 9,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 30,
+    "unit": "kg",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "assisted, mixed units (lb log, kg machine): least help is 55 lb, answered in kg",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 66,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 55,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 55,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 19.9,
+    "unit": "kg",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted, mixed units in one session: 50 lb is less help than 25 kg",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 25,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 45,
+    "unit": "lb",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted, mixed units: help cut from 25 kg to 50 lb, reps under 8 → back to 25 kg",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 50,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "kg"
+    },
+    "previousTopWeight": {
+     "weight": 25,
+     "unit": "kg"
+    }
+   },
+   "expected": {
+    "type": "backOff",
+    "nextWeight": 25,
+    "unit": "kg",
+    "copyKey": "hint.backOff"
+   }
+  },
+  {
+   "name": "assisted at 0 help: under 12 → hold at 0 (hint.holdWeight.assistZero in the app)",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 8,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 0,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "assisted at 0 help: help cut from 5 lb, reps under 8 → back to 5 lb",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 5,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 5,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "backOff",
+    "nextWeight": 5,
+    "unit": "lb",
+    "copyKey": "hint.backOff"
+   }
+  },
+  {
+   "name": "assisted at 0 help, already there last time: under 8 → hold at 0, no back-off",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 7,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0,
+      "unit": "lb",
+      "reps": 6,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": {
+     "weight": 0,
+     "unit": "lb"
+    }
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 0,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  },
+  {
+   "name": "assisted: 5 lb of help, exactly one 5 lb increment, 12 on every set → unassisted",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: 2 kg of help logged on a 5 lb machine (4.4 lb, under one increment) → unassisted",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 2,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 2,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: 2 kg of help on a 2.5 kg machine → unassisted",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 2,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 2,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 2.5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: 7.5 lb of help, more than one 5 lb increment → take 5 lb off (2.5 lb)",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 7.5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 7.5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "reduceAssist",
+    "nextWeight": 2.5,
+    "unit": "lb",
+    "copyKey": "hint.reduceAssist"
+   }
+  },
+  {
+   "name": "assisted: 0.04 kg of help (below the 0.05 kg same-weight tolerance) counts as none → unassisted",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 0.04,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 0.04,
+      "unit": "kg",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 2.5,
+     "unit": "kg"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "unassisted",
+    "copyKey": "hint.unassisted"
+   }
+  },
+  {
+   "name": "assisted: 5 lb of help, a set under 12 → hold the same help",
+   "input": {
+    "load": "assisted",
+    "lastSessionSets": [
+     {
+      "weight": 5,
+      "unit": "lb",
+      "reps": 12,
+      "done": true,
+      "warmup": false
+     },
+     {
+      "weight": 5,
+      "unit": "lb",
+      "reps": 10,
+      "done": true,
+      "warmup": false
+     }
+    ],
+    "increment": {
+     "value": 5,
+     "unit": "lb"
+    },
+    "previousTopWeight": null
+   },
+   "expected": {
+    "type": "hold",
+    "nextWeight": 5,
+    "unit": "lb",
+    "targetReps": 12,
+    "copyKey": "hint.holdWeight"
+   }
+  }
+ ],
+ "changelog": [
+  "1.4 (2026-11-29): walks-only unlock guard. Unlock = planWeek ≥ 5, OR (≥28 days from firstWalkDate to today AND walksLogged ≥ 6). walksLogged added to the 9 v1.3 unlock cases (expected unchanged); 5 new guard cases. 35 cardio cases. Also progressionByLoad: when the least help is at most one increment (within the 0.05 kg same-weight tolerance) and every set reached 12 → unassisted, never reduceAssist to 0. The v1.1 case \"never below 0 help\" (2.5 lb) is renamed and now expects unassisted; 6 new cases (28 progressionByLoad).",
+  "1.3 (2026-11-29): incline walk (server PR #77). Hard, very hard or pain always steps back, even right after a change; only step-ups wait 7 calendar days since the last change (up or back), via lastChangeDate and today; unlock at plan week 5 OR 28 days since firstWalkDate. Added 8 PR cases and 9 unlock cases to cardio, and a cardioWalkSequence. The 13 existing cardio cases are unchanged.",
+  "1.2 (2026-11-29): added 8 progressionByLoad cases for assisted moves in kg and in mixed units, and at 0 help (hold, back-off, no back-off). Existing cases unchanged.",
+  "1.1 (2026-11-29): added progressionByLoad, 14 cases for load-aware progressionHint (assisted takes help off and ends at unassisted; bodyweight and band build to 12 reps, then a harder variant). Reviewed against the research and recomputed independently; from server draft PR #75.",
+  "1.0 (2026-11-29): first version."
+ ],
+ "cardioWalkSequence": [
+  {
+   "name": "walks only (plan week stuck at 6): one step up per 7 days over 3 calendar weeks",
+   "input": {
+    "state": {
+     "durationMin": 25,
+     "peakInclinePct": 4,
+     "lastChange": null
+    },
+    "lastSession": {
+     "rating": "easy",
+     "painOverADay": false
+    },
+    "planWeek": 6,
+    "walks": [
+     "2026-12-01",
+     "2026-12-03",
+     "2026-12-05",
+     "2026-12-08",
+     "2026-12-10",
+     "2026-12-15",
+     "2026-12-19"
+    ],
+    "note": "call inclineStep once per walk date as today; set lastChangeDate = today after progress or stepBack; carry state forward"
+   },
+   "expected": {
+    "actions": [
+     "progress",
+     "hold",
+     "hold",
+     "progress",
+     "hold",
+     "progress",
+     "hold"
+    ],
+    "finalState": {
+     "durationMin": 35,
+     "peakInclinePct": 5,
+     "lastChange": "duration"
+    }
+   }
+  }
+ ]
+}

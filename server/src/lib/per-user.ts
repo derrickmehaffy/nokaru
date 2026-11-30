@@ -5,6 +5,9 @@ export const PER_USER_UIDS = [
   'api::saved-meal.saved-meal',
   'api::day-off.day-off',
   'api::workout-session.workout-session',
+  'api::gym.gym',
+  'api::check-in.check-in',
+  'api::daily-step.daily-step',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
@@ -23,5 +26,7 @@ export const perUserRouteConfig = (uid: PerUserUid) => {
     { name: 'global::validate-input', config: { uid } },
   ];
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');
+  if (uid === 'api::gym.gym') middlewares.push('global::gym-rules');
+  if (uid === 'api::workout-session.workout-session') middlewares.push('global::session-gym');
   return { create: { middlewares }, update: { middlewares } };
 };

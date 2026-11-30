@@ -1,14 +1,27 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import createError from 'http-errors';
 
+import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
-import { ProfileInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { CALORIE_FLOOR } from '../../../shared/targets';
 
 type Ctx = {
   state: { user?: { documentId: string; name?: string | null; email: string; roles?: Array<{ name: string }> } };
   request: { body?: unknown };
   body: unknown;
+  status?: number;
 };
+
+/** The end-users engine methods self-deletion uses (Better Auth's verifier and session revoke). */
+type Engine = { verifyPassword(hash: string, plain: string): Promise<boolean>; revokeSessions(userId: string): Promise<void> };
+
+/** At most 5 wrong passwords per account per 15 minutes on `DELETE /api/me` (then 429). */
+export const deleteAttempts = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/** One message for every refusal of the password, whatever the reason. */
+const NOT_VERIFIED = 'Your password could not be verified';
 
 const signedIn = (ctx: Ctx) => {
   const user = ctx.state.user;
@@ -36,6 +49,90 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       ctx.body = body;
     },
 
+    /**
+     * DELETE /api/me (any signed-in user, Pending included): deletes the caller's account after a
+     * fresh password check, `{ password }` in the body (or in `{ data }`).
+     * - The password is checked by the end-users engine (Better Auth's own verifier) against the
+     *   user's credential account; we never compare hashes ourselves. Every refusal is the same 403.
+     * - 5 wrong passwords per account per 15 minutes, then 429.
+     * - Every session is revoked first, then the user is deleted through the plugin's user service:
+     *   the SEC-016 cascade deletes everything they own in the same transaction (their AI usage rows
+     *   are kept, anonymised), and the plugin deletes the profile and sign-in rows.
+     * - 204. A retry with the same token is 401: the session is gone.
+     */
+    async deleteAccount(ctx: Ctx) {
+      const user = signedIn(ctx);
+      const raw = ctx.request.body as Record<string, unknown> | undefined;
+      const body = raw && typeof raw === 'object' && raw.data && typeof raw.data === 'object' ? (raw.data as Record<string, unknown>) : raw;
+      const password = body?.password;
+      if (typeof password !== 'string' || password.length === 0 || password.length > 256) {
+        throw new errors.ValidationError('The current password is required', {
+          issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
+        });
+      }
+      // Counted before the check runs (one synchronous step), forgiven on success: concurrent wrong
+      // passwords can't all pass the limit while the first is still being verified
+      if (!deleteAttempts.consume(user.documentId)) {
+        throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
+      }
+
+      const engine = strapi.plugin('end-users').service('engine').get() as Engine;
+      const credential = (await strapi.db.query('plugin::end-users.account').findOne({
+        where: { userId: user.documentId, providerId: 'credential' },
+        select: ['password'],
+      })) as { password: string | null } | null;
+      const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
+      if (!ok) throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
+      deleteAttempts.reset(user.documentId);
+
+      await engine.revokeSessions(user.documentId);
+      await strapi.plugin('end-users').service('user').delete(user.documentId);
+      strapi.log.info('[account] an end user deleted their account');
+      ctx.status = 204;
+      ctx.body = null;
+    },
+
+    /**
+     * PATCH /api/me/profile (Member): only the fields sent, as is or in `{ data }`; the others keep
+     * their stored values (docs/contracts/profile.md). The profile must be set up (PUT) first.
+     */
+    async patchProfile(ctx: Ctx) {
+      const user = signedIn(ctx);
+      const raw = ctx.request.body as Record<string, unknown> | undefined;
+      const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
+
+      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      if (!parsed.success) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
+        });
+      }
+
+      const current = toProfile(await profiles().findForUser(user.documentId, { fields: PROFILE_READ_FIELDS }));
+      if (!current) {
+        throw createError(409, 'Set up the profile first (PUT /api/me/profile)', { details: { code: 'profile_not_set_up' } });
+      }
+
+      const patch = parsed.data as Record<string, unknown>;
+      // The floor, against the merged profile: a basis change can make the stored target too low
+      const basis = (patch.formulaBasis ?? current.formulaBasis) as keyof typeof CALORIE_FLOOR;
+      const target = 'calorieTarget' in patch ? (patch.calorieTarget as number | null) : current.calorieTarget;
+      if (target !== null && target !== undefined && target < CALORIE_FLOOR[basis]) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: [{ path: ['calorieTarget'], message: `Calorie target must be at least ${CALORIE_FLOOR[basis]}`, code: 'custom' }],
+        });
+      }
+
+      if (Object.keys(patch).length === 0) {
+        ctx.body = current;
+        return;
+      }
+      const data = Object.fromEntries(PROFILE_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
+      if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
+      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+      ctx.body = toProfile(row, { complete: true });
+    },
+
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */
     async updateProfile(ctx: Ctx) {
       const user = signedIn(ctx);
@@ -53,6 +150,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const write = { ...parsed.data, formulaBasis: formulaBasisOfInput(parsed.data) };
       const data = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, (write as Record<string, unknown>)[f] ?? null]));
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
+      // Medication mode (S-CI3) is safety-relevant: an app that doesn't send it (an older release)
+      // leaves it as it is, rather than turning it off
+      for (const f of ['medicationMode', 'medicationStartDate'] as const) {
+        if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
+      }
 
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });

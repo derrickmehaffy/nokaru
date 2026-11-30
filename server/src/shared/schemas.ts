@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
 import { CALORIE_FLOOR } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
@@ -33,6 +34,16 @@ export const TimeZone = z.string().refine((tz) => {
     return false;
   }
 }, 'Unknown timezone');
+
+/**
+ * An IANA zone name (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, that this
+ * runtime knows. Unlike {@link TimeZone}, a bare offset (`+05:00`, which Intl also accepts) is refused.
+ */
+export const IanaTimeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/, 'Not an IANA timezone name')
+  .pipe(TimeZone);
 
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
 const WeightKg = z.number().gt(20).lt(400);
@@ -206,6 +217,80 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+/** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
+const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
+  schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });
+
+/** A Monday, as `YYYY-MM-DD`. */
+const Monday = LocalDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, { message: 'weekOf must be a Monday' });
+
+const PlanArea = z.enum(['logging', 'protein', 'steps', 'workouts']);
+
+/**
+ * One stored event of the if-then plans, in the shape the shared `ifThenReduce` replays (so the
+ * plan list is rebuilt from the events alone), plus the plan's own words (`cue`, `action`).
+ */
+export const IfThenEventRecord = z.object({
+  week: z.int().min(1).max(520),
+  type: z.enum(['checkIn', 'tryIt', 'stuckYes', 'stuckNo', 'remove']),
+  /** checkIn: a safety message showed that week (no suggestion, A30). */
+  safetyMessage: z.boolean().optional(),
+  /** tryIt */
+  area: PlanArea.optional(),
+  kind: z.enum(['plan', 'barrier']).optional(),
+  /** stuckYes / stuckNo / remove: the plan's id */
+  id: z.int().min(1).max(10_000).optional(),
+  cue: z.string().trim().max(200).optional(),
+  action: z.string().trim().max(200).optional(),
+});
+export type IfThenEventRecord = z.infer<typeof IfThenEventRecord>;
+
+const JsonObject = z.record(z.string().max(64), z.unknown());
+
+/**
+ * A weekly check-in (spec §8.4–8.6, phase 2 S-CI2). The if-then plans are event-sourced: the
+ * events live in `ifThenEvents`, so there is no plan type. One per owner per `weekOf`, merged by
+ * the app (the server keeps no uniqueness, like the other per-user types).
+ */
+export const CheckInInput = z.object({
+  clientId: ClientId,
+  weekOf: Monday,
+  weekNo: z.int().min(1).max(520),
+  stats: BoundedJson(JsonObject, 4000).default({}),
+  /** The safety message keys shown. */
+  safety: z.array(z.string().trim().min(1).max(64)).max(10).default([]),
+  suggestion: Nullable(BoundedJson(JsonObject, 2000)),
+  suggestionResponse: Nullable(z.string().trim().max(32)),
+  ifThenEvents: z.array(IfThenEventRecord).max(50).default([]),
+  adjustmentOffered: Nullable(BoundedJson(JsonObject, 2000)),
+  adjustmentResponse: Nullable(z.enum(['accepted', 'declined', 'later'])),
+  stepsChange: Nullable(
+    z.object({ action: z.string().trim().min(1).max(32), from: z.int().min(0).max(100_000), to: z.int().min(0).max(100_000), undone: z.boolean() })
+  ),
+  completedAt: Nullable(IsoDateTime),
+});
+export type CheckInInput = z.input<typeof CheckInInput>;
+
+export const CheckIn = CheckInInput.extend(Synced);
+export type CheckIn = z.infer<typeof CheckIn>;
+
+/** A day's steps (phase 2). The app keeps one live row per `localDate`. */
+export const DailyStepsInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  steps: z.int().min(0).max(100_000),
+  source: z.enum(['health_connect', 'manual']),
+  /**
+   * The phone's IANA zone when the day was counted, so a later reader knows what "that day" meant
+   * (additive; optional, stored as sent, and older apps leave it out).
+   */
+  timeZone: Nullable(IanaTimeZone),
+});
+export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
+
+export const DailySteps = DailyStepsInput.extend(Synced);
+export type DailySteps = z.infer<typeof DailySteps>;
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
@@ -247,6 +332,8 @@ export const WorkoutSessionInput = z.object({
   endedAt: Nullable(IsoDateTime),
   sequenceNo: z.int().min(1).max(100_000),
   planWeek: z.int().min(1).max(12),
+  /** The gym it was at (a `gym` documentId). A plain id, like a meal's `recipe`: a dangling one is kept. */
+  gymId: Nullable(DocumentId),
   sets: z.array(WorkoutSet).max(MAX_SETS).default([]),
   cardio: z.array(CardioBlock).max(MAX_CARDIO).default([]),
   notes: Nullable(z.string().trim().max(500)),
@@ -255,6 +342,62 @@ export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
 export const WorkoutSession = WorkoutSessionInput.extend(Synced);
 export type WorkoutSession = z.infer<typeof WorkoutSession>;
+
+/** At most this many live gyms per owner ("My gyms"). */
+export const MAX_GYMS = 20;
+
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Expected HH:MM (00:00-24:00)');
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** One opening interval in the gym's local time; `close` after `open` (24:00 for midnight). */
+export const OpeningInterval = z
+  .object({ open: ClockTime, close: ClockTime })
+  .refine((i) => i.open !== '24:00' && minutes(i.close) > minutes(i.open), 'close must be after open');
+
+/** Up to 3 intervals a day, in order and not overlapping; an empty day is closed. */
+const DayHours = z
+  .array(OpeningInterval)
+  .max(3)
+  .refine((day) => day.every((i, n) => n === 0 || minutes(i.open) >= minutes(day[n - 1].close)), 'Intervals must be in order and not overlap');
+
+/**
+ * A gym's weekly hours, in its local time (no timezone). A day left out is unknown; `[]` is
+ * closed. Overnight hours are two intervals (22:00-24:00, then 00:00-02:00 the next day).
+ */
+export const WeeklyHours = z
+  .object({ mon: DayHours, tue: DayHours, wed: DayHours, thu: DayHours, fri: DayHours, sat: DayHours, sun: DayHours })
+  .partial()
+  .strict();
+export type WeeklyHours = z.infer<typeof WeeklyHours>;
+
+/** How the member gets in. The method only: never a code, barcode or membership number. */
+export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
+
+/**
+ * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
+ * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
+ * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
+ */
+export const GymInput = z.object({
+  clientId: ClientId,
+  name: z.string().trim().min(1).max(80),
+  location: Nullable(z.string().trim().max(200)),
+  hours: Nullable(WeeklyHours),
+  holidayNotes: Nullable(z.string().trim().max(500)),
+  planName: Nullable(z.string().trim().max(80)),
+  monthlyCost: Nullable(z.number().min(0).max(10_000).multipleOf(0.01)),
+  currency: Nullable(z.string().regex(/^[A-Z]{3}$/, 'Expected an ISO 4217 code, e.g. USD')),
+  renewalDate: Nullable(LocalDate),
+  checkIn: Nullable(CheckInMethod),
+  equipment: EquipmentProfile.default({}),
+  preset: Nullable(z.enum(PRESET_IDS as [string, ...string[]])),
+  isDefault: z.boolean().default(false),
+  notes: Nullable(z.string().trim().max(500)),
+});
+export type GymInput = z.input<typeof GymInput>;
+
+export const Gym = GymInput.extend(Synced);
+export type Gym = z.infer<typeof Gym>;
 
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
 
@@ -310,8 +453,14 @@ const ProfileBase = z.object({
   units: z.enum(['imperial', 'metric']),
   timezone: TimeZone,
   theme: z.enum(['dark', 'light', 'system']),
-  /** Recipe documentIds */
-  favoriteRecipes: z.array(DocumentId).optional(),
+  /** Recipe documentIds, at most 500 (the stored JSON stays small) */
+  favoriteRecipes: z.array(DocumentId).max(500).optional(),
+  /**
+   * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
+   * calorie cut and never raises steps on its own. Left out of a write: unchanged.
+   */
+  medicationMode: z.boolean().optional(),
+  medicationStartDate: Nullable(LocalDate),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -358,11 +507,24 @@ export const ProfileInput = ProfileBase.extend({
   calorieTargetAboveFloor({ formulaBasis: basis, calorieTarget: p.calorieTarget }, ctx);
 });
 export type ProfileInput = z.infer<typeof ProfileInput>;
+
+/**
+ * What `PATCH /api/me/profile` takes: any subset of the profile's fields, each validated as in
+ * `ProfileInput`; only those are written, so a device can't overwrite another device's newer edit
+ * of a field it didn't touch. Unknown keys are refused (a typo is an error, not a silent no-op), and
+ * the deprecated `sex` is not accepted here. The calorie floor depends on the formula basis, so the
+ * server checks it against the stored profile merged with the patch.
+ */
+export const ProfilePatchInput = ProfileBase.extend({ formulaBasis: FormulaBasisSchema }).partial().strict();
+export type ProfilePatchInput = z.infer<typeof ProfilePatchInput>;
 /** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
 export type ProfileWriteInput = ProfileInput;
 
 export const Profile = ProfileFields.extend({
   documentId: DocumentId,
+  // Always sent by the server; optional in the type so app fixtures typed before S-CI3 still compile
+  medicationMode: z.boolean().optional(),
+  medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
@@ -385,5 +547,10 @@ export const HealthResponse = z.object({
   ok: z.literal(true),
   strapiVersion: z.string().min(1),
   serverTime: IsoDateTime,
+  /**
+   * The short commit SHA of the running build, or "unknown". Always sent; optional here so the
+   * app's "Test connection" still accepts a server deployed before the field existed.
+   */
+  commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;

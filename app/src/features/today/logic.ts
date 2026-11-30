@@ -56,10 +56,12 @@ export interface DailyTargets {
  * The day's targets: the profile's overrides when set, else computed from the
  * profile (start weight, as on the setup reveal). The calorie target never goes
  * below the floor for the user's formula basis, whatever the stored value says.
+ * Null when the profile has no basis: never guess one.
  */
-export function dailyTargets(p: Profile, asOf: string): DailyTargets {
+export function dailyTargets(p: Profile, asOf: string): DailyTargets | null {
   // formulaBasis (the server's name since #35); `sex` is the deprecated mirror, for one release
-  const basis = p.formulaBasis ?? p.sex ?? 'average';
+  const basis = p.formulaBasis ?? p.sex;
+  if (!basis) return null;
   const computed = computeTargets(
     {
       formulaBasis: basis,

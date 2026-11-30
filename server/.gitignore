@@ -135,3 +135,9 @@ build
 
 # The owner's own label and scale photos and their truth.json: never committed
 tests/golden/private/
+
+# Downloaded open-licence test images (only the manifest is committed)
+tests/golden/photos/images/
+
+# Written by scripts/write-build-info.mjs before each build
+build-info.json

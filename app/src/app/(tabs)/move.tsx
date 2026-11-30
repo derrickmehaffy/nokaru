@@ -1,5 +1,45 @@
-import { PlaceholderScreen } from '@/ui/PlaceholderScreen';
+import { useEffect } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useIsFocused, useRouter } from 'expo-router';
 
+import { useDb } from '@/data/DbProvider';
+import { onPulled } from '@/data/sync';
+import { MoveSummary } from '@/features/gym';
+import { notifySessionsChanged } from '@/features/gym/data';
+import { useTheme } from '@/theme/ThemeProvider';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+
+/**
+ * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
+ * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; from
+ * week 5 the bonus walk card opens app/gym/walk.tsx.
+ */
 export default function Move() {
-  return <PlaceholderScreen title="Move" message="Gym plan arrives in phase 2" />;
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  // Re-read on focus: an unfinished draft (Resume) shows on return.
+  const focused = useIsFocused();
+  // Sessions pulled from another device refresh the summary and the sequence; a gyms pull
+  // refreshes the gym chip and the recent rows' gym names (brief §6.2).
+  useEffect(
+    () => onPulled((entity) => (entity === 'workout_sessions' || entity === 'gyms') && notifySessionsChanged()),
+    [],
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title="Move" />
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+        <MoveSummary
+          db={db}
+          refreshKey={focused}
+          focused={focused}
+          onStart={() => router.push('/gym/day')}
+          onWalk={() => router.push('/gym/walk')}
+          onAddGym={() => router.push('/settings/gyms/add')}
+        />
+      </ScrollView>
+    </View>
+  );
 }

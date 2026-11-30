@@ -51,16 +51,15 @@ export default function SetupGoal() {
   const targets = useMemo(() => {
     if (!ready) return null;
     return revealTargets({
-      sex: draft.sex!,
+      formulaBasis: draft.formulaBasis!,
       birthDate: draft.birthDate!,
       heightCm: draft.heightCm!,
-      activityLevel: draft.activityLevel!,
       startWeightKg: draft.startWeightKg!,
       goalWeightKg: draft.goalWeightKg!,
       units: draft.units,
       asOf: localDateOf(new Date(now()), deviceTimeZone()),
     });
-  }, [ready, draft.sex, draft.birthDate, draft.heightCm, draft.activityLevel, draft.startWeightKg, draft.goalWeightKg, draft.units]);
+  }, [ready, draft.formulaBasis, draft.birthDate, draft.heightCm, draft.startWeightKg, draft.goalWeightKg, draft.units]);
 
   // Saved: the gate is routing to the tabs and the draft is being cleared.
   if (saved) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
@@ -133,7 +132,7 @@ export default function SetupGoal() {
 
   const startErr = weightError(draft.fieldErrors.startWeightKg, draft.startWeightText, draft.startWeightKg);
   const goalErr = weightError(draft.fieldErrors.goalWeightKg, draft.goalWeightText, draft.goalWeightKg);
-  const otherErrors = (['heightCm', 'birthDate', 'sex', 'activityLevel', 'form'] as const)
+  const otherErrors = (['heightCm', 'birthDate', 'formulaBasis', 'activityLevel', 'form'] as const)
     .map((f) => draft.fieldErrors[f])
     .filter(Boolean);
 

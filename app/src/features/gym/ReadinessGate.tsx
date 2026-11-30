@@ -1,12 +1,19 @@
 /**
  * Quick readiness check (our own questions; see readiness.ts). Runs once
  * before the first gym session, and again only on re-check. The full
- * stop-signs list is shown once, as the last step of this flow.
+ * stop-signs list is shown once, as the last step of this flow. On the gate
+ * (which has the database), a check that opens the plan arms the optional
+ * "Where do you train?" step (features/gyms/firstRun), which the gate shows once the
+ * gyms are pulled and the account has none.
  */
 import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { Db } from '@/data/db';
+import { FirstGymStep } from '@/features/gyms/FirstGymStep';
+import { markFirstGymPending, shouldAskFirstGym } from '@/features/gyms/firstRun';
+import { loadDraft } from './draft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, headline, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
@@ -24,9 +31,11 @@ import {
   type Readiness,
   type ReadinessResult,
 } from './readiness';
-import { Card, GymButton, StopSignsPanel } from './ui';
+import { READINESS } from './library';
+import { Card, GymButton, StopSignsPanel, UrgentLine } from './ui';
 
-export const LEARN_MORE_URL = 'https://eparmedx.com';
+/** "Learn more" opens the official PAR-Q+ site (library readiness.learnMore). */
+export const LEARN_MORE_URL: string = READINESS.learnMore;
 
 type Step =
   | { kind: 'questions' }
@@ -64,9 +73,7 @@ function ResultText({ result }: { result: ReadinessResult }) {
         {copy[text.title]}
       </Text>
       <Text style={[body, { color: t.text }]}>{copy[text.body]}</Text>
-      {result.tier === 'hold' ? (
-        <Text style={[body, { color: t.text }]}>{copy['ready.result.hold.urgent']}</Text>
-      ) : null}
+      {result.tier === 'hold' ? <UrgentLine /> : null}
       {result.notes.disease ? (
         <Text testID="ready-note-disease" style={[body, { color: t.muted }]}>
           {copy['ready.result.start.disease.note']}
@@ -113,17 +120,22 @@ function YesNo({
 
 /**
  * The readiness questions, result and one-time stop signs. `confirm` starts at
- * the stop-signs step for a held user who now says they've checked.
+ * the stop-signs step for a held user who now says they've checked. With `db`, a check
+ * that ends with the plan open arms "Where do you train?" (firstRun.ts: pending until the
+ * gyms are pulled; ReadinessGate shows it).
  */
 export function ReadinessFlow({
   onDone,
   confirm,
   onExit,
+  db,
 }: {
   onDone?: () => void;
   confirm?: Readiness;
   /** Shows a Back button on the questions screen. */
   onExit?: () => void;
+  /** Arms the first-run gym step (the gate that has the db shows it). */
+  db?: Db;
 }) {
   const { t } = useTheme();
   const [step, setStep] = useState<Step>(() =>
@@ -216,6 +228,7 @@ export function ReadinessFlow({
   }
 
   // Shown once: the full stop-signs list, as the last step of the check.
+  const record = step.kind === 'stops' ? step.record : null;
   return (
     <Shell>
       <Card>
@@ -226,8 +239,10 @@ export function ReadinessFlow({
         primary
         label={copy['ready.continue']}
         onPress={() => {
+          if (!record) return;
           markStopSignsSeen();
-          setReadiness(step.record);
+          setReadiness(record);
+          if (db && isCleared(record)) markFirstGymPending(db);
           onDone?.();
         }}
       />
@@ -252,22 +267,33 @@ export function WalkingCard() {
  * Renders children once the user may start the gym plan; otherwise the check
  * or the held screen. `onExit` adds a Back to the host on those screens.
  */
-export function ReadinessGate({ children, onExit }: { children: ReactNode; onExit?: () => void }) {
+export function ReadinessGate({ children, onExit, db }: { children: ReactNode; onExit?: () => void; db?: Db }) {
   const readiness = useReadiness();
   // Once the flow starts it stays up until it finishes, even though a
   // doctor-first result is stored part-way through.
   const [flow, setFlow] = useState<'off' | 'check' | 'confirm'>(() => (readiness === null ? 'check' : 'off'));
+  // The pending first-run step, checked as the gate opens and as a check finishes: never in
+  // the middle of a session (it would replace the open gym day), and only once gyms are known.
+  const firstGymDue = () => !!db && loadDraft() === null && shouldAskFirstGym(db);
+  const [askGym, setAskGym] = useState(() => readiness !== null && isCleared(readiness) && firstGymDue());
   const { t } = useTheme();
   if (flow !== 'off' || readiness === null) {
     return (
       <ReadinessFlow
         confirm={flow === 'confirm' && readiness ? readiness : undefined}
-        onDone={() => setFlow('off')}
+        onDone={() => {
+          setFlow('off');
+          setAskGym(firstGymDue());
+        }}
         onExit={onExit}
+        db={db}
       />
     );
   }
-  if (isCleared(readiness)) return <>{children}</>;
+  if (isCleared(readiness)) {
+    if (askGym && db) return <FirstGymStep db={db} onDone={() => setAskGym(false)} />;
+    return <>{children}</>;
+  }
   const held = readiness.tier === 'hold' ? 'hold' : 'refer';
   return (
     <Shell>
@@ -275,6 +301,7 @@ export function ReadinessGate({ children, onExit }: { children: ReactNode; onExi
         <Text style={[title, { color: t.text }]}>{copy[RESULT_TEXT[held].title]}</Text>
         <Text style={[body, { color: t.text }]}>{copy[RESULT_TEXT[held].body]}</Text>
       </View>
+      {held === 'hold' ? <UrgentLine /> : null}
       {held === 'refer' ? <WalkingCard /> : null}
       <GymButton
         testID="ready-held-checked"

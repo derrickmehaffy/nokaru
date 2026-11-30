@@ -117,11 +117,17 @@ describe('reset link', () => {
 });
 
 describe('verify link', () => {
-  it.each(['/api/auth/verify-email?token=abc', '/verify-email?token=abc'])(
-    '%s verifies then routes via gate',
-    async (url) => {
+  it.each([
+    ['/api/auth/verify-email?token=abc', true],
+    ['/verify-email?token=abc', true],
+  ])(
+    '%s verifies then routes via gate (tap first: %s)',
+    async (url, tapFirst) => {
       handlers['GET /api/auth/verify-email'] = () => json(200, { status: true, user: null });
       await renderRouter(routes, { initialUrl: url });
+      if (tapFirst) {
+        await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
+      }
 
       // Signed out: the gate sends the user to sign-in with the notice.
       await waitFor(() => expect(screen).toHavePathname('/login'));
@@ -136,10 +142,27 @@ describe('verify link', () => {
     },
   );
 
+  it('SEC-019: a nokaru:// verify link only navigates; nothing is called until the tap', async () => {
+    handlers['GET /api/auth/verify-email'] = () => json(200, { status: true, user: null });
+    await renderRouter(routes, { initialUrl: '/verify-email?token=abc' });
+    expect(await screen.findByRole('header', { name: 'Verify your email' })).toBeOnTheScreen();
+    expect(calls.filter((c) => c.path === '/api/auth/verify-email')).toHaveLength(0);
+    expect(screen).toHavePathname('/verify-email');
+    await fireEvent.press(screen.getByRole('button', { name: 'Verify email' }));
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/auth/verify-email')).toHaveLength(1));
+  });
+
+  it('SEC-019: a nokaru:// reset link only prefills; nothing is called on open', async () => {
+    await renderRouter(routes, { initialUrl: '/reset-password/abc' });
+    await screen.findByRole('button', { name: 'Set new password' });
+    expect(calls.filter((c) => c.path.startsWith('/api/auth/'))).toHaveLength(0);
+  });
+
   it('an expired verify token shows the expired copy with a resend', async () => {
     handlers['GET /api/auth/verify-email'] = () => json(401, { code: 'INVALID_TOKEN', message: 'Invalid token' });
     handlers['POST /api/auth/send-verification-email'] = () => json(200, { status: true });
     await renderRouter(routes, { initialUrl: '/api/auth/verify-email?token=old' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
 
     expect(await screen.findByText(/link has expired/i)).toBeOnTheScreen();
     expect(screen).toHavePathname('/api/auth/verify-email');

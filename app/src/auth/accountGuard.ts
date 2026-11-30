@@ -10,11 +10,16 @@ import { count } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '../data/db';
-import { dayOffs, mealEntries, outbox, savedMeals, syncState, weightEntries } from '../data/schema';
+import { hasLocalData, wipeTables } from '../data/localTables';
+import { outbox } from '../data/schema';
 import { resetSyncRuntime, withSyncStopped } from '../data/sync';
+import { clearProfilePatch, pendingPatchCount } from '../state/profilePatch';
+import { clearAccountDeviceState } from './accountDeviceState';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
+/** kv key of the account the start-weight seed was written for (features/progress/logic.ts). Account data: wiped with it. */
+export const START_SEEDED_KEY = 'weight.startSeededFor';
 
 export type AccountCheck =
   | { ok: true }
@@ -46,25 +51,26 @@ export function readStoredUserId(): StoredUserId {
   }
 }
 
-/** Every synced data table plus sync_state (the outbox is separate). */
-export const DATA_TABLES = [mealEntries, weightEntries, savedMeals, dayOffs, syncState] as const;
-
 /**
  * Cancels and awaits any in-flight sync first (and holds new passes off), so a
  * response from the previous account can never be written after the wipe.
+ * Wipes every user table in the database (data/localTables.ts: read from
+ * sqlite_master, so a new table such as workout_sessions is never missed), the
+ * account's gym kv state (readiness result, draft) and the pending profile patch.
  */
 async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Promise<void> {
   await withSyncStopped(() => {
-    db.transaction((tx) => {
-      for (const table of DATA_TABLES) tx.delete(table).run();
-      if (includeOutbox) tx.delete(outbox).run();
-    });
+    wipeTables(db, { includeOutbox });
+    clearAccountDeviceState();
+    clearProfilePatch();
+    Storage.removeItemSync(START_SEEDED_KEY);
     resetSyncRuntime();
   });
 }
 
-function countRows(db: Db, table: (typeof DATA_TABLES)[number] | typeof outbox): number {
-  return db.select({ n: count() }).from(table).get()?.n ?? 0;
+/** Unsynced entries: the outbox ops, plus one for a pending profile patch (PM ruling on L5). */
+function pendingOps(db: Db): number {
+  return (db.select({ n: count() }).from(outbox).get()?.n ?? 0) + pendingPatchCount();
 }
 
 export function createAccountGuard(db: Db): AccountGuard {
@@ -75,10 +81,10 @@ export function createAccountGuard(db: Db): AccountGuard {
         if (!stored.ok) return { ok: false, reason: 'error' };
         const previous = stored.value;
         if (previous === userId) return { ok: true };
-        const pending = countRows(db, outbox);
+        const pending = pendingOps(db);
         if (previous == null) {
           // No recorded owner: any local data belongs to an unknown account.
-          const hasData = pending > 0 || DATA_TABLES.some((t) => countRows(db, t) > 0);
+          const hasData = pending > 0 || hasLocalData(db);
           if (hasData) return { ok: false, reason: 'otherAccount', pending };
         } else {
           if (pending > 0) return { ok: false, reason: 'otherAccount', pending };

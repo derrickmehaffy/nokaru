@@ -156,9 +156,12 @@ describe('schemas accept the sample day', () => {
   });
 
   it('HealthResponse', () => {
-    expect(
-      HealthResponse.safeParse({ ok: true, strapiVersion: '0.0.0-experimental.x', serverTime: '2026-11-28T14:05:00.000Z' }).success
-    ).toBe(true);
+    const health = { ok: true, strapiVersion: '0.0.0-experimental.x', serverTime: '2026-11-28T14:05:00.000Z' };
+    // A server from before the commit field, and one with it
+    expect(HealthResponse.safeParse(health).success).toBe(true);
+    expect(HealthResponse.safeParse({ ...health, commit: '1aba4b0' }).success).toBe(true);
+    expect(HealthResponse.safeParse({ ...health, commit: 'unknown' }).success).toBe(true);
+    expect(HealthResponse.safeParse({ ...health, commit: 'not a sha' }).success).toBe(false);
     expect(HealthResponse.safeParse({ ok: false, strapiVersion: 'x', serverTime: '2026-11-28T14:05:00.000Z' }).success).toBe(false);
   });
 });
