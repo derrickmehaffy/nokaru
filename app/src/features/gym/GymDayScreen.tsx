@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  type GestureResponderEvent,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -30,6 +32,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
@@ -61,6 +64,7 @@ import {
   sanitizeWeightText,
   saveDraft,
   setsLeft,
+  slotName,
   slotOrder,
   toSessionInput,
   type CardioTimer,
@@ -91,13 +95,13 @@ import {
   GYM_TARGET,
   GymButton,
   Muted,
-  SectionLabel,
   Stepper,
   StopSignsIconButton,
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
 import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -250,7 +254,9 @@ function GymDay({
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  // Large text: the gym's line stays in the scrolling content, so it never grows the fixed header.
+  const largeText = fontScale > 1.3;
   const wide = width >= 600;
   const insets = useSafeAreaInsets();
 
@@ -269,6 +275,8 @@ function GymDay({
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
+  // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
+  const [seenSetup] = useState(() => setupSeen());
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
@@ -462,6 +470,8 @@ function GymDay({
       Alert.alert(copy['lift.saveFailed']);
       return;
     }
+    // Saved: this session's exercises have had their setup shown; next time it starts closed.
+    markSetupSeen(possibleSlots(d).map((s) => d.exercises[s].exercise ?? s));
     restEnded();
     // The summary stays mounted: nothing is resting any more (no countdown on background).
     draftRef.current = { ...d, rest: null };
@@ -564,6 +574,19 @@ function GymDay({
     update((d) => doLater(d, slot));
   };
 
+  // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
+  const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
+  const closeMore = () => setMoreFor(null);
+  const moreSwap = (slot: SlotId) => {
+    closeMore();
+    setSwapFor(slot);
+  };
+  const moreLater = (slot: SlotId) => {
+    closeMore();
+    update((d) => doLater(d, slot));
+  };
+  const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
+
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
   if (saved) {
@@ -589,6 +612,25 @@ function GymDay({
     );
   }
 
+  const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
+  // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
+  const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
+  // The gym is set once a set is logged: it moves from the chip into the header's sub-line (or,
+  // at large text, a line at the top of the list). A tap (hit area grown to 56 dp) still says why
+  // it can't change.
+  const gymLine = (text: string, textID?: string) => (
+    <Pressable
+      testID="gym-header-gym"
+      accessibilityRole="button"
+      accessibilityHint={copy['session.gym.locked']}
+      onPress={tapChip}
+      onLongPress={tapChip}
+      hitSlop={{ top: 19, bottom: 19 }}
+      style={{ alignSelf: 'flex-start' }}
+    >
+      <Muted testID={textID}>{text}</Muted>
+    </Pressable>
+  );
   const headerText =
     week === 1
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
@@ -601,7 +643,11 @@ function GymDay({
           <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
             {headerText}
           </Text>
-          <Muted>{fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) })}</Muted>
+          {locked && !largeText ? (
+            gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
+          ) : (
+            <Muted testID="gym-header-sub">{headerSub}</Muted>
+          )}
         </View>
         <StopSignsIconButton />
       </View>
@@ -615,19 +661,24 @@ function GymDay({
         />
       ) : null}
       <ScrollView
+        testID="gym-day-list"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}
       >
         {/* The session's gym: in the scrolling content, so large text never grows the fixed header. */}
+        {/* Once a set is logged the gym is fixed and named in the header instead (gym density G). */}
         <View style={{ gap: 8 }}>
-          <GymChip
-            text={gymChipText}
-            locked={locked}
-            hint={copy['session.gym.locked']}
-            onAnchor={setAnchor}
-            onPress={tapChip}
-            onLongPress={tapChip}
-          />
+          {locked && largeText ? gymLine(headerGym) : null}
+          {locked ? null : (
+            <GymChip
+              text={gymChipText}
+              locked={locked}
+              hint={copy['session.gym.locked']}
+              onAnchor={setAnchor}
+              onPress={tapChip}
+              onLongPress={tapChip}
+            />
+          )}
           {lockedHint ? (
             <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
               {copy['session.gym.locked']}
@@ -671,6 +722,7 @@ function GymDay({
                   index={exIdx}
                   week={week}
                   draft={draft.exercises[e.slot]}
+                  setupSeen={seenSetup.has(draft.exercises[e.slot].exercise ?? e.id)}
                   last={last[draft.exercises[e.slot].exercise ?? e.id]}
                   atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
                   onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
@@ -681,7 +733,7 @@ function GymDay({
                       return { ...x, weightText: formatWeight(nextW) };
                     })
                   }
-                  onOpenSwap={() => setSwapFor(e.slot)}
+                  onOpenMore={(anchor) => setMoreFor({ slot: e.slot, anchor })}
                   onStepReps={(setIdx, dir) =>
                     patchExercise(e.slot, (x) => ({
                       ...x,
@@ -742,6 +794,35 @@ function GymDay({
         }}
       />
       {alerts.sheet}
+      <AdaptiveSheet
+        open={moreFor !== null}
+        onClose={closeMore}
+        cover="bottom"
+        inner="anchored"
+        anchor={moreFor?.anchor}
+        title={moreName}
+        testID={`more-menu-${moreFor?.slot ?? 'none'}`}
+      >
+        {moreFor ? (
+          <View style={{ gap: 8 }}>
+            <MenuItem
+              testID={`swap-open-${moreFor.slot}`}
+              icon="swap_horiz"
+              text={copy['lift.more.swap']}
+              hint={copy['lift.more.swap.a11y.hint']}
+              onPress={() => moreSwap(moreFor.slot)}
+            />
+            <MenuItem
+              testID={`more-later-${moreFor.slot}`}
+              icon="schedule"
+              text={copy['lift.more.later']}
+              hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
+              onPress={() => moreLater(moreFor.slot)}
+            />
+            <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
       {swapFor ? (
         <SwapSheet
           key={swapFor}
@@ -776,6 +857,39 @@ function GymDay({
 }
 
 // --- pieces -------------------------------------------------------------------
+
+/** Where a press landed, in window coordinates (an anchored menu opens there on the inner screen). */
+const anchorOf = (ev?: GestureResponderEvent): Anchor | undefined =>
+  ev?.nativeEvent && typeof ev.nativeEvent.pageX === 'number' ? { x: ev.nativeEvent.pageX, y: ev.nativeEvent.pageY } : undefined;
+
+/** One ⋯ menu row: icon and words, a 56 dp target. */
+function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        minWidth: GYM_TARGET,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: radii.md,
+        backgroundColor: t.surface2,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name={icon} size={22} color={t.text} />
+      <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
+    </Pressable>
+  );
+}
 
 /**
  * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
@@ -966,6 +1080,7 @@ function MachineCard({
   index,
   week,
   draft,
+  setupSeen: seen,
   last,
   atGym,
   onWeightText,
@@ -973,17 +1088,20 @@ function MachineCard({
   onStepReps,
   onToggle,
   onAddSet,
-  onOpenSwap,
+  onOpenMore,
 }: {
   index: number;
   week: number;
   draft: SlotDraft;
+  /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
+  setupSeen: boolean;
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
-  onOpenSwap: () => void;
+  /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
+  onOpenMore: (anchor?: Anchor) => void;
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
@@ -1003,6 +1121,19 @@ function MachineCard({
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
+  const [editingWeight, setEditingWeight] = useState(false);
+  // Back closes the keyboard but leaves an Android field focused: hand touches back to the list then too.
+  useEffect(() => {
+    if (!editingWeight) return;
+    const sub = Keyboard.addListener('keyboardDidHide', () => setEditingWeight(false));
+    return () => sub.remove();
+  }, [editingWeight]);
+  // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
+  const stacked = useWindowDimensions().fontScale > 1.3;
+  const name = swap ? swap.name : e.name;
+  // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
+  const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
+  const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
 
   return (
     <Card testID={`machine-${e.id}`}>
@@ -1010,38 +1141,42 @@ function MachineCard({
         <ExerciseImage
           testID={`image-${e.id}`}
           imageId={swap ? swap.imageId : e.imageId}
-          name={swap ? swap.name : e.name}
+          name={name}
         />
         <Text
           testID={`name-${e.id}`}
           accessibilityRole="header"
           style={[headline, { color: t.text, flex: 1 }]}
         >
-          {swap ? swap.name : e.name}
+          {name}
         </Text>
+        <Pressable
+          testID={`more-${e.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={fmt('lift.more.a11y', { machine: name })}
+          onPress={(ev) => onOpenMore(anchorOf(ev))}
+          style={({ pressed }) => ({
+            width: GYM_TARGET,
+            height: GYM_TARGET,
+            minWidth: GYM_TARGET,
+            minHeight: GYM_TARGET,
+            borderRadius: radii.full,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: t.surface2,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Icon name="more_horiz" color={t.text} />
+        </Pressable>
       </View>
       {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
       <Muted>{target}</Muted>
-      <Pressable
-        testID={`swap-open-${e.id}`}
-        accessibilityRole="button"
-        onPress={onOpenSwap}
-        style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
-      >
-        <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['lift.swap']}</Text>
-      </Pressable>
-      {cues.map((c) => (
-        <Text key={c} style={[body, { color: t.text }]}>
-          {c}
-        </Text>
-      ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
           {lastLine(last, variantId, atGym)}
         </Muted>
-      ) : (
-        <Muted>{copy['lift.firstTime']}</Muted>
-      )}
+      ) : null}
       {hint && hint.type !== 'firstTime' ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
@@ -1053,95 +1188,153 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {e.warmupSet ? (
-        <Muted testID={`warmup-note-${e.id}`}>
-          {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
-        </Muted>
+      <Pressable
+        testID={`howto-${e.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={setupOpen ? copy['lift.howTo.expanded'] : copy['lift.howTo.collapsed']}
+        accessibilityState={{ expanded: setupOpen }}
+        accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
+        onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
+        style={{ minHeight: GYM_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}
+      >
+        <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
+        <Text style={[label, { color: t.accent, flexShrink: 1 }]}>
+          {setupOpen ? copy['lift.howTo.expanded'] : copy['lift.howTo.collapsed']}
+        </Text>
+      </Pressable>
+      {setupOpen ? (
+        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
+          {cues.map((c) => (
+            <Text key={c} style={[body, { color: t.text }]}>
+              {c}
+            </Text>
+          ))}
+          {last ? null : <Muted>{copy['lift.firstTime']}</Muted>}
+          {e.warmupSet ? (
+            <Muted testID={`warmup-note-${e.id}`}>
+              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+            </Muted>
+          ) : null}
+        </View>
       ) : null}
 
-      <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>
-      <Stepper
-        minusLabel={`${e.name} weight down`}
-        plusLabel={`${e.name} weight up`}
-        onMinus={() => onStepWeight(-1)}
-        onPlus={() => onStepWeight(1)}
-      >
-        <TextInput
-          testID={`weight-${e.id}`}
-          accessibilityLabel={`${e.name} weight in ${draft.unit}`}
-          value={draft.weightText}
-          onChangeText={(raw) => {
-            const { text, capped } = sanitizeWeightText(raw);
-            setCapNote(capped);
-            onWeightText(text);
-          }}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={t.muted}
-          maxFontSizeMultiplier={1.6}
-          style={[
-            hero,
-            {
-              color: t.text,
-              minHeight: 56,
-              minWidth: 96,
-              textAlign: 'center',
-              backgroundColor: t.surface2,
-              borderRadius: radii.md,
-              paddingHorizontal: 8,
-            },
-          ]}
-        />
-      </Stepper>
+      {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
+      <View testID={`weight-row-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <Text style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}>
+          {fmt('lift.weight', { unit: draft.unit })}
+        </Text>
+        <Stepper
+          compact
+          minusLabel={`${e.name} weight down`}
+          plusLabel={`${e.name} weight up`}
+          onMinus={() => onStepWeight(-1)}
+          onPlus={() => onStepWeight(1)}
+        >
+          {/* An Android text field keeps a drag that starts on it (it asks its parents not to
+              intercept), so the list wouldn't scroll from here. Until it's tapped, the View around
+              the field takes no touches for it (a native view group honours pointerEvents; the field
+              itself doesn't): they land on this Pressable, which hands a drag to the list and turns
+              a tap into editing. */}
+          <Pressable
+            testID={`weight-tap-${e.id}`}
+            accessible={false}
+            onPress={() => setEditingWeight(true)}
+          >
+            <View testID={`weight-field-${e.id}`} pointerEvents={editingWeight ? 'auto' : 'none'}>
+              {/* Remounted with autoFocus on a tap, in the same commit that lets it take touches
+                  again (a focus() call from JS was undone right away on Android). */}
+              <TextInput
+                key={editingWeight ? 'editing' : 'shown'}
+                autoFocus={editingWeight}
+                testID={`weight-${e.id}`}
+                onFocus={() => setEditingWeight(true)}
+                onBlur={() => setEditingWeight(false)}
+                accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+                value={draft.weightText}
+                onChangeText={(raw) => {
+                  const { text, capped } = sanitizeWeightText(raw);
+                  setCapNote(capped);
+                  onWeightText(text);
+                }}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={t.muted}
+                maxFontSizeMultiplier={1.6}
+                style={[
+                  headline,
+                  {
+                    color: t.text,
+                    minHeight: GYM_TARGET,
+                    minWidth: 72,
+                    textAlign: 'center',
+                    backgroundColor: t.surface2,
+                    borderRadius: radii.md,
+                    paddingHorizontal: 8,
+                  },
+                ]}
+              />
+            </View>
+          </Pressable>
+        </Stepper>
+      </View>
       {capNote ? (
         <Muted testID={`weight-cap-${e.id}`}>{fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}</Muted>
       ) : null}
 
       {draft.sets.map((s, i) => {
         const setName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });
+        const optional = !s.warmup && s.setIndex > plan.requiredSets;
+        // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
           <View
             key={`${s.warmup ? 'w' : 's'}${s.setIndex}`}
             testID={`set-${e.id}-${i}`}
             style={{
-              gap: 8,
-              padding: 8,
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 4,
+              padding: 4,
+              paddingLeft: 8,
               borderRadius: radii.md,
               backgroundColor: s.done ? t.surfaceHi : t.surface2,
             }}
           >
-            <Text style={[label, { color: t.muted }]}>
+            <Text
+              testID={`set-label-${e.id}-${i}`}
+              style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
+            >
               {setName}
-              {!s.warmup && s.setIndex > plan.requiredSets ? ` · ${optionalLabel}` : ''}
+              {optional ? `\n${optionalLabel}` : ''}
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-              <View style={{ flexGrow: 1, minWidth: 180 }}>
-                <Stepper
-                  minusLabel={`${setName} reps down`}
-                  plusLabel={`${setName} reps up`}
-                  onMinus={() => onStepReps(i, -1)}
-                  onPlus={() => onStepReps(i, 1)}
-                >
-                  <Text
-                    testID={`reps-${e.id}-${i}`}
-                    maxFontSizeMultiplier={1.6}
-                    style={[hero, { color: t.text }]}
-                    accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
-                  >
-                    {s.reps}
-                  </Text>
-                </Stepper>
-              </View>
-              <GymButton
-                testID={`toggle-${e.id}-${i}`}
-                icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
-                label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-                accessibilityLabel={`${e.name} ${setName}`}
-                accessibilityState={{ checked: s.done }}
-                onPress={() => onToggle(i)}
-                style={{ flexGrow: 1 }}
-              />
-            </View>
+            <Stepper
+              compact
+              minusLabel={`${setName} reps down`}
+              plusLabel={`${setName} reps up`}
+              onMinus={() => onStepReps(i, -1)}
+              onPlus={() => onStepReps(i, 1)}
+            >
+              <Text
+                testID={`reps-${e.id}-${i}`}
+                maxFontSizeMultiplier={1.6}
+                style={[headline, { color: t.text, textAlign: 'center' }]}
+                accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
+              >
+                {s.reps}
+              </Text>
+            </Stepper>
+            {/* Done is said by the icon (a check against an empty circle) and to screen readers by
+                the checked state, never by colour alone. */}
+            <GymButton
+              testID={`toggle-${e.id}-${i}`}
+              iconOnly
+              icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
+              iconFilled={s.done}
+              label={s.done ? copy['lift.done'] : copy['lift.notDone']}
+              accessibilityLabel={`${e.name} ${setName}`}
+              accessibilityState={{ checked: s.done }}
+              onPress={() => onToggle(i)}
+            />
           </View>
         );
       })}
