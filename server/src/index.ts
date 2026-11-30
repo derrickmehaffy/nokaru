@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { limitAuthSends } from './auth/email-send-limits';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
@@ -35,6 +36,8 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // SEC-053: the daily ceiling on auth emails, counted at the real send
+    limitAuthSends(strapi);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);

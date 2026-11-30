@@ -9,13 +9,16 @@
  *   verify (sign-up included), sign-in and change-email; every route of a purpose shares one budget.
  *   The address is trimmed and lower-cased, and plus-addressing is kept (`sam+a@x` and `sam@x` are
  *   two keys here).
- * - **Per mailbox:** 30 per day over every purpose. The mailbox key drops a `+suffix` and, for
- *   Gmail, the dots, so the variants that land in one inbox share it. It's used for counting only:
- *   the address itself is never changed.
- * - **Everything together:** a daily ceiling (`EMAIL_SEND_DAILY_CEILING`, 500 by default); past
- *   it every send is refused and a warning is logged.
+ * - **Per mailbox:** 30 per day for links (reset, verify, change-email) and, separately, 30 per
+ *   day for sign-in codes, so a flood of resets can't keep the owner from signing in. The mailbox
+ *   key drops a `+suffix` and, for Gmail, the dots, so the variants that land in one inbox share
+ *   it. It's used for counting only: the address itself is never changed.
  * - The refusal is the same 429 whether or not the address has an account (no enumeration): the
  *   limits count calls, they never look the address up.
+ * - **Everything together** (SEC-053): a daily ceiling on the auth emails **actually sent**
+ *   (`EMAIL_SEND_DAILY_CEILING`, 500 by default), counted where the end-users emails are sent
+ *   (`limitAuthSends`). Past it, an email is dropped and a warning logged; the API answer doesn't
+ *   change. Calls for addresses with no account send nothing, so they don't use it up.
  *
  * The trade-off: someone who knows an address can use up its budget for the day, so its owner may
  * have to wait for a reset or a code. That is the price of bounding the mail one inbox receives.
@@ -104,7 +107,7 @@ const state = (registry[STATE] ??= {
   perQuarterHour: createAttemptLimiter({ max: 3, windowMs: 15 * 60 * 1000, maxKeys: 50_000 }),
   perDay: createAttemptLimiter({ max: 30, windowMs: DAY, maxKeys: 50_000 }),
   perMailbox: createAttemptLimiter({ max: 30, windowMs: DAY, maxKeys: 50_000 }),
-  // One key; the ceiling is compared with its count, so it can come from the config
+  // One key, counted at the real send; the ceiling is compared with its count (from the config)
   everything: createAttemptLimiter({ max: Number.MAX_SAFE_INTEGER, windowMs: DAY, maxKeys: 1 }),
   settings: { dailyCeiling: 500, lastAlertAt: 0 },
 });
@@ -120,7 +123,7 @@ const alert = (ceiling: number, now: number) => {
   if (now - settings.lastAlertAt < 60 * 60 * 1000) return;
   settings.lastAlertAt = now;
   const log = (globalThis as { strapi?: { log?: { warn(m: string): void } } }).strapi?.log;
-  const message = `[email-send-limits] the daily ceiling of ${ceiling} auth emails was reached: every send is refused until the oldest of them is a day old`;
+  const message = `[email-send-limits] the daily ceiling of ${ceiling} auth emails was reached: further auth emails are dropped until the oldest of them is a day old`;
   if (log) log.warn(message);
   else console.warn(message);
 };
@@ -140,24 +143,49 @@ export const emailSendLimits = ({ dailyCeiling = 500 }: { dailyCeiling?: number 
             const email = body[route.field];
             // Not a string: the endpoint's own validation answers (nothing would be sent)
             if (typeof email !== 'string') return;
-            // A string we can't count is refused here, never sent uncounted (fails closed)
-            if (!countable(email)) throw new APIError('BAD_REQUEST', { code: 'INVALID_EMAIL', message: 'Invalid email' });
+            // Too long to count: refused here, never sent uncounted (fails closed)
+            if (email.length > 254) throw new APIError('BAD_REQUEST', { code: 'INVALID_EMAIL', message: 'Invalid email' });
+            // No `@` or more than one: the endpoint's own validation refuses it, so nothing is sent
+            if (!countable(email)) return;
             const now = Date.now();
             const key = `${route.purpose(body)}:${normalizeAddress(email)}`;
-            const box = mailboxOf(email);
-            if (everything.count(ALL, now) >= settings.dailyCeiling) {
-              alert(settings.dailyCeiling, now);
-              throw tooMany();
-            }
+            const purpose = route.purpose(body);
+            // Sign-in codes have their own inbox budget, apart from the links
+            const box = `${purpose === 'sign-in' ? 'codes' : 'links'}:${mailboxOf(email)}`;
             // Every limit is checked before any counts, so a refusal costs nothing
             if (perQuarterHour.blocked(key, now) || perDay.blocked(key, now) || perMailbox.blocked(box, now)) throw tooMany();
             perQuarterHour.fail(key, now);
             perDay.fail(key, now);
             perMailbox.fail(box, now);
-            everything.fail(ALL, now);
           }),
         },
       ],
     },
   };
+};
+
+type Templates = { sendTemplate: (key: string, to: string, data: Record<string, unknown>, opts?: unknown) => Promise<unknown> };
+const WRAPPED = Symbol.for('nokaru.emailSendLimits.wrapped');
+
+/**
+ * SEC-053: the daily ceiling, at the real send. Wraps the email plugin's `sendTemplate`, which the
+ * end-users auth emails go through (`end-users.*` templates). Under the ceiling, the send counts and
+ * goes ahead. Over it, the email is dropped and a warning logged (at most hourly); the caller sees
+ * a normal return, so API answers don't change. Other emails pass untouched.
+ */
+export const limitAuthSends = (strapi: { plugin(name: string): { service(name: string): unknown } }) => {
+  const templates = strapi.plugin('email').service('templates') as Templates & { [WRAPPED]?: true };
+  if (templates[WRAPPED]) return;
+  const original = templates.sendTemplate.bind(templates);
+  templates.sendTemplate = async (key, to, data, opts) => {
+    if (!key.startsWith('end-users.')) return original(key, to, data, opts);
+    const now = Date.now();
+    if (everything.count(ALL, now) >= settings.dailyCeiling) {
+      alert(settings.dailyCeiling, now);
+      return undefined;
+    }
+    everything.fail(ALL, now);
+    return original(key, to, data, opts);
+  };
+  templates[WRAPPED] = true;
 };

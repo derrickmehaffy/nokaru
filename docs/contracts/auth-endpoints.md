@@ -293,14 +293,17 @@ A link opened in a browser instead of the app still works, but the app's session
   - **sign-in**: the code send with `type: "sign-in"`;
   - **change of email**, counted on the new address.
 
-  An address string that can't be counted (over 254 characters, or not exactly one `@`) is refused
-  with 400 `INVALID_EMAIL`, so nothing is ever sent uncounted. The address is trimmed
+  An address over 254 characters is refused with 400 `INVALID_EMAIL`, so nothing is ever sent
+  uncounted. One without exactly one `@` gets the endpoint's own 400. The address is trimmed
   and lower-cased; plus-addressing counts as a different address here.
-- **Emails to one inbox:** **30 per day over every purpose.** For this count only, a `+suffix` is
-  dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so `sam+a@x` and `sam@x`
-  share it.
-- **All of them together:** a daily ceiling (`EMAIL_SEND_DAILY_CEILING`, 500 by default). Past it,
-  every send is refused with the same 429 and the server logs a warning (no address in it).
+- **Emails to one inbox:** **30 links per day** (reset, verify, change of email) and, separately,
+  **30 sign-in codes per day**, so a flood of resets can't keep anyone from signing in. For this
+  count only, a `+suffix` is dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so
+  `sam+a@x` and `sam@x` share it.
+- **All of them together:** a daily ceiling on the auth emails **actually sent**
+  (`EMAIL_SEND_DAILY_CEILING`, 500 by default). Past it, an email is dropped and the server logs a
+  warning (no address in it); **the API answer doesn't change**. Calls for an address with no
+  account send nothing, so they don't count toward it.
 - The 429 is the same whether or not the address has an account. The app shows "Too many
   requests: try again later" and never suggests whether the address exists.
 - **The trade-off:** someone who knows an address can use up its budget for the day, and its owner

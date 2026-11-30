@@ -14,6 +14,7 @@ import {
   perQuarterHour,
   settings,
 } from '../../src/auth/email-send-limits';
+import { emailCount } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
 
@@ -156,7 +157,7 @@ it('an unknown code type counts as a reset', async () => {
   expect(res.status).toBe(429);
 });
 
-it('30 per mailbox per day, over plus variants and purposes', async () => {
+it('30 links per mailbox per day over plus variants; sign-in codes keep their own budget', async () => {
   const [local, domain] = newAddress().split('@');
   const seen: number[] = [];
   for (let i = 0; i < 10; i++) {
@@ -164,27 +165,45 @@ it('30 per mailbox per day, over plus variants and purposes', async () => {
     seen.push(...(await statuses(3, () => reset(variant))));
   }
   expect(seen.every((s) => s === 200)).toBe(true);
-  expect(perMailbox.count(`${local}@${domain}`)).toBe(30);
-  // A fresh variant and another purpose: the inbox has had its 30 for the day
-  expect((await otp(`${local}+fresh@${domain}`)).status).toBe(429);
+  expect(perMailbox.count(`links:${local}@${domain}`)).toBe(30);
+  // A fresh variant: the inbox has had its 30 links for the day
+  expect((await request().post('/api/auth/send-verification-email').send({ email: `${local}+fresh@${domain}` })).status).toBe(429);
+  // A reset flood never blocks signing in: codes are counted apart
+  expect((await otp(`${local}+fresh@${domain}`)).status).toBe(200);
 });
 
-it('past the daily ceiling every send is refused, and a warning is logged once', async () => {
-  const warn = jest.spyOn(getStrapi().log, 'warn').mockImplementation(() => getStrapi().log);
-  const before = settings.dailyCeiling;
-  settings.dailyCeiling = everything.count('all') + 1;
-  settings.lastAlertAt = 0;
-  try {
+describe('the daily ceiling, at the real send (SEC-053)', () => {
+  it('a call for an address with no account sends nothing and uses none of it', async () => {
+    const before = everything.count('all');
     expect((await reset(newAddress())).status).toBe(200);
-    expect((await reset(newAddress())).status).toBe(429);
-    expect((await otp(newAddress())).status).toBe(429);
-    const alerts = warn.mock.calls.filter(([m]) => String(m).includes('daily ceiling'));
-    expect(alerts).toHaveLength(1);
-    expect(String(alerts[0][0])).not.toMatch(/@/);
-  } finally {
-    settings.dailyCeiling = before;
-    warn.mockRestore();
-  }
+    expect(everything.count('all')).toBe(before);
+  });
+
+  it('past it, the email is dropped and a warning logged once; the API answer is unchanged', async () => {
+    const warn = jest.spyOn(getStrapi().log, 'warn').mockImplementation(() => getStrapi().log);
+    const before = settings.dailyCeiling;
+    const a = await createUser({ role: 'Member' });
+    const b = await createUser({ role: 'Member' });
+    settings.dailyCeiling = everything.count('all') + 1;
+    settings.lastAlertAt = 0;
+    try {
+      const sentA = emailCount(a.email);
+      const first = await reset(a.email);
+      expect(first.status).toBe(200);
+      expect(emailCount(a.email)).toBe(sentA + 1);
+      const sentB = emailCount(b.email);
+      const over = await reset(b.email);
+      expect({ status: over.status, body: over.body }).toEqual({ status: first.status, body: first.body });
+      expect(emailCount(b.email)).toBe(sentB);
+      await reset(b.email);
+      const alerts = warn.mock.calls.filter(([m]) => String(m).includes('daily ceiling'));
+      expect(alerts).toHaveLength(1);
+      expect(String(alerts[0][0])).not.toMatch(/@/);
+    } finally {
+      settings.dailyCeiling = before;
+      warn.mockRestore();
+    }
+  });
 });
 
 it('the Users & Permissions send routes stay off', async () => {
