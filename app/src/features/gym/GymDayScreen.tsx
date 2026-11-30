@@ -36,11 +36,11 @@ import { pendingOpState } from '@/data/outbox';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
 import { useSyncStatus } from '@/state/syncStatus';
+import { ImageSearchLink } from '@/features/exercises/ImageSearchLink';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, updateGym } from '@/features/gyms/data';
@@ -1774,11 +1774,6 @@ function MachineCard({
   return (
     <Card testID={testID ?? `machine-${e.id}`} onLayout={(ev) => onCardLayout?.(e.id, ev.nativeEvent.layout.y)}>
       <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <ExerciseImage
-          testID={`image-${e.id}`}
-          imageId={swap ? swap.imageId : e.imageId}
-          name={name}
-        />
         {/* The title shrinks and wraps at words; ⋯ keeps its 56 dp column. At large text the title
             takes its own line under them, so a long word ("Bodyweight") never breaks mid-word. */}
         {stacked ? <View style={{ flexGrow: 1 }} /> : title}
@@ -1836,6 +1831,8 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
+      {/* What it looks like: an image search for what's done here (the swap when swapped) */}
+      <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
       <Pressable
         testID={`howto-${e.id}`}
         accessibilityRole="button"
