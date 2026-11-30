@@ -295,3 +295,37 @@ describe('settings pinned at start', () => {
     expect(settings.account.allowUnverifiedEmailChange).toBe(false);
   });
 });
+
+describe('SEC-056: no emailed two-factor codes', () => {
+  const refusedBoth = async (call: (path: string, body: object) => Promise<{ status: number; body: { code?: string } }>, email: string) => {
+    const before = emailCount(email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status, res.body.code]).toEqual([path, 400, 'TOTP_ONLY']);
+    }
+    expect(emailCount(email)).toBe(before);
+  };
+
+  it('a full (second-factor) session is refused on send-otp and verify-otp, and no email is sent', async () => {
+    const user = await enrolled();
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(user.token)).send(body), user.email);
+  });
+
+  it('a session that skipped the second factor is refused the same way', async () => {
+    const user = await enrolled();
+    const { token } = await engine().createSession(user.documentId, {});
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(token)).send(body), user.email);
+  });
+
+  it('mid sign-in, with the challenge cookie, nothing is sent either (end-users refuses first)', async () => {
+    const user = await enrolled();
+    const call = await challenge(user.email);
+    const before = emailCount(user.email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status >= 400]).toEqual([path, true]);
+      expect(['TOTP_ONLY', 'TWO_FACTOR_REQUIRED']).toContain(res.body.code);
+    }
+    expect(emailCount(user.email)).toBe(before);
+  });
+});

@@ -6,7 +6,7 @@ import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 const PASSWORD = 'correct-horse-battery-1';
 
 /** A fresh address per test, on a reserved domain: the fictional sample user. */
-const newAddress = () => `sam.sample+${randomUUID().slice(0, 8)}@example.test`;
+const newAddress = () => `sam.sample.${randomUUID().slice(0, 8)}@example.test`;
 
 const signUp = (email: string, password = PASSWORD) =>
   request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password });
