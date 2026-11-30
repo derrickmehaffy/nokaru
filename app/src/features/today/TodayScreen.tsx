@@ -7,6 +7,11 @@ import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { dayOffCopy } from '@/features/dayoff/copy';
+import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
+import { DayMenu } from '@/features/dayoff/DayMenu';
+import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { checkinCopy } from '@/features/checkin/copy';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
@@ -217,6 +222,17 @@ export function TodayScreen() {
     });
   }
 
+  // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
+  const isDayOff = useIsDayOff(db, localDate);
+  const setDayOff = (off: boolean, withToast = true) => {
+    const date = localDate;
+    (off ? markDayOff(db, date) : unmarkDayOff(db, date))
+      .then(() => {
+        if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
+      })
+      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -266,8 +282,13 @@ export function TodayScreen() {
 
   return (
     <View testID="today" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title="Today" eyebrow={dateLabel(now(), tz)} />
+      <ScreenHeader
+        title="Today"
+        eyebrow={dateLabel(now(), tz)}
+        right={<DayMenu isDayOff={isDayOff} onToggleDayOff={() => setDayOff(!isDayOff)} />}
+      />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
         {wide ? (
           <View testID="today-wide" style={styles.columns}>
             <View style={styles.left}>
