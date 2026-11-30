@@ -1,0 +1,349 @@
+/**
+ * The weekly check-in sheet (spec §8.5, §10; CheckInSheet-cover / -inner; copy-deck-checkin).
+ * The order is fixed: safety → hero and stats → if-then → offer (→ steps, with a steps source).
+ *
+ * - Cover (under 600 dp): a full-height sheet over Today, one scrolling column.
+ * - Inner (600 dp and up): a dialog over Today's right side, as CheckInSheet-inner: the safety
+ *   cards across the top, then the hero and the if-then card on the left, the stats and the offer
+ *   on the right.
+ *
+ * It reads the shared week model (model.ts, the banner's too) and writes the answers through
+ * complete.ts: every answer is a local row plus an op (offline). An accepted target change (and the
+ * fast +200's Undo) is queued as the offline profile patch with its answer (profileSync.ts) and the
+ * answer is recorded only once the server has the profile (PM ruling: nothing recorded until
+ * saved). Online that is at once; otherwise the card shows the pending state: the choice with
+ * `checkin.savePending`, no buttons, until a sync sends it. A refused change (400) shows
+ * `checkin.saveFailed` and the offer is open again. Later (the close button) records nothing;
+ * Done completes the week (an answer still pending is recorded on the row when it is sent).
+ */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CHECKIN_CONSTANTS, isCounted, stepRamp, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
+
+import type { Db } from '@/data/db';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { headline, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { useIsWide } from '@/ui/layout';
+import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
+import { HeroCard, StatsCard } from './cards/HeroStats';
+import { IfThenCard, type Suggestion } from './cards/IfThenCard';
+import { OfferCard } from './cards/OfferCard';
+import { StepsCard } from './cards/StepsCard';
+import { Buttons, CardButton } from './cards/ui';
+import { finishCheckIn, offerAnswer, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
+import { cfmt, checkinCopy } from './copy';
+import { applyIfThenEvents } from './inputs';
+import { useCheckInWeek, type CheckInWeekModel } from './model';
+import { queueProfileChange } from './profileSync';
+import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
+
+type Dismissable = 'fast' | 'doctor' | 'low' | 'offer';
+
+export function CheckInSheet({ db, onClose }: { db: Db; onClose: () => void }) {
+  const week = useCheckInWeek(db);
+  // Closes once: Done completes the week, which also makes it not due
+  const closed = useRef(false);
+  const close = useCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  }, [onClose]);
+  // Not due (completed elsewhere, or nothing to review): back to Today
+  useEffect(() => {
+    if (!week) close();
+  }, [week, close]);
+  if (!week) return null;
+  return <Sheet db={db} week={week} onClose={close} />;
+}
+
+function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose: () => void }) {
+  const { t } = useTheme();
+  const wide = useIsWide();
+  const insets = useSafeAreaInsets();
+  const [dismissed, setDismissed] = useState<Set<Dismissable>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<'fast' | 'offer' | null>(null);
+  const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
+
+  const { decision, row, profile } = week;
+  const keys = decision.messages.map((m) => m.key);
+  const fast = keys.includes('safety.fast') || keys.includes('safety.fast.med');
+  const doctorAlone = !fast && (keys.includes('safety.doctor') || keys.includes('safety.doctor.med'));
+  const low = keys.includes('safety.lowWeek');
+  const offered = (row?.adjustmentOffered ?? null) as OfferedAdjustment | null;
+  const response = row?.adjustmentResponse ?? null;
+  const fastAccepted = offered?.key === 'safety.fast' && response === 'accepted' ? offered : null;
+  const slowAnswered =
+    offered?.key === 'offer.slow' && (response === 'accepted' || response === 'declined') ? { response, option: offered.option } : null;
+  const fastMsg = decision.messages.find((m) => m.key === 'safety.fast');
+
+  // Answers waiting for the profile patch (this week's), and the last refused one
+  const waiting = useProfilePatch((st) => st.record?.checkIns);
+  const rejected = useProfilePatch((st) => st.rejected?.checkIns);
+  const pendingOf = (card: 'fast' | 'offer') => [...(waiting ?? [])].reverse().find((c) => c.weekOf === week.weekOf && c.card === card) ?? null;
+  const pendingFast = pendingOf('fast');
+  const pendingOffer = pendingOf('offer');
+  const refused = (card: 'fast' | 'offer') => (rejected ?? []).some((c) => c.weekOf === week.weekOf && c.card === card);
+
+  /** The profile change and its answer go together; the answer is recorded once the change is saved (PM ruling). */
+  // One save at a time: a double tap must not send two changes (state updates too late for that)
+  const inFlight = useRef(false);
+  const change = async (which: 'fast' | 'offer', patch: ProfilePatch, answer: PendingCheckIn) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    let outcome: Awaited<ReturnType<typeof queueProfileChange>> = 'failed';
+    try {
+      outcome = await queueProfileChange(db, patch, answer);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+    setFailed(outcome === 'failed' || outcome === 'invalid' ? which : null);
+  };
+
+  const acceptFast = () => {
+    if (!fastMsg || !('offer' in fastMsg)) return;
+    const adj: OfferedAdjustment = { key: 'safety.fast', from: profile.calorieTarget ?? null, newTarget: fastMsg.offer.newTarget };
+    void change('fast', { calorieTarget: adj.newTarget }, offerAnswer(week, adj, 'accepted'));
+  };
+  const undoFast = () => {
+    if (!fastAccepted) return;
+    void change('fast', { calorieTarget: fastAccepted.from }, undoAnswer(week));
+  };
+  const acceptOffer = (o: OfferOption) => {
+    if (!decision.offer) return;
+    const adj: OfferedAdjustment = { key: 'offer.slow', option: o, options: decision.offer.options };
+    if (o.kind === 'decreaseKcal') {
+      void change('offer', { calorieTarget: o.newTarget }, offerAnswer(week, adj, 'accepted'));
+    } else {
+      const from = profile.stepsTarget ?? 0;
+      void change(
+        'offer',
+        { stepsTarget: o.newStepsTarget },
+        offerAnswer(week, adj, 'accepted', { action: 'offer', from, to: o.newStepsTarget, undone: false }),
+      );
+    }
+  };
+  const declineOffer = (o: OfferOption) => {
+    if (!decision.offer) return;
+    recordOffer(db, week, { key: 'offer.slow', option: o, options: decision.offer.options }, 'declined');
+  };
+
+  const answers = weekAnswers(week);
+  const safetyWeek = decision.messages.length > 0;
+  // Plans removed this week (the plan menu): gone at once, their slot and area free (A29, A31).
+  // The other answers keep their own flow (a Not really offers the barrier first, not a slot).
+  // The plans as they stand now, this week's answers applied (a plan added this week included)
+  const current = applyIfThenEvents(week.ifThen.plans, answers);
+  const before = new Map(week.ifThen.plans.map((p) => [p.id, p.status]));
+  // Removed this week: by what the replay removed, not by the events' ids (a skipped remove counts not)
+  const removedNow = new Set(current.filter((p) => p.status === 'removed' && before.get(p.id) !== 'removed').map((p) => p.id));
+  const plans = week.ifThen.plans.map((p) => (removedNow.has(p.id) ? { ...p, status: 'removed' as const } : p));
+  const counted = plans.filter(isCounted);
+  const askDidItStick = week.ifThen.askDidItStick.filter((id) => !removedNow.has(id));
+  const ifThenView = {
+    plans,
+    askDidItStick,
+    graduated: week.ifThen.graduated,
+    safetyWeek,
+    counted: counted.length,
+    // The first suggestion is always a gap. Protein's only example uses the gym-session cue, so
+    // with no gym plan it isn't the first suggestion (and no other area stands in for it)
+    area: week.ifThen.gaps.find((g) => !counted.some((p) => p.area === g) && !(g === 'protein' && !week.hasGym)) ?? null,
+    gaps: week.ifThen.gaps,
+    canSuggest: !safetyWeek && counted.length < CHECKIN_CONSTANTS.maxActivePlans,
+    hasSteps: week.hasSteps,
+    planActive: week.inputs.ifThen.area.planActive,
+    hasGym: week.hasGym,
+    answers,
+    skipped: row?.suggestionResponse === 'skipped',
+    removable: current.filter(isCounted),
+    listed: current.filter((p) => isCounted(p) && !askDidItStick.includes(p.id)),
+    removedNow: removedNow.size > 0,
+    addedThenRemoved: current.some((p) => p.createdWeek === week.weekNo && p.kind === 'plan' && p.status === 'removed'),
+  };
+  const onRemove = (id: number) => {
+    const plan = current.find((p) => p.id === id);
+    if (plan) recordRemove(db, week, plan);
+  };
+  const onTry = (record: IfThenEventRecord, s: Suggestion | null) =>
+    recordIfThen(db, week, [{ ...record, week: week.weekNo }], s ? { suggestion: { ...s }, response: 'tried' } : undefined);
+  const onSkip = (s: Suggestion) => recordSkip(db, week, { ...s });
+  const onStick = (id: number, yes: boolean) => recordIfThen(db, week, [{ week: week.weekNo, type: yes ? 'stuckYes' : 'stuckNo', id }]);
+
+  const safety: ReactNode[] = [];
+  if (fast && !dismissed.has('fast')) {
+    safety.push(
+      <FastCard
+        key="fast"
+        messages={decision.messages}
+        accepted={fastAccepted ? fastAccepted.newTarget : null}
+        pending={pendingFast !== null}
+        error={failed === 'fast' || refused('fast')}
+        busy={busy}
+        onAccept={acceptFast}
+        onNotNow={() => dismiss('fast')}
+        onUndo={undoFast}
+        onOk={() => dismiss('fast')}
+      />,
+    );
+  }
+  if (doctorAlone && !dismissed.has('doctor')) safety.push(<DoctorCard key="doctor" messages={decision.messages} onOk={() => dismiss('doctor')} />);
+  if (low && !dismissed.has('low')) safety.push(<LowIntakeCard key="low" messages={decision.messages} onOk={() => dismiss('low')} />);
+
+  const hero = (
+    <HeroCard
+      key="hero"
+      stats={week.inputs.stats}
+      rate={week.rateShown}
+      units={profile.units}
+      onTrack={decision.noOfferReason === 'onTrack'}
+    />
+  );
+  const stats = <StatsCard key="stats" stats={week.inputs.stats} showSteps={week.hasSteps} targets={week.targets} />;
+  const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
+  // An answered offer renders from the row: after Accept the live decision is computed from the
+  // new target and may have no offer left (noOptionLeft at the floor)
+  // A pending Accept renders from what was offered too: the local target has changed already
+  const pendingOffered = (pendingOffer?.answer.adjustmentOffered ?? null) as OfferedAdjustment | null;
+  const shownOffer =
+    slowAnswered && offered?.key === 'offer.slow'
+      ? { key: 'offer.slow' as const, options: offered.options }
+      : pendingOffered?.key === 'offer.slow'
+        ? { key: 'offer.slow' as const, options: pendingOffered.options }
+        : decision.offer;
+  const offer =
+    shownOffer && (slowAnswered || pendingOffered || !dismissed.has('offer')) ? (
+      <OfferCard
+        key="offer"
+        offer={shownOffer}
+        floor={CHECKIN_CONSTANTS.calorieFloor[profile.formulaBasis ?? profile.sex ?? 'male']}
+        medicationMode={week.medicationMode}
+        answered={slowAnswered}
+        pending={pendingOffered?.key === 'offer.slow' ? pendingOffered.option : null}
+        error={failed === 'offer' || refused('offer')}
+        busy={busy}
+        onAccept={acceptOffer}
+        onDecline={declineOffer}
+        onLater={() => dismiss('offer')}
+      />
+    ) : null;
+  const ramp = week.hasSteps && week.inputs.steps.ramp ? stepRamp(week.inputs.steps.ramp) : null;
+  // K6 (PR 17) applies the raise and the step back to the profile (applyStepsAtCheckIn)
+  const steps = ramp ? <StepsCard key="steps" ramp={ramp} onKeep={() => undefined} /> : null;
+
+  const done = () => {
+    finishCheckIn(db, week);
+    onClose();
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.flex}>
+        <Text style={[sectionLabel, { color: t.accent }]}>{cfmt('checkin.title', { n: week.weekNo })}</Text>
+        <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
+          {weekRange(week)}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={checkinCopy['checkin.later']}
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        onPress={onClose}
+        style={[styles.close, { backgroundColor: t.surface2, opacity: busy ? 0.6 : 1 }]}
+      >
+        <Icon name="close" color={t.text} />
+      </Pressable>
+    </View>
+  );
+  const footer = (
+    <Buttons>
+      <CardButton testID="checkin-done" title={checkinCopy['checkin.done']} variant="primary" disabled={busy} onPress={done} />
+    </Buttons>
+  );
+
+  if (wide) {
+    return (
+      <View testID="checkin" style={[styles.scrim, styles.wideScrim, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+        <View testID="checkin-sheet" accessibilityViewIsModal style={[styles.dialog, { backgroundColor: t.surface }]}>
+          {header}
+          <ScrollView testID="checkin-scroll" contentContainerStyle={styles.wideContent}>
+            {safety}
+            <View testID="checkin-pane" style={styles.columns}>
+              <View testID="checkin-col-left" style={styles.column}>
+                {hero}
+                {ifThen}
+              </View>
+              <View testID="checkin-col-right" style={styles.column}>
+                {stats}
+                {offer}
+                {steps}
+              </View>
+            </View>
+            {footer}
+          </ScrollView>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View testID="checkin" style={[styles.scrim, { paddingTop: insets.top + 20 }]}>
+      <View testID="checkin-sheet" accessibilityViewIsModal style={[styles.sheet, { backgroundColor: t.surface }]}>
+        <View style={[styles.grabber, { backgroundColor: t.border }]} />
+        {header}
+        <ScrollView testID="checkin-scroll" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
+          {safety}
+          {hero}
+          {stats}
+          {ifThen}
+          {offer}
+          {steps}
+          {footer}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The week in review as dates, "Nov 23–29" or "Nov 30–Dec 6" (the mockup's heading). */
+export function weekRange(week: CheckInWeekModel): string {
+  const from = week.inputs.lossRate.startDate;
+  const n = week.weekNo;
+  const at = (d: number) => {
+    const [y, m, day] = from.split('-').map(Number);
+    const x = new Date(Date.UTC(y, m - 1, day + d - 1));
+    return { m: MONTHS[x.getUTCMonth()], d: x.getUTCDate() };
+  };
+  const a = at(7 * n - 6);
+  const b = at(7 * n);
+  return a.m === b.m ? `${a.m} ${a.d}–${b.d}` : `${a.m} ${a.d}–${b.m} ${b.d}`;
+}
+
+const styles = StyleSheet.create({
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
+  wideScrim: { justifyContent: 'center', paddingLeft: 112, paddingRight: 24 },
+  sheet: {
+    flex: 1,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    gap: 14,
+  },
+  dialog: { maxHeight: '100%', borderRadius: radii.lg, padding: 24, gap: 18 },
+  grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: radii.full },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  flex: { flex: 1, flexShrink: 1, gap: 2 },
+  close: { minWidth: 48, minHeight: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  content: { gap: 14 },
+  wideContent: { gap: 18 },
+  columns: { flexDirection: 'row', gap: 18, alignItems: 'flex-start' },
+  column: { flex: 1, minWidth: 0, gap: 14 },
+});

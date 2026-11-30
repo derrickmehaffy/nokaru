@@ -2,9 +2,12 @@ import { sql } from 'drizzle-orm';
 
 import { createDb } from '@/data/db';
 import { lastWeights, listSessions, nextSequenceNo, saveSession, type SessionDraftInput } from '../data';
+import { SLOTS } from '@nokaru/shared';
 import { createDraft, doneSetCount, toSessionInput } from '../draft';
+import type { SlotId } from '../library';
 import type { WorkoutSet } from '../schema';
 
+const NO_LAST_USED = Object.fromEntries(SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
 const UUID = (n: number) => `b0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 function session(seq: number, sets: WorkoutSet[], over: Partial<SessionDraftInput> = {}): SessionDraftInput {
@@ -89,7 +92,7 @@ describe('gym data', () => {
   it('a new draft prefills each machine from lastWeights and saves within the contract', () => {
     const db = createDb('memory');
     saveSession(db, session(1, [set('leg-press', 1, 92.5, 10)]));
-    const draft = createDraft({ clientId: UUID(9), sequenceNo: 2, localDate: '2026-11-28', now: Date.parse('2026-11-28T18:00:00Z'), last: lastWeights(db) });
+    const draft = createDraft({ clientId: UUID(9), sequenceNo: 2, localDate: '2026-11-28', now: Date.parse('2026-11-28T18:00:00Z'), gym: null, lastUsed: NO_LAST_USED, last: lastWeights(db) });
     expect(draft.exercises['leg-press'].weightText).toBe('92.5');
     expect(draft.exercises['chest-press'].weightText).toBe('');
     const input = toSessionInput(draft, Date.parse('2026-11-28T18:40:00Z'));
@@ -98,7 +101,7 @@ describe('gym data', () => {
   });
 
   it('summary set count excludes warm-up sets', () => {
-    const d = createDraft({ clientId: UUID(8), sequenceNo: 1, localDate: '2026-11-28', now: 0, last: {} });
+    const d = createDraft({ clientId: UUID(8), sequenceNo: 1, localDate: '2026-11-28', now: 0, gym: null, lastUsed: NO_LAST_USED, last: {} });
     d.exercises['leg-press'].sets = d.exercises['leg-press'].sets.map((x) => ({ ...x, done: true }));
     expect(d.exercises['leg-press'].sets.filter((x) => x.done)).toHaveLength(2);
     expect(doneSetCount(d)).toBe(1);

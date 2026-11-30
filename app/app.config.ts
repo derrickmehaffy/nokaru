@@ -59,16 +59,71 @@ const intentFilters = appLinkFilters(process.env.EXPO_PUBLIC_SERVER_URL);
 export const allowDevHttp =
   process.env.NOKARU_ALLOW_DEV_HTTP === '1' || process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP === '1';
 
+/**
+ * SEC-019: the dev client's generated `exp+nokaru://` scheme (expo-dev-client adds it to the
+ * manifest by default) is registered only in dev-client prebuilds: NOKARU_DEV_CLIENT=1, or the
+ * dev-http opt-in, which only dev-client builds set. A release-style prebuild sets neither.
+ */
+export const addDevClientScheme = process.env.NOKARU_DEV_CLIENT === '1' || allowDevHttp;
+
+/**
+ * SEC-018: permissions Expo's defaults and libraries merge in that the app never uses. Prebuild
+ * writes each as `tools:node="remove"`, so the merged manifest has none of them.
+ */
+/**
+ * Permissions the app never uses: Expo defaults (SEC-018) and ones merged in by libraries
+ * (biometrics from expo-secure-store, the Play install referrer, launcher badge counters).
+ * Each becomes `tools:node="remove"` in the manifest. Re-allow one only with a feature that needs it.
+ */
+export const BLOCKED_PERMISSIONS = [
+  'android.permission.SYSTEM_ALERT_WINDOW',
+  'android.permission.READ_EXTERNAL_STORAGE',
+  'android.permission.WRITE_EXTERNAL_STORAGE',
+  'android.permission.USE_BIOMETRIC',
+  'android.permission.USE_FINGERPRINT',
+  'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE',
+  'android.permission.READ_APP_BADGE',
+  'com.anddoes.launcher.permission.UPDATE_COUNT',
+  'com.htc.launcher.permission.READ_SETTINGS',
+  'com.htc.launcher.permission.UPDATE_SHORTCUT',
+  'com.huawei.android.launcher.permission.CHANGE_BADGE',
+  'com.huawei.android.launcher.permission.READ_SETTINGS',
+  'com.huawei.android.launcher.permission.WRITE_SETTINGS',
+  'com.majeur.launcher.permission.UPDATE_BADGE',
+  'com.oppo.launcher.permission.READ_SETTINGS',
+  'com.oppo.launcher.permission.WRITE_SETTINGS',
+  'com.sec.android.provider.badge.permission.READ',
+  'com.sec.android.provider.badge.permission.WRITE',
+  'com.sonyericsson.home.permission.BROADCAST_BADGE',
+  'com.sonymobile.home.permission.PROVIDER_INSERT_BADGE',
+  'me.everything.badger.permission.BADGE_COUNT_READ',
+  'me.everything.badger.permission.BADGE_COUNT_WRITE',
+  // FCM (merged by expo-notifications): the app only uses local notifications.
+  'com.google.android.c2dm.permission.RECEIVE',
+  // On-time rest alerts use SCHEDULE_EXACT_ALARM (user-granted, ANDROID_PERMISSIONS below).
+  // Never USE_EXACT_ALARM: it is reserved for alarm-clock and calendar apps on Play.
+  'android.permission.USE_EXACT_ALARM',
+] as const;
+
+/**
+ * Permissions the app adds on top of what Expo and its libraries declare. SCHEDULE_EXACT_ALARM:
+ * on-time rest alerts (setAlarmClock), granted by the user under "Alarms & reminders";
+ * without it the rest notification stays inexact.
+ */
+export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM'] as const;
+
 const config: ExpoConfig = {
   name: 'Nokaru',
   slug: 'nokaru',
   scheme: 'nokaru',
-  version: '1.0.0',
+  // versionCode must rise for every APK that installs over the last one (0.1.0-proto shipped 1.0.0, code 1); versionName rises too.
+  version: '1.1.0',
   orientation: 'default',
   icon: './assets/nokaru-icon-1024.png',
   userInterfaceStyle: 'automatic',
   android: {
     package: 'app.nokaru',
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: './assets/nokaru-icon-foreground-1024.png',
       monochromeImage: './assets/nokaru-icon-monochrome-1024.png',
@@ -77,11 +132,15 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     // Never back up the token, outbox or caches (also forced in the manifest by withNetworkSecurity).
     allowBackup: false,
+    permissions: [...ANDROID_PERMISSIONS],
+    blockedPermissions: [...BLOCKED_PERMISSIONS],
     ...(intentFilters.length ? { intentFilters } : {}),
   },
   plugins: [
     'expo-router',
+    ['expo-dev-client', { addGeneratedScheme: addDevClientScheme }],
     './plugins/withReleaseSigning',
+    './plugins/withReleaseGuard',
     './plugins/withNetworkSecurity',
     [
       'expo-splash-screen',
@@ -109,6 +168,10 @@ const config: ExpoConfig = {
     'expo-sqlite',
     'expo-font',
     'expo-secure-store',
+    // Health Connect (steps read). Ours FIRST: Expo runs mods in reverse plugin order, and ours
+    // rewrites the library's rationale filters (see plugins/withHealthPrivacyRationale.js).
+    './plugins/withHealthPrivacyRationale',
+    'react-native-health-connect',
   ],
   extra: { allowDevHttp },
   experiments: {

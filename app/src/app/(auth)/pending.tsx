@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 
 import { signOut } from '@/auth/client';
 import { refreshAuth, useAuth } from '@/auth/state';
-import { AuthScreen, BrandMark, Button, Note, SectionLabel, Title, useWide } from '@/auth/ui/kit';
+import { AuthScreen, BrandMark, Button, Note, SectionLabel, TextLink, Title, useWide } from '@/auth/ui/kit';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
@@ -17,6 +18,7 @@ const STEPS = [
 
 export default function Pending() {
   const { t } = useTheme();
+  const router = useRouter();
   const wide = useWide();
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -83,6 +85,7 @@ export default function Pending() {
           {offline ? "Can't reach the server. Try again in a moment." : 'Still waiting. Check again later.'}
         </Text>
       ) : null}
+      <TextLink title="Delete account" onPress={() => router.push('/settings/delete-account')} align="center" />
     </AuthScreen>
   );
 }

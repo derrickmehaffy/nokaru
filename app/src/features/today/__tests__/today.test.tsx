@@ -509,7 +509,7 @@ describe('Today', () => {
 
   it('stat chips: steps "—", trend from weigh-ins, next milestone', async () => {
     await renderToday();
-    expect(screen.getByLabelText('Steps: —')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
     // No weigh-in yet: no milestone either (QA nit: never "220.0 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();

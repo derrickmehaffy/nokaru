@@ -166,9 +166,9 @@ describe('responses', () => {
     expect(['gzip', 'br']).toContain(res.headers['content-encoding']);
   });
 
-  it('a refused or missing recipe carries no Cache-Control', async () => {
-    expect((await request().get('/api/recipes/does-not-exist').set(as(A.token))).headers['cache-control']).toBeUndefined();
-    expect((await request().get('/api/recipes/does-not-exist')).headers['cache-control']).toBeUndefined();
+  it('a refused or missing recipe is never publicly cacheable', async () => {
+    expect((await request().get('/api/recipes/does-not-exist').set(as(A.token))).headers['cache-control']).toBe('private, no-store');
+    expect((await request().get('/api/recipes/does-not-exist')).headers['cache-control']).toBe('private, no-store');
   });
 
   it('a small response is sent uncompressed', async () => {
@@ -177,7 +177,7 @@ describe('responses', () => {
   });
 
   it('recipes select only the fields the app uses and can be cached', async () => {
-    const res = await request().get('/api/recipes').set(as(A.token)).query({ pagination: { pageSize: 1 } });
+    const res = await request().get('/api/recipes').query({ pagination: { pageSize: 1 } });
     expect(res.headers['cache-control']).toBe('public, max-age=300');
     expect(Object.keys(res.body.data[0]).sort()).toEqual(
       ['caloriesPerServing', 'documentId', 'id', 'ingredients', 'prepMinutes', 'proteinPerServing', 'servings', 'steps', 'summary', 'tags', 'title', 'updatedAt'].sort()

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { ActivityLevel } from '@nokaru/shared';
 
-import { Button } from '@/auth/ui/kit';
+import { Button, TextLink } from '@/auth/ui/kit';
 import { BirthDateSheet, formatBirthDate } from '@/setup/BirthDateSheet';
 import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import {
@@ -200,6 +200,8 @@ export default function SetupAboutYou() {
           </Text>
         </Card>
       </View>
+
+      <TextLink title="Delete account" onPress={() => router.push('/settings/delete-account')} align="center" />
 
       {sheetOpen ? (
         <BirthDateSheet

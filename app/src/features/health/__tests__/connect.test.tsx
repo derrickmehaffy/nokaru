@@ -1,0 +1,219 @@
+/**
+ * L2 (PR 13): connecting Health Connect (Settings › Connections › Health Connect), the device-only
+ * connection state, the Samsung Health priority ask, the revoked state and Sync now.
+ *
+ * Health Connect itself is faked through setHcForTests. Fictional data only.
+ */
+import * as SecureStore from 'expo-secure-store';
+import { Stack } from 'expo-router';
+import { Text } from 'react-native';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import Storage from 'expo-sqlite/kv-store';
+
+import HealthRoute from '@/app/settings/health';
+import SettingsIndex from '@/app/settings/index';
+import { AUTH_TOKEN_KEY } from '@/api/client';
+import { USER_ID_KEY } from '@/auth/accountGuard';
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { listOps } from '@/data/outbox';
+import * as syncModule from '@/data/sync';
+import { deviceTimeZone } from '@/setup/profile';
+import { useSession } from '@/state/session';
+import { useSettings } from '@/state/settings';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { saveDaySteps } from '../data';
+import { setHcForTests, zonedMidnightIso, type HcStatus } from '../hc';
+import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { dailySteps } from '../schema';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+let mockDb: Db;
+jest.mock('@/data/DbProvider', () => ({
+  useDb: () => mockDb,
+  useOptionalDb: () => mockDb,
+}));
+jest.mock('expo-sqlite', () => ({
+  addDatabaseChangeListener: () => ({ remove: () => undefined }),
+}));
+
+const NOW = Date.parse('2026-11-28T22:30:00.000Z');
+const fetchMock = jest.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+  const path = new URL(typeof input === 'string' ? input : input.toString()).pathname;
+  if (path === '/api/me') {
+    return new Response(JSON.stringify({ user: { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' }, role: 'Member', profile: null }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  return new Response('{}', { status: 404 });
+});
+
+/** A fake Health Connect: status, permission and the calls it got. */
+function fakeHc(over: { status?: HcStatus; granted?: boolean; grant?: boolean } = {}) {
+  const hc = {
+    status: over.status ?? ('available' as HcStatus),
+    granted: over.granted ?? false,
+    calls: [] as string[],
+  };
+  setHcForTests({
+    hcStatus: async () => {
+      hc.calls.push('hcStatus');
+      return hc.status;
+    },
+    hasStepsPermission: async () => hc.status === 'available' && hc.granted,
+    requestStepsPermission: async () => {
+      hc.calls.push('requestStepsPermission');
+      if (over.grant ?? true) hc.granted = true;
+      return hc.granted;
+    },
+    openHcSettings: async () => {
+      hc.calls.push('openHcSettings');
+    },
+    stepsByLocalDay: async () => {
+      hc.calls.push('stepsByLocalDay');
+      return [];
+    },
+  });
+  return hc;
+}
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <Stack screenOptions={{ headerShown: false }} />
+    </ThemeProvider>
+  );
+}
+const routes = {
+  _layout: Root,
+  'settings/index': SettingsIndex,
+  'settings/health': HealthRoute,
+  login: () => <Text>Login screen</Text>,
+};
+
+beforeEach(() => {
+  setClock(() => NOW);
+  mockDb = createDb('memory');
+  secure.__store.clear();
+  secure.__store.set(AUTH_TOKEN_KEY, 'tok_abcdefghijklmnopqrstuvwxyz');
+  Storage.removeItemSync(HC_STATE_KEY);
+  // Signed in: the connection is stored as this account's (connection.ts)
+  Storage.setItemSync(USER_ID_KEY, 'sam1');
+  resetHealthStateForTests();
+  useSession.setState({ role: 'Member', expired: false });
+  useSettings.setState({ themePreference: 'dark' });
+  fetchMock.mockClear();
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+afterEach(() => {
+  setHcForTests(null);
+  setClock(null);
+  jest.restoreAllMocks();
+});
+
+describe('connect Health Connect', () => {
+  it('Connect checks hcStatus; unavailable shows the Play Store hint and manual entry still works', async () => {
+    const hc = fakeHc({ status: 'unavailable' });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText(/isn't on this phone/)).toBeOnTheScreen();
+    expect(hc.calls).toContain('hcStatus');
+    expect(screen.getByRole('button', { name: 'Open the Play Store' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Connect Health Connect' })).toBeNull();
+    expect(hc.calls).not.toContain('requestStepsPermission');
+    // Steps typed in by hand are still a valid day
+    expect(saveDaySteps(mockDb, { localDate: '2026-11-28', steps: 3000, source: 'manual' }).source).toBe('manual');
+  });
+
+  it('granting READ_STEPS stores connectedAt on the device only', async () => {
+    const hc = fakeHc();
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Connect Health Connect' }));
+    await waitFor(() => expect(readHealthState().connectedAt).toBe(new Date(NOW).toISOString()));
+    expect(hc.calls).toContain('requestStepsPermission');
+    expect(JSON.parse(Storage.getItemSync(HC_STATE_KEY)!)).toMatchObject({ connectedAt: new Date(NOW).toISOString() });
+    // Device only: no outbox op, and no write to the server (the sync after connecting only reads)
+    expect(listOps(mockDb)).toEqual([]);
+    const sent = fetchMock.mock.calls as unknown as [RequestInfo | URL, RequestInit | undefined][];
+    expect(sent.filter(([, init]) => (init?.method ?? 'GET').toUpperCase() !== 'GET')).toEqual([]);
+    expect(sent.some(([, init]) => String(init?.body ?? '').includes('connectedAt'))).toBe(false);
+  });
+
+  it('a refused permission stores nothing and says so calmly', async () => {
+    fakeHc({ grant: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Connect Health Connect' }));
+    expect(await screen.findByText(/didn't get permission/)).toBeOnTheScreen();
+    expect(readHealthState().connectedAt).toBeNull();
+  });
+
+  it("the connect screen asks to put Samsung Health first in Health Connect's app priority, once", async () => {
+    const hc = fakeHc();
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Connect Health Connect' }));
+    expect(await screen.findByText('Put Samsung Health first')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open Health Connect' }));
+    expect(hc.calls).toContain('openHcSettings');
+    await waitFor(() => expect(readHealthState().priorityHintSeen).toBe(true));
+    expect(screen.queryByText('Put Samsung Health first')).toBeNull();
+    expect(screen.getByText(/^Connected/)).toBeOnTheScreen();
+    // Asked once: stored on the device, so a later visit doesn't ask again (the Settings test opens
+    // the screen with it stored and finds no ask)
+    expect(JSON.parse(Storage.getItemSync(HC_STATE_KEY)!)).toMatchObject({ priorityHintSeen: true, userId: 'sam1' });
+  });
+
+  it('revoked permission shows "—", keeps the stored days, and offers Connect', async () => {
+    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: '2026-11-27T10:00:00.000Z', priorityHintSeen: true, userId: 'sam1' });
+    saveDaySteps(mockDb, { localDate: '2026-11-27', steps: 6120, source: 'health_connect' });
+    const hc = fakeHc({ granted: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText(/Permission is off/)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Steps today: not connected')).toBeOnTheScreen();
+    expect(mockDb.select().from(dailySteps).all().map((r) => r.steps)).toEqual([6120]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Connect Health Connect' }));
+    expect(hc.calls).toContain('requestStepsPermission');
+    expect(await screen.findByText(/^Connected/)).toBeOnTheScreen();
+  });
+
+  it('Settings shows "Connected · synced 2:14 PM" and Sync now', async () => {
+    // 2:14 PM on the device's own clock, whatever zone the suite runs in
+    const synced = new Date(Date.parse(zonedMidnightIso('2026-11-28', deviceTimeZone())) + (14 * 60 + 14) * 60_000).toISOString();
+    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: synced, priorityHintSeen: true, userId: 'sam1' });
+    const hc = fakeHc({ granted: true });
+    const syncAll = jest.spyOn(syncModule, 'syncAll').mockResolvedValue(undefined as never);
+    await renderRouter(routes, { initialUrl: '/settings' });
+    expect(await screen.findByRole('button', { name: 'Health Connect, Connected · synced 2:14 PM' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Connections, Coming soon' })).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Health Connect, Connected · synced 2:14 PM' }));
+    expect(await screen.findByText('Connected · synced 2:14 PM')).toBeOnTheScreen();
+    expect(screen.queryByText('Put Samsung Health first')).toBeNull();
+    await act(async () => {
+      await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
+    });
+    await waitFor(() => expect(syncAll).toHaveBeenCalled());
+    // Sync now reads Health Connect first
+    expect(hc.calls).toContain('stepsByLocalDay');
+  });
+
+  it('Skip for now leaves everything working', async () => {
+    const hc = fakeHc();
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Health Connect, Not connected' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
+    expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
+    expect(hc.calls).not.toContain('requestStepsPermission');
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(listOps(mockDb)).toEqual([]);
+  });
+});
