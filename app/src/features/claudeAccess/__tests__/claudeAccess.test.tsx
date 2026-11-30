@@ -13,7 +13,7 @@ import { setClock } from '@/data/clock';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
-import { CONNECT_GUIDE_URL, relativeWhen } from '../copy';
+import { claudeCopy, CONNECT_GUIDE_URL, relativeWhen } from '../copy';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
