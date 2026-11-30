@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { AuthError, requestCode, signInWithCode, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
+import { useAuth } from '@/auth/state';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import { AuthScreen, BackButton, Button, Field, IconTile, SectionLabel, TextLink, Title } from '@/auth/ui/kit';
 import { formatSeconds, RESEND_COOLDOWN_S, useCountdown } from '@/auth/ui/useCountdown';
@@ -56,6 +57,12 @@ export default function Code() {
     try {
       await signInWithCode(email, code);
     } catch (e) {
+      // Two-step sign-in is on for this account: an emailed code can't sign in. Password sign-in, with a note.
+      if (e instanceof AuthError && e.kind === 'passwordSignInRequired') {
+        useAuth.setState({ notice: 'passwordSignInRequired' });
+        router.replace({ pathname: '/login', params: { email: email.trim() } });
+        return;
+      }
       setError(e instanceof AuthError ? e.kind : 'server');
       setCode('');
     } finally {

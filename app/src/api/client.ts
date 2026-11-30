@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { ZodType } from 'zod';
 import { resolveServerUrl } from '../state/serverUrl';
 import { isAllowedServerUrl } from './guardUrl';
+import { userAgent } from './userAgent';
 
 export const AUTH_TOKEN_KEY = 'auth.token';
 export const REQUEST_TIMEOUT_MS = 20_000;
@@ -19,10 +20,14 @@ export class ApiError extends Error {
   readonly status?: number;
   readonly issues?: unknown[];
   readonly body?: unknown;
+  /** The error's code: `error.details.code` (Strapi) or `code` (Better Auth, under /api/auth). */
+  readonly code?: string;
+  /** A 429's wait, from `Retry-After` or `X-Retry-After` (seconds), when the server sends one. */
+  readonly retryAfterS?: number;
 
   constructor(
     kind: ApiErrorKind,
-    opts: { status?: number; issues?: unknown[]; body?: unknown; message?: string } = {},
+    opts: { status?: number; issues?: unknown[]; body?: unknown; message?: string; retryAfterS?: number } = {},
   ) {
     super(opts.message ?? `API error: ${kind}${opts.status ? ` (${opts.status})` : ''}`);
     this.name = 'ApiError';
@@ -30,13 +35,41 @@ export class ApiError extends Error {
     this.status = opts.status;
     this.issues = opts.issues;
     this.body = opts.body;
+    this.code = errorCodeOf(opts.body);
+    this.retryAfterS = opts.retryAfterS;
   }
+}
+
+/** `error.details.code` (Strapi's shape) or a top-level `code` (Better Auth's, under /api/auth). */
+export function errorCodeOf(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const b = body as { code?: unknown; error?: { details?: { code?: unknown } } };
+  const nested = b.error?.details?.code;
+  if (typeof nested === 'string') return nested;
+  return typeof b.code === 'string' ? b.code : undefined;
+}
+
+/** A session of a two-step user that skipped the second step (contract, Phase 4). */
+export const TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
+
+/** `Retry-After` / `X-Retry-After` in seconds (a positive number only; dates are ignored). */
+export function retryAfterOf(headers: Headers): number | undefined {
+  for (const name of ['retry-after', 'x-retry-after']) {
+    const raw = headers.get(name);
+    if (raw && /^\d+$/.test(raw.trim())) {
+      const n = Number(raw.trim());
+      if (n > 0) return n;
+    }
+  }
+  return undefined;
 }
 
 type Listener = () => void;
 const unauthorizedListeners = new Set<Listener>();
 const forbiddenListeners = new Set<Listener>();
+const twoFactorListeners = new Set<Listener>();
 let unauthorizedFired = false;
+let twoFactorFired = false;
 
 /** Fires once per session on the first 401, until resetUnauthorized(). Returns unsubscribe. */
 export function onUnauthorized(listener: Listener): () => void {
@@ -50,9 +83,26 @@ export function onForbidden(listener: Listener): () => void {
   return () => void forbiddenListeners.delete(listener);
 }
 
-/** Call after a successful sign-in so the next 401 fires onUnauthorized again. */
+/**
+ * Fires once per session on the first 403 TWO_FACTOR_REQUIRED (from apiFetch or the auth
+ * client), until resetUnauthorized(). The gate signs out and shows sign-in with a note.
+ */
+export function onTwoFactorRequired(listener: Listener): () => void {
+  twoFactorListeners.add(listener);
+  return () => void twoFactorListeners.delete(listener);
+}
+
+/** The auth client reports a TWO_FACTOR_REQUIRED it got under /api/auth here too. */
+export function reportTwoFactorRequired(): void {
+  if (twoFactorFired) return;
+  twoFactorFired = true;
+  emit(twoFactorListeners);
+}
+
+/** Call after a successful sign-in so the next 401 (or TWO_FACTOR_REQUIRED) fires again. */
 export function resetUnauthorized(): void {
   unauthorizedFired = false;
+  twoFactorFired = false;
 }
 
 function emit(listeners: Set<Listener>): void {
@@ -138,6 +188,7 @@ export async function apiFetch<T = unknown>(
 
   const headers = new Headers(initHeaders);
   headers.set('Accept', 'application/json');
+  headers.set('User-Agent', userAgent());
   if (rest.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -229,10 +280,12 @@ export async function apiFetch<T = unknown>(
     throw new ApiError('unauthorized', { status, body });
   }
   if (status === 403) {
-    emit(forbiddenListeners);
+    // Not a role change: this session never passed the second step. Sign in again.
+    if (errorCodeOf(body) === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
+    else emit(forbiddenListeners);
     throw new ApiError('forbidden', { status, body });
   }
   if (status === 409) throw new ApiError('conflict', { status, body });
   if (status === 400) throw new ApiError('invalid', { status, body, issues: extractIssues(body) });
-  throw new ApiError('server', { status, body });
+  throw new ApiError('server', { status, body, retryAfterS: status === 429 ? retryAfterOf(res.headers) : undefined });
 }

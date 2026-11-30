@@ -289,6 +289,19 @@ describe('Delete account', () => {
     expect(screen.queryByText('Your account has been deleted.')).toBeNull();
   });
 
+  it('403 TWO_FACTOR_REQUIRED: signed out with the "sign in again with your code" note, nothing wiped', async () => {
+    seedEverything(mockDb);
+    handlers['DELETE /api/me'] = () => strapiError(403, 'Two-factor verification required', 'TWO_FACTOR_REQUIRED');
+    await openFlowAndType();
+    const before = tablesWithRows();
+    await confirm();
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(useAuth.getState().notice).toBe('twoFactorRequired');
+    expect(tablesWithRows()).toEqual(before);
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+    expect(screen.queryByText('Your account has been deleted.')).toBeNull();
+  });
+
   it('the password goes only into this call, is never logged, and is cleared after it', async () => {
     const logged: unknown[] = [];
     const spies = (['log', 'warn', 'error', 'info', 'debug'] as const).map((m) =>

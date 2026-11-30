@@ -2,9 +2,10 @@ import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRootNavigationState, useRouter, useSegments, type Href } from 'expo-router';
 
-import { onForbidden, onUnauthorized } from '../api/client';
+import { onForbidden, onTwoFactorRequired, onUnauthorized } from '../api/client';
 import { useTheme } from '../theme/ThemeProvider';
 import type { AccountGuard } from './accountGuard';
+import { signOut } from './client';
 import { expireSession, handleForbidden, refreshAuth, setAccountGuard, useAuth, type AuthStatus } from './state';
 import { AccountSwitchSheet } from './ui/AccountSwitchSheet';
 import { Unreachable } from './ui/Unreachable';
@@ -58,7 +59,8 @@ export function redirectFor(status: AuthStatus, segments: readonly string[]): Hr
 /**
  * Routes by auth status (see state.ts) and wires the API client's 401/403
  * hooks: 401 → forget the token and sign in again ("Session expired");
- * 403 with a token → re-fetch /api/me, never sign out.
+ * 403 with a token → re-fetch /api/me, never sign out; but 403 TWO_FACTOR_REQUIRED → sign out
+ * and sign in again with a note (the session skipped the second step).
  * `accountGuard` (DB-backed in the app) runs on every /api/me answer before
  * the session counts as signed in; see accountGuard.ts.
  */
@@ -73,10 +75,13 @@ export function AuthGate({ children, accountGuard }: { children: ReactNode; acco
     setAccountGuard(accountGuard ?? null);
     const offUnauthorized = onUnauthorized(() => void expireSession());
     const offForbidden = onForbidden(() => handleForbidden());
+    // A session that never passed the second step: sign out (outbox and pending patch kept), with a note.
+    const offTwoFactor = onTwoFactorRequired(() => void signOut('twoFactorRequired'));
     void refreshAuth();
     return () => {
       offUnauthorized();
       offForbidden();
+      offTwoFactor();
       setAccountGuard(null);
     };
   }, [accountGuard]);

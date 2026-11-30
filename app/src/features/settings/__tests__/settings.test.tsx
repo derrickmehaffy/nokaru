@@ -466,9 +466,9 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals']) {
-      expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
-    }
+    expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
+    // Security is real now (phase 4): a row into Settings › Security
+    expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
     // Reminders are real now (phase 3): both off by default
     expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
     expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
