@@ -287,8 +287,13 @@ describe('B4.2 failed state', () => {
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
-    await pull(db, server.api, 'weight_entries'); // records the documentId for the pending create
-    expect(localWeight(cid(1))?.documentId).toBeTruthy();
+    // The create landed, then the row was deleted on another device: a pull brings the
+    // tombstone, which records the documentId but doesn't settle the create (a pulled
+    // tombstone never does, sync.ts settleCreate).
+    const doc = server.rows('weight-entries')[0].documentId;
+    server.edit('weight-entries', doc, { deletedAt: '2026-11-29T11:00:00.000Z' });
+    await pull(db, server.api, 'weight_entries');
+    expect(localWeight(cid(1))?.documentId).toBe(doc);
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
     expect(failedCount(db)).toBe(1);

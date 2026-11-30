@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { ensureAuthSettings } from './bootstrap/auth-settings';
+import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
@@ -37,6 +38,8 @@ export default {
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+    // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
+    await seedDevAdmin(strapi);
 
     const appLinks = appLinksWarning(process.env);
     if (appLinks) strapi.log.warn(appLinks);

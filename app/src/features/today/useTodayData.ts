@@ -5,7 +5,7 @@ import { localDateOf } from '@nokaru/shared';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
-import { lastMealInSlot, mealsForDay, outboxCounts, recentWeights, savedMealChips } from '@/data/queries';
+import * as queries from '@/data/queries';
 import { previousDate } from './logic';
 
 /** How often the date is re-checked while Today is open (a midnight rollover with the app open). */
@@ -36,14 +36,15 @@ export function useLocalDate(tz: string): string {
 
 /** Live, narrow queries for Today (roadmap §3.6): one day of meals, one row, capped lists, counts. */
 export function useTodayData(db: Db, localDate: string) {
-  const meals = useLive(() => mealsForDay(db, localDate), [db, localDate], ['meal_entries']);
+  const meals = useLive(() => queries.mealsForDay(db, localDate), [db, localDate], ['meal_entries']);
   const yesterdayDinner = useLive(
-    () => lastMealInSlot(db, previousDate(localDate), 'dinner'),
+    () => queries.lastMealInSlot(db, previousDate(localDate), 'dinner'),
     [db, localDate],
     ['meal_entries'],
   );
-  const saved = useLive(() => savedMealChips(db), [db], ['saved_meals']);
-  const weights = useLive(() => recentWeights(db), [db], ['weight_entries']);
-  const counts = useLive(() => outboxCounts(db), [db], ['outbox']);
+  const saved = useLive(() => queries.savedMealChips(db), [db], ['saved_meals']);
+  // The same date-bounded window as the check-in's trend (one source, QA PR 16)
+  const weights = useLive(() => queries.weighInWindow(db, localDate), [db, localDate], ['weight_entries']);
+  const counts = useLive(() => queries.outboxCounts(db), [db], ['outbox']);
   return { meals, yesterdayDinner, saved, weights, counts };
 }

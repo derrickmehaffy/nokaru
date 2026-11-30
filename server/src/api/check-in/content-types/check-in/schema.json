@@ -1,0 +1,97 @@
+{
+  "kind": "collectionType",
+  "collectionName": "check_ins",
+  "info": {
+    "singularName": "check-in",
+    "pluralName": "check-ins",
+    "displayName": "Weekly check-in",
+    "description": "A weekly check-in (spec \u00a78.4\u20138.6): its stats, safety messages, suggestion, if-then plan events, target offer and steps change. One per owner per weekOf, merged by the app."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "weekOf": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "weekNo": {
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 520
+    },
+    "stats": {
+      "type": "json"
+    },
+    "safety": {
+      "type": "json"
+    },
+    "suggestion": {
+      "type": "json"
+    },
+    "suggestionResponse": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "ifThenEvents": {
+      "type": "json"
+    },
+    "adjustmentOffered": {
+      "type": "json"
+    },
+    "adjustmentResponse": {
+      "type": "enumeration",
+      "enum": [
+        "accepted",
+        "declined",
+        "later"
+      ]
+    },
+    "stepsChange": {
+      "type": "json"
+    },
+    "completedAt": {
+      "type": "datetime"
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "check_ins_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "check_ins_week_of_idx",
+      "columns": [
+        "week_of"
+      ]
+    }
+  ]
+}

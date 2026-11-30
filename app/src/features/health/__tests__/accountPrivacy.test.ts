@@ -1,0 +1,201 @@
+/**
+ * QA blocker on #89 (privacy): Health Connect's connection belongs to the account that connected,
+ * not to the phone. Account A connects and signs out (or deletes the account, or the server is
+ * switched); account B signs in on the same phone. B starts "not connected": no Health Connect
+ * read, no daily_steps row or op, nothing uploaded, until B connects. The OS-level permission
+ * stays granted (a system setting), so the app's own connection state is what gates every read.
+ *
+ * Fake server for sync, the real account guard, sign-out and account delete; Health Connect is
+ * faked through setHcForTests. Fictional data only.
+ */
+import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
+import { isNull } from 'drizzle-orm';
+
+import { AUTH_TOKEN_KEY } from '@/api/client';
+import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
+import { signOut } from '@/auth/client';
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { listOps } from '@/data/outbox';
+import { resetSyncRuntime, syncAll } from '@/data/sync';
+import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
+import { checkInStepsSource } from '@/features/checkin/model';
+import { deleteAccount } from '@/features/settings/deleteAccount';
+import { wipeLocal } from '@/features/settings/serverSwitch';
+import { useSession } from '@/state/session';
+import { activeConnectedAt, connectSteps } from '../connect';
+import { setHcForTests } from '../hc';
+import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { readSteps, readStepsBeforeSync } from '../readSteps';
+import { dailySteps } from '../schema';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+const NOW = Date.parse('2026-11-28T20:00:00.000Z');
+let db: Db;
+let server: FakeServer;
+let hcCalls: string[];
+
+/** The auth endpoints sign-out and account delete call (204/200); data goes through the fake server. */
+const fetchMock = jest.fn(async () => new Response(null, { status: 204 }));
+
+function fakeHc() {
+  setHcForTests({
+    hcStatus: async () => 'available',
+    // The OS permission stays granted across accounts: it is a system setting
+    hasStepsPermission: async () => true,
+    requestStepsPermission: async () => true,
+    stepsByLocalDay: async (from, to) => {
+      hcCalls.push(`${from}..${to}`);
+      return [
+        { localDate: '2026-11-27', steps: 6120 },
+        { localDate: '2026-11-28', steps: 4812 },
+      ];
+    },
+  });
+}
+
+/** A signs in (the guard records the account, as refreshAuth does before the role), connects and syncs. */
+async function accountAConnectsAndSyncs(guard: ReturnType<typeof createAccountGuard>) {
+  expect(await guard.check('userA')).toEqual({ ok: true });
+  useSession.setState({ role: 'Member', expired: false });
+  secure.__store.set(AUTH_TOKEN_KEY, 'tok_account_a_xxxxxxxxxxxxxxxx');
+  expect(await connectSteps()).toBe('granted');
+  expect(readHealthState()).toMatchObject({ userId: 'userA' });
+  await readStepsBeforeSync(db);
+  await syncAll(db, server.api);
+  expect(server.liveRows('daily-steps')).toHaveLength(2);
+}
+
+/** B signs in on the same phone; the guard runs before the role is set (auth/state.ts refreshAuth). */
+async function accountBSignsIn(guard: ReturnType<typeof createAccountGuard>) {
+  server.user = 'user-2';
+  expect(await guard.check('userB')).toEqual({ ok: true });
+  useSession.setState({ role: 'Member', expired: false });
+  secure.__store.set(AUTH_TOKEN_KEY, 'tok_account_b_xxxxxxxxxxxxxxxx');
+}
+
+async function bStaysNotConnectedUntilConnecting() {
+  // (e) A's rows are gone
+  expect(db.select().from(dailySteps).all()).toEqual([]);
+  // Not connected: no read, no row, no op, no upload
+  hcCalls = [];
+  expect(activeConnectedAt()).toBeNull();
+  expect(readStepsBeforeSync(db)).toBeNull();
+  expect(await readSteps(db, { now: new Date(NOW), tz: 'UTC' })).toEqual({ daysWritten: 0 });
+  expect(hcCalls).toEqual([]);
+  expect(listOps(db)).toEqual([]);
+  server.clearRequests();
+  await syncAll(db, server.api);
+  expect(server.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+  expect(server.liveRows('daily-steps')).toEqual([]);
+  // The check-in has no steps either
+  expect(checkInStepsSource(db)).toBeNull();
+
+  // B connects: B's own reads work
+  expect(await connectSteps()).toBe('granted');
+  expect(readHealthState()).toMatchObject({ userId: 'userB' });
+  await readStepsBeforeSync(db);
+  expect(hcCalls).toHaveLength(1);
+  await syncAll(db, server.api);
+  expect(server.liveRows('daily-steps').map((r) => r.owner)).toEqual(['user-2', 'user-2']);
+}
+
+beforeEach(() => {
+  setClock(() => NOW);
+  resetSyncRuntime();
+  db = createDb('memory');
+  server = createFakeServer();
+  hcCalls = [];
+  secure.__store.clear();
+  for (const k of [HC_STATE_KEY, USER_ID_KEY]) Storage.removeItemSync(k);
+  resetHealthStateForTests();
+  useSession.setState({ role: null, expired: false });
+  fetchMock.mockClear();
+  global.fetch = fetchMock as unknown as typeof fetch;
+  fakeHc();
+});
+afterEach(() => {
+  setHcForTests(null);
+  setClock(null);
+});
+
+describe('Health Connect belongs to the account that connected', () => {
+  it('(a) A connected, signs out; B signs in: nothing is read or uploaded for B until B connects', async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    await signOut();
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
+    await accountBSignsIn(guard);
+    await bStaysNotConnectedUntilConnecting();
+  });
+
+  it('(b) the same when A deletes the account instead', async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    expect(await deleteAccount(db, 'a-password')).toBe('deleted');
+    expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
+    expect(readHealthState().connectedAt).toBeNull();
+    await accountBSignsIn(guard);
+    await bStaysNotConnectedUntilConnecting();
+  });
+
+  it('(c) a server switch clears the Health Connect state', async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    wipeLocal(db);
+    expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(db.select().from(dailySteps).all()).toEqual([]);
+  });
+
+  it("(d) a connection carrying another account's id is not connected: readSteps does nothing", async () => {
+    Storage.setItemSync(USER_ID_KEY, 'userB');
+    useSession.setState({ role: 'Member', expired: false });
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null, userId: 'userA' });
+    expect(activeConnectedAt()).toBeNull();
+    expect(readStepsBeforeSync(db)).toBeNull();
+    expect(await readSteps(db, { now: new Date(NOW), tz: 'UTC' })).toEqual({ daysWritten: 0 });
+    expect(hcCalls).toEqual([]);
+    expect(listOps(db)).toEqual([]);
+    // A connection with no account id (an older build's) is not trusted either
+    setHealthState({ userId: null });
+    expect(activeConnectedAt()).toBeNull();
+    expect(await readSteps(db, { now: new Date(NOW), tz: 'UTC' })).toEqual({ daysWritten: 0 });
+  });
+
+  it('no signed-in member: nothing is read even for the connected account', async () => {
+    Storage.setItemSync(USER_ID_KEY, 'userA');
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', userId: 'userA' });
+    for (const role of [null, 'Pending'] as const) {
+      useSession.setState({ role, expired: false });
+      expect(readStepsBeforeSync(db)).toBeNull();
+      expect(await readSteps(db, { now: new Date(NOW), tz: 'UTC' })).toEqual({ daysWritten: 0 });
+    }
+    expect(hcCalls).toEqual([]);
+  });
+
+  it("(e) A's daily_steps rows are gone once B signs in, before any read or sync can run", async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    // A plain sign-out keeps the rows for A (like every entity) …
+    await signOut();
+    expect(db.select().from(dailySteps).where(isNull(dailySteps.deletedAt)).all()).toHaveLength(2);
+    // … and the guard wipes them when B signs in, before B's role (and so any sync) exists
+    server.user = 'user-2';
+    expect(await guard.check('userB')).toEqual({ ok: true });
+    expect(useSession.getState().role).toBeNull();
+    expect(db.select().from(dailySteps).all()).toEqual([]);
+  });
+});

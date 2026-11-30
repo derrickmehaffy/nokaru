@@ -13,7 +13,8 @@ import type { Db } from '../data/db';
 import { hasLocalData, wipeTables } from '../data/localTables';
 import { outbox } from '../data/schema';
 import { resetSyncRuntime, withSyncStopped } from '../data/sync';
-import { clearGymAccountState } from '../features/gym/accountState';
+import { clearProfilePatch, pendingPatchCount } from '../state/profilePatch';
+import { clearAccountDeviceState } from './accountDeviceState';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
@@ -54,20 +55,22 @@ export function readStoredUserId(): StoredUserId {
  * Cancels and awaits any in-flight sync first (and holds new passes off), so a
  * response from the previous account can never be written after the wipe.
  * Wipes every user table in the database (data/localTables.ts: read from
- * sqlite_master, so a new table such as workout_sessions is never missed) and the
- * account's gym kv state (readiness result, draft).
+ * sqlite_master, so a new table such as workout_sessions is never missed), the
+ * account's gym kv state (readiness result, draft) and the pending profile patch.
  */
 async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Promise<void> {
   await withSyncStopped(() => {
     wipeTables(db, { includeOutbox });
-    clearGymAccountState();
+    clearAccountDeviceState();
+    clearProfilePatch();
     Storage.removeItemSync(START_SEEDED_KEY);
     resetSyncRuntime();
   });
 }
 
+/** Unsynced entries: the outbox ops, plus one for a pending profile patch (PM ruling on L5). */
 function pendingOps(db: Db): number {
-  return db.select({ n: count() }).from(outbox).get()?.n ?? 0;
+  return (db.select({ n: count() }).from(outbox).get()?.n ?? 0) + pendingPatchCount();
 }
 
 export function createAccountGuard(db: Db): AccountGuard {

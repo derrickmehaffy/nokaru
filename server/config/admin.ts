@@ -1,6 +1,9 @@
 import type { Core } from '@strapi/strapi';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Admin => ({
+  // Never open a browser on start: `strapi develop` on a fresh database would open the register
+  // page in every session that runs it. A local admin comes from the dev seed (SEED_DEV_ADMIN).
+  autoOpen: false,
   auth: {
     secret: env('ADMIN_JWT_SECRET')!,
   },
