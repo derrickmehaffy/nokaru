@@ -1,0 +1,86 @@
+/**
+ * The release smoke flows (e2e/smoke, Maestro) don't run in CI yet; this keeps them honest with the
+ * code in CI: the shortcut links match the plugin's, the ids they tap exist, and the runner script
+ * keeps its guards (emulator only, autoOpen before any Strapi start, output outside the repo).
+ */
+const fs = jest.requireActual<typeof import('fs')>('fs');
+const path = jest.requireActual<typeof import('path')>('path');
+const app = path.resolve(__dirname, '../..');
+const read = (f: string) => fs.readFileSync(path.join(app, f), 'utf8');
+
+it('flow 08 opens every launcher shortcut, with the same links as the plugin', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { SHORTCUTS } = require(path.join(app, 'plugins/withAppShortcuts.js')) as { SHORTCUTS: { url: string }[] };
+  const flow = read('e2e/smoke/08-app-shortcuts.yaml');
+  expect(SHORTCUTS.length).toBeGreaterThan(0);
+  for (const s of SHORTCUTS) expect(flow).toContain(`openLink: "${s.url}"`);
+});
+
+it('the sign-in subflow taps ids the login screen has', () => {
+  const login = read('src/app/(auth)/login.tsx');
+  for (const id of ['login-email', 'login-password']) {
+    expect(read('e2e/smoke/common/sign-in.yaml')).toContain(`id: "${id}"`);
+    expect(login).toContain(`testID="${id}"`);
+  }
+});
+
+it('every flow is in the run order', () => {
+  const config = read('e2e/smoke/config.yaml');
+  const flows = fs.readdirSync(path.join(app, 'e2e/smoke')).filter((f) => /^\d\d-.+\.yaml$/.test(f));
+  expect(flows.length).toBe(9);
+  for (const f of flows) {
+    const name = /^name: (.+)$/m.exec(read(`e2e/smoke/${f}`))?.[1];
+    expect(name).toBeTruthy();
+    expect(config).toContain(`- "${name}"`);
+  }
+});
+
+it('smoke.sh goes through adb-emu.sh, checks autoOpen before starting Strapi, and writes output outside the repo', () => {
+  const sh = read('scripts/smoke.sh');
+  expect(sh).toMatch(/"\$adb_emu" get-state/);
+  expect(sh).toMatch(/--device "\$serial"/);
+  // Both the source and the built config (strapi start runs dist/) are checked, before the start
+  const start = sh.indexOf('npx strapi start');
+  for (const f of ['server/config/admin.ts', 'server/dist/config/admin.js']) {
+    const check = sh.indexOf(`grep -q "autoOpen: false" "$repo/${f}"`);
+    expect(check).toBeGreaterThan(-1);
+    expect(start).toBeGreaterThan(check);
+  }
+  expect(sh).toMatch(/out="\$\{SMOKE_OUTPUT:-\$\(mktemp -d/);
+  expect(read('../.gitignore')).toContain('app/e2e/smoke/.output/');
+});
+
+it('a built APK runs every flow but the dev-only ones, and a dev client forwards METRO_URL\'s port', () => {
+  const sh = read('scripts/smoke.sh');
+  expect(sh).toMatch(/"\$adb_emu" install -r "\$apk"/);
+  expect(sh).toMatch(/skip="dev-only writes"/);
+  expect(sh).toMatch(/skip="\$skip signed-in"/);
+  expect(sh).toMatch(/reverse "tcp:\$\{metro_port:-8081\}"/);
+  expect(sh).not.toMatch(/reverse tcp:8084/);
+  const devOnly = fs
+    .readdirSync(path.join(app, 'e2e/smoke'))
+    .filter((f) => /^\d\d-.+\.yaml$/.test(f) && /tags:\s*\n\s*- dev-only/.test(read(`e2e/smoke/${f}`)));
+  expect(devOnly).toEqual(['06-checkin-dev-seed.yaml']);
+});
+
+it('every launch turns off the dev client\'s floating Tools button and closes its menu (QA on #188)', () => {
+  const launch = read('e2e/smoke/common/launch.yaml');
+  expect(launch).toMatch(/tapOn: "Tools button"/);
+  expect(launch).toMatch(/visible: "Go home"[\s\S]*pressKey: back/);
+  // The day menu is tapped by its id, not by a position the gear could cover
+  expect(read('e2e/smoke/04-day-off.yaml')).toMatch(/id: "day-menu-button"/);
+});
+
+it('only flows tagged writes change data, and the release launch flow is read-only and signed out (PM: no writes on production)', () => {
+  const flows = fs.readdirSync(path.join(app, 'e2e/smoke')).filter((f) => /^\d\d-.+\.yaml$/.test(f));
+  // Anything that types into the app or saves something must be tagged writes, so --apk skips it
+  const writes = /inputText|tapOn: "(Log meal|Save weight|Save|Mark as day off|Seed sample weeks)"|id: "finish-save"/;
+  for (const f of flows) {
+    const src = read(`e2e/smoke/${f}`);
+    const tagged = /tags:[\s\S]*?- writes/.test(src.split('---')[0]);
+    if (writes.test(src)) expect({ f, tagged }).toEqual({ f, tagged: true });
+  }
+  const launch = read('e2e/smoke/09-release-launch.yaml');
+  expect(launch).toMatch(/- read-only/);
+  expect(launch).not.toMatch(/writes|signed-in|inputText|sign-in\.yaml/);
+});

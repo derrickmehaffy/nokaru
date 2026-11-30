@@ -1,0 +1,152 @@
+# A gym day: swap the first lift, put the next one off with "Do later", then Finish.
+# A first-time account answers the readiness check (all clear, a healthy test user) and picks the
+# big-box gym first. Works whichever lifts today's session has.
+appId: app.nokaru
+name: Gym day with a swap, a Do later and Finish
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+- openLink: "nokaru:///gym/day"
+- extendedWaitUntil:
+    visible:
+      id: "(ready-submit|q-symptoms-no|first-gym|gym-day|gym-summary)"
+    timeout: 30000
+# First time only: the readiness check, the stop signs and the gym
+- runFlow:
+    when:
+      visible:
+        id: "q-symptoms-no"
+    commands:
+      - tapOn:
+          id: "q-symptoms-no"
+      - scrollUntilVisible:
+          element:
+            id: "q-disease-no"
+      - tapOn:
+          id: "q-disease-no"
+      - scrollUntilVisible:
+          element:
+            id: "q-active-yes"
+      - tapOn:
+          id: "q-active-yes"
+      - scrollUntilVisible:
+          element:
+            id: "q-joint-no"
+      - tapOn:
+          id: "q-joint-no"
+      - scrollUntilVisible:
+          element:
+            id: "q-other-no"
+      - tapOn:
+          id: "q-other-no"
+      - scrollUntilVisible:
+          element:
+            id: "ready-submit"
+      - tapOn:
+          id: "ready-submit"
+      - tapOn:
+          id: "ready-continue"
+      - scrollUntilVisible:
+          element:
+            id: "ready-finish"
+      - tapOn:
+          id: "ready-finish"
+- runFlow:
+    when:
+      visible:
+        id: "first-gym"
+    commands:
+      - tapOn:
+          id: "preset-big-box"
+      - tapOn:
+          id: "first-gym-continue"
+- extendedWaitUntil:
+    visible:
+      id: "gym-day"
+    timeout: 20000
+# Swap the first lift for its first alternative (from a fresh day or one a run left half-done)
+- copyTextFrom:
+    id: "name-.+"
+    index: 0
+- evalScript: ${output.before = maestro.copiedText}
+- tapOn: "More for .*"
+- tapOn: "Swap"
+- extendedWaitUntil:
+    visible:
+      id: "swap-sheet-.+-panel"
+    timeout: 10000
+# An alternative's id is swap-<lift>-<alternative>; the sheet's own controls are excluded
+- tapOn:
+    id: "swap-(?!open|reason|close|later|sheet|image|none|logged|skip|wait|notHere).+"
+    index: 0
+- copyTextFrom:
+    id: "name-.+"
+    index: 0
+- assertTrue:
+    condition: ${maestro.copiedText != output.before}
+    label: "The first lift changed after the swap"
+# Do later on the next lift. It's a collapsed row ("Chest press · 1 set") on a fresh day, or
+# already an open card on a later session: note its name either way, then use its menu
+- scrollUntilVisible:
+    element:
+      id: "row-text-.+"
+    direction: DOWN
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: "row-text-.+"
+    commands:
+      - copyTextFrom:
+          id: "row-text-.+"
+          index: 0
+      - evalScript: ${output.lift = maestro.copiedText.split(' · ')[0]}
+      - tapOn:
+          id: "row-.+"
+          index: 0
+- runFlow:
+    when:
+      notVisible:
+        id: "row-text-.+"
+    commands:
+      - copyTextFrom:
+          id: "name-.+"
+          index: 1
+      - evalScript: ${output.lift = maestro.copiedText}
+- scrollUntilVisible:
+    element: "More for ${output.lift}"
+    direction: UP
+    timeout: 10000
+- tapOn: "More for ${output.lift}"
+- tapOn: "Do later"
+- scrollUntilVisible:
+    element: "${output.lift} · later"
+    direction: DOWN
+    timeout: 20000
+# Finish now (sets left: confirm), then the summary
+- scrollUntilVisible:
+    element:
+      id: "finish-save"
+    direction: DOWN
+- tapOn:
+    id: "finish-save"
+- runFlow:
+    when:
+      visible: ".*Finish anyway\\?"
+    commands:
+      - tapOn: "(FINISH|Finish)"
+- extendedWaitUntil:
+    visible:
+      id: "gym-summary"
+    timeout: 20000
+- assertVisible: "Session saved"
+- tapOn:
+    id: "summary-done"

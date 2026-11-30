@@ -1,0 +1,18 @@
+# Release smoke flows (Maestro). Run with app/scripts/smoke.sh, which checks the setup first.
+# common/ holds subflows only; the order is below.
+flows:
+  - "*.yaml"
+# In this order: 01 clears the app and signs in; the rest reuse that session
+executionOrder:
+  continueOnFailure: false
+  # Flow names (their `name:`), in order
+  flowsOrder:
+    - "Cold start, sign in, Today"
+    - "Log a meal with manual numbers"
+    - "Log weight"
+    - "Mark a day off, then unmark it"
+    - "Gym day with a swap, a Do later and Finish"
+    - "Check-in with the dev seed"
+    - "Claude access, empty state"
+    - "App shortcuts"
+    - "Release launch, signed out"

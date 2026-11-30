@@ -1,0 +1,36 @@
+# Read-only and signed out: the launch gate for a release APK (v1.2.0 shipped a launch crash
+# from R8). Cold start, the sign-in screen, About, and every shortcut link with the app running
+# and from a stopped app. Writes nothing; needs no account. Leaves the app signed out.
+appId: app.nokaru
+name: Release launch, signed out
+tags:
+  - read-only
+---
+- clearState
+- runFlow: common/launch.yaml
+- assertVisible: "Sign in"
+- assertVisible: "Welcome back"
+# Reachable signed out
+- openLink: "nokaru:///settings/about"
+- extendedWaitUntil:
+    visible: "Version .*"
+    timeout: 20000
+# Each launcher shortcut (plugins/withAppShortcuts.js) with the app running: lands on sign-in
+- openLink: "nokaru:///?focus=log"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+- openLink: "nokaru:///progress?focus=weight"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+- openLink: "nokaru:///gym/day"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+# ...and starting a stopped app: a cold start through a shortcut
+- stopApp
+- openLink: "nokaru:///gym/day"
+- extendedWaitUntil:
+    visible: "(Sign in|Development Build)"
+    timeout: 60000
