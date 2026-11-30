@@ -127,3 +127,16 @@ describe('SEC-019: dev-client scheme', () => {
     expect(devClientOptions(loadConfig({ NOKARU_ALLOW_DEV_HTTP: '1' }))).toEqual({ addGeneratedScheme: true });
   });
 });
+
+describe('release R8 keep rules (v1.2.0 launch crash)', () => {
+  const buildProps = (config: ExpoConfig) => {
+    const entry = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-build-properties');
+    return Array.isArray(entry) ? (entry[1] as { android?: { extraProguardRules?: string } }) : undefined;
+  };
+
+  it("keeps Room's no-arg constructors and WorkManager's internals for the minified release", () => {
+    const rules = buildProps(loadConfig())?.android?.extraProguardRules ?? '';
+    expect(rules).toContain('-keep class * extends androidx.room.RoomDatabase { <init>(); }');
+    expect(rules).toContain('-keep class androidx.work.impl.** { *; }');
+  });
+});
