@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base32Decode, hotp } from '../../src/auth/account-security';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const HOST = 'localhost:1337';
@@ -177,12 +177,12 @@ describe('the authorization flow with a client ID metadata document', () => {
   });
 
   describe('an account with two-step sign-in', () => {
-    const totp = (uri: string, offset = 0) => hotp(base32Decode(new URL(uri).searchParams.get('secret')!), Math.floor(Date.now() / 30_000) + offset);
+    const totp = totpCode;
     const enrolled = async () => {
       const user = await createUser({ role: 'Member' });
       const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
       expect(enable.status).toBe(200);
-      const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: totp(enable.body.totpURI, -1) });
+      const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await totp(enable.body.totpURI) });
       expect(confirm.status).toBe(200);
       return { ...user, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
     };
@@ -203,7 +203,7 @@ describe('the authorization flow with a client ID metadata document', () => {
       expect(page.headers.location).toBeUndefined();
       expect(jar.header).toContain('two_factor');
       const ok = jar.take(
-        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: totp(user.totpURI) })
+        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: await totp(user.totpURI, 1) })
       );
       expect(ok.status).toBe(303);
       const consent = await get(ok.headers.location).set('Cookie', jar.header);
@@ -214,7 +214,7 @@ describe('the authorization flow with a client ID metadata document', () => {
     it('a wrong code shows the code page again with an error, and no session', async () => {
       const user = await enrolled();
       const { jar, page, params } = await toCode(user.email);
-      const wrong = String((Number(totp(user.totpURI)) + 1) % 1_000_000).padStart(6, '0');
+      const wrong = String((Number(await totp(user.totpURI, 1)) + 1) % 1_000_000).padStart(6, '0');
       const res = jar.take(await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: wrong }));
       expect(res.status).toBe(400);
       expect(res.text).toContain('That code didn’t work');

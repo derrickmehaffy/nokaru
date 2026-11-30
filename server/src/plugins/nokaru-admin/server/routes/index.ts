@@ -17,6 +17,7 @@ export default {
       { method: 'POST', path: '/signups/approve', handler: 'signups.approveMany', config: guard(ACTIONS.signupsApprove) },
       { method: 'POST', path: '/signups/:documentId/approve', handler: 'signups.approve', config: guard(ACTIONS.signupsApprove) },
       { method: 'POST', path: '/signups/:documentId/reject', handler: 'signups.reject', config: guard(ACTIONS.signupsApprove) },
+      { method: 'GET', path: '/stats', handler: 'stats.get', config: guard(ACTIONS.statsRead) },
     ],
   },
 };

@@ -9,6 +9,7 @@ import { routePath } from '../../src/middlewares/two-factor-required';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { as, createUser, TEST_PASSWORD } from '../helpers/users';
 
 beforeAll(async () => {
@@ -25,17 +26,14 @@ const engine = () => getStrapi().plugin('end-users').service('engine').get() as 
 const rowOf = (bearer: string) => getStrapi().db.query(SESSION).findOne({ where: { token: bearer.split('.')[0] } });
 
 /** The code for a time step offset from now (Better Auth accepts this period and one either side). */
-const code = (totpURI: string, offset = 0) => {
-  const secret = base32Decode(new URL(totpURI).searchParams.get('secret')!);
-  return hotp(secret, Math.floor(Date.now() / 30_000) + offset);
-};
+const code = totpCode;
 
 /** A Member with two-factor on: the token of the session the enrolment made, the URI and codes. */
 const enrolled = async () => {
   const user = await createUser({ role: 'Member' });
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
-  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
   return { ...user, before: user.token, token: confirm.headers['set-auth-token'] as string, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
 };
@@ -74,7 +72,7 @@ describe('enrolment', () => {
     const other = (await request().post('/api/auth/sign-in/email').send({ email: user.email, password: TEST_PASSWORD })).headers['set-auth-token'];
     const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
     expect(enable.body.backupCodes).toHaveLength(10);
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
     const token = confirm.headers['set-auth-token'];
     expect(token).toBeTruthy();
     expect((await request().get('/api/me').set(as(token))).status).toBe(200);
@@ -120,7 +118,7 @@ describe('sign-in with the second factor', () => {
     await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' });
     const otp = /\b(\d{6})\b/.exec((await latestEmail(user.email, { after: before })).text)![1];
     const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
     expect(confirm.status).toBe(200);
     const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
     const res = await request().post('/api/auth/sign-in/email-otp').send({ email: user.email, otp });
@@ -186,7 +184,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('CODE_REQUIRED');
     }
-    const wrong = await disable({ password: TEST_PASSWORD, code: '000000' === code(user.totpURI, 1) ? '111111' : '000000' });
+    const wrong = await disable({ password: TEST_PASSWORD, code: '000000' === await code(user.totpURI, 1) ? '111111' : '000000' });
     expect(wrong.status).toBe(403);
     expect(wrong.body.code).toBe('INVALID_CODE');
     expect((await getStrapi().db.query(TWO_FACTOR).findOne({ where: { userId: user.documentId } })).failedVerificationCount).toBe(1);
@@ -204,7 +202,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('a fresh authenticator code turns it off once; the same code is not taken twice', async () => {
     const user = await enrolled();
-    const next = code(user.totpURI, 1); // enrolment took the previous step
+    const next = await code(user.totpURI, 1); // enrolment took the current step
     const disable = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: next });
     expect(disable.status).toBe(200);
     // Turning it off rotates the session: a new token, the old one is gone (the app swaps)
@@ -218,7 +216,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('the wrong password is refused and does not spend the code: the same code then works', async () => {
     const user = await enrolled();
-    const fresh = code(user.totpURI, 1);
+    const fresh = await code(user.totpURI, 1);
     const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(true);
@@ -230,7 +228,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('a wrong password with a valid authenticator code leaves that code usable', async () => {
     const user = await enrolled();
-    const fresh = code(user.totpURI, 1);
+    const fresh = await code(user.totpURI, 1);
     await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: fresh })).status).toBe(200);
   });

@@ -163,4 +163,16 @@ describe('opening the check-in', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Later' }));
     expect(await screen.findByTestId('today')).toBeOnTheScreen();
   });
+
+  it('TalkBack: Today under the sheet is out of reach while it is open, and back after (accessibility sweep)', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByTestId('today')).toHaveProp('importantForAccessibility', 'auto');
+    await fireEvent.press(await screen.findByTestId('checkin-banner'));
+    expect(await screen.findByTestId('checkin-sheet')).toBeOnTheScreen();
+    const today = screen.getByTestId('today', { includeHiddenElements: true });
+    expect(today).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(screen.queryByTestId('checkin-banner')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Later' }));
+    expect(await screen.findByTestId('today')).toHaveProp('importantForAccessibility', 'auto');
+  });
 });

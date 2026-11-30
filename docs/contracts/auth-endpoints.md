@@ -300,8 +300,8 @@ A link opened in a browser instead of the app still works, but the app's session
 
 All are email-plugin templates the owner can edit in the admin, per locale:
 - **`nokaru.change-email-approve`**, to the **current** address at step 1 of a change of email:
-  "Approve changing your Nokaru email address", with the new address **masked** (`s•••@example.com`)
-  and the approval link. The confirmation to the new address is still the plugin's `change-email`,
+  "Approve changing your Nokaru email address", with the new address **masked** (`s***@example.com`,
+  the same mask as the "email changed" notice) and the approval link. The confirmation to the new address is still the plugin's `change-email`,
   and the notice to the old address after the change is still `email-changed`.
 - **`nokaru.two-factor-enabled`**: two-factor is on. It says other devices were signed out and
   connected apps disconnected.
