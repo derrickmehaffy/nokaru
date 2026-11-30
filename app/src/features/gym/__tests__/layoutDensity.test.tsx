@@ -374,8 +374,16 @@ describe('G. the gym folds into the header once a set is logged', () => {
 
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     expect(screen.queryByTestId('gym-chip')).toBeNull();
-    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(`${sub} · At Downtown`, { exact: true });
     const at = screen.getByTestId('gym-header-gym');
+    if (fontScale > 1.3) {
+      // Large text: the fixed header doesn't grow; the gym's line tops the list instead.
+      expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
+      expect(at).toHaveTextContent('At Downtown', { exact: true });
+      between(at, screen.getByTestId('gym-day-list'));
+    } else {
+      expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(`${sub} · At Downtown`, { exact: true });
+      expect(() => between(at, screen.getByTestId('gym-day-list'))).toThrow();
+    }
     expect(at.props.accessibilityHint).toBe(copy['session.gym.locked']);
     expectNoClipping(at);
     expect(screen.queryByTestId('gym-locked-hint')).toBeNull();

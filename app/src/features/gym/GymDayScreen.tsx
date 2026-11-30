@@ -254,7 +254,9 @@ function GymDay({
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  // Large text: the gym's line stays in the scrolling content, so it never grows the fixed header.
+  const largeText = fontScale > 1.3;
   const wide = width >= 600;
   const insets = useSafeAreaInsets();
 
@@ -613,6 +615,22 @@ function GymDay({
   const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
   const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
+  // The gym is set once a set is logged: it moves from the chip into the header's sub-line (or,
+  // at large text, a line at the top of the list). A tap (hit area grown to 56 dp) still says why
+  // it can't change.
+  const gymLine = (text: string, textID?: string) => (
+    <Pressable
+      testID="gym-header-gym"
+      accessibilityRole="button"
+      accessibilityHint={copy['session.gym.locked']}
+      onPress={tapChip}
+      onLongPress={tapChip}
+      hitSlop={{ top: 19, bottom: 19 }}
+      style={{ alignSelf: 'flex-start' }}
+    >
+      <Muted testID={textID}>{text}</Muted>
+    </Pressable>
+  );
   const headerText =
     week === 1
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
@@ -625,20 +643,8 @@ function GymDay({
           <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
             {headerText}
           </Text>
-          {locked ? (
-            // The gym is set once a set is logged: it moves from the chip into this line. A tap
-            // (hit area grown to 56 dp) still says why it can't change.
-            <Pressable
-              testID="gym-header-gym"
-              accessibilityRole="button"
-              accessibilityHint={copy['session.gym.locked']}
-              onPress={tapChip}
-              onLongPress={tapChip}
-              hitSlop={{ top: 19, bottom: 19 }}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <Muted testID="gym-header-sub">{`${headerSub} · ${headerGym}`}</Muted>
-            </Pressable>
+          {locked && !largeText ? (
+            gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
           ) : (
             <Muted testID="gym-header-sub">{headerSub}</Muted>
           )}
@@ -662,6 +668,7 @@ function GymDay({
         {/* The session's gym: in the scrolling content, so large text never grows the fixed header. */}
         {/* Once a set is logged the gym is fixed and named in the header instead (gym density G). */}
         <View style={{ gap: 8 }}>
+          {locked && largeText ? gymLine(headerGym) : null}
           {locked ? null : (
             <GymChip
               text={gymChipText}
