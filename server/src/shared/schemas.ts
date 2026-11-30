@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
+import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
@@ -57,7 +58,7 @@ const Synced = {
 };
 
 /** The units an item's amount may use (docs/contracts/meal-finetune.md §B). */
-export const FoodUnit = z.enum(['g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'cup', 'tbsp', 'tsp', 'scoop', 'serving', 'slice', 'piece']);
+export const FoodUnit = z.enum(FOOD_UNITS);
 export type FoodUnit = z.infer<typeof FoodUnit>;
 
 /** `hand`: the user set the row's numbers; `label`: from a nutrition label. Re-estimates keep fixed rows. */
@@ -68,7 +69,7 @@ export type ItemFixed = z.infer<typeof ItemFixed>;
 const Quantity = z
   .number()
   .positive()
-  .max(10000)
+  .max(MAX_QUANTITY)
   .refine((n) => Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9, 'At most 3 decimals');
 
 /**
@@ -244,7 +245,17 @@ export type SavedMealInput = z.infer<typeof SavedMealInput>;
 /** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
 export const MAX_SAVED_MEALS = 200;
 
-export const SavedMeal = SavedMealInput.extend(Synced);
+/**
+ * Server-owned use of a saved meal, for ranking "My usuals": bumped when the owner logs a meal entry
+ * with `source: 'saved'` that names it (create only). Ignored on input. A row from before these
+ * fields may answer `useCount: null`, which parses as 0.
+ */
+const SavedMealUse = {
+  lastUsedAt: IsoDateTime.nullish().transform((v) => v ?? null),
+  useCount: z.int().min(0).nullish().transform((v) => v ?? 0),
+};
+
+export const SavedMeal = SavedMealInput.extend(Synced).extend(SavedMealUse);
 export type SavedMeal = z.infer<typeof SavedMeal>;
 
 export const DayOffInput = z.object({
