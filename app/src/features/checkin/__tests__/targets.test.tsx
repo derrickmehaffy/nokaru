@@ -284,6 +284,8 @@ describe('the steps card at the check-in', () => {
     await press('Later');
     await act(async () => screen.unmount());
     resetCheckInWeekCache();
+    // A restart: this run's memory is gone; the recorded row must hold it
+    resetStepsTries();
     await openSheet();
     expect(stepsCard().getByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
     expect(stepsCard().getByRole('button', { name: 'Keep 6,000' })).toBeOnTheScreen();
