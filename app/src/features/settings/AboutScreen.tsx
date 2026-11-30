@@ -7,6 +7,7 @@ import { TAPS_TO_UNLOCK, tapToast, useDevOptions } from '@/state/devOptions';
 import { hostOf, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
+import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { appVersionLabel, buildCommit } from './appInfo';
 import { Row, Section, SettingsScreen, Toast } from './ui';
 
@@ -41,6 +42,7 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
         <BrandMark size={72} />
         <Text style={[label, { color: t.muted, textAlign: 'center' }]}>Food, movement and weight, in one place</Text>
       </View>
+      <UpdatePrompt snoozable={false} />
       <Section>
         <Row
           testID="version-row"
