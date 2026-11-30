@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -13,6 +13,8 @@ const RANGES: { key: ChartRange; label: string; title: string }[] = [
   { key: 'all', label: 'All', title: 'All time' },
 ];
 const HEIGHT = 170;
+/** From this font scale the range switch gets its own row under the title (QA on #108: at 200% "All" was off-screen). */
+export const RANGE_STACK_FONT_SCALE = 1.3;
 
 /**
  * The weight chart card (Progress mockups): a range switch and an SVG of primitive shapes only
@@ -31,10 +33,11 @@ export function WeightChart({
   const [width, setWidth] = useState(0);
   const g = width > 0 ? chartGeometry({ ...input, width, height: HEIGHT }) : null;
   const title = RANGES.find((r) => r.key === range)?.title ?? '';
+  const stacked = useWindowDimensions().fontScale >= RANGE_STACK_FONT_SCALE;
 
   return (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
-      <View style={styles.head}>
+      <View testID="chart-head" style={[styles.head, stacked && styles.headStacked]}>
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
           {title}
         </Text>
@@ -82,7 +85,7 @@ export function WeightChart({
                   strokeWidth={1.5}
                   strokeDasharray="5 5"
                 />
-                <SvgText x={g.plot.x1} y={g.milestone.y - 6} textAnchor="end" fill={t.gold} fontSize={12} fontFamily={fonts.body600}>
+                <SvgText x={g.milestone.labelX} y={g.milestone.y - 6} textAnchor={g.milestone.labelAnchor} fill={t.gold} fontSize={12} fontFamily={fonts.body600}>
                   {g.milestone.label}
                 </SvgText>
               </>
@@ -97,7 +100,7 @@ export function WeightChart({
             {g.end ? (
               <>
                 <Circle cx={g.end.x} cy={g.end.y} r={5} fill={t.accent} />
-                <SvgText x={g.end.labelX} y={g.end.labelY} textAnchor="end" fill={t.text} fontSize={13} fontFamily={fonts.numeral700}>
+                <SvgText x={g.end.labelX} y={g.end.labelY} textAnchor={g.end.labelAnchor} fill={t.text} fontSize={13} fontFamily={fonts.numeral700}>
                   {g.end.label}
                 </SvgText>
               </>
@@ -125,7 +128,8 @@ export function WeightChart({
 
 const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  switch: { flexDirection: 'row', gap: 4, borderRadius: radii.full, padding: 4 },
-  option: { height: 32, minWidth: 44, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  headStacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  switch: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderRadius: radii.full, padding: 4 },
+  option: { minHeight: 32, minWidth: 44, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
 });

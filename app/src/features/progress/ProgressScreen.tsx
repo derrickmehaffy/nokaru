@@ -7,7 +7,7 @@ import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
-import { dateLabel, HERO_MAX_SCALE, nextMilestone } from '@/features/today/logic';
+import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
@@ -63,8 +63,6 @@ export function ProgressScreen() {
   const trendAll = useMemo(() => emaTrend([...allWeights]), [allWeights]);
   const weekKg = weekChangeKg(trend90);
   const currentKg = summary.trendKg;
-  const nextKg =
-    profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
   const chartFrom = rangeStart(range, today, start);
   const chartInput =
     range === 'all'
@@ -195,7 +193,8 @@ export function ProgressScreen() {
     <WeightChart
       range={range}
       onRange={setRange}
-      input={{ ...chartInput, endKg: currentKg, nextMilestoneKg: nextKg, today, units }}
+      // The staircase's next step (best so far, A23), so the chart and the staircase agree after a rebound (PM ruling on #108)
+      input={{ ...chartInput, endKg: currentKg, nextMilestoneKg: stairs?.nextKg ?? null, today, units }}
     />
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;

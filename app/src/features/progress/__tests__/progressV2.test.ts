@@ -10,7 +10,7 @@ import { enqueue } from '@/data/outbox';
 import { weighInsSince, weighInWindow } from '@/data/queries';
 import { addDays, chartGeometry, rangeStart, weekChangeKg } from '../chart';
 import { goalDateRange } from '../goalDate';
-import { staircase } from '../staircase';
+import { labelStride, staircase } from '../staircase';
 
 const series = (from: string, lbs: number[]): WeighIn[] => lbs.map((lb, i) => ({ localDate: addDays(from, i), weightKg: lbToKg(lb) }));
 
@@ -27,7 +27,7 @@ describe('chartGeometry', () => {
     expect(g.yTicks.map((t) => t.label)).toEqual(['226', '223', '220']);
     expect(g.yTicks[0].y).toBe(14);
     expect(g.yTicks[2].y).toBe(138);
-    expect(g.milestone).toEqual({ y: 138, label: 'Next 220' });
+    expect(g.milestone).toEqual({ y: 138, label: 'Next 220', labelX: 288, labelAnchor: 'end' });
     expect(g.line.startsWith('M30.0,')).toBe(true);
     expect(g.area.endsWith('Z')).toBe(true);
     expect(g.startLabel).toBe('Nov 2');
@@ -55,6 +55,31 @@ describe('chartGeometry', () => {
     const g = chartGeometry({ ...base, weighIns: [], trend: [], endKg: null, nextMilestoneKg: null });
     expect(g.dots).toEqual([]);
     expect(g.spoken).toBe('No weigh-ins in this range yet');
+  });
+
+  it('moves the "Next" label to the left when the end label would sit on it (QA on #108)', () => {
+    // The trend ends right on the milestone: the end label and "Next 223" would share a line
+    const g = chartGeometry({ ...base, endKg: trend[trend.length - 1].trendKg, nextMilestoneKg: trend[trend.length - 1].trendKg });
+    expect(g.milestone).toMatchObject({ labelX: 34, labelAnchor: 'start' });
+    // Far apart: it stays at the right end
+    const apart = chartGeometry({ ...base, nextMilestoneKg: lbToKg(220) });
+    expect(apart.milestone).toMatchObject({ labelX: 288, labelAnchor: 'end' });
+  });
+
+  it('a single day puts the end label right of the point, clear of the y labels', () => {
+    const one = series('2026-11-08', [220.5]);
+    const g = chartGeometry({ ...base, weighIns: one, trend: emaTrend(one), endKg: lbToKg(220.5), nextMilestoneKg: null });
+    expect(g.end).toMatchObject({ x: 30, labelX: 38, labelAnchor: 'start' });
+    expect(chartGeometry({ ...base, nextMilestoneKg: null }).end).toMatchObject({ labelX: 280, labelAnchor: 'end' });
+  });
+
+  it('a range of a year or more gives the start its year; a shorter one does not (QA on #108)', () => {
+    const year = series('2025-11-30', [242, 240]);
+    const g = chartGeometry({ ...base, weighIns: year, trend: emaTrend(year), today: '2026-11-30', nextMilestoneKg: null });
+    expect(g.startLabel).toBe('Nov 30, 2025');
+    expect(g.spoken).toContain('since Nov 30, 2025');
+    const short = series('2025-12-01', [242, 240]);
+    expect(chartGeometry({ ...base, weighIns: short, trend: emaTrend(short), today: '2026-11-30', nextMilestoneKg: null }).startLabel).toBe('Dec 1');
   });
 
   it('range starts: 30 and 90 days ending today; All from the start date', () => {
@@ -107,6 +132,14 @@ describe('staircase', () => {
     expect(v?.bestLine).toBe('Best so far 219.5 lb');
   });
 
+  it('the next step (kg) for the chart is the best-so-far one after a rebound, not the current trend\'s', () => {
+    // QA's case on #108: best 209.8, trend back up to 210.9; Today's wording would say 210
+    const v = staircase({ startWeightKg: start, goalWeightKg: goal, trendKg: [start, lbToKg(209.8), lbToKg(210.9)], units: 'imperial' });
+    expect(v?.nextLine).toBe('Next 205 · 5.9 to go');
+    expect(v?.nextKg).toBeCloseTo(lbToKg(205), 6);
+    expect(staircase({ startWeightKg: start, goalWeightKg: goal, trendKg: [start, lbToKg(181)], units: 'imperial' })?.nextKg).toBeNull();
+  });
+
   it('goal reached', () => {
     const v = staircase({ startWeightKg: start, goalWeightKg: goal, trendKg: [start, lbToKg(181.9)], units: 'imperial' });
     expect(v?.stairs.every((s) => s.fill === 1)).toBe(true);
@@ -127,6 +160,29 @@ describe('staircase', () => {
 
   it('no steps when the goal is the start', () => {
     expect(staircase({ startWeightKg: start, goalWeightKg: start, trendKg: [start], units: 'imperial' })).toBeNull();
+  });
+});
+
+describe('labelStride', () => {
+  // The cover's staircase row is about 315 dp wide
+  const cover = { width: 315, fontScale: 1, maxScale: 1.3 };
+  it("every label when they fit: the mockup's 9 steps", () => {
+    expect(labelStride({ ...cover, count: 9, longest: 3 })).toBe(1);
+    expect(labelStride({ ...cover, count: 8, longest: 3 })).toBe(1);
+  });
+  it('every other label with 12 steps (QA on #108: they read "2…")', () => {
+    expect(labelStride({ ...cover, count: 12, longest: 3 })).toBe(2);
+  });
+  it('wider labels and larger text thin them more; the scale is capped', () => {
+    expect(labelStride({ ...cover, count: 12, longest: 4 })).toBe(2);
+    expect(labelStride({ ...cover, count: 12, longest: 4, fontScale: 1.3 })).toBe(2);
+    // "110.0" kg at the capped 1.3: every third
+    expect(labelStride({ ...cover, count: 12, longest: 5, fontScale: 1.3 })).toBe(3);
+    expect(labelStride({ ...cover, count: 12, longest: 5, fontScale: 2 })).toBe(3);
+  });
+  it('no width yet, or one step: no thinning', () => {
+    expect(labelStride({ ...cover, count: 12, longest: 3, width: 0 })).toBe(1);
+    expect(labelStride({ ...cover, count: 1, longest: 3 })).toBe(1);
   });
 });
 

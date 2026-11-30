@@ -3,7 +3,8 @@
  * the goal date and the History preview, on the cover and the inner screen.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -188,6 +189,47 @@ describe('Progress v2', () => {
     expect(screen.queryByLabelText('Wed, Nov 25. Nothing logged.')).toBeNull();
     await fireEvent.press(screen.getByRole('link', { name: 'See all history' }));
     expect(await screen.findByTestId('history-list')).toBeOnTheScreen();
+  });
+
+  it('after a rebound the chart marks the staircase\'s next step, so both say the same (PM ruling on #108)', async () => {
+    // Down to 209 in September (best so far), back up to 211 in November: Today's wording would say 210
+    await weighInsFrom('2026-09-01', Array.from({ length: 30 }, () => 209));
+    await weighInsFrom('2026-11-10', Array.from({ length: 19 }, () => 211));
+    await renderProgress();
+    await layoutChart();
+    expect(screen.getByTestId('staircase-next')).toHaveTextContent(/^Next 205 · /);
+    expect(screen.getByLabelText(/; next milestone 205 marked$/)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/next milestone 210/)).toBeNull();
+  });
+
+  it('12 steps: every other label, counted back from the goal, so none is cut short (QA on #108)', async () => {
+    // 110 kg to 85 kg: 240 … 190 lb and the goal, 12 steps
+    useProfile.setState({ profile: { ...PROFILE, startWeightKg: 110, goalWeightKg: 85 } });
+    await weighInsFrom('2026-11-20', [242, 241.6, 241.2]);
+    await renderProgress();
+    await fireEvent(screen.getByTestId('staircase-labels', { includeHiddenElements: true }), 'layout', { nativeEvent: { layout: { width: 315, height: 16 } } });
+    expect(screen.getByLabelText(/^Staircase of 12 milestones;/)).toBeOnTheScreen();
+    expect(screen.getAllByTestId('stair-label', { includeHiddenElements: true }).map((l) => l.props.children)).toEqual(['235', '225', '215', '205', '195', '187']);
+  });
+
+  it('9 steps: every label shows', async () => {
+    await weighInsFrom('2026-11-20', [224, 223.4, 223.2]);
+    await renderProgress();
+    await fireEvent(screen.getByTestId('staircase-labels', { includeHiddenElements: true }), 'layout', { nativeEvent: { layout: { width: 315, height: 16 } } });
+    expect(screen.getAllByTestId('stair-label', { includeHiddenElements: true })).toHaveLength(9);
+  });
+
+  it('at 200% text the range switch gets its own row and every range stays reachable (QA on #108)', async () => {
+    await weighInsFrom('2026-11-20', [224, 223.4, 223.2]);
+    setDims({ fontScale: 2 });
+    await renderProgress();
+    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'column' });
+    for (const name of ['Last 30 days', 'Last 90 days', 'All time']) expect(screen.getByRole('radio', { name })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('radio', { name: 'All time' }));
+    expect(screen.getByRole('radio', { name: 'All time' })).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
+
+    await act(async () => setDims({ fontScale: 1 }));
+    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'row' });
   });
 
   it('inner screen: hero, staircase and weigh-ins on the left; chart and History on the right', async () => {

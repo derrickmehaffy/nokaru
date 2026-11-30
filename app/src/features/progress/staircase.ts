@@ -20,6 +20,8 @@ export interface StaircaseView {
   /** "Next 220 · 2.8 to go", or "Goal reached". */
   nextLine: string;
   nextLabel: string | null;
+  /** The next step in kg, for the chart's dashed line, so both read the same after a rebound (PM ruling on #108). */
+  nextKg: number | null;
   toGo: string | null;
   goalLabel: string;
   /** "Best so far 219.6" when the current trend is ≥ 0.5 lb above the best (A24). */
@@ -54,6 +56,7 @@ export function staircase(p: { startWeightKg: number; goalWeightKg: number; tren
       stairs,
       nextLine: 'Goal reached',
       nextLabel: null,
+      nextKg: null,
       toGo: null,
       goalLabel,
       bestLine: null,
@@ -71,9 +74,32 @@ export function staircase(p: { startWeightKg: number; goalWeightKg: number; tren
     stairs,
     nextLine: `Next ${nextLabel} · ${toGo} to go`,
     nextLabel,
+    nextKg: lbToKg(m.nextLb),
     toGo,
     goalLabel,
     bestLine: m.showBestMarker ? `Best so far ${show(m.bestSoFarLb, p.units)} ${unit}` : null,
     spoken: `Staircase of ${n} milestones; ${m.filled} done; step ${fromLabel} to ${nextLabel} is ${pct} percent done`,
   };
+}
+
+/** The gap between bars, and the caption size under them (Staircase.tsx). */
+export const STAIR_GAP = 4;
+export const STAIR_LABEL_SIZE = 12;
+/** Tabular digits are about 0.62 em wide; a little slack either side. */
+const DIGIT_EM = 0.62;
+const LABEL_SLACK = 4;
+
+/**
+ * Every how many bars a label fits: 1 shows them all; 2 every other one, and so on. Counted back
+ * from the goal, so the goal always has its label. Labels never truncate (QA on #108: 12 steps
+ * read "2…" at 100%). `fontScale` is capped as the labels' maxFontSizeMultiplier caps it.
+ */
+export function labelStride(p: { count: number; longest: number; width: number; fontScale: number; maxScale: number }): number {
+  const { count, longest, width } = p;
+  if (count <= 1 || width <= 0) return 1;
+  const colW = (width - STAIR_GAP * (count - 1)) / count;
+  const need = longest * DIGIT_EM * STAIR_LABEL_SIZE * Math.min(p.fontScale, p.maxScale) + LABEL_SLACK;
+  let stride = 1;
+  while (stride < count && stride * colW + (stride - 1) * STAIR_GAP < need) stride += 1;
+  return stride;
 }

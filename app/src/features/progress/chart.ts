@@ -15,8 +15,12 @@ const utc = (date: string) => {
 };
 const daysBetween = (a: string, b: string) => Math.round((utc(b) - utc(a)) / DAY_MS);
 export const addDays = (date: string, n: number): string => new Date(utc(date) + n * DAY_MS).toISOString().slice(0, 10);
-const shortDate = (date: string) =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(utc(date)));
+const shortDate = (date: string, withYear = false) =>
+  new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(
+    new Date(utc(date)),
+  );
+/** From this many days the start date carries its year ("Nov 30, 2025"), so a year-long range can't read as today (QA on #108). */
+export const YEAR_SPAN_DAYS = 365;
 
 /** kg → the user's units, 1 dp as shown. */
 export const toUnits = (kg: number, units: Units): number => Math.round((units === 'imperial' ? kgToLb(kg) : kg) * 10) / 10;
@@ -41,9 +45,11 @@ export interface ChartGeometry {
   /** SVG path data. */
   line: string;
   area: string;
-  end: { x: number; y: number; label: string; labelX: number; labelY: number } | null;
+  /** The label sits left of the point, or right of it when the point is at the left edge. */
+  end: { x: number; y: number; label: string; labelX: number; labelY: number; labelAnchor: 'start' | 'end' } | null;
   yTicks: { y: number; label: string }[];
-  milestone: { y: number; label: string } | null;
+  /** The label sits at the right end unless that would collide with the end label; then at the left. */
+  milestone: { y: number; label: string; labelX: number; labelAnchor: 'start' | 'end' } | null;
   plot: { x0: number; x1: number; y0: number; y1: number };
   startLabel: string;
   spoken: string;
@@ -55,6 +61,12 @@ const TOP = 14;
 const BOTTOM = 32;
 /** A milestone further than this (in the user's units) below the data is left off the chart. */
 const MILESTONE_REACH = 5;
+/** Two 12–13 px labels whose baselines are closer than this overlap. */
+const LABEL_CLEARANCE = 16;
+/** The end label is right-aligned about this wide; a milestone label at the right end shares its x range. */
+const END_LABEL_REACH = 72;
+/** About how wide the end label ("220.5" at 13 px) is. */
+const END_LABEL_WIDTH = 44;
 
 /**
  * The chart for one range. The x axis runs from the range's first weigh-in to today; the y axis
@@ -105,14 +117,35 @@ export function chartGeometry(input: ChartInput): ChartGeometry {
   const endV = input.endKg != null ? toUnits(input.endKg, units) : (trendU[trendU.length - 1]?.v ?? null);
   const end =
     last && endV != null
-      ? { x: last.x, y: last.y, label: fmt(endV), labelX: last.x - 8, labelY: last.y < y0 + 16 ? last.y + 20 : last.y - 10 }
+      ? {
+          x: last.x,
+          y: last.y,
+          label: fmt(endV),
+          // A single day (or a first weigh-in today) puts the point at the left edge: label to its right,
+          // or it would run over the y labels and clip
+          ...(last.x - END_LABEL_WIDTH < X0
+            ? { labelX: last.x + 8, labelAnchor: 'start' as const }
+            : { labelX: last.x - 8, labelAnchor: 'end' as const }),
+          labelY: last.y < y0 + 16 ? last.y + 20 : last.y - 10,
+        }
       : null;
+
+  let milestone: ChartGeometry['milestone'] = null;
+  if (showMilestone) {
+    const my = yOf(milestoneU);
+    const labelY = my - 6;
+    const collides = end != null && end.labelAnchor === 'end' && end.labelX > x1 - END_LABEL_REACH && Math.abs(end.labelY - labelY) < LABEL_CLEARANCE;
+    milestone = collides
+      ? { y: my, label: `Next ${milestoneU}`, labelX: X0 + 4, labelAnchor: 'start' }
+      : { y: my, label: `Next ${milestoneU}`, labelX: x1, labelAnchor: 'end' };
+  }
+  const startLabel = shortDate(first, span >= YEAR_SPAN_DAYS);
 
   const firstV = dotsU[0].v;
   const lastV = dotsU[dotsU.length - 1].v;
   const dir = lastV < firstV ? 'down to' : lastV > firstV ? 'up to' : 'steady at';
   const spoken = [
-    `Weigh-ins from ${fmt(firstV)} ${dir} ${fmt(lastV)} ${unit} since ${shortDate(first)}`,
+    `Weigh-ins from ${fmt(firstV)} ${dir} ${fmt(lastV)} ${unit} since ${startLabel}`,
     endV != null ? `trend weight ${fmt(endV)}` : null,
     showMilestone ? `next milestone ${milestoneU} marked` : null,
   ]
@@ -125,9 +158,9 @@ export function chartGeometry(input: ChartInput): ChartGeometry {
     area,
     end,
     yTicks,
-    milestone: showMilestone ? { y: yOf(milestoneU), label: `Next ${milestoneU}` } : null,
+    milestone,
     plot,
-    startLabel: shortDate(first),
+    startLabel,
     spoken,
   };
 }
