@@ -101,6 +101,10 @@ export default function Login() {
     banner = <Banner tone="info" icon="check_circle">Your account has been deleted.</Banner>;
   } else if (notice === 'passwordChanged') {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
+  } else if (notice === 'passwordSignInRequired') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.passwordSignInRequired}</Banner>;
+  } else if (notice === 'twoFactorRequired') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.twoFactorRequired}</Banner>;
   } else if (notice === 'emailVerified') {
     banner = <Banner tone="info" icon="check_circle">Email verified, sign in</Banner>;
   } else if (expired) {

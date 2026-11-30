@@ -13,11 +13,12 @@
  *  - 403 password_not_verified, 429, 400, offline, a server error: nothing
  *    local changes.
  *  - 401, or a 403 without that code (no valid token): signed out, nothing
- *    wiped, since nothing was confirmed deleted.
+ *    wiped, since nothing was confirmed deleted. A 403 TWO_FACTOR_REQUIRED signs out with
+ *    the "sign in again with your code" note.
  *
  * The password is never logged and goes only into this request's body.
  */
-import { ApiError, apiFetch } from '../../api/client';
+import { ApiError, apiFetch, TWO_FACTOR_REQUIRED } from '../../api/client';
 import { clearLocalSession, expireSession, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { withSyncStopped } from '../../data/sync';
@@ -86,6 +87,7 @@ export async function deleteAccount(db: Db, password: string): Promise<DeleteOut
   }
   return withSyncStopped(async () => {
     let outcome: DeleteOutcome;
+    let twoStep = false;
     try {
       await apiFetch('/api/me', {
         method: 'DELETE',
@@ -95,8 +97,11 @@ export async function deleteAccount(db: Db, password: string): Promise<DeleteOut
       outcome = 'deleted';
     } catch (e) {
       outcome = outcomeOf(e);
+      twoStep = e instanceof ApiError && e.status === 403 && e.code === TWO_FACTOR_REQUIRED;
     }
     if (outcome === 'deleted') await forgetDeletedAccount(db);
+    // A session that skipped the second step: sign in again, with the note (nothing wiped)
+    else if (outcome === 'signedOut' && twoStep) await clearLocalSession('twoFactorRequired');
     else if (outcome === 'signedOut') await expireSession();
     return outcome;
   });
