@@ -1,9 +1,10 @@
-import { Layouts, Page, useFetchClient, useNotification, useRBAC } from '@strapi/admin/strapi-admin';
+import { ConfirmDialog, Layouts, Page, useFetchClient, useNotification, useRBAC } from '@strapi/admin/strapi-admin';
 import {
   Badge,
   Box,
   Button,
   Checkbox,
+  Dialog,
   Field,
   Flex,
   Grid,
@@ -133,6 +134,7 @@ export const NoticesPage = () => {
   const [draft, setDraft] = React.useState<Draft>(empty);
   const [minVersion, setMinVersion] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [ending, setEnding] = React.useState<Notice | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -334,7 +336,7 @@ export const NoticesPage = () => {
                             >
                               Edit
                             </Button>
-                            <Button size="S" variant="danger-light" disabled={busy} onClick={() => end(n)}>
+                            <Button size="S" variant="danger-light" disabled={busy} onClick={() => setEnding(n)}>
                               End now
                             </Button>
                           </Flex>
@@ -369,6 +371,21 @@ export const NoticesPage = () => {
           </Box>
         </Box>
       </Layouts.Content>
+      {/* Ending can't be undone, so it asks first (QA on N5). */}
+      <Dialog.Root open={ending !== null} onOpenChange={(open: boolean) => !open && setEnding(null)}>
+        {ending && (
+          <ConfirmDialog
+            onConfirm={() => {
+              const n = ending;
+              setEnding(null);
+              return end(n);
+            }}
+            title="End this notice now?"
+          >
+            <Typography>People will stop seeing it. This can't be undone.</Typography>
+          </ConfirmDialog>
+        )}
+      </Dialog.Root>
     </Page.Main>
   );
 };
