@@ -18,6 +18,8 @@ import { useIsWide } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { copy as gymCopy } from './copy';
 import { buildReview, clockLabel, reviewCopy, rfmt, totalsLine, type ReviewItem } from './review';
+import { PbBadge } from './PbBadge';
+import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { GymButton } from './ui';
 
@@ -32,6 +34,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const row = useLive(() => sessionById(db, clientId), [db, clientId], ['workout_sessions', 'gyms']);
   const gym = useLive(() => (row ? gymRefLabel(db, row.gymId, row.gymClientId) : null), [db, row], ['gyms']);
+  // The exercises this session set a personal best on (against every earlier session)
+  const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
   if (!row) {
@@ -74,7 +78,12 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
         </View>
 
         {r.items.map((item) => (
-          <Item key={item.kind === 'cardio' ? `cardio-${item.cardio}` : item.slot} item={item} n={item.kind === 'cardio' ? 0 : ++n} />
+          <Item
+            key={item.kind === 'cardio' ? `cardio-${item.cardio}` : item.slot}
+            item={item}
+            n={item.kind === 'cardio' ? 0 : ++n}
+            pb={item.kind === 'exercise' && pbs.has(item.exerciseId)}
+          />
         ))}
 
         {onDone ? (
@@ -88,7 +97,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   );
 }
 
-function Item({ item, n }: { item: ReviewItem; n: number }) {
+function Item({ item, n, pb }: { item: ReviewItem; n: number; pb: boolean }) {
   const { t } = useTheme();
   if (item.kind === 'cardio') {
     return (
@@ -116,15 +125,25 @@ function Item({ item, n }: { item: ReviewItem; n: number }) {
   }
   return (
     <View testID={`review-exercise-${item.slot}`} style={[styles.card, { backgroundColor: t.surface }]}>
-      <View style={styles.row}>
+      {/* One screen-reader stop: "2. Dumbbell bench press, 2 of 3 sets done" ("2/3" reads as a date) */}
+      <View
+        testID={`review-head-${item.slot}`}
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={rfmt('head.a11y', { n, name: item.name, done: item.done, total: item.total })}
+        style={styles.row}
+      >
         <Text style={[label, { color: t.muted, width: 22 }]}>{n}</Text>
-        <Text accessibilityRole="header" style={[label, { color: t.text, flex: 1, fontFamily: fonts.body600 }]}>
-          {item.name}
-        </Text>
+        <Text style={[label, { color: t.text, flex: 1, fontFamily: fonts.body600 }]}>{item.name}</Text>
         <Text style={[caption, { color: t.muted, fontFamily: fonts.numeral600 }]}>
-          {item.done}/{item.total}
+          {rfmt('head.count', { done: item.done, total: item.total })}
         </Text>
       </View>
+      {pb ? (
+        <View testID={`review-pb-${item.slot}`} accessible accessibilityLabel={pbCopy.badge} style={[styles.row, { paddingLeft: 22 }]}>
+          <PbBadge />
+        </View>
+      ) : null}
       {item.swappedFrom ? (
         <View testID={`review-swapped-${item.slot}`} style={[styles.row, { paddingLeft: 22 }]}>
           <Icon name="swap_horiz" size={16} color={t.accent} />

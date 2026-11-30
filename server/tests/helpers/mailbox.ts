@@ -15,16 +15,29 @@ export interface Email {
 
 const LINK = /https?:\/\/[^\s"'<>]+/g;
 
+/**
+ * One email file, or null while it can't be read yet. The provider writes atomically, but a file
+ * from an older provider (or one vanishing mid-listing) must never fail the whole read: it is
+ * skipped, and `latestEmail` looks again until its timeout.
+ */
+type Raw = { to: unknown; subject: string; text: string; html: string; file: string };
+
+const parse = (name: string): Raw | null => {
+  try {
+    return { ...(JSON.parse(fs.readFileSync(path.join(MAILBOX_DIR, name), 'utf8')) as Omit<Raw, 'file'>), file: name };
+  } catch {
+    return null;
+  }
+};
+
 const read = (to: string): Array<Email & { file: string }> => {
   if (!fs.existsSync(MAILBOX_DIR)) return [];
   return fs
     .readdirSync(MAILBOX_DIR)
     .filter((name) => name.endsWith('.json'))
     .sort()
-    .map((name) => {
-      const raw = JSON.parse(fs.readFileSync(path.join(MAILBOX_DIR, name), 'utf8'));
-      return { ...raw, file: name };
-    })
+    .map(parse)
+    .filter((email): email is Raw => email !== null)
     .filter((email) => String(email.to).toLowerCase() === to.toLowerCase())
     .map((email) => ({
       file: email.file,

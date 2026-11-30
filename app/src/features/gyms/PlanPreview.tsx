@@ -14,7 +14,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { ExerciseImage } from '@/ui/ExerciseImage';
 import { gfmt, gymsCopy } from './copy';
 import { cardioName, equipmentName } from './equipmentNames';
 import { previewFor } from './preview';
@@ -104,7 +103,6 @@ export function SlotOptionsSheet({
                 accessibilityLabel={`${ex.name}, ${status}`}
                 style={[styles.option, { backgroundColor: ex.id === picked ? t.surfaceHi : 'transparent' }]}
               >
-                <ExerciseImage imageId={ex.imageId} name={ex.name} testID={`image-${ex.id}`} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[body, { color: t.text, fontFamily: ex.id === picked ? fonts.body600 : fonts.body500 }]}>{ex.name}</Text>
                   <Text style={[caption, { color: t.muted }]}>{status}</Text>

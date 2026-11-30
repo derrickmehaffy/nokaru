@@ -1,4 +1,4 @@
-import { Alert, AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
+import { Alert, AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { setImageSourcesForTests } from '../images';
+import { imageSearchUrl } from '@/features/exercises/imageSearch';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
@@ -523,24 +523,26 @@ describe('swap sheet', () => {
     expect(screen.getByText('1 min · 1 set')).toBeTruthy();
   });
 
-  it('each machine card shows a decorative exercise image that follows the swap', async () => {
-    const goblet = { uri: 'file:///fixtures/goblet-squat.png' };
-    setImageSourcesForTests({ 'goblet-squat': goblet });
+  it('each machine card has "What it looks like ↗", an image search that follows the swap', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     try {
       await render(wrap(<GymDayScreen db={createDb('memory')} />));
-      const hidden = { includeHiddenElements: true } as const;
       for (const id of ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']) {
         await expand(id);
-        expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
+        expect(screen.getByTestId(`look-${id}`)).toHaveTextContent('What it looks like ↗');
+        // No picture box any more
+        expect(screen.queryByTestId(`image-${id}`, { includeHiddenElements: true })).toBeNull();
       }
       await expand('leg-press');
-      expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
+      await fireEvent.press(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('leg-press'));
       await openSwapMenu('leg-press');
       await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
       await expand('leg-press');
-      expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
+      await fireEvent.press(screen.getByTestId('look-leg-press'));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
     } finally {
-      setImageSourcesForTests(null);
+      open.mockRestore();
     }
   });
 
@@ -595,7 +597,7 @@ describe('weight input and notifications', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('92.5');
     expect(screen.queryByTestId('weight-cap-chest-press')).toBeNull();
     // +5 from an off-grid 92.5 snaps up to the next plate (95), not 97.5 (owner's 1.2.1 feedback)
-    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 lb'));
+    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 pounds'));
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('95');
   });
