@@ -59,7 +59,8 @@ export function EmailChangeLink({ token, info }: { token: string; info: EmailLin
         break;
       case 'changed': {
         const email = state.email ?? info.newEmail;
-        title = email ? sfmt('email.done', { new: email }) : securityCopy['email.link.done'];
+        title = securityCopy['email.done.title'];
+        sub = email ? sfmt('email.done', { new: email }) : undefined;
         content = (
           <>
             <Banner tone="info" icon="devices">

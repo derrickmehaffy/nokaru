@@ -54,6 +54,8 @@ export const securityCopy = {
   'email.step1.body': 'We sent a link to {current}. Open it to approve the change.',
   'email.step2.title': 'Now check your new inbox',
   'email.step2.body': 'We sent a link to {new}. Open it to confirm this address.',
+  // App copy, PM-approved: a short title; the deck's sentence is the body (it filled the cover as a title)
+  'email.done.title': 'Email changed',
   'email.done': 'Your email is now {new}. Use it next time you sign in.',
   // The deck's `password.done.othersSignedOut`, reused: step 3 ends every other session too
   'email.done.othersSignedOut': 'Your other devices were signed out.',

@@ -338,7 +338,8 @@ describe('change email', () => {
   it('step 3: the confirm link changes the email, says other devices were signed out, and reads /api/me again', async () => {
     await openLink(confirmLink(), '/verify-email');
     await fireEvent.press(await screen.findByRole('button', { name: securityCopy['email.link.confirm.button'] }));
-    expect(await screen.findByText('Your email is now sam.new@example.com. Use it next time you sign in.')).toBeOnTheScreen();
+    expect(await screen.findByText(securityCopy['email.done.title'])).toBeOnTheScreen();
+    expect(screen.getByText('Your email is now sam.new@example.com. Use it next time you sign in.')).toBeOnTheScreen();
     expect(screen.getByText(securityCopy['email.done.othersSignedOut'])).toBeOnTheScreen();
     expect(server.user('sam1')?.email).toBe('sam.new@example.com');
     expect(server.sessionsOf('sam1').map((s) => s.token)).toEqual([TOKEN]);
