@@ -736,7 +736,7 @@ describe('the adaptive offer', () => {
     const onKeep = jest.fn();
     await render(
       <ThemeProvider>
-        <StepsCard ramp={{ action: 'raise', stepsTarget: 5600, twoWeekAvg: 4750, undo: { copyKey: 'steps.raise.undo', stepsTarget: 4600 } }} onKeep={onKeep} />
+        <StepsCard view={{ kind: 'raised', from: 4600, to: 5600, apply: false }} onKeep={onKeep} />
       </ThemeProvider>,
     );
     expect(screen.getByText("You've been meeting 4,600 steps, so your target is now 5,600.")).toBeOnTheScreen();

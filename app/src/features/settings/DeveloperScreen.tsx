@@ -100,6 +100,12 @@ const DevUpdateRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/appConfig/DevUpdateRows') as typeof import('@/features/appConfig/DevUpdateRows')).DevUpdateRows
   : null;
 
+/** A sample server notice (notices PR 1): __DEV__ only and required lazily, like the check-in seed. */
+const DevNoticeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/notices/DevNoticeRows') as typeof import('@/features/notices/DevNoticeRows')).DevNoticeRows
+  : null;
+
 export function DeveloperScreen() {
   const { t } = useTheme();
   const router = useRouter();
@@ -341,6 +347,12 @@ export function DeveloperScreen() {
       {DevUpdateRows ? (
         <Section title="App update">
           <DevUpdateRows />
+        </Section>
+      ) : null}
+
+      {DevNoticeRows ? (
+        <Section title="Notices">
+          <DevNoticeRows />
         </Section>
       ) : null}
 

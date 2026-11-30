@@ -1,0 +1,96 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_mcp_tokens",
+  "info": {
+    "singularName": "mcp-token",
+    "pluralName": "mcp-tokens",
+    "displayName": "MCP token",
+    "description": "An access or refresh token (SHA-256 only), bound to the resource it was issued for. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "tokenHash": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 64
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "access",
+        "refresh"
+      ],
+      "required": true
+    },
+    "family": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "grant": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users-mcp.mcp-grant"
+    },
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 512
+    },
+    "resource": {
+      "type": "string",
+      "required": true,
+      "maxLength": 512
+    },
+    "scope": {
+      "type": "string",
+      "required": true,
+      "maxLength": 200
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "rotatedAt": {
+      "type": "datetime"
+    },
+    "replacedBy": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "revokedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "eu_mcp_tokens_family_idx",
+      "columns": [
+        "family"
+      ]
+    },
+    {
+      "name": "eu_mcp_tokens_expires_idx",
+      "columns": [
+        "expires_at"
+      ]
+    }
+  ]
+}

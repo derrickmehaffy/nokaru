@@ -123,6 +123,11 @@ export function offerAnswer(
   return { weekOf: week.weekOf, card: offered.key === 'safety.fast' ? 'fast' : 'offer', base: { ...base(week) }, answer };
 }
 
+/** The rest of the week's row for a steps-target answer (K6) when the week has no row yet. */
+export function stepsBase(week: CheckInWeekModel): Record<string, unknown> {
+  return { ...base(week) };
+}
+
 /** Undo of the accepted fast +200, waiting for the profile to be back: stored as `null` (K3). */
 export function undoAnswer(week: CheckInWeekModel): PendingCheckIn {
   return { weekOf: week.weekOf, card: 'fast', base: { weekOf: week.weekOf, weekNo: week.weekNo }, answer: { adjustmentResponse: null } };

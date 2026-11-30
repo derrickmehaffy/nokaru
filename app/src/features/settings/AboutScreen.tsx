@@ -8,6 +8,8 @@ import { hostOf, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
+import { NoticesList } from '@/features/notices/NoticeBanner';
+import { noticesCopy } from '@/features/notices/copy';
 import { appVersionLabel, buildCommit } from './appInfo';
 import { Row, Section, SettingsScreen, Toast } from './ui';
 
@@ -64,6 +66,12 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
           <Row icon="code" title="Developer options" onPress={() => router.push('/settings/developer')} last />
         ) : null}
       </Section>
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
+          {noticesCopy['section.title']}
+        </Text>
+        <NoticesList />
+      </View>
       <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
         Nokaru is open source under the AGPL-3.0.
       </Text>

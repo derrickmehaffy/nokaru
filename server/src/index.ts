@@ -4,7 +4,10 @@ import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
+import { registerAccountEmails } from './emails/account-emails';
 import { appLinksWarning } from './lib/boot-warnings';
+import { ownedReaders } from './lib/owned';
+import { nokaruTools } from './mcp-tools';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
@@ -24,6 +27,8 @@ import {
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
+    // Account-security emails (phase 4): editable templates of the email plugin
+    registerAccountEmails(strapi);
     // Production refuses to start without a real email provider (the config itself tolerates it,
     // so that `strapi build` needs no runtime variables)
     assertEmailConfig();
@@ -37,6 +42,18 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // The Claude connector's read-only tools (the plugin's services exist by now)
+    const registry = strapi.plugin('end-users-mcp').service('registry');
+    registry.setReaders(ownedReaders(strapi));
+    // The separate sharing consent lives on the profile (plan D7)
+    const profiles = () => strapi.plugin('end-users').service('profile');
+    strapi.plugin('end-users-mcp').service('sharing').setProvider({
+      isOn: async (documentId: string) => ((await profiles().findForUser(documentId, { fields: ['mcpSharing'] })) as { mcpSharing?: boolean } | null)?.mcpSharing === true,
+      turnOn: async (documentId: string) => {
+        await profiles().updateForUser(documentId, { data: { mcpSharing: true } });
+      },
+    });
+    for (const tool of nokaruTools()) registry.registerTool(tool as never);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
