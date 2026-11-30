@@ -96,6 +96,38 @@ async function toConsent(email: string, params: Record<string, string>) {
   return { jar, consent };
 }
 
+describe('the connector pages in a real browser: Referrer-Policy same-origin, so form POSTs carry the page\u2019s Origin', () => {
+  it('every page sends same-origin, as a header and as the meta tag (never no-referrer)', async () => {
+    const { challenge } = pkce();
+    const params = authorizeParams(challenge);
+    const jar = new Jar();
+    const signInPage = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
+    const errorPage = await get(`${BASE}/authorize?${new URLSearchParams({ ...params, redirect_uri: 'https://evil.example.test/cb' })}`);
+    for (const res of [signInPage, errorPage]) {
+      expect(res.headers['content-type']).toMatch(/text\/html/);
+      expect(res.headers['referrer-policy']).toBe('same-origin');
+      expect(res.text).toContain('<meta name="referrer" content="same-origin">');
+      expect(res.text).not.toContain('no-referrer');
+    }
+  });
+
+  it('the sign-in form POST with the page\u2019s own Origin passes; Origin: null is still refused', async () => {
+    const { challenge } = pkce();
+    const params = authorizeParams(challenge);
+    const jar = new Jar();
+    const first = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
+    const form = { ...params, csrf: csrfOf(first.text), email: member.email, password: TEST_PASSWORD };
+    // What a no-referrer page made the browser send: refused, and stays refused
+    const nul = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).set('Origin', 'null').type('form').send(form);
+    expect(nul.status).toBe(403);
+    expect(nul.body).toEqual({ error: 'forbidden', error_description: 'Origin not allowed' });
+    // What a same-origin page makes it send: on to the consent step
+    const ok = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).set('Origin', ORIGIN).type('form').send(form);
+    expect(ok.status).toBe(303);
+    expect(ok.headers.location).toContain(`${BASE}/authorize`);
+  });
+});
+
 /** The whole flow: consent allowed, code exchanged. Answers the token response. */
 async function connect(over: { params?: Record<string, string | undefined>; healthConnect?: boolean } = {}) {
   const { verifier, challenge } = pkce();
