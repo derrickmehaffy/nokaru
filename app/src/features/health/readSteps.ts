@@ -3,7 +3,8 @@
  *
  * - The first read after connecting (no `lastSyncAt`, or no stored day in the window) takes the
  *   last 30 days: Health Connect's history window from the first grant. Every read after that
- *   re-totals the last 3 days, because Samsung Health pushes late.
+ *   re-totals from 2 days before the last read's day (at least the last 3 days, because Samsung
+ *   Health pushes late), so days the app wasn't opened on are never lost; at most 30 days back.
  * - One upsert per local day (saveDaySteps: update the live row, or create one), each a row plus
  *   its outbox op in one transaction. An unchanged total writes nothing; 0 steps from Health
  *   Connect is "no data" and writes nothing.
@@ -48,8 +49,18 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
   if (!(await hasStepsPermission())) return { daysWritten: 0 };
   const today = localDateOf(a.now, a.tz);
   const firstFrom = addDays(today, -(FIRST_READ_DAYS - 1));
-  const first = readHealthState().lastSyncAt === null || !hasDaysSince(db, firstFrom, today);
-  const from = first ? firstFrom : addDays(today, -(RETOTAL_DAYS - 1));
+  const lastSyncAt = readHealthState().lastSyncAt;
+  const first = lastSyncAt === null || !hasDaysSince(db, firstFrom, today);
+  // Re-total from 2 days before the last read's day (or the last 3 days, whichever is earlier),
+  // so days the app wasn't opened on are read too; never before the 30-day window
+  let from = firstFrom;
+  if (!first) {
+    const lastDay = localDateOf(new Date(lastSyncAt), a.tz);
+    const retotal = addDays(today, -(RETOTAL_DAYS - 1));
+    const sinceLast = addDays(lastDay, -(RETOTAL_DAYS - 1));
+    const start = sinceLast < retotal ? sinceLast : retotal;
+    from = start > firstFrom ? start : firstFrom;
+  }
 
   let days;
   try {

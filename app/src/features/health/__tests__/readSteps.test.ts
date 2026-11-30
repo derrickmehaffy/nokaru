@@ -79,6 +79,19 @@ describe('readSteps', () => {
     expect(stepsBetween(db, '2026-11-25', '2026-11-28').map((d) => d.steps)).toEqual([4250, 7000, 7000, 7000]);
   });
 
+  it('a gap since the last read is re-read: last sync 6 days ago asks for (lastSyncDay − 2)..today', async () => {
+    await readSteps(db, { now: NOW, tz: UTC });
+    setHealthState({ lastSyncAt: '2026-11-22T20:00:00.000Z' });
+    calls = [];
+    await readSteps(db, { now: NOW, tz: UTC });
+    expect(calls).toEqual([['2026-11-20', '2026-11-28', UTC]]);
+    // A very old last read is capped at the 30-day window
+    setHealthState({ lastSyncAt: '2026-08-01T20:00:00.000Z' });
+    calls = [];
+    await readSteps(db, { now: NOW, tz: UTC });
+    expect(calls).toEqual([['2026-10-30', '2026-11-28', UTC]]);
+  });
+
   it('an unchanged total writes no outbox op', async () => {
     await readSteps(db, { now: NOW, tz: UTC });
     setHealthState({ lastSyncAt: NOW.toISOString() });
