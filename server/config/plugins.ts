@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
+import { sessionPrivacy } from '../src/auth/session-privacy';
 import { emailConfigForLoad } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
@@ -42,7 +43,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // Sign-up, "Require email verification" and the default role are admin settings in the
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
-        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 })],
+        // sessionPrivacy: sessions keep no IP address (SEC-046)
+        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy()],
       }),
     },
   },
