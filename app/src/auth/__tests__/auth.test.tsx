@@ -357,8 +357,12 @@ describe('auth', () => {
     const signIn = screen.getByRole('button', { name: /^Sign in/ });
     expect(signIn).toBeDisabled();
     await fireEvent.changeText(input, '361 770');
-    expect(screen.getAllByTestId(/^code-box-/)).toHaveLength(6);
-    expect(screen.getByTestId('code-box-5')).toHaveTextContent('0');
+    expect(screen.getAllByTestId(/^code-box-/, { includeHiddenElements: true })).toHaveLength(6);
+    expect(screen.getByTestId('code-box-5', { includeHiddenElements: true })).toHaveTextContent('0');
+    // The boxes are drawing only: TalkBack stops on the one input, not on six boxes (accessibility sweep)
+    expect(screen.queryAllByTestId(/^code-box-/)).toHaveLength(0);
+    // The address isn't cut short at large text
+    expect(screen.getByText(SAM.email).props.numberOfLines).toBeUndefined();
     await fireEvent.press(screen.getByRole('button', { name: /^Sign in/ }));
 
     await waitFor(() => expect(screen).toHavePathname('/'));

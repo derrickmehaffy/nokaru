@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import { sql } from 'drizzle-orm';
@@ -250,6 +250,14 @@ describe('About', () => {
   it('the licences screen renders', async () => {
     await renderRouter(routes, { initialUrl: '/settings/licences' });
     expect(screen.getByRole('header', { name: 'Open-source licences' })).toBeOnTheScreen();
+    // Links are 48 dp targets and underlined, not shown by colour alone (accessibility sweep)
+    const links = screen.getAllByRole('link');
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(48);
+      const text = within(link).getByText(/./);
+      expect(StyleSheet.flatten(text.props.style)).toMatchObject({ textDecorationLine: 'underline' });
+    }
     expect(screen.getByText(/Inter, by Rasmus Andersson/)).toBeOnTheScreen();
     expect(screen.getByText(/Space Grotesk/)).toBeOnTheScreen();
     expect(screen.getByText(/Material Symbols/)).toBeOnTheScreen();
@@ -458,9 +466,12 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders']) {
+    for (const name of ['Security', 'Saved meals']) {
       expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
     }
+    // Reminders are real now (phase 3): both off by default
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();

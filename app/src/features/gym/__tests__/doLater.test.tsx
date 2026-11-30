@@ -10,11 +10,19 @@ import { SLOTS } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { fmt } from '../copy';
 import { listSessions } from '../data';
 import { createDraft, doLater, DRAFT_KEY, loadDraft, nextLabelAfter, slotName, slotOrder, upgradeDraft, type GymDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import type { SlotId } from '../library';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
+
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -63,6 +71,7 @@ async function openDay() {
 
 /** Swap now opens from the card's ⋯ menu (gym density E): ⋯, then Swap. */
 async function openSwapMenu(slot: string) {
+  await expand(slot);
   await fireEvent.press(screen.getByTestId(`more-${slot}`));
   await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
 }
@@ -78,6 +87,7 @@ describe('Do later', () => {
 
     // Through the sheet: a logged warm-up set stays with the slot.
     await openDay();
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
@@ -86,6 +96,22 @@ describe('Do later', () => {
     expect(loadDraft()?.exercises['leg-press'].sets[0].done).toBe(true);
     // Not a swap: nothing joins the busy list and the exercise is the same.
     expect(loadDraft()).toMatchObject({ busy: [], exercises: { 'leg-press': { exercise: 'leg-press' } } });
+  });
+
+  it('a moved slot is no longer the open one; the next slot opens, and the moved one reads "later"', async () => {
+    await openDay();
+    expect(screen.getByTestId('weight-leg-press')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('more-leg-press'));
+    await fireEvent.press(screen.getByTestId('more-later-leg-press'));
+    expect(screen.queryByTestId('weight-leg-press')).toBeNull();
+    expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.later', { machine: 'Leg press' }))).toBeOnTheScreen();
+    // Opened by hand, then moved: it closes too.
+    await expand('seated-row');
+    await fireEvent.press(screen.getByTestId('more-seated-row'));
+    await fireEvent.press(screen.getByTestId('more-later-seated-row'));
+    expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();
+    expect(screen.queryByTestId('weight-seated-row')).toBeNull();
   });
 
   it('the order survives a remount', async () => {
@@ -106,7 +132,9 @@ describe('Do later', () => {
     await openDay();
     await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
+    await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await act(async () => undefined);
     await fireEvent.press(screen.getByTestId('finish-save'));
@@ -138,6 +166,7 @@ describe('Do later', () => {
     expect(cardOrder()).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
     const tickAll = async (slot: SlotId) => {
       const n = loadDraft()!.exercises[slot].sets.length;
+      await expand(slot);
       for (let i = 0; i < n; i++) await fireEvent.press(screen.getByTestId(`toggle-${slot}-${i}`));
     };
     // The seated row first, then the chest press: the rest after the last chest set.

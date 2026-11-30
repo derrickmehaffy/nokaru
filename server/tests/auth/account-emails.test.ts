@@ -4,6 +4,7 @@
  * notified to the user's own address, on success only.
  */
 import { maskEmail } from '../../src/emails/account-emails';
+import { maskEmail as pluginMask } from '../../src/plugins/end-users/server/src/utils/mask-email';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { totpCode } from '../helpers/totp';
@@ -29,10 +30,16 @@ const enrol = async () => {
 
 describe('maskEmail', () => {
   it('keeps the first character and the domain', () => {
-    expect(maskEmail('sam.sample@example.test')).toBe('s•••@example.test');
-    expect(maskEmail('x@y.z')).toBe('x•••@y.z');
-    expect(maskEmail('not-an-address')).toBe('•••');
-    expect(maskEmail('@example.test')).toBe('•••');
+    expect(maskEmail('sam.sample@example.test')).toBe('s***@example.test');
+    expect(maskEmail('x@y.z')).toBe('x***@y.z');
+    expect(maskEmail('not-an-address')).toBe('n***');
+    expect(maskEmail('@example.test')).toBe('@***');
+  });
+
+  it('is the end-users plugin’s own mask, so both change-of-address emails show the address alike', () => {
+    for (const a of ['sam.sample@example.test', 'x@y.z', 'not-an-address', '@example.test', 'a+b@googlemail.com']) {
+      expect(maskEmail(a)).toBe(pluginMask(a));
+    }
   });
 });
 

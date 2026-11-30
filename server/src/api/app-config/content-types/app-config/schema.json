@@ -1,0 +1,15 @@
+{
+  "kind": "singleType",
+  "collectionName": "app_configs",
+  "info": {
+    "singularName": "app-config",
+    "pluralName": "app-configs",
+    "displayName": "App config",
+    "description": "What every app build reads (docs/contracts/notices.md): the minimum versionCode for the calm update prompt."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "i18n": { "localized": false } },
+  "attributes": {
+    "minVersionCode": { "type": "integer", "min": 0 }
+  }
+}

@@ -3,7 +3,7 @@
  * the hardest completed set (least help when assisted), and the lift card's warm-up note drops
  * "about half weight" for bodyweight, band and assisted picks.
  */
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { exerciseLoad } from '@nokaru/shared';
@@ -20,6 +20,13 @@ import { DRAFT_KEY } from '../draft';
 import { GymDayScreen, hintCopyKey, hintFor, lastLine } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import type { WorkoutSet } from '../schema';
+
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -201,8 +208,11 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
     const g = createGym(db, { name: 'Home', preset: 'bodyweight-bands', isDefault: true });
     train(g, [set('seated-row', 'band-row', 0, 12, 1), set('seated-row', 'band-row', 0, 12, 2)]);
     await openDay();
+    await expand('seated-row');
     expect(screen.getByTestId('warmup-note-seated-row')).toHaveTextContent(copy['lift.warmup.easy']);
+    await expand('leg-press');
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup.easy']);
+    await expand('seated-row');
     expect(screen.getByTestId('hint-seated-row')).toHaveTextContent('Next time: a stronger band, or sit further back');
     // The cards never say it; the warm-up card's own line gets the same rule in PR 9 (#73),
     // which already names the session's picks there.
@@ -212,6 +222,7 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
   it('a big-box gym keeps "about half weight" on the machines', async () => {
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     await openDay();
+    await expand('leg-press');
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup']);
   });
 });

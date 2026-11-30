@@ -232,6 +232,7 @@ export async function signOut(): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
+  // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {
