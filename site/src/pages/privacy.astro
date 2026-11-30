@@ -23,7 +23,7 @@ const updated = '2026-11-30';
         <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
         <li>If you connect Claude to your account, it can read your own entries, never change them. It's off until you connect it, and you can disconnect at any time.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
-        <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
+        <li>Your server keeps a record of each signed-in session: the device, and when you signed in and were last active. It doesn't store your IP address with it.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
       </ul>
     </section>
@@ -44,7 +44,7 @@ const updated = '2026-11-30';
     <p>Everything below is stored on the server you use, and is visible only to your account.</p>
     <ul>
       <li><strong>Account:</strong> your name and email address, and your password (stored hashed, never in plain text). A sign-in code sent by email is kept only until it is used or expires, after 10 minutes.</li>
-      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>IP address</strong> and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. A session is removed when you sign out of it.</li>
+      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>device label</strong> (from the app's user agent), and <strong>when you signed in and were last active</strong>. It doesn't store the session's IP address. This lets you see where you are signed in, and protects your account. A session lasts 7 days, renewed while you use the app. It's removed when you sign out of it, and an expired session is deleted within a day.</li>
       <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. These counters are short-lived.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
       <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites.</li>
@@ -119,7 +119,7 @@ const updated = '2026-11-30';
     <ul>
       <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
-      <li><strong>Sessions:</strong> signing out removes that session and its IP address and device type.</li>
+      <li><strong>Sessions:</strong> signing out removes that session, with its device label and times.</li>
       <li>
         <strong>Your whole account:</strong> you can delete your account at any time. You are asked
         for your password to confirm. Deleting it signs you out on every device and permanently
