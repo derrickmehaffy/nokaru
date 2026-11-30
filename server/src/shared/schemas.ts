@@ -341,6 +341,28 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
 
+/** At most this many live water entries per owner and `localDate` (400 `too_many_water_entries`). */
+export const MAX_WATER_ENTRIES_PER_DAY = 100;
+
+/** One drink of water (v1.3.0). Always ml: above 0, at most 5000, at most 1 decimal. */
+export const WaterEntryInput = z.object({
+  clientId: ClientId,
+  loggedAt: IsoDateTime,
+  localDate: LocalDate,
+  amountMl: z
+    .number()
+    .positive()
+    .max(5000)
+    .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal'),
+  source: z.enum(['manual']),
+  /** The phone's IANA zone when it was logged (optional, stored as sent). */
+  timeZone: Nullable(IanaTimeZone),
+});
+export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
+
+export const WaterEntry = WaterEntryInput.extend(Synced);
+export type WaterEntry = z.infer<typeof WaterEntry>;
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
