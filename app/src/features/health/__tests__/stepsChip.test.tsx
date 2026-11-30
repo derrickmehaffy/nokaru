@@ -127,7 +127,7 @@ describe('stepsChipState', () => {
 describe("Today's steps chip", () => {
   it('not connected: the chip shows — and opens Connect', async () => {
     await renderToday();
-    const chip = screen.getByRole('button', { name: 'Steps: —' });
+    const chip = screen.getByRole('button', { name: 'Steps: not connected' });
     expect(chip).toBeOnTheScreen();
     expect(screen.queryByText(/Building your baseline/)).toBeNull();
     await fireEvent.press(chip);
@@ -138,7 +138,7 @@ describe("Today's steps chip", () => {
     connect(false);
     data.saveDaySteps(db, { localDate: today, steps: 4812, source: 'health_connect' });
     await renderToday();
-    expect(await screen.findByRole('button', { name: 'Steps: —' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Steps: not connected' })).toBeOnTheScreen();
     expect(data.stepsForDay(db, today)?.steps).toBe(4812);
   });
 
@@ -164,7 +164,7 @@ describe("Today's steps chip", () => {
   it('a new day read while Today is open shows at once', async () => {
     connect();
     await renderToday();
-    expect(await screen.findByLabelText('Steps: — steps')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Steps: no steps yet')).toBeOnTheScreen();
     await act(async () => {
       data.saveDaySteps(db, { localDate: today, steps: 2100, source: 'health_connect' });
     });
@@ -189,7 +189,7 @@ describe("Today's steps chip", () => {
     const forDay = jest.spyOn(data, 'stepsForDay');
     const between = jest.spyOn(data, 'stepsBetween');
     await renderToday();
-    await screen.findByLabelText('Steps: — steps');
+    await screen.findByLabelText('Steps: no steps yet');
     expect(forDay).toHaveBeenCalled();
     for (const [, date] of forDay.mock.calls) expect(date).toBe(today);
     expect(between).not.toHaveBeenCalled();

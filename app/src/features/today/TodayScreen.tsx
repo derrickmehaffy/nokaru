@@ -106,13 +106,15 @@ export function TodayScreen() {
           name: 'Steps',
           value: '—',
           sub: healthCopy['steps.chip.sub'],
+          spoken: healthCopy['steps.spoken.notConnected'],
           onPress: () => router.push('/settings/health' as Href),
           accessibilityHint: healthCopy['health.connect.cta'],
         }
       : (() => {
           const value = stepsState.steps != null ? stepsState.steps.toLocaleString('en-US') : '—';
           const sub = stepsState.kind === 'target' ? hfmt('steps.chip.of', { n: stepsState.target.toLocaleString('en-US') }) : healthCopy['steps.chip.sub'];
-          return { icon: 'footprint', tint: t.steps, name: 'Steps', value, sub, spoken: `${value} ${sub}` };
+          const spoken = stepsState.steps != null ? `${value} ${sub}` : healthCopy['steps.spoken.none'];
+          return { icon: 'footprint', tint: t.steps, name: 'Steps', value, sub, spoken };
         })();
   const stepsNotes: string[] = [];
   if (stepsState.kind === 'baseline') stepsNotes.push(checkinCopy['steps.baseline'].replace('{n}', String(stepsState.day)));

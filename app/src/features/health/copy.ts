@@ -66,6 +66,12 @@ export const healthCopy = {
   'steps.chip.of': 'of {n}',
   // existing Today chip sub
   'steps.chip.sub': 'steps',
+  // Spoken only (screen readers), never a bare "—". PM copy needed
+  'steps.spoken.notConnected': 'not connected',
+  // PM copy needed
+  'steps.spoken.none': 'no steps yet',
+  // The Health Connect screen's tile, spoken as "Steps today: …". PM copy needed
+  'health.stepsToday': 'Steps today',
   // ruling: the device and profile zones differ
   'steps.tz': "Steps use this phone's time zone",
 } as const;

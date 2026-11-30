@@ -65,6 +65,11 @@ export function HealthScreen() {
 
   const connected = conn.kind === 'connected' || conn.kind === 'checking';
   const steps = connected && todayRow ? todayRow.steps.toLocaleString('en-US') : '—';
+  const spokenSteps = !connected
+    ? healthCopy['steps.spoken.notConnected']
+    : todayRow
+      ? steps
+      : healthCopy['steps.spoken.none'];
   return (
     <SettingsScreen title={healthCopy['health.title']}>
       {conn.kind === 'connected' && !conn.priorityHintSeen ? (
@@ -121,7 +126,7 @@ export function HealthScreen() {
           ) : null}
         </View>
 
-        <View accessible accessibilityLabel={`Steps today: ${steps}`} style={[styles.tile, { backgroundColor: t.surface2 }]}>
+        <View accessible accessibilityLabel={`${healthCopy['health.stepsToday']}: ${spokenSteps}`} style={[styles.tile, { backgroundColor: t.surface2 }]}>
           <Icon name="directions_walk" size={20} color={t.steps} />
           <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{healthCopy['health.connect.read.steps']}</Text>
           <Text maxFontSizeMultiplier={1.6} style={[styles.num, { color: t.text }]}>

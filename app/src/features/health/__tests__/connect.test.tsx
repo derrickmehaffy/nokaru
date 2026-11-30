@@ -175,7 +175,7 @@ describe('connect Health Connect', () => {
     const hc = fakeHc({ granted: false });
     await renderRouter(routes, { initialUrl: '/settings/health' });
     expect(await screen.findByText(/Permission is off/)).toBeOnTheScreen();
-    expect(screen.getByLabelText('Steps today: —')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Steps today: not connected')).toBeOnTheScreen();
     expect(mockDb.select().from(dailySteps).all().map((r) => r.steps)).toEqual([6120]);
     await fireEvent.press(screen.getByRole('button', { name: 'Connect Health Connect' }));
     expect(hc.calls).toContain('requestStepsPermission');
