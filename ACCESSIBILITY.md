@@ -47,11 +47,12 @@ We'd rather tell you than have you find out. As of phase 2 (app version 1.1):
   still fit:
   - tab and navigation rail labels, and small badges in Settings, stop at 1.3×;
   - screen titles and the big numbers (Today's calories, protein and stat chips, Progress, meal
-    totals, the check-in stats, setup, and the gym timers and steppers) stop at 1.6×;
+    totals, the check-in stats, setup, and the gym timers and steppers), the meal log box, the
+    sign-in code digits, and date and time pickers stop at 1.6×;
   - the meal breakdown table stops at 1.3×, and its column headings don't grow at all;
   - icons don't scale with text.
 
-  Body text, lists, buttons and form fields follow your font size. At 200%, the capped text is
+  Other text, such as body copy, lists and labels, follows your font size. At 200%, the capped text is
   smaller than the text around it.
 - **Charts** planned for the progress screen will need a text alternative; that isn't designed yet.
 - **Photo logging**, when it arrives, will need a camera; typing a meal will always work instead.
