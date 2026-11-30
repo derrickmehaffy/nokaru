@@ -11,10 +11,10 @@ import { convertQuantity, formatQuantity, parsePortion, scalePortion, type FoodU
 const vectors = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', '..', 'server', 'tests', 'fixtures', 'food-units', 'food-units-vectors.json'), 'utf8'),
 ) as {
-  parse: Array<{ input: string; expected: unknown }>;
-  convert: Array<{ input: { quantity: number; from: string; to: string }; expected: unknown }>;
-  scale: Array<{ input: { item: MeasuredItem; quantity: number; unit: string }; expected: unknown }>;
-  format: Array<{ input: { quantity: number; unit: string }; expected: string }>;
+  parse: { input: string; expected: unknown }[];
+  convert: { input: { quantity: number; from: string; to: string }; expected: unknown }[];
+  scale: { input: { item: MeasuredItem; quantity: number; unit: string }; expected: unknown }[];
+  format: { input: { quantity: number; unit: string }; expected: string }[];
 };
 
 describe('food-units vectors in the app', () => {
