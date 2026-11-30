@@ -106,7 +106,8 @@ export const securityCopy = {
   'twoStep.add.open': 'Open in authenticator app',
   'twoStep.add.manual.body': 'In your authenticator app, add an account and type this key:',
   'twoStep.add.copyKey': 'Copy key',
-  'twoStep.add.copied': 'Copied',
+  // PM-approved (SEC-060): the copy is cleared from the clipboard about a minute later
+  'twoStep.add.copied': "Copied. It's cleared from the clipboard in a minute.",
   // App copy, PM-approved: no app on this phone opened the otpauth link
   'twoStep.add.noApp': "No authenticator app on this phone opened the link. Type the key below into your app instead.",
   'twoStep.verify.title': 'Enter the code',
@@ -120,7 +121,8 @@ export const securityCopy = {
   'backup.body':
     "If you lose your phone, each of these codes lets you sign in once. They're shown only now, so save them somewhere safe, like a password manager.",
   'backup.copy': 'Copy codes',
-  'backup.copied': 'Copied',
+  // PM-approved (SEC-060), as twoStep.add.copied
+  'backup.copied': "Copied. It's cleared from the clipboard in a minute.",
   'backup.done': "I've saved them",
   'backup.regenerate': 'Get new backup codes',
   'backup.regenerate.body':

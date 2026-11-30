@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 
 const LENGTH = 6;
 
@@ -101,7 +102,9 @@ export default function Code() {
             autoComplete="email"
             inputMode="email"
           />
-          <Button title="Send code" disabled={!looksLikeEmail(email)} onPress={() => setEditing(false)} />
+          <KeepAboveKeyboard testID="code-send-wrap">
+            <Button title="Send code" disabled={!looksLikeEmail(email)} onPress={() => setEditing(false)} />
+          </KeepAboveKeyboard>
         </>
       ) : (
         <>
@@ -182,13 +185,15 @@ export default function Code() {
             </View>
           </View>
 
-          <Button
-            title="Sign in"
-            detail={left > 0 ? `· ${left} ${left === 1 ? 'digit' : 'digits'} to go` : undefined}
-            disabled={left > 0}
-            busy={busy}
-            onPress={() => void submit()}
-          />
+          <KeepAboveKeyboard testID="code-submit-wrap">
+            <Button
+              title="Sign in"
+              detail={left > 0 ? `· ${left} ${left === 1 ? 'digit' : 'digits'} to go` : undefined}
+              disabled={left > 0}
+              busy={busy}
+              onPress={() => void submit()}
+            />
+          </KeepAboveKeyboard>
         </>
       )}
     </AuthScreen>
