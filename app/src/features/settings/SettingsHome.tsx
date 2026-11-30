@@ -19,6 +19,11 @@ import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
+import { CalorieTargetSheet } from './CalorieTargetSheet';
+import { saveCalorieTarget } from './targets';
+import { basisOfProfile } from '../../setup/formulaBasis';
+import { cfmt, checkinCopy } from '@/features/checkin/copy';
+import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -71,6 +76,9 @@ export function SettingsHome() {
   const [me, setMe] = useState<Me>(null);
   const [confirm, setConfirm] = useState<{ unsynced: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editCalories, setEditCalories] = useState(false);
+  const [savingTarget, setSavingTarget] = useState(false);
+  const [targetNote, setTargetNote] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -93,6 +101,27 @@ export function SettingsHome() {
   const targets = targetSummary(source as Record<string, unknown> | null);
   const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
     pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
+  const basis = source ? basisOfProfile(source as Record<string, unknown>) : null;
+  const calorieOverride = typeof (source as { calorieTarget?: unknown } | null)?.calorieTarget === 'number';
+  const saveCalories = async (requested: number | null) => {
+    if (!basis) return;
+    setSavingTarget(true);
+    try {
+      const r = await saveCalorieTarget(db, requested, basis);
+      if (r.result === 'invalid' || r.result === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else if (r.target === null) setTargetNote(null);
+      else setTargetNote(cfmt(r.clamped ? 'target.clamped' : 'target.saved', { n: groupThousands(r.target) }));
+      if (r.result !== 'failed') setEditCalories(false);
+      // The rows read the fresh /api/me copy when nothing is pending: fetch it again after a send
+      if (r.result === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingTarget(false);
+    }
+  };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
   const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });
@@ -105,6 +134,16 @@ export function SettingsHome() {
       setConfirm(null);
     }
   };
+
+  const caloriesSheet = editCalories ? (
+    <CalorieTargetSheet
+      current={targets ? Number(targets.calories.replace(/,/g, '')) : null}
+      override={calorieOverride}
+      busy={savingTarget}
+      onSave={(v) => void saveCalories(v)}
+      onDismiss={() => setEditCalories(false)}
+    />
+  ) : null;
 
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
@@ -127,7 +166,7 @@ export function SettingsHome() {
   ) : null;
 
   return (
-    <SettingsScreen title="Settings" overlay={sheet}>
+    <SettingsScreen title="Settings" overlay={sheet ?? caloriesSheet}>
       <Section>
         <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
           <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
@@ -154,6 +193,7 @@ export function SettingsHome() {
           title="Calories"
           sub={targets ? targetSub('calorieTarget', targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
           value={targets?.calories}
+          onPress={targets && basis ? () => setEditCalories(true) : undefined}
         />
         <Row
           icon="egg_alt"
@@ -163,6 +203,11 @@ export function SettingsHome() {
           last
         />
       </Section>
+      {targetNote ? (
+        <Text accessibilityLiveRegion="polite" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
+          {targetNote}
+        </Text>
+      ) : null}
 
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" last />

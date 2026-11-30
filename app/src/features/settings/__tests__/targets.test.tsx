@@ -1,0 +1,187 @@
+/**
+ * K6 (PR 17): Settings › Daily targets. A manual calorie target goes through the shared
+ * `clampManualTarget` (A17: rounded to 10, never under the formula basis's floor) and the offline
+ * profile patch; the "Weight-loss medication" row shows only with MEDICATION_MODE_ENABLED and a
+ * server profile that has `medicationMode`.
+ *
+ * Fictional sample user only (the repo is public).
+ */
+import { Stack } from 'expo-router';
+import { Text } from 'react-native';
+import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import Storage from 'expo-sqlite/kv-store';
+import type { Profile } from '@nokaru/shared';
+
+import SettingsIndex from '@/app/settings/index';
+import { AUTH_TOKEN_KEY } from '@/api/client';
+import { ME_CACHE_KEY, useAuth } from '@/auth/state';
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { resetSyncRuntime } from '@/data/sync';
+import { checkinCopy } from '@/features/checkin/copy';
+import { settingsCopy } from '@/features/settings/copy';
+import { useNetwork } from '@/state/network';
+import { setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { setServerUrl } from '@/state/serverUrl';
+import { useSession } from '@/state/session';
+import { useSettings } from '@/state/settings';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+
+const mockFlags = { med: false };
+jest.mock('@/features/checkin/flags', () => ({
+  CHECKIN_UI_ENABLED: true,
+  get MEDICATION_MODE_ENABLED() {
+    return mockFlags.med;
+  },
+  DEV_SAMPLE_KEY: 'dev.checkin.sampleWeeks',
+}));
+
+let mockDb: Db;
+jest.mock('@/data/DbProvider', () => ({
+  useDb: () => mockDb,
+  useOptionalDb: () => mockDb,
+}));
+
+const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
+const NOW = '2026-11-28T12:00:00.000Z';
+const BASE: Profile = {
+  documentId: 'prof1',
+  updatedAt: NOW,
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'average',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-02',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'metric',
+  timezone: 'UTC',
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let serverProfile: Record<string, unknown>;
+let online = true;
+const calls: { method: string; path: string; body: unknown }[] = [];
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = new URL(typeof input === 'string' ? input : input.toString());
+  const method = (init.method ?? 'GET').toUpperCase();
+  const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : undefined;
+  calls.push({ method, path: url.pathname, body });
+  if (!online) throw new TypeError('Network request failed');
+  if (method === 'GET' && url.pathname === '/api/me') return json(200, { user: SAM, role: 'Member', profile: serverProfile });
+  if (method === 'PUT' && url.pathname === '/api/me/profile') {
+    serverProfile = { ...serverProfile, ...(body as { data: Record<string, unknown> }).data, updatedAt: NOW };
+    return json(200, serverProfile);
+  }
+  return json(404, {});
+});
+const puts = () => calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { data: Record<string, unknown> }).data);
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <Stack screenOptions={{ headerShown: false }} />
+    </ThemeProvider>
+  );
+}
+const routes = { _layout: Root, 'settings/index': SettingsIndex, login: () => <Text>Login</Text> };
+
+async function openSettings() {
+  await renderRouter(routes, { initialUrl: '/settings' });
+  await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+}
+async function editCalories(value: string) {
+  await fireEvent.press(screen.getByRole('button', { name: /^Calories/ }));
+  await fireEvent.changeText(await screen.findByTestId('calorie-input'), value);
+  await fireEvent.press(screen.getByRole('button', { name: settingsCopy['settings.calories.save'] }));
+}
+
+beforeEach(async () => {
+  mockDb = createDb('memory');
+  mockFlags.med = false;
+  setClock(() => Date.parse(NOW));
+  const secure = jest.requireMock<{ __store: Map<string, string> }>('expo-secure-store');
+  secure.__store.clear();
+  secure.__store.set(AUTH_TOKEN_KEY, 'tok_abcdefghijklmnopqrstuvwxyz');
+  Storage.removeItemSync(ME_CACHE_KEY);
+  setServerUrl('http://localhost:1337');
+  resetSyncRuntime();
+  clearProfilePatch();
+  serverProfile = { ...BASE };
+  setProfile(BASE);
+  online = true;
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  useAuth.setState({ status: 'member' });
+  useSettings.setState({ themePreference: 'dark' });
+  calls.length = 0;
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+afterEach(() => {
+  setClock(null);
+  clearProfilePatch();
+  useProfile.setState({ profile: null });
+});
+
+describe('a manual calorie target (A17)', () => {
+  it('a manual 1,344 kcal on the average basis saves 1,350 and says so', async () => {
+    await openSettings();
+    await editCalories('1344');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].calorieTarget).toBe(1350);
+    expect(screen.getByText('1,350 kcal is the lowest Nokaru sets for this formula basis. Saved as 1,350.')).toBeOnTheScreen();
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1350);
+    await waitFor(() => expect(screen.getByText('1,350')).toBeOnTheScreen());
+    expect(screen.getByText('Your override')).toBeOnTheScreen();
+  });
+
+  it('above the floor it is rounded to 10 and saved: target.saved', async () => {
+    await openSettings();
+    await editCalories('1744');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].calorieTarget).toBe(1740);
+    expect(screen.getByText(checkinCopy['target.saved'].replace('{n}', '1,740'))).toBeOnTheScreen();
+  });
+
+  it('offline it waits in the profile patch, shown at once with the pending note', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    calls.length = 0;
+    await editCalories('1344');
+    expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1350 });
+    expect(screen.getByText('1,350')).toBeOnTheScreen();
+    expect(screen.getByText(settingsCopy['settings.savePending'])).toBeOnTheScreen();
+    expect(screen.getByText('1,350 kcal is the lowest Nokaru sets for this formula basis. Saved as 1,350.')).toBeOnTheScreen();
+  });
+
+  it('Save is off until a number is typed, and Use auto clears an override', async () => {
+    serverProfile = { ...BASE, calorieTarget: 1800 };
+    setProfile({ ...BASE, calorieTarget: 1800 });
+    await openSettings();
+    await fireEvent.press(screen.getByRole('button', { name: /^Calories/ }));
+    await fireEvent.changeText(await screen.findByTestId('calorie-input'), '');
+    expect(screen.getByRole('button', { name: settingsCopy['settings.calories.save'] })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: settingsCopy['settings.calories.auto'] }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].calorieTarget).toBeNull();
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+  });
+});
