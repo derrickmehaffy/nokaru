@@ -7,7 +7,7 @@
  * Every request carries the app's User-Agent.
  */
 import * as SecureStore from 'expo-secure-store';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { Text } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -349,6 +349,18 @@ describe('change email', () => {
     expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
     await fireEvent.press(screen.getByRole('button', { name: securityCopy['email.link.done'] }));
     await waitFor(() => expect(screen).toHavePathname('/settings/security'));
+  });
+
+  it('the next link opened over this screen starts fresh (same screen, new token)', async () => {
+    await openLink(approveLink());
+    await fireEvent.press(await screen.findByRole('button', { name: securityCopy['email.link.approve.button'] }));
+    await screen.findByText(securityCopy['email.step2.title']);
+    // An incoming link to the route already shown only changes its params
+    await act(async () => router.setParams({ token: confirmLink() }));
+    expect(await screen.findByRole('button', { name: securityCopy['email.link.confirm.button'] })).toBeOnTheScreen();
+    expect(screen.queryByText(securityCopy['email.step2.title'])).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: securityCopy['email.link.confirm.button'] }));
+    expect(await screen.findByText('Your email is now sam.new@example.com. Use it next time you sign in.')).toBeOnTheScreen();
   });
 
   it('signed out: asks to sign in first and calls nothing', async () => {

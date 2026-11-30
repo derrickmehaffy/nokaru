@@ -21,8 +21,10 @@ export default function VerifyEmail() {
   // The same link path serves a change of email (phase 4): its token's payload says which
   // step. Read for display only; a sign-up link (or anything unreadable) keeps today's path.
   const info = emailLinkInfo(typeof token === 'string' ? token : null);
-  if (token && info.kind !== 'signUp') return <EmailChangeLink token={token} info={info} />;
-  return <SignUpVerifyEmail token={token} />;
+  // Keyed by the token: a second link opened while this screen is up (expo-router keeps the
+  // same screen and only changes its params) starts fresh, never with the last link's result.
+  if (token && info.kind !== 'signUp') return <EmailChangeLink key={token} token={token} info={info} />;
+  return <SignUpVerifyEmail key={token ?? ''} token={token} />;
 }
 
 function SignUpVerifyEmail({ token }: { token?: string }) {
