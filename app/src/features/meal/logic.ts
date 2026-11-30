@@ -19,15 +19,19 @@ import { newClientId } from '@/data/ids';
 import { MAX_ITEMS } from '@/data/inputValidators';
 import { enqueue } from '@/data/outbox';
 import type { MealRow } from '@/data/queries';
-import { mealEntries, type MealItem, type MealLabel, type Slot } from '@/data/schema';
+import { mealEntries, type FoodUnit, type MealItem, type MealLabel, type Slot } from '@/data/schema';
 import { mealStatus } from '@/features/today/logic';
 
-/** Item numbers are typed as text; parsed on save. */
+/** Item numbers are typed as text; parsed on save. The amount and `fixed` ride along as they are. */
 export interface ItemDraft {
   name: string;
   portion: string;
   calories: string;
   proteinG: string;
+  quantity?: number | null;
+  unit?: FoodUnit | null;
+  /** Set to `hand` when the user changes this row's numbers (meal-finetune.md §B). */
+  fixed?: 'hand' | 'label' | null;
 }
 
 export interface MealDraft {
@@ -54,6 +58,9 @@ export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'prot
       portion: it.portion,
       calories: String(it.calories),
       proteinG: proteinText(it.proteinG),
+      quantity: it.quantity ?? null,
+      unit: it.unit ?? null,
+      fixed: it.fixed ?? null,
     })),
     calories: m.calories == null ? '' : String(m.calories),
     proteinG: proteinText(m.proteinG),
@@ -105,7 +112,15 @@ export function parseDraft(d: MealDraft): ParsedDraft {
       if (calories == null || proteinG == null) {
         return { ok: false, message: "Couldn't read that · check the numbers" };
       }
-      items.push({ name: it.name.trim().slice(0, 200) || 'Item', portion: it.portion.trim().slice(0, 200), calories, proteinG });
+      items.push({
+        name: it.name.trim().slice(0, 200) || 'Item',
+        portion: it.portion.trim().slice(0, 200),
+        calories,
+        proteinG,
+        // Only what is set: a row without an amount leaves it to the server's merge (§E).
+        ...(it.quantity != null && it.unit != null ? { quantity: it.quantity, unit: it.unit } : {}),
+        ...(it.fixed ? { fixed: it.fixed } : {}),
+      });
     }
     const calories = items.reduce((a, it) => a + it.calories, 0);
     const proteinG = Math.round(items.reduce((a, it) => a + it.proteinG, 0) * 10) / 10;
@@ -363,7 +378,7 @@ export const RESCALE_CONFIRM_ABOVE = 10;
 export const RESCALE_CONFIRM_BELOW = 0.1;
 
 export type Rescale =
-  | { kind: 'scaled'; calories: string; proteinG: string; ratio: number; from: string }
+  | { kind: 'scaled'; calories: string; proteinG: string; ratio: number; from: string; quantity: number; unit: FoodUnit }
   | { kind: 'mismatch' }
   | null;
 
@@ -389,10 +404,48 @@ export function rescaleItem(before: { portion: string; calories: string; protein
     proteinG: proteinText(scaled.proteinG),
     ratio: inOld / was.quantity,
     from: before.portion.trim(),
+    quantity: now.quantity,
+    unit: now.unit,
   };
+}
+
+/** The amount a portion reads as, for the row's `quantity` and `unit` (both null when it doesn't). */
+export function amountOf(portion: string): { quantity: number | null; unit: FoodUnit | null } {
+  const a = parsePortion(portion);
+  return a ? { quantity: a.quantity, unit: a.unit } : { quantity: null, unit: null };
 }
 
 export const needsRescaleConfirm = (ratio: number) => ratio > RESCALE_CONFIRM_ABOVE || ratio < RESCALE_CONFIRM_BELOW;
 
 /** "12×" or "0.05×", for the confirm message. */
 export const ratioText = (ratio: number) => `${ratio >= 1 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 100) / 100}×`;
+
+// ---------------------------------------------------------------------------
+// "Fix this" (docs/contracts/meal-finetune.md §C): a correction in a few words re-estimates the
+// meal on the server, under the same limits. The text is the user's food and health words: it is
+// stored on the meal and sent, never logged (no console, no error message), not even its length.
+
+export const MAX_CORRECTION = 200;
+
+/** Sends `{ correction }` alone. The numbers it may replace are kept, so a failure can be undone. */
+export async function sendCorrection(
+  db: Db,
+  meal: Pick<MealRow, 'clientId' | 'items' | 'calories' | 'proteinG'>,
+  text: string,
+): Promise<void> {
+  const correction = text.trim().slice(0, MAX_CORRECTION);
+  if (!correction) throw new Error('empty correction');
+  if (meal.calories != null) {
+    stashNumbers(meal.clientId, { items: meal.items ?? null, calories: meal.calories, proteinG: meal.proteinG });
+  }
+  await enqueue(db, { entity: 'meal_entries', clientId: meal.clientId, op: 'update', payload: { correction } });
+}
+
+/** Removes the "Fixed: …" note without estimating (`correction: null`). */
+export function clearCorrection(db: Db, clientId: string): Promise<void> {
+  return enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: { correction: null } });
+}
+
+/** An outbox payload that makes the server re-estimate: a restaurant portion or a correction. */
+export const reestimates = (payload: Record<string, unknown> | null | undefined) =>
+  payload?.restaurantPortion === true || typeof payload?.correction === 'string';

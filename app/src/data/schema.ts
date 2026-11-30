@@ -13,6 +13,7 @@
 import type {
   EstimateError as SharedEstimateError,
   EstimateStatus as SharedEstimateStatus,
+  FoodUnit as SharedFoodUnit,
   MealSource as SharedMealSource,
   SlotSchema,
   WeightSource as SharedWeightSource,
@@ -32,6 +33,7 @@ export type EstimateError = z.infer<typeof SharedEstimateError>;
  * the server then sets `source: 'label'` and `estimateExact`.
  */
 export type MealSource = z.infer<typeof SharedMealSource>;
+export type FoodUnit = z.infer<typeof SharedFoodUnit>;
 export type WeightSource = z.infer<typeof SharedWeightSource>;
 export type OutboxOpKind = 'create' | 'update' | 'delete';
 /**
@@ -63,6 +65,11 @@ export interface MealItem {
   portion: string;
   calories: number;
   proteinG: number;
+  /** The amount the numbers are for (meal-finetune.md §B): both or neither. */
+  quantity?: number | null;
+  unit?: FoodUnit | null;
+  /** The user set this row's numbers (`hand`) or took them from a label (`label`); re-estimates keep it. */
+  fixed?: 'hand' | 'label' | null;
 }
 export interface MealLabel {
   servingSize: string;
@@ -102,6 +109,8 @@ export const mealEntries = sqliteTable(
     notes: text('notes'),
     /** Server-owned: the totals come from a nutrition label (docs/contracts/photo.md). Never sent. */
     estimateExact: integer('estimateExact', { mode: 'boolean' }).notNull().default(false),
+    /** The owner's last correction ("Fixed: …", meal-finetune.md §C). Never logged. */
+    correction: text('correction'),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );

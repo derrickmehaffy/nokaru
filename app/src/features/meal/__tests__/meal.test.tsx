@@ -280,7 +280,8 @@ describe('meal detail', () => {
     expect(ops).toHaveLength(1);
     expect(ops[0].payload).toEqual({
       slot: 'dinner',
-      items: [SANDWICH[0], { ...SANDWICH[1], proteinG: 3 }],
+      // The row changed by hand is marked so a re-estimate keeps it (meal-finetune §B).
+      items: [SANDWICH[0], { ...SANDWICH[1], proteinG: 3, fixed: 'hand' }],
       calories: 620,
       proteinG: 33,
     });
@@ -621,7 +622,9 @@ describe("Change an item's amount (meal-finetune §B)", () => {
     expect(screen.getByTestId('total-kcal')).toHaveTextContent('225');
     expect(server.requests).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(row(id).items).toEqual([{ name: 'Milk', portion: '12 fl oz', calories: 225, proteinG: 12 }]));
+    await waitFor(() =>
+      expect(row(id).items).toEqual([{ name: 'Milk', portion: '12 fl oz', calories: 225, proteinG: 12, quantity: 12, unit: 'fl_oz', fixed: 'hand' }]),
+    );
   });
 
   it('oz to oz is a plain ratio; oz to g converts (vector numbers)', async () => {
@@ -675,6 +678,117 @@ describe("Change an item's amount (meal-finetune §B)", () => {
     await mealWith({ name: 'Rice, cooked', portion: '2 cups', calories: 410, proteinG: 8.4 });
     await setPortion('Rice, cooked', '1 tbsp');
     expect(screen.getByText("That's 0.03× the amount it was. Change the numbers to match?")).toBeOnTheScreen();
+  });
+});
+
+describe('Fix this (meal-finetune §C)', () => {
+  async function estimatedMeal(description = 'Coffee with creamer') {
+    const id = await seedMeal({ calories: null, description });
+    await sync(); // the fake estimates it: 480 kcal, 32 g
+    await openMeal(id);
+    return id;
+  }
+  async function fix(text: string) {
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), text);
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+  }
+
+  it('sends only the correction, shows Re-estimating, then the new numbers and "Fixed: …"', async () => {
+    const id = await estimatedMeal();
+    await fix('2 tbsp creamer, not 1');
+    expect(await screen.findByText('Re-estimating…')).toBeOnTheScreen();
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all().map((o) => o.payload)).toEqual([{ correction: '2 tbsp creamer, not 1' }]);
+    // Busy: no second fix while this one is on its way.
+    expect(screen.getByRole('button', { name: /^Fix this/ })).toBeDisabled();
+
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: '2 tbsp creamer, not 1' }]);
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 420, proteinG: 28, correction: '2 tbsp creamer, not 1' }));
+    expect(await screen.findByText('Fixed: 2 tbsp creamer, not 1')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.queryByText('Re-estimating…')).toBeNull());
+  });
+
+  it('removing the note sends correction: null and estimates nothing', async () => {
+    const id = await estimatedMeal();
+    await fix('large mug');
+    await sync();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove the fix note' }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: null }]);
+    await waitFor(() => expect(screen.queryByTestId('meal-correction')).toBeNull());
+    expect(row(id)).toMatchObject({ calories: 420, correction: null });
+    expect(server.correctionsEstimated).toBe(1);
+  });
+
+  it('a row changed by hand stays as it is through the fix', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await sync();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '200');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await openMeal(id);
+    await fix('the sandwich had no mayo');
+    await sync();
+    await waitFor(() =>
+      expect(row(id).items).toEqual([
+        { ...SANDWICH[1], calories: 200, fixed: 'hand' },
+        { name: 'Turkey sandwich and chips', portion: '1 serving', calories: 420, proteinG: 28 },
+      ]),
+    );
+  });
+
+  it('a failed re-estimate keeps the numbers and offers Try again', async () => {
+    const id = await estimatedMeal();
+    server.failNextEstimate();
+    await fix('with whole milk');
+    await sync();
+    expect(await screen.findByText("Couldn't re-estimate with your fix · your numbers are kept")).toBeOnTheScreen();
+    expect(row(id)).toMatchObject({ calories: 480, estimateStatus: 'failed' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: 'with whole milk' }]);
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 420, estimateStatus: 'done' }));
+    await waitFor(() => expect(screen.queryByTestId('fix-failed')).toBeNull());
+  });
+
+  it('needs some words; Cancel sends nothing', async () => {
+    const id = await estimatedMeal();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    expect(screen.getByText('Say what to fix, in a few words.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('fix-sheet')).toBeNull();
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+
+  it('is not offered on a label-exact meal', async () => {
+    await estimatedMeal('Granola bar');
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    expect(screen.queryByRole('button', { name: /^Fix this/ })).toBeNull();
+  });
+
+  it('never prints the correction, through a send and a failure (security)', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => jest.spyOn(console, m));
+    try {
+      await estimatedMeal();
+      server.failNextWrite('server', 503);
+      await fix('zebra-oatmilk, a splash');
+      await sync();
+      server.failNextEstimate();
+      await sync();
+      const printed = spies.flatMap((s) => s.mock.calls.flat()).map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === 'string' ? a : JSON.stringify(a)));
+      expect(printed.join('\n')).not.toContain('zebra');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
   });
 });
 

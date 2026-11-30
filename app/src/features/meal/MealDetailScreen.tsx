@@ -9,7 +9,7 @@ import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
-import { mealEntries, outbox, type Slot } from '@/data/schema';
+import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
 import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
@@ -23,13 +23,16 @@ import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import {
+  amountOf,
   applyLabel,
   blankItem,
+  clearCorrection,
   buildUpdate,
   clearLabel,
   isLabelExact,
   labelDraftFrom,
   labelPreview,
+  MAX_CORRECTION,
   MAX_SERVINGS,
   needsRescaleConfirm,
   parseLabelDraft,
@@ -46,7 +49,9 @@ import {
   MAX_ITEMS,
   parseDraft,
   readStash,
+  reestimates,
   saveAsQuickLog,
+  sendCorrection,
   saveMealEdit,
   setRestaurantPortion,
   stashNumbers,
@@ -70,7 +75,7 @@ function useMeal(db: Db, clientId: string) {
     [db, clientId],
     ['meal_entries'],
   );
-  // A restaurant-portion change still on its way: the server re-estimates on receipt.
+  // A restaurant-portion change or a correction still on its way: the server re-estimates on receipt.
   const reestimating = useLive(
     () =>
       db
@@ -78,7 +83,7 @@ function useMeal(db: Db, clientId: string) {
         .from(outbox)
         .where(and(eq(outbox.entity, 'meal_entries'), eq(outbox.clientId, clientId)))
         .all()
-        .some((o) => o.payload?.restaurantPortion === true),
+        .some((o) => reestimates(o.payload)),
     [db, clientId],
     ['outbox'],
   );
@@ -215,7 +220,9 @@ function MealEditor({
   // each row about its numbers, and a large rescale waiting for a yes.
   const [portionBase, setPortionBase] = useState<(ItemDraft & { i: number }) | null>(null);
   const [rowNotes, setRowNotes] = useState<Record<number, string>>({});
-  const [pendingRescale, setPendingRescale] = useState<{ i: number; calories: string; proteinG: string; ratio: number; from: string } | null>(null);
+  const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
+  // "Fix this": the correction being typed while the sheet is open (null = closed).
+  const [fixText, setFixText] = useState<string | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
   const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
   const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
@@ -242,10 +249,12 @@ function MealEditor({
       else delete next[i];
       return next;
     });
-  const applyRescale = (r: { i: number; calories: string; proteinG: string; from: string }) => {
-    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG });
+  const applyRescale = (r: RescaleTo) => {
+    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: 'hand' });
     note(r.i, `Numbers follow the amount (was ${r.from})`);
   };
+  /** The numbers stay; they now belong to the new portion's amount (or to none). */
+  const keepNumbers = (i: number, portion: string) => changeItem(i, amountOf(portion));
   /** A portion edit ended: rescale the row's numbers when the old and new amounts allow it. */
   const endPortion = (i: number) => {
     const before = portionBase?.i === i ? portionBase : null;
@@ -253,8 +262,12 @@ function MealEditor({
     const now = draft.items[i];
     if (!before || !now) return;
     const r = rescaleItem(before, now.portion);
-    if (!r) return;
+    if (!r) {
+      if (now.portion.trim() !== before.portion.trim()) keepNumbers(i, now.portion);
+      return;
+    }
     if (r.kind === 'mismatch') {
+      keepNumbers(i, now.portion);
       note(i, 'A different kind of amount · numbers not changed');
       return;
     }
@@ -318,6 +331,31 @@ function MealEditor({
     });
   };
 
+  const sendFix = () => {
+    const text = (fixText ?? '').trim();
+    if (!text) {
+      setError('Say what to fix, in a few words.');
+      return;
+    }
+    setError(null);
+    setEdit(null);
+    setFixText(null);
+    sendCorrection(db, meal, text).catch(() => {
+      // Never log the text, nor an error that might carry it.
+      setError("Couldn't save that. Try again.");
+    });
+  };
+  // The last fix couldn't be estimated (model, limit or budget): the numbers stayed as they were.
+  const fixFailed = !reestimating && meal.correction != null && meal.estimateStatus === 'failed' && meal.calories != null;
+  const retryFix = () => {
+    if (!meal.correction) return;
+    setError(null);
+    sendCorrection(db, meal, meal.correction).catch(() => setError("Couldn't save that. Try again."));
+  };
+  const dropCorrection = () => {
+    clearCorrection(db, meal.clientId).catch(() => setError("Couldn't save that. Try again."));
+  };
+
   const save = async () => {
     const parsed = parseDraft(draft);
     if (!parsed.ok) {
@@ -358,6 +396,14 @@ function MealEditor({
         </Text>
         <View style={[styles.box, { backgroundColor: t.surface2 }]}>
           <Text style={[body, { color: t.text }]}>{meal.description}</Text>
+          {meal.correction ? (
+            <View testID="meal-correction" style={styles.fixedRow}>
+              <Text style={[caption, { color: t.muted, flex: 1 }]}>{`Fixed: ${meal.correction}`}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove the fix note" onPress={dropCorrection} style={styles.stepper}>
+                <Icon name="close" size={18} color={t.muted} />
+              </Pressable>
+            </View>
+          ) : null}
         </View>
 
         <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
@@ -439,8 +485,8 @@ function MealEditor({
                         </Text>
                       ) : null}
                     </View>
-                    <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v) })} integer />
-                    <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v) })} />
+                    <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v), fixed: 'hand' })} integer />
+                    <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v), fixed: 'hand' })} />
                   </View>
                 );
               })}
@@ -502,6 +548,32 @@ function MealEditor({
           </Text>
         </View>
 
+        {fixFailed ? (
+          <View testID="fix-failed" accessibilityLiveRegion="polite" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
+            <Text style={[body, { color: t.text }]}>
+              {meal.estimateError === 'daily_limit'
+                ? "Today's estimates are used up · your numbers are kept"
+                : "Couldn't re-estimate with your fix · your numbers are kept"}
+            </Text>
+            {meal.estimateError === 'daily_limit' ? null : <Button variant="secondary" title="Try again" onPress={retryFix} />}
+          </View>
+        ) : null}
+
+        {!labelExact && !labelSheet ? (
+          <FixCard
+            text={fixText}
+            busy={reestimating}
+            unsaved={edit !== null}
+            onOpen={() => {
+              setError(null);
+              setFixText('');
+            }}
+            onChange={setFixText}
+            onCancel={() => setFixText(null)}
+            onSend={sendFix}
+          />
+        ) : null}
+
         <LabelCard
           exact={labelExact}
           servings={meal.label?.servingsEaten ?? 1}
@@ -558,6 +630,7 @@ function MealEditor({
               setPendingRescale(null);
             }}
             onCancel={() => {
+              keepNumbers(pendingRescale.i, draft.items[pendingRescale.i]?.portion ?? '');
               note(pendingRescale.i, 'Numbers not changed');
               setPendingRescale(null);
             }}
@@ -589,6 +662,79 @@ function MealEditor({
         </Pressable>
         <View style={{ flex: 1 }}>
           <Button title="Save" busy={busy} onPress={() => void save()} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+type RescaleTo = { i: number; calories: string; proteinG: string; from: string; quantity: number; unit: FoodUnit };
+
+/**
+ * "Fix this" (meal-finetune.md §C): a button, or a short text field that re-estimates the meal
+ * with the user's correction ("2 tbsp creamer, not 1"). Hidden on a label-exact meal.
+ */
+function FixCard({
+  text,
+  busy,
+  unsaved,
+  onOpen,
+  onChange,
+  onCancel,
+  onSend,
+}: {
+  text: string | null;
+  busy: boolean;
+  unsaved: boolean;
+  onOpen: () => void;
+  onChange: (v: string) => void;
+  onCancel: () => void;
+  onSend: () => void;
+}) {
+  const { t } = useTheme();
+  if (text == null) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fix this. Say what's off and it re-estimates."
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        onPress={onOpen}
+        style={[styles.card, styles.labelButton, { backgroundColor: t.surface }]}
+      >
+        <Icon name="edit_note" color={busy ? t.muted : t.accent} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[body, { color: busy ? t.muted : t.text }]}>Fix this</Text>
+          <Text style={[caption, { color: t.muted }]}>Say what&apos;s off and it re-estimates</Text>
+        </View>
+        <Icon name="chevron_right" color={t.muted} />
+      </Pressable>
+    );
+  }
+  return (
+    <View testID="fix-sheet" style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+        Fix this
+      </Text>
+      <TextInput
+        accessibilityLabel="What to fix"
+        value={text}
+        onChangeText={onChange}
+        placeholder={'e.g. "2 tbsp creamer, not 1"'}
+        placeholderTextColor={t.muted}
+        maxLength={MAX_CORRECTION}
+        multiline
+        autoFocus
+        style={[styles.fixInput, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
+      />
+      <Text style={[caption, { color: t.muted }]}>Counts as one of today&apos;s estimates. Rows you changed by hand stay as they are.</Text>
+      {unsaved ? <Text style={[caption, { color: t.text }]}>Re-estimating replaces changes you haven&apos;t saved.</Text> : null}
+      <View style={styles.confirmButtons}>
+        <View style={{ flex: 1 }}>
+          <Button variant="secondary" title="Cancel" onPress={onCancel} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title="Re-estimate" onPress={onSend} />
         </View>
       </View>
     </View>
@@ -877,6 +1023,8 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  fixedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  fixInput: { ...body, minHeight: 72, borderRadius: radii.sm, borderWidth: 1, padding: 10, textAlignVertical: 'top' },
   stepper: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   labelButton: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
