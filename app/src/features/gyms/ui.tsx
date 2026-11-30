@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, headline, sectionLabel } from '@/theme/type';
+import { SheetPane, SheetPaneContent } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
@@ -67,36 +68,42 @@ export function GymFrame({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {embedded ? null : <ScreenHeader title={title} back />}
-      <Scroller
-        twoColumn={twoColumn}
-        contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : insets.bottom + 32 }]}
-      >
-        <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : wide ? styles.columnFull : null]}>
-          {/* An empty title (the inner screen's empty detail pane) shows no pane heading: the layout's header already names the screen. */}
-          {embedded && (back || title) ? (
-            <View style={styles.paneHeader}>
-              {back ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Back"
-                  onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings/gyms'))}
-                  style={[styles.round, { backgroundColor: t.surfaceHi }]}
-                >
-                  <Icon name="arrow_back" color={t.text} />
-                </Pressable>
+    // A pane sheet (the detail's editors at 600 dp and up) covers this frame's content: hidden from
+    // screen readers while it's open, while the list beside the pane stays reachable.
+    <SheetPane>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <SheetPaneContent testID="gym-frame-content" style={{ flex: 1 }}>
+          {embedded ? null : <ScreenHeader title={title} back />}
+          <Scroller
+            twoColumn={twoColumn}
+            contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : insets.bottom + 32 }]}
+          >
+            <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : wide ? styles.columnFull : null]}>
+              {/* An empty title (the inner screen's empty detail pane) shows no pane heading: the layout's header already names the screen. */}
+              {embedded && (back || title) ? (
+                <View style={styles.paneHeader}>
+                  {back ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Back"
+                      onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings/gyms'))}
+                      style={[styles.round, { backgroundColor: t.surfaceHi }]}
+                    >
+                      <Icon name="arrow_back" color={t.text} />
+                    </Pressable>
+                  ) : null}
+                  <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[styles.title, { color: t.text }]}>
+                    {title}
+                  </Text>
+                </View>
               ) : null}
-              <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[styles.title, { color: t.text }]}>
-                {title}
-              </Text>
+              {children}
             </View>
-          ) : null}
-          {children}
-        </View>
-      </Scroller>
-      {overlay}
-    </View>
+          </Scroller>
+        </SheetPaneContent>
+        {overlay}
+      </View>
+    </SheetPane>
   );
 }
 

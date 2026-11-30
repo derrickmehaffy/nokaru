@@ -7,7 +7,7 @@ import { hostOf, isDefaultServer, resolveServerUrl, useServerUrl } from '@/state
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
-import { useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
+import { useAnnounceUnderSheet, useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -190,6 +190,8 @@ export function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss:
   // Edge to edge, the keyboard covers the bottom of the screen: the sheet sits on its top instead,
   // and gives way (its scrolling part shrinks) so it never runs under the status bar.
   const cover = useKeyboardCover();
+  // Android Back closes this sheet only, not the screen under it (QA: Back left Settings).
+  useBackCloses(true, onDismiss);
   const host = useContext(SheetHost);
   useEffect(() => {
     if (!host) return;

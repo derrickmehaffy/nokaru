@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
-import { Stack } from 'expo-router';
-import { StyleSheet, Text } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -496,6 +496,42 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('Android Back with the sign-out sheet open (QA 1 on #183)', () => {
+  it('Back closes only the sheet; the next Back leaves Settings as before', async () => {
+    // Android's BackHandler: the newest handler first, the first to return true wins (navigation's
+    // own handler is registered too, when the app mounts).
+    type Handler = () => boolean | null | undefined;
+    let handlers: Handler[] = [];
+    const add = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+    const pressBack = () =>
+      act(async () => {
+        [...handlers].reverse().some((h) => h() === true);
+      });
+    try {
+      await renderRouter(routes, { initialUrl: '/settings/about' });
+      await act(async () => router.push('/settings'));
+      await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+
+      await pressBack();
+      expect(screen.queryByRole('header', { name: 'Sign out?' })).toBeNull();
+      expect(screen).toHavePathname('/settings');
+      expect(screen.getByText('sam@example.com')).toBeOnTheScreen();
+      expect(useAuth.getState().status).not.toBe('signedOut');
+
+      // No sheet open: Back navigates as before.
+      await pressBack();
+      expect(screen).toHavePathname('/settings/about');
+    } finally {
+      add.mockRestore();
+    }
   });
 });
 

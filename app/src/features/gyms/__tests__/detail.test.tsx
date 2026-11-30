@@ -503,10 +503,27 @@ describe('sheets are modal for screen readers by default (no screen wiring)', ()
     expect(editor()).toBeOnTheScreen();
     expect(app().props.importantForAccessibility).toBe('auto');
     expect(screen.getByTestId(`gym-row-${g.clientId}`)).toBeOnTheScreen();
+    // The detail rows under the pane editor (the pane it covers) are hidden; the list beside isn't.
+    expect(screen.queryByTestId(`gym-detail-${g.clientId}`)).toBeNull();
+    expect(screen.getByTestId(`gym-detail-${g.clientId}`, hidden)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    expect(within(editor()).getByLabelText('Location')).toBeOnTheScreen();
     await fireEvent.changeText(within(editor()).getByLabelText('Location'), 'By the river');
     // Folded, the same editor is a bottom sheet over the detail: modal, with the text kept.
     await act(async () => setDims({ width: 360, height: 840 }));
     expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
     expect(within(editor()).getByLabelText('Location').props.value).toBe('By the river');
+  });
+
+  it('the detail rows the pane editor covered are reachable again once it closes', async () => {
+    setDims({ width: 752, height: 835 });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a location' }));
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    await fireEvent.press(within(editor()).getByRole('button', { name: 'Back' }));
+    expect(screen.queryByTestId('gym-editor-panel', hidden)).toBeNull();
+    expect(screen.getByTestId(`gym-detail-${g.clientId}`)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
   });
 });
