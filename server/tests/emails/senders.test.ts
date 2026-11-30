@@ -88,7 +88,7 @@ describe('the plugin’s emails use Nokaru’s templates', () => {
     const approve = await latestEmail(user.email, { after: before });
     const link = approve.links.find((l) => l.includes('/verify-email'));
     expect(link).toBeTruthy();
-    await request().get(new URL(link!).pathname + new URL(link!).search);
+    await request().get(new URL(link!).pathname + new URL(link!).search).set(as(user.token));
     const mail = await latestEmail(newEmail);
     expect(mail.subject).toBe('Confirm your new email for Nokaru');
     expect(mail.text).toContain('60 minutes');

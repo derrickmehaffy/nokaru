@@ -87,7 +87,7 @@ unbiased on average, but its spread is wide on restaurant and dressed dishes.
 
 For the app's developer options (spec §8.8: "show the model used and the token count per
 estimate"). A signed-in **Member's own** meal only: anyone else's meal is **404**, the same as
-none, and no token or a Pending user gets 403.
+none (and so is a deleted, tombstoned meal); no token or a Pending user gets 403.
 
 ```json
 {

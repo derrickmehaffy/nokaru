@@ -17,11 +17,11 @@
  *   registers its revoker with `connectedAppsRevokers` (a no-op until it does).
  * (Sessions keeping no IP address, SEC-046, is src/auth/session-privacy.ts.)
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
+import { symmetricDecrypt, symmetricEncrypt, verifyJWT } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
@@ -74,6 +74,7 @@ interface TwoFactorRow {
 
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 const bodyOf = (ctx: HookContext): Plain => (isPlain((ctx as { body?: unknown }).body) ? ((ctx as { body: Plain }).body) : {});
+const VERIFICATION_UID = 'plugin::end-users.verification';
 const strapi = (): Core.Strapi => (globalThis as unknown as { strapi: Core.Strapi }).strapi;
 const refuse = (status: 'BAD_REQUEST' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string, message: string) =>
   new APIError(status, { code, message });
@@ -215,6 +216,61 @@ const revokeConnectedApps = async (userId: string) => {
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 
 /**
+ * Change-email step 2 (the current address approves) works **once** (QA 1). Better Auth's approval
+ * link is a signed token with no record of use, so a second tap sent the new address another
+ * confirmation. Each approval spends a row in Better Auth's verification table, kept until the token
+ * would have expired anyway; a second use gets Better Auth's own expired-link answer and sends
+ * nothing. Two taps at once both write a row; only the first row's request goes on.
+ *
+ * Only the request that can approve spends the link: a session (the app's Bearer) whose user is the
+ * token's. Mail scanners and link previews fetch URLs without one, so they must not burn it (PM).
+ * Better Auth itself approves with no session at all, so that is refused here (the contract already
+ * says "with Bearer"), as is another user's session (Better Auth's own answer, INVALID_USER), and
+ * neither spends the link.
+ */
+const APPROVAL_SPENT = 'change-email-approved:';
+
+/** Better Auth's error answer: the redirect when it has a callback it trusts, else the 401. */
+const refuseApproval = (ctx: HookContext, code: string, message: string): never => {
+  const callbackURL = ((ctx as { query?: Plain }).query ?? {}).callbackURL;
+  const trusted = ctx.context as unknown as { isTrustedOrigin(url: string, settings?: { allowRelativePaths?: boolean }): boolean };
+  // Only a callback Better Auth's own origin check would accept (this hook runs before that check)
+  if (typeof callbackURL === 'string' && callbackURL !== '' && trusted.isTrustedOrigin(callbackURL, { allowRelativePaths: true })) {
+    throw ctx.redirect(`${callbackURL}${callbackURL.includes('?') ? '&' : '?'}error=${code}`);
+  }
+  throw refuse('UNAUTHORIZED', code, message);
+};
+
+const spendApproval = async (ctx: HookContext): Promise<void> => {
+  const token = ((ctx as { query?: Plain }).query ?? {}).token;
+  if (typeof token !== 'string' || token === '') return;
+  // An invalid or expired token is Better Auth's to refuse, as before
+  const payload = (await verifyJWT(token, ctx.context.secret)) as { email?: unknown; requestType?: unknown; exp?: unknown } | null;
+  if (payload?.requestType !== 'change-email-confirmation' || typeof payload.email !== 'string') return;
+
+  const userId = await signedInUserId(ctx);
+  if (!userId) refuseApproval(ctx, 'SIGN_IN_REQUIRED', 'Sign in to the app to approve this change.');
+  const user = (await strapi().db.query('plugin::end-users.user').findOne({ where: { documentId: userId }, select: ['email'] })) as { email: string } | null;
+  if (!user || user.email.toLowerCase() !== payload.email.toLowerCase()) refuseApproval(ctx, 'INVALID_USER', 'Invalid user');
+
+  // Keyed on the signed claims, not the token's text: base64url has more than one spelling of the
+  // same bytes, and every spelling would verify
+  const claims = JSON.stringify([payload.email, (payload as { updateTo?: unknown }).updateTo ?? null, (payload as { iat?: unknown }).iat ?? null, payload.exp ?? null]);
+  const identifier = APPROVAL_SPENT + createHash('sha256').update(claims).digest('hex');
+  const expiresAt = new Date(typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000);
+  const already = await ctx.context.internalAdapter.findVerificationValue(identifier);
+  let first = !already;
+  if (first) {
+    // The adapter's id is the row's documentId; the database id orders the rows
+    const mine = (await ctx.context.internalAdapter.createVerificationValue({ identifier, value: 'spent', expiresAt })) as { id: string };
+    const rows = (await strapi().db.query(VERIFICATION_UID).findMany({ where: { identifier }, select: ['id', 'documentId'], orderBy: { id: 'asc' } })) as Array<{ documentId: string }>;
+    first = rows.length > 0 && rows[0].documentId === mine.id;
+  }
+  // The same answer as an expired link (email-verification.mjs, redirectOnError)
+  if (!first) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
+};
+
+/**
  * A notice to the user's own address (P4-3); never fails the request. No name (SEC-049). `changedAt`
  * is in the user's time zone; `device` is deviceLabel()'s plain phrase of the request's User-Agent,
  * never the header itself (the text version is raw).
@@ -317,6 +373,13 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if (!(await passwordMatches(userId, bodyOf(ctx).password))) return;
           await spendCode(ctx, userId, bodyOf(ctx).code);
           codeCheckedFor.set(ctx.context, userId);
+        }),
+      },
+      {
+        // Change-email approval links work once (QA 1)
+        matcher: (c) => c.path === '/verify-email',
+        handler: createAuthMiddleware(async (ctx) => {
+          await spendApproval(ctx);
         }),
       },
       {

@@ -61,6 +61,14 @@ it('another user’s meal is a 404, the same as none; no token or a Pending user
   expect((await info(id, pending.token)).status).toBe(403);
 });
 
+it('a deleted (tombstoned) meal is a 404, the same as none', async () => {
+  const user = await createUser({ role: 'Member' });
+  const id = await mealWithUsage(await ownerId(user.documentId), [{ model: 'claude-sonnet-5-5', inputTokens: 1, outputTokens: 1 }]);
+  expect((await info(id, user.token)).status).toBe(200);
+  await getStrapi().db.query(MEAL).update({ where: { documentId: id }, data: { deletedAt: new Date() } });
+  expect((await info(id, user.token)).status).toBe(404);
+});
+
 it('a meal with no estimate (a label or a manual entry) has no attempts', async () => {
   const user = await createUser({ role: 'Member' });
   const id = await mealWithUsage(await ownerId(user.documentId), []);
