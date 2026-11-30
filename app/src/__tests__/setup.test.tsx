@@ -16,6 +16,7 @@ import { DbProvider } from '@/data/DbProvider';
 import { outbox, weightEntries } from '@/data/schema';
 import { START_SEEDED_KEY } from '@/features/progress/logic';
 import { device, deviceTimeZone, issuesToFieldErrors } from '@/setup/profile';
+import { PROFILE_PATCH_KEY } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { useSetupDraft } from '@/state/setupDraft';
@@ -349,6 +350,8 @@ describe('setup', () => {
 
     expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
     expect(screen).toHavePathname('/setup/2');
+    // Not kept for a later sync: setup waits for the server (no profile on the device yet)
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
     expect(screen.getByLabelText('Starting weight in kilograms')).toHaveDisplayValue('100');
     expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
     expect(screen.getByText('1,830')).toBeOnTheScreen();
@@ -381,6 +384,9 @@ describe('setup', () => {
     expect(await screen.findByText('Too small')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen).toHavePathname('/setup/2');
+    // The refused patch is discarded; the inputs stay in the draft
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
+    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
     // Editing the field clears its error.
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '83');
     expect(screen.queryByText('Too small')).toBeNull();

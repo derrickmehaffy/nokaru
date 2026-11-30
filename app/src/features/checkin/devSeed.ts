@@ -5,9 +5,11 @@
  * a week-4 check-in, on THIS DEVICE ONLY:
  * - the rows are inserted locally with no outbox op, so sync never sends them;
  * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
- *   here the check-in's profile write refuses (profileChange.ts), so Accept shows the
- *   "Couldn't save" state instead of sending the sample profile;
- * - "Remove sample weeks" deletes exactly the rows it wrote and restores the cached profile.
+ *   here a check-in Accept is queued as a pending profile patch but never sent (profileSync.ts),
+ *   so the pending state can be seen without the sample reaching the server;
+ * - "Remove sample weeks" deletes exactly the rows it wrote, discards any pending profile patch
+ *   (seeding refuses while one is waiting, so it can only be the sample's) and restores the
+ *   cached profile.
  * The week is slow (about 0.15 % a week), with 3 of 5 protein days, a day off, one strength and
  * one bonus session: the offer, the if-then suggestion and every stat line show.
  *
@@ -24,6 +26,7 @@ import { newClientId } from '@/data/ids';
 import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { DEV_SAMPLE_KEY } from './flags';
 import { checkIns } from './schema';
 import { addDays, mondayOf } from './week';
@@ -50,7 +53,7 @@ function readRecord(): SeedRecord | null {
   }
 }
 
-/** Whether sample weeks are on this device (the profile write refuses while they are). */
+/** Whether sample weeks are on this device (profile changes are held, never sent, while they are). */
 export function hasSampleWeeks(): boolean {
   return readRecord() !== null;
 }
@@ -76,6 +79,8 @@ export function sampleProfile(current: Profile, today: string): Profile {
 /** Seeds the sample weeks (replacing an earlier seed). Local rows only, no ops. */
 export function seedSampleWeeks(db: Db, today: string): void {
   guard();
+  // A real change waiting to be sent would be discarded by Remove: seed after it has synced
+  if (!hasSampleWeeks() && useProfilePatch.getState().record) throw new Error('A profile change is waiting to sync. Seed after it has synced');
   removeSampleWeeks(db);
   const current = useProfile.getState().profile;
   if (!current) throw new Error('Sign in first: the sample keeps your units, zone and theme');
@@ -164,5 +169,7 @@ export function removeSampleWeeks(db: Db): void {
     }
   });
   Storage.removeItemSync(DEV_SAMPLE_KEY);
+  // Queued while the sample was here (never sent): the sample's, not the owner's
+  clearProfilePatch();
   if (rec.profile) setProfile(rec.profile);
 }

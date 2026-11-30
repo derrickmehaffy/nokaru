@@ -3,7 +3,8 @@
  * in the accent colour, never red, never a warning icon.
  * - **Fast** (`safety.fast`, or `safety.fast.med` in medication mode): the doctor line, when the
  *   decision has one, sits inside it as a second paragraph. Accept / Not now (OK in medication
- *   mode); after Accept, `safety.fast.accepted` with Undo.
+ *   mode); after Accept, `safety.fast.accepted` with Undo. While an Accept (or an Undo) waits to be
+ *   saved (offline; follow-up 3): the same text with `checkin.savePending` and no buttons.
  * - **Doctor alone** (a fast kg rate under the % line): its own card with OK.
  * - **Low intake** (`safety.lowWeek`, plus `safety.lowIntake.doctor` after two low weeks): its own
  *   card after the fast card, with OK.
@@ -22,6 +23,7 @@ const has = (messages: readonly SafetyMessage[], key: SafetyMessage['key']) => m
 export function FastCard({
   messages,
   accepted,
+  pending = false,
   error,
   busy,
   onAccept,
@@ -32,6 +34,8 @@ export function FastCard({
   messages: readonly SafetyMessage[];
   /** The accepted target, while the +200 stands. */
   accepted: number | null;
+  /** An Accept or Undo waits for its profile change to be saved. */
+  pending?: boolean;
   error: boolean;
   busy: boolean;
   onAccept: () => void;
@@ -49,25 +53,33 @@ export function FastCard({
           <Para strong>{cfmt('safety.fast.accepted', { n: groupThousands(accepted) })}</Para>
           {doctor ? <Para muted>{checkinCopy[doctor]}</Para> : null}
           {error ? <Note>{checkinCopy['checkin.saveFailed']}</Note> : null}
-          <Buttons>
-            <CardButton title={checkinCopy['safety.fast.undo']} onPress={onUndo} disabled={busy} />
-          </Buttons>
+          {pending ? (
+            <Note>{checkinCopy['checkin.savePending']}</Note>
+          ) : (
+            <Buttons>
+              <CardButton title={checkinCopy['safety.fast.undo']} onPress={onUndo} disabled={busy} />
+            </Buttons>
+          )}
         </>
       ) : (
         <>
           <Para strong>{checkinCopy[med ? 'safety.fast.med' : 'safety.fast']}</Para>
           {doctor ? <Para muted>{checkinCopy[doctor]}</Para> : null}
           {error ? <Note>{checkinCopy['checkin.saveFailed']}</Note> : null}
-          <Buttons>
-            {med ? (
-              <CardButton title={checkinCopy['safety.ok']} variant="primary" onPress={onOk} />
-            ) : (
-              <>
-                <CardButton title={checkinCopy['safety.fast.accept']} variant="primary" onPress={onAccept} disabled={busy} />
-                <CardButton title={checkinCopy['safety.fast.notNow']} onPress={onNotNow} disabled={busy} />
-              </>
-            )}
-          </Buttons>
+          {pending ? (
+            <Note>{checkinCopy['checkin.savePending']}</Note>
+          ) : (
+            <Buttons>
+              {med ? (
+                <CardButton title={checkinCopy['safety.ok']} variant="primary" onPress={onOk} />
+              ) : (
+                <>
+                  <CardButton title={checkinCopy['safety.fast.accept']} variant="primary" onPress={onAccept} disabled={busy} />
+                  <CardButton title={checkinCopy['safety.fast.notNow']} onPress={onNotNow} disabled={busy} />
+                </>
+              )}
+            </Buttons>
+          )}
         </>
       )}
     </Card>
