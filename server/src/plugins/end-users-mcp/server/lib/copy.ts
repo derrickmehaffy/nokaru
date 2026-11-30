@@ -1,7 +1,7 @@
 /**
  * Every string the authorize pages show, by i18n key (plan D3, research memo 23). The text is
- * memo 23's **Draft A**, a placeholder: PENDING OWNER: consent wording (A/B). An app overrides any
- * key in config (`copy`) without touching code. `{name}` placeholders are filled, then the whole
+ * memo 23's **Draft A**, which the owner chose (2026-11-29). An app overrides any key in config
+ * (`copy`) without touching code. `{name}` placeholders are filled, then the whole
  * string is HTML-escaped by the page.
  */
 export const COPY = {
@@ -32,9 +32,14 @@ export const COPY = {
   // Other pages
   'pending.title': 'Your account is waiting for approval',
   'pending.body': 'Once {resource} approves your account, you can connect apps to it.',
-  'twoFactor.title': 'Two-step sign-in is on for this account',
-  'twoFactor.body': 'Apps can’t connect to an account with two-step sign-in yet. Nothing was shared, and your account is unchanged.',
-  'twoFactor.next': 'You can keep using {resource} as usual. Connecting apps with two-step sign-in is planned.',
+  'twoFactor.title': 'Enter your sign-in code',
+  'twoFactor.lead': 'Two-step sign-in is on for this account. Enter the 6-digit code from your authenticator app.',
+  'twoFactor.code': 'Code',
+  'twoFactor.useBackup': 'Use a backup code instead',
+  'twoFactor.backupLead': 'Enter one of your backup codes. Each one works once.',
+  'twoFactor.backupCode': 'Backup code',
+  'twoFactor.submit': 'Continue',
+  'twoFactor.bad': 'That code didn’t work. Try again, or sign in again.',
   'error.title': 'This app can’t connect',
   'error.close': 'You can close this window.',
   'error.unknownClient': 'This app isn’t recognised.',

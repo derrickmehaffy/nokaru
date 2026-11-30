@@ -169,6 +169,23 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
 }
 
 const authorizePath = `${PLUGIN_PATH}/authorize`;
+const twoFactorPath = `${authorizePath}/two-factor`;
+
+/** The code page of a two-step sign-in: the authenticator code, or a backup code. */
+function showTwoFactor(ctx: Ctx, req: AuthorizeRequest, kind: 'totp' | 'backup', error?: boolean) {
+  const switchTo = new URL(`${ctx.origin}${twoFactorPath}`);
+  for (const [k, v] of Object.entries(req.params)) if (v !== undefined) switchTo.searchParams.set(k, v);
+  switchTo.searchParams.set('method', 'backup');
+  send(ctx, twoFactorPage(tr(), twoFactorPath, { ...req.params, csrf: csrfToken(ctx) }, kind, switchTo.pathname + switchTo.search, error));
+}
+
+/** Back to the authorize step, with the request's own parameters (a 303 after a form post). */
+function backToAuthorize(ctx: Ctx, req: AuthorizeRequest) {
+  const back = new URL(`${ctx.origin}${authorizePath}`);
+  for (const [k, v] of Object.entries(req.params)) if (v !== undefined) back.searchParams.set(k, v);
+  ctx.status = 303;
+  ctx.set('Location', back.pathname + back.search);
+}
 
 async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
   const config = pluginConfig();
@@ -220,15 +237,47 @@ export default () => ({
     if (signInLimited(ctx, email)) return;
     const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
-      // EU-018: a second factor can't be completed on this page yet, so say exactly that
-      if (result.reason === 'two_factor') return send(ctx, twoFactorPage(tr(), pluginConfig().resourceName));
+      if (result.reason === 'two_factor') {
+        // The challenge cookie goes to the browser; the code page sends it back with the code
+        for (const cookie of result.cookies) ctx.append('Set-Cookie', cookie);
+        return showTwoFactor(ctx, parsed.req, 'totp');
+      }
       return send(ctx, signInPage(tr(), `${authorizePath}/sign-in`, { ...parsed.req.params, csrf: csrfToken(ctx) }, pluginConfig().resourceName, 'signIn.badCredentials'));
     }
     for (const cookie of result.cookies) ctx.append('Set-Cookie', cookie);
-    const back = new URL(`${ctx.origin}${authorizePath}`);
-    for (const [k, v] of Object.entries(parsed.req.params)) if (v !== undefined) back.searchParams.set(k, v);
-    ctx.status = 303;
-    ctx.set('Location', back.pathname + back.search);
+    backToAuthorize(ctx, parsed.req);
+  },
+
+  /** GET /authorize/two-factor: the code page again, as a backup code (`method=backup`). */
+  async twoFactorForm(ctx: Ctx) {
+    if (limited(ctx, 'authorize')) return;
+    const parsed = await parseAuthorize(ctx, ctx.query);
+    if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
+    showTwoFactor(ctx, parsed.req, (ctx.query as Record<string, unknown>).method === 'backup' ? 'backup' : 'totp');
+  },
+
+  /**
+   * POST /authorize/two-factor: the second step, checked by end-users' own endpoint with the
+   * challenge cookie (its limits and lockout apply), then back to the consent step.
+   */
+  async twoFactor(ctx: Ctx) {
+    if (limited(ctx, 'authorize')) return;
+    if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
+    const form = formOf(ctx);
+    const parsed = await parseAuthorize(ctx, form);
+    if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
+    const kind = form.method === 'backup' ? 'backup' : 'totp';
+    const code = str(form.code)?.trim() ?? '';
+    const cookie = str(ctx.request.headers.cookie) ?? '';
+    const valid = kind === 'totp' ? /^\d{6}$/.test(code) : /^[A-Za-z0-9-]{4,64}$/.test(code);
+    if (!valid || !cookie.includes('two_factor')) return showTwoFactor(ctx, parsed.req, kind, true);
+    const result = await svc('grants').verifySecondFactor(
+      { kind, code, cookie },
+      { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) }
+    );
+    if (!result.ok) return showTwoFactor(ctx, parsed.req, kind, true);
+    for (const c of result.cookies) ctx.append('Set-Cookie', c);
+    backToAuthorize(ctx, parsed.req);
   },
 
   /** POST /authorize/consent: allow (a grant and a code) or deny, back to the client with `iss`. */

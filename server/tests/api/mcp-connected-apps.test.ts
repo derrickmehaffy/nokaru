@@ -95,7 +95,7 @@ const mcpStatus = async (at: string) => (await post(`${BASE}/mcp`).set('Authoriz
 const me = (path: string) => request().get(path).set(as(member.token));
 const apps = async () => (await me('/api/me/connected-apps')).body as { sharing: boolean; apps: Array<{ id: string; clientHost: string; lastUsedAt: string | null; verified: boolean }> };
 
-describe('the consent screen (Draft A, PENDING OWNER) and the sharing consent', () => {
+describe('the consent screen (Draft A) and the sharing consent', () => {
   it('Draft A, read-only: no write opt-in, Health Connect off with its disclosure, equal Allow and Don’t allow', async () => {
     const { consent } = await toConsent(params(pkce().challenge));
     expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
@@ -214,5 +214,22 @@ describe('SEC-036: sharing is part of standing', () => {
     await getStrapi().db.query('plugin::end-users.profile').update({ where: { id: profile.id }, data: { mcpSharing: true } });
     expect(await mcpStatus(t.access_token)).toBe(401);
     expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id }, revokedAt: null } })).toBe(0);
+  });
+});
+
+// Last in the file: it changes the member's password
+describe('SEC-042 follow-up: a new password disconnects connected apps', () => {
+  it('changing the password revokes every grant and its tokens', async () => {
+    const { access_token, refresh_token } = await connect();
+    expect(await mcpStatus(access_token)).not.toBe(401);
+    const changed = await request()
+      .post('/api/auth/change-password')
+      .set(as(member.token))
+      .send({ currentPassword: TEST_PASSWORD, newPassword: 'another-horse-battery-2' });
+    expect(changed.status).toBe(200);
+    expect(await mcpStatus(access_token)).toBe(401);
+    expect((await refresh(refresh_token)).status).toBe(400);
+    const live = await q('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id }, revokedAt: null } });
+    expect(live).toBe(0);
   });
 });

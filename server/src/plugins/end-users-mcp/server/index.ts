@@ -51,6 +51,16 @@ export default {
     strapi.server.use(mcpBodyLimit() as never);
     // A demotion or a ban revokes the user's grants and tokens (SEC-021)
     strapi.documents.use(revokeOnStanding(strapi) as never);
+    // Turning two-step sign-in on and a new password (changed or reset) disconnect the user's apps
+    // (SEC-042 follow-up): the host's account security calls every revoker on this shared list,
+    // with the user's documentId. The list is a global, so the compiled copy and a test share it.
+    const key = Symbol.for('nokaru.connectedAppsRevokers');
+    const shared = globalThis as unknown as Record<symbol, Array<(userId: string) => Promise<void>> | undefined>;
+    const revokers = (shared[key] ??= []);
+    revokers.push(async (documentId: string) => {
+      const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId }, select: ['id'] })) as { id: number } | null;
+      if (user) await strapi.plugin('end-users-mcp').service('oauth').revokeUser(user.id);
+    });
   },
   bootstrap({ strapi }: { strapi: Core.Strapi }) {
     // SEC-026: the daily purge of expired codes, tokens, families, registrations and old audit rows

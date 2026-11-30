@@ -40,7 +40,7 @@ export interface McpPluginConfig {
   dcrExpiryDays: number;
   /** Client ID metadata document fetching. */
   cimd: { timeoutMs: number; maxBytes: number; minCacheSeconds: number; maxCacheSeconds: number };
-  /** Overrides of the authorize pages' text, by copy key (lib/copy.ts). PENDING OWNER: consent wording (A/B). */
+  /** Overrides of the authorize pages' text, by copy key (lib/copy.ts). */
   copy: Record<string, string>;
   /** The consumer health privacy policy, linked from the consent screen (https only; empty: no link). */
   privacyPolicyUrl: string;

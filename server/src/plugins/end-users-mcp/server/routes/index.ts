@@ -31,6 +31,8 @@ export default {
       { method: 'DELETE', path: '/mcp', handler: 'mcp.notAllowed', config: open },
       { method: 'GET', path: '/authorize', handler: 'oauth.authorize', config: open },
       { method: 'POST', path: '/authorize/sign-in', handler: 'oauth.signIn', config: open },
+      { method: 'GET', path: '/authorize/two-factor', handler: 'oauth.twoFactorForm', config: open },
+      { method: 'POST', path: '/authorize/two-factor', handler: 'oauth.twoFactor', config: open },
       { method: 'POST', path: '/authorize/consent', handler: 'oauth.consent', config: open },
       { method: 'POST', path: '/token', handler: 'oauth.token', config: open },
       { method: 'POST', path: '/register', handler: 'oauth.register', config: open },

@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { base32Decode, hotp } from '../../src/auth/account-security';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { TEST_PASSWORD, createUser } from '../helpers/users';
+import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
@@ -175,23 +176,83 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(res.text).toContain('Email or password is incorrect.');
   });
 
-  it('an account with two-step sign-in gets a clear page saying apps cannot connect yet', async () => {
-    const grants = getStrapi().plugin('end-users-mcp').service('grants');
-    const original = grants.signIn;
-    grants.signIn = async () => ({ ok: false, reason: 'two_factor' });
-    try {
+  describe('an account with two-step sign-in', () => {
+    const totp = (uri: string, offset = 0) => hotp(base32Decode(new URL(uri).searchParams.get('secret')!), Math.floor(Date.now() / 30_000) + offset);
+    const enrolled = async () => {
+      const user = await createUser({ role: 'Member' });
+      const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
+      expect(enable.status).toBe(200);
+      const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: totp(enable.body.totpURI, -1) });
+      expect(confirm.status).toBe(200);
+      return { ...user, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
+    };
+    /** The password step: answers the jar (with the challenge cookie), the code page and the params. */
+    const toCode = async (email: string) => {
       const params = authorizeParams(pkce().challenge);
       const jar = new Jar();
       const first = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
-      const res = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(first.text), email: member.email, password: TEST_PASSWORD });
-      expect(res.status).toBe(403);
-      expect(res.text).toContain('Two-step sign-in is on for this account');
-      expect(res.text).toContain('Apps can’t connect to an account with two-step sign-in yet.');
-      expect(res.text).not.toContain('Email or password is incorrect');
-      expect(res.headers.location).toBeUndefined();
-    } finally {
-      grants.signIn = original;
-    }
+      const page = jar.take(await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(first.text), email, password: TEST_PASSWORD }));
+      return { jar, page, params };
+    };
+
+    it('asks for the authenticator code, then shows the consent screen', async () => {
+      const user = await enrolled();
+      const { jar, page, params } = await toCode(user.email);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('Enter your sign-in code');
+      expect(page.headers.location).toBeUndefined();
+      expect(jar.header).toContain('two_factor');
+      const ok = jar.take(
+        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: totp(user.totpURI) })
+      );
+      expect(ok.status).toBe(303);
+      const consent = await get(ok.headers.location).set('Cookie', jar.header);
+      expect(consent.status).toBe(200);
+      expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
+    });
+
+    it('a wrong code shows the code page again with an error, and no session', async () => {
+      const user = await enrolled();
+      const { jar, page, params } = await toCode(user.email);
+      const wrong = String((Number(totp(user.totpURI)) + 1) % 1_000_000).padStart(6, '0');
+      const res = jar.take(await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: wrong }));
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('That code didn’t work');
+      const again = await get(`${BASE}/authorize?${new URLSearchParams(params)}`).set('Cookie', jar.header);
+      expect(again.text).toContain('Sign in');
+      expect(again.text).not.toContain('Let claude.ai use');
+    });
+
+    it('a backup code works once, from the backup page', async () => {
+      const user = await enrolled();
+      const { jar, page, params } = await toCode(user.email);
+      const link = /href="([^"]*method=backup[^"]*)"/.exec(page.text)![1].replace(/&amp;/g, '&');
+      const backupPage = jar.take(await get(link).set('Cookie', jar.header));
+      expect(backupPage.text).toContain('Enter one of your backup codes');
+      const ok = jar.take(
+        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(backupPage.text), method: 'backup', code: user.backupCodes[0] })
+      );
+      expect(ok.status).toBe(303);
+      const second = await toCode(user.email);
+      const reused = await post(`${BASE}/authorize/two-factor`)
+        .set('Cookie', second.jar.header)
+        .type('form')
+        .send({ ...second.params, csrf: csrfOf(second.page.text), method: 'backup', code: user.backupCodes[0] });
+      expect(reused.status).toBe(400);
+    });
+
+    it('a session that skipped the second factor is treated as signed out (sign-in page, not consent)', async () => {
+      const user = await createUser({ role: 'Member' });
+      const params = authorizeParams(pkce().challenge);
+      const { jar } = await toConsent(user.email, params);
+      // Two-step sign-in turned on after this password-only session was made
+      await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: user.documentId }, data: { twoFactorEnabled: true } });
+      const res = await get(`${BASE}/authorize?${new URLSearchParams(params)}`).set('Cookie', jar.header);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/text\/html/);
+      expect(res.text).toContain('Sign in');
+      expect(res.text).not.toContain('Let claude.ai use');
+    });
   });
 
   it('a form without the CSRF cookie is refused', async () => {

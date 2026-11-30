@@ -8,7 +8,8 @@ const GRANT = 'plugin::end-users-mcp.mcp-grant';
 const USER = 'plugin::end-users.user';
 
 type Engine = {
-  getSession(headers: Headers): Promise<{ userId: string | number } | null>;
+  getSession(headers: Headers): Promise<{ userId: string | number; passedSecondFactor?: boolean } | null>;
+  handle(request: Request): Promise<Response>;
   callNative(endpoint: 'signInEmail', input: { body: unknown; headers: Headers }): Promise<{ headers: Headers; response: { twoFactorRedirect?: boolean } }>;
 };
 
@@ -26,6 +27,13 @@ export interface SignedInUser {
  */
 export default ({ strapi }: { strapi: Core.Strapi }) => {
   const engine = (): Engine => strapi.plugin('end-users').service('engine').get() as Engine;
+  const serverOrigin = (): string => {
+    for (const key of ['server.url', 'server.absoluteUrl']) {
+      const value = strapi.config.get(key);
+      if (typeof value === 'string' && /^https?:\/\//.test(value)) return new URL(value).origin;
+    }
+    throw new Error('end-users-mcp: server.url must be set');
+  };
 
   return {
     /** EU-018: engine.getSession is the engine's internal API; a supported one is asked for. */
@@ -36,22 +44,55 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const key = String(session.userId);
       const user = (await strapi.db.query(USER).findOne({ where: /^\d+$/.test(key) ? { id: Number(key) } : { documentId: key }, select: ['id', 'documentId'] })) as { id: number; documentId: string } | null;
       if (!user) return null;
+      // A user with two-step sign-in on consents only from a session that passed it (SEC-041b):
+      // one made by an emailed code or a link alone is treated as not signed in here
+      if (session.passedSecondFactor !== true) {
+        const row = (await strapi.db.query(USER).findOne({ where: { id: user.id }, select: ['twoFactorEnabled'] })) as { twoFactorEnabled?: boolean | null } | null;
+        if (row?.twoFactorEnabled === true) return null;
+      }
       return { id: user.id, documentId: user.documentId, mayGrant: await inGoodStanding(strapi, user.documentId, pluginConfig().allowedRoles) };
     },
 
     /** Email and password sign-in through end-users (its lockout and policies apply). Answers the Set-Cookie values, or why not. */
-    async signIn(email: string, password: string, client: { ip: string; userAgent?: string }): Promise<{ ok: true; cookies: string[] } | { ok: false; reason: 'credentials' | 'two_factor' }> {
+    async signIn(
+      email: string,
+      password: string,
+      client: { ip: string; userAgent?: string }
+    ): Promise<{ ok: true; cookies: string[] } | { ok: false; reason: 'two_factor'; cookies: string[] } | { ok: false; reason: 'credentials' }> {
       // The address Koa resolved (proxy trust applied), never the client's own X-Forwarded-For (SEC-022)
       const sent = new Headers({ 'x-forwarded-for': client.ip });
       if (client.userAgent) sent.set('user-agent', client.userAgent.slice(0, 512));
       try {
         const { headers: answered, response } = await engine().callNative('signInEmail', { body: { email, password }, headers: sent });
-        if (response.twoFactorRedirect) return { ok: false, reason: 'two_factor' };
+        // The challenge cookie: the code step sends it back with the code
+        if (response.twoFactorRedirect) return { ok: false, reason: 'two_factor', cookies: answered.getSetCookie() };
         return { ok: true, cookies: answered.getSetCookie() };
       } catch (error) {
         if (error && typeof error === 'object' && 'statusCode' in error) return { ok: false, reason: 'credentials' };
         throw error;
       }
+    },
+
+    /**
+     * The second step of a two-step sign-in: an authenticator code or a backup code, checked by
+     * end-users' own endpoint (its rate limit, lockout and trusted-device rules apply) with the
+     * challenge cookie the password step set. Answers the session's Set-Cookie values, or false.
+     */
+    async verifySecondFactor(
+      input: { kind: 'totp' | 'backup'; code: string; cookie: string },
+      client: { ip: string; userAgent?: string }
+    ): Promise<{ ok: true; cookies: string[] } | { ok: false }> {
+      const path = input.kind === 'totp' ? 'verify-totp' : 'verify-backup-code';
+      // The server's own origin, as end-users builds it (server.url): never the request's Host
+      const origin = serverOrigin();
+      const prefix = String(strapi.config.get('api.rest.prefix') ?? '/api').replace(/\/+$/, '');
+      const headers = new Headers({ 'content-type': 'application/json', cookie: input.cookie, origin, 'x-forwarded-for': client.ip });
+      if (client.userAgent) headers.set('user-agent', client.userAgent.slice(0, 512));
+      const answer = await engine().handle(
+        new Request(`${origin}${prefix}/auth/two-factor/${path}`, { method: 'POST', headers, body: JSON.stringify({ code: input.code }) })
+      );
+      if (!answer.ok) return { ok: false };
+      return { ok: true, cookies: answer.headers.getSetCookie() };
     },
 
     /** Records consent: updates the live grant of (user, client) or creates one. */
@@ -84,10 +125,6 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** Revokes one of the user's grants (by its documentId) and every token of it. False when it isn't theirs or is gone. */
-    // TODO(MCP + P4-1 #105): once both are merged, register a revoker of ALL the user's live grants
-    // with `connectedAppsRevokers` (server/src/auth/account-security.ts), so turning two-factor on
-    // and changing the password disconnect connected apps (security, SEC-042 follow-up). Guarded by
-    // server/tests/lib/mcp-grant-revoker.test.ts, which fails once both are on one branch.
     async revokeForUser(userId: number, grantDocumentId: string): Promise<boolean> {
       const grant = await strapi.db.query(GRANT).findOne({ where: { documentId: grantDocumentId, user: { id: userId }, revokedAt: null }, select: ['id'] });
       if (!grant) return false;
