@@ -365,18 +365,21 @@ describe('screen-reader labels after a swap', () => {
       screen.getByTestId('toggle-leg-press-0').props.accessibilityLabel,
       screen.getByTestId('toggle-leg-press-1').props.accessibilityLabel,
       screen.getByTestId('more-leg-press').props.accessibilityLabel,
-      screen.getByLabelText(`${shown} weight down`).props.accessibilityLabel,
-      screen.getByLabelText(`${shown} weight up`).props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight down 5 lb`).props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight up 5 lb`).props.accessibilityLabel,
     ];
     expect(controls).toEqual([
       `${shown} weight in lb`,
       `${shown} ${copy['lift.warmupSet']}`,
       `${shown} ${fmt('lift.set', { n: 1 })}`,
       fmt('lift.more.a11y', { machine: shown }),
-      `${shown} weight down`,
-      `${shown} weight up`,
+      `${shown} weight down 5 lb`,
+      `${shown} weight up 5 lb`,
     ]);
     for (const l of controls) expect(l).not.toMatch(/Leg press/);
+    // The weight buttons show their step, so they can't be mistaken for the reps buttons (owner)
+    expect(screen.getByLabelText(`${shown} weight up 5 lb`)).toHaveTextContent('+5');
+    expect(screen.getByLabelText(`${shown} weight down 5 lb`)).toHaveTextContent('−5');
     // Collapsed, the row says both too.
     await expand('chest-press');
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
