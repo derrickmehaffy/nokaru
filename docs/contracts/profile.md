@@ -1,16 +1,30 @@
 # Profile contract: `/api/me` and the starting targets
 
-Status: **confirmed** by `server/tests/api/me.test.ts`, `tests/shared/targets.test.ts`,
+Status: **confirmed** by `server/tests/api/me.test.ts`, `tests/api/me-profile-patch.test.ts`,
+`tests/shared/targets.test.ts`,
 `tests/shared/schemas*.test.ts` and `tests/api/migration-formula-basis.test.ts` (SQLite and
 Postgres). Owner: Server session; changes go through the PM. Schemas are in `@nokaru/shared`:
-`ProfileInput`, `Profile`, `MeResponse`, `computeTargets`.
+`ProfileInput`, `ProfilePatchInput`, `Profile`, `MeResponse`, `computeTargets`.
 
 ## Endpoints
 
 - `GET /api/me` (signed in, any role) answers `{ user, role, profile }`. `profile` is null until
   setup steps 1–2 are saved.
 - `PUT /api/me/profile` (Member) takes the whole `ProfileInput`, bare or in `{ data }`, and answers
-  the saved `Profile`. A mismatch is 400 with `error.details.issues[]`.
+  the saved `Profile`. A mismatch is 400 with `error.details.issues[]`. It writes every field, so
+  it's for setup (steps 1–2).
+- **`PATCH /api/me/profile`** (Member) takes **only the fields to change** (`ProfilePatchInput`),
+  bare or in `{ data }`, and answers the whole saved `Profile`. **Use it for every edit after
+  setup**: a device sends only what the user changed, so it never overwrites a newer edit another
+  device made to a different field.
+  - Each field is validated as in `PUT`, and `null` clears a nullable field.
+  - **Unknown keys are refused** (400), so a typo isn't silently dropped. The deprecated `sex` isn't
+    accepted here; send `formulaBasis`.
+  - The calorie floor is checked against the stored profile merged with the patch. Changing
+    `formulaBasis` can therefore be refused when the stored `calorieTarget` is under the new basis's
+    floor: send both.
+  - `{}` changes nothing and answers the profile.
+  - A profile that isn't set up yet → **409** `profile_not_set_up`: use `PUT` first.
 
 ## `formulaBasis` (was `sex`)
 
