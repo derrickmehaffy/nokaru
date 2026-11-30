@@ -62,6 +62,8 @@ export type ReviewItem =
   | {
       kind: 'exercise';
       slot: SlotId;
+      /** The exercise done: the swap when swapped, else the slot's (personal bests are keyed by it). */
+      exerciseId: string;
       /** What was done: the swap's name when swapped, else the slot's. */
       name: string;
       /** The slot's own exercise when a swap was done instead, else null. */
@@ -145,6 +147,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
       items.push({
         kind: 'exercise',
         slot,
+        exerciseId: swapId ?? slot,
         name: nameOf(swapId ?? slot),
         swappedFrom: swapId && swapId !== slot ? nameOf(slot) : null,
         sets: rows,

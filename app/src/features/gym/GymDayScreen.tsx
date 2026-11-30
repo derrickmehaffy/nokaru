@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -51,7 +51,8 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
+import { hintFor, hintText } from './hint';
+import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
@@ -102,7 +103,6 @@ import {
   weekLabel,
   SESSION_MINUTES,
   stepWeight,
-  weightStep,
   weightStepText,
 } from './plan';
 import { extendRest, newRest, remainingMs } from './timer';
@@ -1622,40 +1622,6 @@ function ExerciseRow({
 }
 
 /**
- * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
- * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
- */
-export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
-  const unit = last?.unit ?? 'lb';
-  return progressionHint({
-    lastSessionSets: last ? last.sets : null,
-    increment: { value: weightStep(unit), unit },
-    previousTopWeight: last?.previousTop ?? null,
-    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
-    load: variantId ? exerciseLoad(variantId) : 'external',
-  });
-}
-
-/**
- * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
- * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
- * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
- * has one, else the generic line.
- */
-export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  if (assisted && hint.copyKey === 'hint.holdWeight') {
-    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
-  }
-  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
-  if (hint.copyKey === 'hint.harder') {
-    const own = `harder.${variantId}`;
-    if (own in copy) return own as CopyKey;
-  }
-  return hint.copyKey as CopyKey;
-}
-
-/**
  * "Last time" for this variant, by its load: a weight for external moves, help for assisted
  * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
  */
@@ -1669,6 +1635,9 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
   const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
   return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
 }
+
+// The hint helpers live in hint.ts (shared with the session review); re-exported for existing imports
+export { hintCopyKey, hintFor } from './hint';
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
@@ -1824,10 +1793,7 @@ function MachineCard({
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
           <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hintCopyKey(hint, variantId), {
-              nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-              prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-            })}
+            {hintText(hint, variantId)}
           </Text>
         </View>
       ) : null}

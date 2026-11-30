@@ -19,6 +19,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { copy as gymCopy } from './copy';
 import { buildReview, clockLabel, reviewCopy, rfmt, totalsLine, type ReviewItem } from './review';
 import { sessionById } from './reviewData';
+import { nextTimeLines, strengthRows } from './reviewNextTime';
 import { GymButton } from './ui';
 
 /**
@@ -32,6 +33,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const row = useLive(() => sessionById(db, clientId), [db, clientId], ['workout_sessions', 'gyms']);
   const gym = useLive(() => (row ? gymRefLabel(db, row.gymId, row.gymClientId) : null), [db, row], ['gyms']);
+  // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
+  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, string>()), [db, row], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
   if (!row) {
@@ -74,7 +77,12 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
         </View>
 
         {r.items.map((item) => (
-          <Item key={item.kind === 'cardio' ? `cardio-${item.cardio}` : item.slot} item={item} n={item.kind === 'cardio' ? 0 : ++n} />
+          <Item
+            key={item.kind === 'cardio' ? `cardio-${item.cardio}` : item.slot}
+            item={item}
+            n={item.kind === 'cardio' ? 0 : ++n}
+            next={item.kind === 'exercise' ? (next.get(item.exerciseId) ?? null) : null}
+          />
         ))}
 
         {onDone ? (
@@ -88,7 +96,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   );
 }
 
-function Item({ item, n }: { item: ReviewItem; n: number }) {
+function Item({ item, n, next }: { item: ReviewItem; n: number; next: string | null }) {
   const { t } = useTheme();
   if (item.kind === 'cardio') {
     return (
@@ -137,6 +145,12 @@ function Item({ item, n }: { item: ReviewItem; n: number }) {
           <Text style={[body, { color: s.done ? t.text : t.muted, fontFamily: s.done ? fonts.numeral600 : undefined }]}>{s.text}</Text>
         </View>
       ))}
+      {next ? (
+        <View testID={`review-next-${item.slot}`} accessible accessibilityLabel={next} style={[styles.row, { paddingLeft: 22, paddingTop: 4 }]}>
+          <Icon name="trending_up" size={18} color={t.accent} />
+          <Text style={[label, { color: t.text, flex: 1 }]}>{next}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
