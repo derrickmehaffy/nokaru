@@ -22,6 +22,7 @@ import {
 import { AUTH_MESSAGES } from '@/auth/ui/messages';
 import { formatSeconds, useCountdown } from '@/auth/ui/useCountdown';
 import { useSession } from '@/state/session';
+import { KeepAboveKeyboard, KeyboardGroup } from '@/ui/keyboard';
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -129,7 +130,7 @@ export default function Login() {
         <Title sub="Sign in to pick up where you left off.">Welcome back</Title>
       </View>
       {banner}
-      <View style={{ gap: 18 }}>
+      <KeyboardGroup testID="login-form" style={{ gap: 18 }}>
         <Field
           label="Email"
           value={email}
@@ -157,15 +158,17 @@ export default function Login() {
           />
           <TextLink title="Forgot password?" onPress={toForgot} align="flex-end" />
         </View>
-        <Button
-          title="Sign in"
-          icon={locked ? 'lock' : undefined}
-          detail={locked ? `· ${formatSeconds(remaining)}` : undefined}
-          accessibilityLabel={locked ? `Sign in, locked for ${formatSeconds(remaining)}` : 'Sign in'}
-          disabled={locked || !email.trim() || !password}
-          busy={busy}
-          onPress={() => void submit()}
-        />
+        <KeepAboveKeyboard testID="login-submit-wrap">
+          <Button
+            title="Sign in"
+            icon={locked ? 'lock' : undefined}
+            detail={locked ? `· ${formatSeconds(remaining)}` : undefined}
+            accessibilityLabel={locked ? `Sign in, locked for ${formatSeconds(remaining)}` : 'Sign in'}
+            disabled={locked || !email.trim() || !password}
+            busy={busy}
+            onPress={() => void submit()}
+          />
+        </KeepAboveKeyboard>
         <OrDivider />
         <Button
           variant="secondary"
@@ -176,7 +179,7 @@ export default function Login() {
           }
         />
         <TextLink title="About this app" onPress={() => router.push('/settings/about')} align="center" />
-      </View>
+      </KeyboardGroup>
     </AuthScreen>
   );
 }

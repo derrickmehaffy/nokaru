@@ -8,6 +8,7 @@
  * cookie is never persisted or logged, and secrets are copied with the sensitive flag.
  */
 import * as Clipboard from 'expo-clipboard';
+import * as ScreenCapture from 'expo-screen-capture';
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
 import { Linking, Text, StyleSheet } from 'react-native';
@@ -22,7 +23,7 @@ import SecurityIndex from '@/app/settings/security/index';
 import SecurityEmail from '@/app/settings/security/email';
 import SecurityPassword from '@/app/settings/security/password';
 import SecurityTwoStep from '@/app/settings/security/two-step';
-import { apiFetch, AUTH_TOKEN_KEY, onUnauthorized, resetUnauthorized } from '@/api/client';
+import { ApiError, apiFetch, AUTH_TOKEN_KEY, MAX_RETRY_AFTER_S, onUnauthorized, resetUnauthorized, retryAfterOf } from '@/api/client';
 import { USER_ID_KEY } from '@/auth/accountGuard';
 import { AuthError, bodyRetryAfterOf, getMe } from '@/auth/client';
 import { AuthGate } from '@/auth/gate';
@@ -34,6 +35,8 @@ import { createDb, type Db } from '@/data/db';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { lockedMessage } from '../api';
+import { cancelClipboardClear } from '../clipboard';
 import { PM_COPY_NEEDED, securityCopy, sfmt, SHOW_APPS_DISCONNECTED } from '../copy';
 import { APP_CODE, FAKE_ORIGIN, FakeAuthServer, SETUP_KEY, TEST_PASSWORD } from './fakeAuthServer';
 
@@ -46,7 +49,18 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
   };
 });
-jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true), getStringAsync: jest.fn(async () => '') }));
+jest.mock('expo-screen-capture', () => ({
+  preventScreenCaptureAsync: jest.fn(async () => undefined),
+  allowScreenCaptureAsync: jest.fn(async () => undefined),
+}));
+jest.mock('expo-crypto', () => ({
+  ...jest.requireActual('expo-crypto'),
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: jest.fn(async () => 'digest'),
+}));
+const prevent = ScreenCapture.preventScreenCaptureAsync as jest.Mock;
+const allow = ScreenCapture.allowScreenCaptureAsync as jest.Mock;
 const secure = SecureStore as unknown as { __store: Map<string, string>; setItemAsync: jest.Mock };
 
 let mockDb: Db;
@@ -111,8 +125,11 @@ beforeEach(() => {
   server.addSession('sam1', 'tok_laptop', 'Chrome on Linux', ago(2 * 3600_000));
   (globalThis as { fetch: unknown }).fetch = jest.fn(server.fetch);
   (Clipboard.setStringAsync as jest.Mock).mockClear();
+  prevent.mockClear();
+  allow.mockClear();
 });
 afterEach(() => {
+  cancelClipboardClear();
   setClock(null);
   jest.restoreAllMocks();
 });
@@ -270,6 +287,200 @@ describe('token swaps', () => {
     expect(useSession.getState().expired).toBe(false);
     expect(secure.__store.get(AUTH_TOKEN_KEY)).not.toBe(TOKEN);
     offListener();
+  });
+
+  /** fetch where /api/me answers 401 (its first `n401` times), counting the calls and their tokens. */
+  function meAnswers401(n401: number, hold?: Promise<void>) {
+    const sent: (string | null)[] = [];
+    (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/me')) {
+        sent.push(new Headers(init?.headers).get('Authorization'));
+        if (sent.length === 1 && hold) await hold;
+        if (sent.length <= n401) {
+          return new Response(JSON.stringify({ error: { status: 401, name: 'UnauthorizedError' } }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+      return server.fetch(input, init);
+    });
+    return sent;
+  }
+
+  it('SEC-060: a 401 with no swap since the request left is not resent: today’s path (token forgotten, sign-in)', async () => {
+    const fired = jest.fn();
+    const offListener = onUnauthorized(fired);
+    const sent = meAnswers401(1);
+    await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized', status: 401 });
+    expect(sent).toEqual([`Bearer ${TOKEN}`]);
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBeUndefined();
+    expect(fired).toHaveBeenCalledTimes(1);
+    offListener();
+  });
+
+  it('SEC-060: a refused swap is no swap: the raced 401 is not resent', async () => {
+    const fired = jest.fn();
+    const offListener = onUnauthorized(fired);
+    let release!: () => void;
+    const sent = meAnswers401(1, new Promise<void>((r) => (release = r)));
+    const me = apiFetch('/api/me');
+    await act(async () => undefined);
+    await expect(changePassword('not it', 'a brand new passphrase')).rejects.toMatchObject({ kind: 'wrongPassword' });
+    release();
+    await expect(me).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(sent).toEqual([`Bearer ${TOKEN}`]);
+    expect(fired).toHaveBeenCalledTimes(1);
+    offListener();
+  });
+
+  it('SEC-060: resent at most once; a 401 on the resend follows today’s path', async () => {
+    const fired = jest.fn();
+    const offListener = onUnauthorized(fired);
+    let release!: () => void;
+    const sent = meAnswers401(5, new Promise<void>((r) => (release = r)));
+    const me = apiFetch('/api/me');
+    await act(async () => undefined);
+    await changePassword(TEST_PASSWORD, 'a brand new passphrase');
+    const next = secure.__store.get(AUTH_TOKEN_KEY)!;
+    release();
+    await expect(me).rejects.toMatchObject({ kind: 'unauthorized' });
+    // The old token, then the new one once; never a third send
+    expect(sent).toEqual([`Bearer ${TOKEN}`, `Bearer ${next}`]);
+    // The resend left after the swap: its 401 is a real one
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBeUndefined();
+    expect(fired).toHaveBeenCalledTimes(1);
+    offListener();
+  });
+});
+
+describe('SEC-060: secrets on screen and on the clipboard', () => {
+  it('turning it on: capture is blocked on the key step and the codes step only, and allowed again after each', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/security/two-step' });
+    expect(await screen.findByText(securityCopy['twoStep.intro'])).toBeOnTheScreen();
+    await press(securityCopy['twoStep.start']);
+    await type(securityCopy['twoStep.password.label'], TEST_PASSWORD);
+    expect(prevent).not.toHaveBeenCalled();
+    await press(securityCopy['twoStep.continue']);
+
+    expect(await screen.findByText(securityCopy['twoStep.add.title'])).toBeOnTheScreen();
+    await waitFor(() => expect(prevent).toHaveBeenCalledWith('nokaru.twoStep.setupKey'));
+    expect(allow).not.toHaveBeenCalled();
+
+    await press(securityCopy['twoStep.continue']);
+    expect(await screen.findByText(securityCopy['twoStep.verify.title'])).toBeOnTheScreen();
+    await waitFor(() => expect(allow).toHaveBeenCalledWith('nokaru.twoStep.setupKey'));
+    expect(prevent).toHaveBeenCalledTimes(1);
+
+    await type(securityCopy['twoStep.verify.label'], APP_CODE);
+    await press(securityCopy['twoStep.verify.submit']);
+    expect(await screen.findByTestId('backup-codes')).toBeOnTheScreen();
+    await waitFor(() => expect(prevent).toHaveBeenLastCalledWith('nokaru.twoStep.backupCodes'));
+
+    await press(securityCopy['backup.done']);
+    expect(await screen.findByText(securityCopy['security.twoStep.row.on'])).toBeOnTheScreen();
+    await waitFor(() => expect(allow).toHaveBeenLastCalledWith('nokaru.twoStep.backupCodes'));
+    expect(prevent).toHaveBeenCalledTimes(2);
+    expect(allow).toHaveBeenCalledTimes(2);
+  });
+
+  it('new backup codes: blocked while shown, allowed again when the screen goes', async () => {
+    server.enableTwoStep('sam1');
+    await renderRouter(routes, { initialUrl: '/settings/security/two-step' });
+    await press(securityCopy['backup.regenerate']);
+    await type(securityCopy['twoStep.password.label'], TEST_PASSWORD);
+    await type(securityCopy['twoStep.code.label'], APP_CODE);
+    expect(prevent).not.toHaveBeenCalled();
+    await press(securityCopy['backup.regenerate.submit']);
+    expect(await screen.findByText(securityCopy['backup.regenerate.done'])).toBeOnTheScreen();
+    await waitFor(() => expect(prevent).toHaveBeenCalledWith('nokaru.twoStep.backupCodes'));
+    expect(allow).not.toHaveBeenCalled();
+    // The screen is gone: capture is allowed again
+    await screen.unmount();
+    expect(allow).toHaveBeenCalledWith('nokaru.twoStep.backupCodes');
+  });
+
+  it('no other screen touches screen capture: Security and change password', async () => {
+    server.enableTwoStep('sam1');
+    await renderRouter(routes, { initialUrl: '/settings/security' });
+    expect(await screen.findByText(securityCopy['security.twoStep.row.on'])).toBeOnTheScreen();
+    await press(securityCopy['security.password.row']);
+    expect(await screen.findByText(securityCopy['password.current.label'])).toBeOnTheScreen();
+    expect(prevent).not.toHaveBeenCalled();
+    expect(allow).not.toHaveBeenCalled();
+  });
+
+  it('nor do the on step and the turn-off confirm', async () => {
+    server.enableTwoStep('sam1');
+    await renderRouter(routes, { initialUrl: '/settings/security/two-step' });
+    await press(securityCopy['twoStep.off.button']);
+    expect(await screen.findByText(securityCopy['twoStep.off.confirm.title'])).toBeOnTheScreen();
+    expect(prevent).not.toHaveBeenCalled();
+    expect(allow).not.toHaveBeenCalled();
+  });
+
+  it('the sign-in code screen does not touch screen capture either', async () => {
+    await signInWithPassword();
+    expect(prevent).not.toHaveBeenCalled();
+    expect(allow).not.toHaveBeenCalled();
+  });
+
+  it('copying says it is cleared in a minute, still with the sensitive flag', async () => {
+    expect(securityCopy['twoStep.add.copied']).toBe("Copied. It's cleared from the clipboard in a minute.");
+    expect(securityCopy['backup.copied']).toBe("Copied. It's cleared from the clipboard in a minute.");
+    server.enableTwoStep('sam1');
+    await renderRouter(routes, { initialUrl: '/settings/security/two-step' });
+    await press(securityCopy['backup.regenerate']);
+    await type(securityCopy['twoStep.password.label'], TEST_PASSWORD);
+    await type(securityCopy['twoStep.code.label'], APP_CODE);
+    await press(securityCopy['backup.regenerate.submit']);
+    await press(securityCopy['backup.copy']);
+    expect(await screen.findByText("Copied. It's cleared from the clipboard in a minute.")).toBeOnTheScreen();
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
+      expect.stringContaining('new0-00000'),
+      expect.objectContaining({ android: { isSensitive: true } }),
+    );
+  });
+});
+
+describe('SEC-060: a wait is at most a day', () => {
+  it('a huge body `retryAfter` or Retry-After header is clamped to 24 hours', () => {
+    expect(MAX_RETRY_AFTER_S).toBe(86_400);
+    expect(bodyRetryAfterOf({ retryAfter: 1e12 })).toBe(86_400);
+    expect(bodyRetryAfterOf({ retryAfter: Number.MAX_VALUE })).toBe(86_400);
+    expect(retryAfterOf(new Headers({ 'Retry-After': '9'.repeat(400) }))).toBe(86_400);
+    expect(retryAfterOf(new Headers({ 'X-Retry-After': '31536000' }))).toBe(86_400);
+    expect(retryAfterOf(new Headers({ 'Retry-After': '120' }))).toBe(120);
+  });
+
+  it('apiFetch: a 429 with a year-long Retry-After carries a day at most', async () => {
+    (globalThis as { fetch: unknown }).fetch = jest.fn(
+      async () => new Response('{}', { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '31536000' } }),
+    );
+    const e = await apiFetch('/api/me').catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ApiError).retryAfterS).toBe(86_400);
+  });
+
+  it('the lockout shows a time within a day, and the limit at most 1440 minutes', async () => {
+    await signInWithPassword();
+    server.twoFactor.get('sam1')!.lockedUntil = NOW + 15 * 60_000;
+    server.lockoutBodyRetryAfterS = 1e9;
+    await type(securityCopy['signin.code.label'], APP_CODE);
+    await press(securityCopy['signin.code.submit']);
+    const at = new Date(NOW + 86_400_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    expect(await screen.findByText(sfmt('signin.code.locked.time', { time: at }))).toBeOnTheScreen();
+    expect(lockedMessage(1e12)).toBe(sfmt('signin.code.locked.time', { time: at }));
+  });
+
+  it('change password: a 429 with an absurd wait reads 1440 minutes at most', async () => {
+    server.changePasswordCalls = 3;
+    server.retryAfterS = 1e9;
+    await renderRouter(routes, { initialUrl: '/settings/security/password' });
+    await type(securityCopy['password.current.label'], TEST_PASSWORD);
+    await type(securityCopy['password.new.label'], 'a brand new passphrase');
+    await press(securityCopy['password.submit']);
+    expect(await screen.findByText(sfmt('limit.wait', { minutes: 1440 }))).toBeOnTheScreen();
   });
 });
 

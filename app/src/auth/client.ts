@@ -21,6 +21,7 @@ import { createAuthClient } from 'better-auth/react';
 
 import {
   AUTH_TOKEN_KEY,
+  clampRetryAfter,
   reportTwoFactorRequired,
   REQUEST_TIMEOUT_MS,
   retryAfterOf,
@@ -101,11 +102,11 @@ interface FetchError {
  */
 /**
  * A wait the server put in the 429 body: `retryAfter` in seconds (the two-step lockout, PM ruling;
- * the header has none there). A positive finite number only.
+ * the header has none there). A positive finite number only, at most a day (SEC-060).
  */
 export function bodyRetryAfterOf(body: unknown): number | undefined {
   const v = body && typeof body === 'object' ? (body as { retryAfter?: unknown }).retryAfter : undefined;
-  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? clampRetryAfter(v) : undefined;
 }
 
 export function toAuthError(err: FetchError, { signIn = false }: { signIn?: boolean } = {}): AuthError {

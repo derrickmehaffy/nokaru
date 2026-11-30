@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-import { ApiError, apiFetch, reportTwoFactorRequired, TWO_FACTOR_REQUIRED } from '@/api/client';
+import { ApiError, apiFetch, clampRetryAfter, reportTwoFactorRequired, TWO_FACTOR_REQUIRED } from '@/api/client';
 import { AuthError } from '@/auth/client';
 import { getMe } from '@/auth/me';
 import { readToken } from '@/auth/state';
@@ -111,8 +111,11 @@ export async function openEmailLink(token: string): Promise<EmailLinkOutcome> {
   }
 }
 
+// Waits are clamped to a day where they're read (SEC-060); clamped again here, where they're shown.
 const waitMessage = (retryAfterS?: number) =>
-  retryAfterS ? sfmt('limit.wait', { minutes: Math.max(1, Math.ceil(retryAfterS / 60)) }) : securityCopy['limit.later'];
+  retryAfterS
+    ? sfmt('limit.wait', { minutes: Math.max(1, Math.ceil(clampRetryAfter(retryAfterS) / 60)) })
+    : securityCopy['limit.later'];
 
 /**
  * The two-step lockout (429 ACCOUNT_TEMPORARILY_LOCKED): the time it ends when the server sends a
@@ -120,7 +123,7 @@ const waitMessage = (retryAfterS?: number) =>
  */
 export function lockedMessage(retryAfterS?: number): string {
   if (!retryAfterS) return securityCopy['signin.code.locked'];
-  const at = new Date(now() + retryAfterS * 1000);
+  const at = new Date(now() + clampRetryAfter(retryAfterS) * 1000);
   return sfmt('signin.code.locked.time', { time: at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) });
 }
 
