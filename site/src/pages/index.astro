@@ -146,6 +146,36 @@ const trend = points
     </figure>
   </section>
 
+  {/* PM: draft for v1.3.0; merge after the Release publishes. Confirm the final list at the cut.
+      Unconfirmed wording (no PR or doc found on 2026-11-30): the workout preview, less scrolling, and "What it looks like". */}
+  <section id="whats-new" class="news wrap" aria-labelledby="news-title">
+    <h2 id="news-title">What's new in 1.3</h2>
+    <p>Changes that came from real gym sessions and everyday meal logging.</p>
+    <div class="news-cols">
+      <div>
+        <h3><Icon name="fitness_center" size={20} /> In the gym</h3>
+        <ul class="ticks">
+          <li><strong>Review a session.</strong> When you finish, you see what you did: each exercise with its sets and weights, and anything you swapped or skipped. Past sessions open from History too.</li>
+          <li><strong>Start any exercise now.</strong> Machine busy? Tap <em>Busy, do later</em> and come back to it, or tap another exercise to start it now.</li>
+          <li><strong>Weights step in 5 lb.</strong> The buttons show the step and land on a multiple of 5 lb (2.5 kg). You can still type any weight.</li>
+          <li><strong>Start at the suggested weight.</strong> When you've earned an increase, the lift starts at the new weight and says why. If your readiness check said to start light, it keeps last time's weight instead.</li>
+          <li><strong>See the workout first.</strong> A preview of the day's exercises before you start.</li>
+          <li><strong>Less scrolling.</strong> The next set and its weight stay in view while you log.</li>
+        </ul>
+      </div>
+      <div>
+        <h3><Icon name="edit_note" size={20} /> Meals</h3>
+        <ul class="ticks">
+          <li><strong>Use the label numbers.</strong> Type the calories and protein from the label and how many servings you ate. The meal uses those numbers exactly, with no estimate.</li>
+          <li><strong>Change an amount.</strong> Change 1 cup to 1.5 cups, and the calories and protein follow.</li>
+          <li><strong>Fix it in words.</strong> Say what's off, like "whole milk, not skim", and Nokaru estimates again. Numbers you typed stay as they are.</li>
+          <li><strong>My usuals.</strong> Your saved meals in one list. Log one with a tap, or edit or delete it.</li>
+          <li><strong>What it looks like.</strong> Search for pictures of a food to check you've picked the right one.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
   <section id="get" class="get wrap" aria-labelledby="get-title">
     <h2 id="get-title">Get the app</h2>
     <p>
@@ -444,6 +474,44 @@ const trend = points
     transform: translateY(-50%);
     font-size: 0.8125rem;
     color: var(--muted);
+  }
+
+  .news {
+    padding-block: clamp(2.5rem, 6vw, 4.5rem);
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 1rem;
+  }
+
+  .news > p {
+    color: var(--muted);
+    max-width: 62ch;
+  }
+
+  .news-cols {
+    display: grid;
+    gap: 2rem;
+    margin-top: 2rem;
+  }
+
+  @media (min-width: 760px) {
+    .news-cols {
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+    }
+  }
+
+  .news h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .news h3 :global(.icon) {
+    color: var(--accent);
+  }
+
+  .news li + li {
+    margin-top: 0.75rem;
   }
 
   .get {
