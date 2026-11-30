@@ -24,6 +24,7 @@ import { setHcForTests } from '../hc';
 import { resetHealthStateForTests, setHealthState, HC_STATE_KEY } from '../healthState';
 import { readSteps } from '../readSteps';
 import Storage from 'expo-sqlite/kv-store';
+import { USER_ID_KEY } from '@/auth/accountGuard';
 import { dailyStepsCarryOver } from '../merge';
 import { dailySteps } from '../schema';
 
@@ -201,7 +202,8 @@ describe('two connected phones (review I2)', () => {
   it("each phone's own Health Connect total doesn't ping-pong: the second round sends no PUT", async () => {
     Storage.removeItemSync(HC_STATE_KEY);
     resetHealthStateForTests();
-    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null });
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null, userId: 'sam1' });
     const dbB = createDb('memory');
     // Phone A's Health Connect has 5,000 for the day, phone B's 3,000 (another priority order)
     const hcWith = (steps: number) =>
@@ -228,7 +230,8 @@ describe('two connected phones (review I2)', () => {
   it('a manual day is still replaced by a Health Connect total, even a lower one; no row is created as usual', async () => {
     Storage.removeItemSync(HC_STATE_KEY);
     resetHealthStateForTests();
-    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null });
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null, userId: 'sam1' });
     saveDaySteps(db, { localDate: DAY, steps: 9000, source: 'manual' });
     setHcForTests({ hcStatus: async () => 'available', hasStepsPermission: async () => true, stepsByLocalDay: async () => [{ localDate: DAY, steps: 4000 }] });
     await readSteps(db, { now: new Date(T0), tz: 'UTC' });

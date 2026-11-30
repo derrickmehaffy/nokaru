@@ -12,6 +12,8 @@
  *   also the zone Health Connect buckets in (hc.ts timezone caveat), so days are exact.
  * - Runs on foreground and Sync now only (useSyncTriggers, Settings), never in the background in
  *   this phase. No permission, or a read Health Connect refuses: nothing happens, nothing throws.
+ * - Only for a signed-in member whose own connection it is (connect.ts canReadSteps): another
+ *   account on the same phone never reads through it, whatever the OS permission says.
  * - Bounded: more than MAX_DAYS days back from one read throws (the iteration guard).
  */
 import { and, gte, isNull, lte } from 'drizzle-orm';
@@ -23,6 +25,7 @@ import { deviceTimeZone } from '@/setup/profile';
 import { saveDaySteps, stepsForDay } from './data';
 import { sampleStepsHere } from './devSample';
 import { hasStepsPermission, MAX_DAYS, stepsByLocalDay } from './hc';
+import { canReadSteps } from './connection';
 import { readHealthState, setHealthState } from './healthState';
 import { dailySteps } from './schema';
 
@@ -46,6 +49,8 @@ function hasDaysSince(db: Db, from: string, to: string): boolean {
 }
 
 export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{ daysWritten: number }> {
+  // Defence in depth (QA privacy blocker): a signed-in member, connected as this very account
+  if (!canReadSteps()) return { daysWritten: 0 };
   if (!(await hasStepsPermission())) return { daysWritten: 0 };
   const today = localDateOf(a.now, a.tz);
   const firstFrom = addDays(today, -(FIRST_READ_DAYS - 1));
@@ -104,7 +109,7 @@ let inFlight: Promise<void> | null = null;
 
 export function readStepsBeforeSync(db: Db): Promise<void> | null {
   if (inFlight) return inFlight;
-  if (!readHealthState().connectedAt || sampleStepsHere()) return null;
+  if (!canReadSteps() || sampleStepsHere()) return null;
   const run = readSteps(db, { now: new Date(clockNow()), tz: deviceTimeZone() })
     .then(() => undefined)
     .catch((e: unknown) => console.warn('health: reading steps failed', e))

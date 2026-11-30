@@ -15,6 +15,8 @@ import { DEV_STEPS_KEY } from '../devSample';
 import { MAX_DAYS, setHcForTests, type LocalDaySteps } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
 import { readSteps, readStepsBeforeSync } from '../readSteps';
+import { USER_ID_KEY } from '@/auth/accountGuard';
+import { useSession } from '@/state/session';
 
 const NOW = new Date('2026-11-28T20:00:00.000Z');
 const UTC = 'UTC';
@@ -51,7 +53,10 @@ beforeEach(() => {
   Storage.removeItemSync(HC_STATE_KEY);
   Storage.removeItemSync(DEV_STEPS_KEY);
   resetHealthStateForTests();
-  setHealthState({ connectedAt: '2026-11-28T19:00:00.000Z', lastSyncAt: null, priorityHintSeen: true });
+  // Signed in as the account that connected (the privacy gate, connection.ts)
+  Storage.setItemSync(USER_ID_KEY, 'sam1');
+  useSession.setState({ role: 'Member', expired: false });
+  setHealthState({ connectedAt: '2026-11-28T19:00:00.000Z', lastSyncAt: null, priorityHintSeen: true, userId: 'sam1' });
   fakeHc();
 });
 afterEach(() => {

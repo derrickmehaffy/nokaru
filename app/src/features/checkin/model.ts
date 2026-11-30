@@ -30,9 +30,10 @@ import { subscribeTableChanges, type TableName } from '@/data/live';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
+import { activeConnectedAt } from '@/features/health/connection';
 import { dailyStepsSource } from '@/features/health/data';
 import { sampleStepsHere } from '@/features/health/devSample';
-import { readHealthState, useHealthState } from '@/features/health/healthState';
+import { useHealthState } from '@/features/health/healthState';
 import { dailySteps } from '@/features/health/schema';
 import { dailyTargets } from '@/features/today/logic';
 import { useProfile } from '@/state/profile';
@@ -94,7 +95,7 @@ export function checkInStepsSource(db: Db): StepsSource | null {
   if (sampleStepsHere()) return null;
   const anyDay =
     db.select({ clientId: dailySteps.clientId }).from(dailySteps).where(isNull(dailySteps.deletedAt)).limit(1).get() !== undefined;
-  return readHealthState().connectedAt !== null || anyDay ? dailyStepsSource(db) : null;
+  return activeConnectedAt() !== null || anyDay ? dailyStepsSource(db) : null;
 }
 
 /** Medication mode as the app reads it: off until its Settings toggle ships (flags.ts). */
@@ -260,7 +261,7 @@ export function resetCheckInWeekCache(): void {
 
 /** The memoised week: one computation per (db, today, profile, data version, Health Connect connection). */
 export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null, v: number = version): CheckInWeekModel | null {
-  const connectedAt = readHealthState().connectedAt;
+  const connectedAt = activeConnectedAt();
   const sample = sampleStepsHere();
   if (
     cache &&

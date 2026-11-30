@@ -9,6 +9,7 @@ import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-librar
 import Storage from 'expo-sqlite/kv-store';
 import type { Profile } from '@nokaru/shared';
 
+import { USER_ID_KEY } from '@/auth/accountGuard';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
@@ -82,7 +83,8 @@ async function renderToday() {
 }
 
 function connect(granted = true) {
-  setHealthState({ connectedAt: '2026-11-24T09:00:00.000Z', lastSyncAt: '2026-11-28T17:00:00.000Z', priorityHintSeen: true });
+  Storage.setItemSync(USER_ID_KEY, 'sam1');
+  setHealthState({ connectedAt: '2026-11-24T09:00:00.000Z', lastSyncAt: '2026-11-28T17:00:00.000Z', priorityHintSeen: true, userId: 'sam1' });
   setHcForTests({ hcStatus: async () => 'available', hasStepsPermission: async () => granted, stepsByLocalDay: async () => [] });
 }
 
@@ -132,6 +134,15 @@ describe("Today's steps chip", () => {
     expect(screen.queryByText(/Building your baseline/)).toBeNull();
     await fireEvent.press(chip);
     expect(await screen.findByText('Health Connect screen')).toBeOnTheScreen();
+  });
+
+  it("another account's connection on this phone: Today shows not connected (QA privacy)", async () => {
+    connect();
+    Storage.setItemSync(USER_ID_KEY, 'otherAccount');
+    data.saveDaySteps(db, { localDate: today, steps: 4812, source: 'health_connect' });
+    await renderToday();
+    expect(await screen.findByRole('button', { name: 'Steps: not connected' })).toBeOnTheScreen();
+    expect(screen.queryByText('4,812')).toBeNull();
   });
 
   it('revoked: — again, and the stored day stays', async () => {

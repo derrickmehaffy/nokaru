@@ -9,6 +9,7 @@
 import Storage from 'expo-sqlite/kv-store';
 import { dateOfTrackingDay, stepsBaseline, type Profile } from '@nokaru/shared';
 
+import { USER_ID_KEY } from '@/auth/accountGuard';
 import { createDb, type Db } from '@/data/db';
 import { saveDaySteps } from '@/features/health/data';
 import { HC_STATE_KEY, resetHealthStateForTests, setHealthState } from '@/features/health/healthState';
@@ -48,6 +49,7 @@ beforeEach(() => {
   db = createDb('memory');
   Storage.removeItemSync(HC_STATE_KEY);
   Storage.removeItemSync(DEV_STEPS_KEY);
+  Storage.setItemSync(USER_ID_KEY, 'sam1');
   resetHealthStateForTests();
   resetCheckInWeekCache();
 });
@@ -96,7 +98,7 @@ describe('the live check-in week passes the steps source', () => {
   });
 
   it('connected to Health Connect: the steps come from daily_steps', () => {
-    setHealthState({ connectedAt: '2026-12-07T09:00:00.000Z' });
+    setHealthState({ connectedAt: '2026-12-07T09:00:00.000Z', userId: 'sam1' });
     put(10, 5000);
     const week = cachedCheckInWeek(db, mondayOfWeek(2), SAMPLE, 2)!;
     expect(week.hasSteps).toBe(true);
@@ -111,7 +113,7 @@ describe('the live check-in week passes the steps source', () => {
   });
 
   it('while the developer sample steps are here the check-in gets no steps (they never reach a target or stepsChange)', () => {
-    setHealthState({ connectedAt: '2026-12-07T09:00:00.000Z' });
+    setHealthState({ connectedAt: '2026-12-07T09:00:00.000Z', userId: 'sam1' });
     insertSampleSteps(db, day(14));
     expect(checkInStepsSource(db)).toBeNull();
     expect(cachedCheckInWeek(db, mondayOfWeek(2), SAMPLE, 4)!.hasSteps).toBe(false);

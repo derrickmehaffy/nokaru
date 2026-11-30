@@ -13,6 +13,7 @@ import Storage from 'expo-sqlite/kv-store';
 import HealthRoute from '@/app/settings/health';
 import SettingsIndex from '@/app/settings/index';
 import { AUTH_TOKEN_KEY } from '@/api/client';
+import { USER_ID_KEY } from '@/auth/accountGuard';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { listOps } from '@/data/outbox';
@@ -107,6 +108,8 @@ beforeEach(() => {
   secure.__store.clear();
   secure.__store.set(AUTH_TOKEN_KEY, 'tok_abcdefghijklmnopqrstuvwxyz');
   Storage.removeItemSync(HC_STATE_KEY);
+  // Signed in: the connection is stored as this account's (connection.ts)
+  Storage.setItemSync(USER_ID_KEY, 'sam1');
   resetHealthStateForTests();
   useSession.setState({ role: 'Member', expired: false });
   useSettings.setState({ themePreference: 'dark' });
@@ -166,11 +169,11 @@ describe('connect Health Connect', () => {
     expect(screen.getByText(/^Connected/)).toBeOnTheScreen();
     // Asked once: stored on the device, so a later visit doesn't ask again (the Settings test opens
     // the screen with it stored and finds no ask)
-    expect(JSON.parse(Storage.getItemSync(HC_STATE_KEY)!)).toMatchObject({ priorityHintSeen: true });
+    expect(JSON.parse(Storage.getItemSync(HC_STATE_KEY)!)).toMatchObject({ priorityHintSeen: true, userId: 'sam1' });
   });
 
   it('revoked permission shows "—", keeps the stored days, and offers Connect', async () => {
-    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: '2026-11-27T10:00:00.000Z', priorityHintSeen: true });
+    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: '2026-11-27T10:00:00.000Z', priorityHintSeen: true, userId: 'sam1' });
     saveDaySteps(mockDb, { localDate: '2026-11-27', steps: 6120, source: 'health_connect' });
     const hc = fakeHc({ granted: false });
     await renderRouter(routes, { initialUrl: '/settings/health' });
@@ -185,7 +188,7 @@ describe('connect Health Connect', () => {
   it('Settings shows "Connected · synced 2:14 PM" and Sync now', async () => {
     // 2:14 PM on the device's own clock, whatever zone the suite runs in
     const synced = new Date(Date.parse(zonedMidnightIso('2026-11-28', deviceTimeZone())) + (14 * 60 + 14) * 60_000).toISOString();
-    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: synced, priorityHintSeen: true });
+    setHealthState({ connectedAt: '2026-11-20T10:00:00.000Z', lastSyncAt: synced, priorityHintSeen: true, userId: 'sam1' });
     const hc = fakeHc({ granted: true });
     const syncAll = jest.spyOn(syncModule, 'syncAll').mockResolvedValue(undefined as never);
     await renderRouter(routes, { initialUrl: '/settings' });
@@ -210,7 +213,7 @@ describe('connect Health Connect', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
     expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
     expect(hc.calls).not.toContain('requestStepsPermission');
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
     expect(listOps(mockDb)).toEqual([]);
   });
 });

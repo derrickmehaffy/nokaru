@@ -18,7 +18,10 @@ import { deviceTimeZone } from '@/setup/profile';
 import { hfmt } from './copy';
 import { hasStepsPermission, hcStatus, requestStepsPermission, type HcStatus } from './hc';
 import { readHealthState, setHealthState, useHealthState } from './healthState';
+import { activeConnectedAt, currentUserId } from './connection';
 import { readStepsBeforeSync } from './readSteps';
+
+export { activeConnectedAt, canReadSteps } from './connection';
 
 export type ConnectionKind = 'checking' | 'unavailable' | 'needsUpdate' | 'notConnected' | 'connected' | 'revoked';
 
@@ -51,17 +54,22 @@ export type ConnectResult = 'granted' | 'denied' | 'unavailable' | 'needsUpdate'
  * `lastSyncAt` starts empty. A refusal stores nothing.
  */
 export async function connectSteps(): Promise<ConnectResult> {
+  const userId = currentUserId();
+  // Only a signed-in account can connect: the connection is stored as that account's
+  if (!userId) return 'denied';
   const status = await hcStatus();
   if (status !== 'available') return status;
   if (!(await requestStepsPermission())) return 'denied';
-  setHealthState({ connectedAt: nowIso(), lastSyncAt: null });
+  setHealthState({ connectedAt: nowIso(), lastSyncAt: null, userId });
   return 'granted';
 }
 
 /** The stored connection plus Health Connect's live answer, re-read on foreground. */
 export function useHealthConnection(opts: { probe?: 'always' | 'whenConnected' } = {}) {
   const probeMode = opts.probe ?? 'always';
-  const state = useHealthState();
+  const stored = useHealthState();
+  // Another account's connection on this phone is no connection at all
+  const state = { ...stored, connectedAt: activeConnectedAt() };
   const [probe, setProbe] = useState<Probe | null>(null);
   const shouldProbe = probeMode === 'always' || state.connectedAt !== null;
 
