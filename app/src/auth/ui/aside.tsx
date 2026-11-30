@@ -111,5 +111,6 @@ const styles = StyleSheet.create({
   rings: { width: 208, height: 208, alignItems: 'center', justifyContent: 'center' },
   tagline: { fontFamily: fonts.numeral700, fontSize: 26, lineHeight: 30 },
   step: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: radii.md, borderWidth: 1, borderColor: 'transparent' },
-  stepNum: { width: 32, height: 32, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  // Grows with large text instead of clipping its number (was a fixed 32 × 32)
+  stepNum: { minWidth: 32, minHeight: 32, paddingHorizontal: 6, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
 });
