@@ -1,6 +1,6 @@
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const TYPES = ['mcp-client', 'mcp-grant', 'mcp-code', 'mcp-token', 'mcp-audit'].map((t) => `plugin::end-users-mcp.${t}`);
 
 beforeAll(async () => {
@@ -66,7 +66,7 @@ describe('end-users-mcp: the private stores', () => {
 
   it('no Content API route reads them', async () => {
     for (const path of ['mcp-clients', 'mcp-grants', 'mcp-codes', 'mcp-tokens', 'mcp-audits']) {
-      const res = await request().get(`/api/end-users-mcp/${path}`);
+      const res = await request().get(`/api/fitness/${path}`);
       expect(res.status).toBe(404);
     }
   });

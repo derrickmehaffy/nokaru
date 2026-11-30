@@ -136,3 +136,9 @@ it('--apk replaces a dev client of another signature, and needs no local server 
   expect(sh).toContain('"$adb_emu" uninstall "$app_id"');
   expect(sh).toContain('[ -n "$apk" ] && [ "$qa" = 0 ] && needs_server=0');
 });
+
+it("flow 07 asserts the connector's current address (QA on #188: it moved to /api/fitness/mcp in #197)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { MCP_PATH } = require('../features/claudeAccess/copy') as { MCP_PATH: string };
+  expect(read('e2e/smoke/07-claude-access-empty.yaml')).toContain(`assertVisible: ".*${MCP_PATH}"`);
+});

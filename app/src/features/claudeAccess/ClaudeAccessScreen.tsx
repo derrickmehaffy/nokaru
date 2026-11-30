@@ -9,8 +9,11 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { refreshAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
-import { cfmt, claudeCopy, CONNECT_GUIDE_URL, MCP_PATH, relativeWhen, shortDay } from './copy';
+import { connectorAddress } from './connector';
+import { cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
 
 type Confirm = { kind: 'one'; app: ConnectedApp } | { kind: 'all' } | { kind: 'off' };
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ConnectedApps };
@@ -32,6 +35,10 @@ export function ClaudeAccessScreen() {
   // Bumped to read the list again (after a change, or Try again)
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  // The connector's address comes from the app config (read when due; a failure keeps the cache)
+  useEffect(() => {
+    void refreshAppConfig();
+  }, []);
   useEffect(() => {
     let alive = true;
     fetchConnectedApps()
@@ -61,7 +68,8 @@ export function ClaudeAccessScreen() {
   };
 
   const data = load.state === 'ready' ? load.data : null;
-  const connectorUrl = `${resolveServerUrl(stored)}${MCP_PATH}`;
+  const sentConnector = useAppConfig((st) => st.connectorUrl);
+  const connector = connectorAddress(resolveServerUrl(stored), sentConnector);
 
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
@@ -138,9 +146,15 @@ export function ClaudeAccessScreen() {
                 {claudeCopy['empty.title']}
               </Text>
               <Text style={[label, { color: t.muted }]}>{claudeCopy['empty.body']}</Text>
-              <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
-                {connectorUrl}
-              </Text>
+              {connector.kind === 'url' ? (
+                <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
+                  {connector.url}
+                </Text>
+              ) : (
+                <Text testID="claude-connector-off" style={[label, { color: t.text }]}>
+                  {claudeCopy['connector.off']}
+                </Text>
+              )}
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel={`${claudeCopy['empty.link']}, opens in your browser`}
