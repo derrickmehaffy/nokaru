@@ -129,6 +129,7 @@ export const copy = {
   'lift.row.next': '{machine} · {sets} {setsWord}',
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
+  'lift.row.current': '{machine} · set {n} of {sets}',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
