@@ -28,6 +28,12 @@ const ACTIONS: Record<Action, { label: string; confirm?: string; done: string }>
   unlock: { label: 'Unlock sign-in', done: 'Sign-in unlocked.' },
 };
 
+/** The status of a failed request, when the server answered (Strapi's FetchError carries it). */
+const statusOf = (error: unknown): number | undefined => {
+  const e = error as { status?: number; response?: { status?: number; data?: { error?: { status?: number } } } };
+  return e?.status ?? e?.response?.status ?? e?.response?.data?.error?.status;
+};
+
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 
 const Fact = ({ label, value }: { label: string; value: string }) => (
@@ -57,7 +63,9 @@ export const AccountsPage = () => {
   const [email, setEmail] = React.useState('');
   const [account, setAccount] = React.useState<Account | null>(null);
   const [apps, setApps] = React.useState<App[]>([]);
-  const [missing, setMissing] = React.useState(false);
+  const [appsFailed, setAppsFailed] = React.useState(false);
+  // 'missing': no account has the address (404); 'failed': the lookup itself failed (an expired session, a server error)
+  const [lookupError, setLookupError] = React.useState<'missing' | 'failed' | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [confirming, setConfirming] = React.useState<Action | null>(null);
 
@@ -65,8 +73,11 @@ export const AccountsPage = () => {
     try {
       const { data } = await get<{ data: App[] }>(`/nokaru-admin/accounts/${documentId}/connected-apps`);
       setApps(data.data);
+      setAppsFailed(false);
     } catch {
+      // Not "no apps": the read failed, so say so rather than show an empty list
       setApps([]);
+      setAppsFailed(true);
     }
   };
 
@@ -74,15 +85,16 @@ export const AccountsPage = () => {
     event.preventDefault();
     if (!email.trim()) return;
     setBusy(true);
-    setMissing(false);
+    setLookupError(null);
     try {
       const { data } = await post<{ data: Account }>('/nokaru-admin/accounts/lookup', { email: email.trim() });
       setAccount(data.data);
       await loadApps(data.data.documentId);
-    } catch {
+    } catch (error) {
       setAccount(null);
       setApps([]);
-      setMissing(true);
+      setAppsFailed(false);
+      setLookupError(statusOf(error) === 404 ? 'missing' : 'failed');
     }
     setBusy(false);
   };
@@ -137,9 +149,11 @@ export const AccountsPage = () => {
               </Button>
             </Flex>
           </form>
-          {missing && (
+          {lookupError && (
             <Box paddingTop={3}>
-              <Typography textColor="neutral600">No account has exactly that address.</Typography>
+              <Typography textColor={lookupError === 'missing' ? 'neutral600' : 'danger600'}>
+                {lookupError === 'missing' ? 'No account has exactly that address.' : 'Couldn’t look that up. Try again.'}
+              </Typography>
             </Box>
           )}
         </Box>
@@ -194,6 +208,12 @@ export const AccountsPage = () => {
                 </Flex>
               )}
             </Box>
+
+            {appsFailed && (
+              <Box paddingTop={4}>
+                <Typography textColor="danger600">Couldn’t load the connected apps. Look the account up again.</Typography>
+              </Box>
+            )}
 
             {apps.length > 0 && (
               <Box paddingTop={4}>

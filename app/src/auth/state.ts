@@ -33,7 +33,16 @@ export type AuthStatus =
   | 'unreachable'
   /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
   | 'accountSwitch';
-export type AuthNotice = 'passwordChanged' | 'emailVerified' | 'guardError' | 'accountDeleted' | null;
+export type AuthNotice =
+  | 'passwordChanged'
+  | 'emailVerified'
+  | 'guardError'
+  | 'accountDeleted'
+  /** Signed out: this session never passed the second step (403 TWO_FACTOR_REQUIRED). */
+  | 'twoFactorRequired'
+  /** An email-code sign-in for an account with two-step sign-in on (403 PASSWORD_SIGN_IN_REQUIRED). */
+  | 'passwordSignInRequired'
+  | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';

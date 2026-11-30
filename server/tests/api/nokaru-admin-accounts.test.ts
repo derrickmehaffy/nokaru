@@ -62,6 +62,19 @@ describe('lookup', () => {
     expect((await lookup(`${user.email.split('@')[0]}@other.test`)).status).toBe(404);
     expect((await lookup('*@example.test')).status).toBe(404);
     expect((await lookup(42)).status).toBe(400);
+    // A substring or a pattern never matches: only the whole address does (QA: $containsi passed before these)
+    const [local, domain] = user.email.split('@');
+    for (const near of [
+      user.email.slice(1), // a suffix that keeps the @
+      `${local}@${domain.slice(0, -1)}`, // a prefix that keeps the @
+      `${local.slice(0, 4)}%@${domain}`, // SQL wildcards
+      `_${local.slice(1)}@${domain}`,
+      `%@${domain}`,
+      `${local}@%`,
+    ]) {
+      expect([near, (await lookup(near)).status]).toEqual([near, 404]);
+    }
+    expect((await lookup(user.email)).status).toBe(200);
   });
 
   it('is audited by the account’s documentId, never the address; a miss is audited too; nothing is logged with the address', async () => {

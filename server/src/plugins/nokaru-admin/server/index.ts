@@ -7,6 +7,7 @@ import noticesController from './controllers/notices';
 import signupsController from './controllers/signups';
 import statsController from './controllers/stats';
 import { errorCounter } from './lib/error-counter';
+import { ensureStatsIndexes } from './lib/stats-indexes';
 import routes from './routes';
 import accounts from './services/accounts';
 import audit from './services/audit';
@@ -30,6 +31,8 @@ export default {
   },
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await strapi.service('admin::permission').actionProvider.registerMany(ADMIN_ACTIONS);
+    // The Stats page's indexes on end-users' tables, after the schema sync (a fresh database too)
+    await ensureStatsIndexes(strapi);
     // Audit rows older than a year go, daily
     strapi.cron.add({
       nokaruAdminAuditPurge: {
