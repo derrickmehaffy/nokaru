@@ -414,7 +414,9 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByText("2 entries couldn't sync · Review")).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: "2 entries couldn't sync · Review" }));
-    const retry = await screen.findAllByRole('button', { name: 'Retry' });
+    // Each Retry names its entry, so several rows don't all read "Retry"
+    const retry = await screen.findAllByRole('button', { name: /^Retry ./ });
+    expect(screen.getAllByRole('button', { name: /^Discard ./ })).toHaveLength(retry.length);
     await fireEvent.press(retry[0]);
     expect(await screen.findByText("1 entry couldn't sync · Review")).toBeOnTheScreen();
     const pending = db.select().from(outbox).where(and(eq(outbox.status, 'pending'))).all();

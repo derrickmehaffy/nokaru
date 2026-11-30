@@ -23,7 +23,8 @@ export function QuickChips({ chips }: { chips: QuickChip[] }) {
           onPress={c.onPress}
           style={({ pressed }) => [styles.chip, { backgroundColor: t.surface2, opacity: pressed ? 0.85 : 1 }]}
         >
-          <Text numberOfLines={1} style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
+          {/* Two lines, so a saved meal's name isn't cut short at large text */}
+          <Text numberOfLines={2} style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
             {c.title}
           </Text>
         </Pressable>

@@ -75,6 +75,7 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
       >
         <Pressable
           testID="day-menu-backdrop"
+          accessibilityRole="button"
           accessibilityLabel="Close the menu"
           style={StyleSheet.absoluteFill}
           onPress={() => setOpen(false)}
@@ -93,6 +94,8 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
               <Pressable
                 accessibilityRole="menuitem"
                 accessibilityLabel={item.title}
+                // The day-off hint is read with its item, not as a separate stop after it
+                accessibilityHint={i === 0 ? dayOffCopy[isDayOff ? 'menu.hint.off' : 'menu.hint'] : undefined}
                 onPress={() => {
                   setOpen(false);
                   item.onPress();
@@ -106,7 +109,12 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
               </Pressable>
               {i === 0 ? (
                 // The hint belongs to the day-off item, so it sits right under it
-                <Text style={[caption, styles.hint, { color: t.muted }]} maxFontSizeMultiplier={1.6}>
+                <Text
+                  style={[caption, styles.hint, { color: t.muted }]}
+                  maxFontSizeMultiplier={1.6}
+                  importantForAccessibility="no"
+                  accessibilityElementsHidden
+                >
                   {dayOffCopy[isDayOff ? 'menu.hint.off' : 'menu.hint']}
                 </Text>
               ) : null}
