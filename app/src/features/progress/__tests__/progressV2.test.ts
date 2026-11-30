@@ -119,6 +119,12 @@ describe('staircase', () => {
     expect(v?.nextLine).toBe('Next 99.8 · 1.3 to go');
   });
 
+  it('step labels are whole pounds; the goal label stays exact', () => {
+    const v = staircase({ startWeightKg: start, goalWeightKg: 82, trendKg: [start], units: 'imperial' });
+    expect(v?.stairs[v.stairs.length - 1].label).toBe('181');
+    expect(v?.goalLabel).toBe('180.8');
+  });
+
   it('no steps when the goal is the start', () => {
     expect(staircase({ startWeightKg: start, goalWeightKg: start, trendKg: [start], units: 'imperial' })).toBeNull();
   });

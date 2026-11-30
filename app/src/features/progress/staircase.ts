@@ -39,7 +39,8 @@ export function staircase(p: { startWeightKg: number; goalWeightKg: number; tren
   const n = m.stepsLb.length;
   if (n === 0) return null;
   const stairs: Stair[] = m.stepsLb.map((lb, k) => ({
-    label: show(lb, p.units),
+    // Whole pounds under the bars (a 180.8 lb goal reads "181"); the header keeps the exact goal
+    label: p.units === 'imperial' ? String(Math.round(lb)) : show(lb, p.units),
     height: n === 1 ? 1 : 1 - (0.6 * k) / (n - 1),
     fill: k < m.filled ? 1 : k === m.filled ? m.partial : 0,
     state: k < m.filled ? 'done' : k === m.filled ? 'next' : 'todo',
