@@ -34,10 +34,12 @@ const lint = (source: string, file: string): Message[] => {
   return (JSON.parse(run.stdout) as Array<{ messages: Message[] }>)[0].messages;
 };
 
+const OUR_RULES = new Set(['no-restricted-syntax', 'no-restricted-globals', 'no-restricted-imports']);
+
 /** One fixture per line: [line source, flagged?]. */
 const FIXTURES: Array<[string, boolean]> = [
   ["import { Link, NavLink } from 'react-router-dom';", false],
-  ['import { createElement } from "react";', false],
+  ['import React, { cloneElement, createElement } from "react";', false],
   ['declare const target: string, props: { to: string }, el: HTMLElement;', false],
   // Allowed: a literal target, even next to an arrow function
   ['export const ok = <NavLink to="/plugins/nokaru-admin" style={(a: { isActive: boolean }) => ({ fontWeight: a.isActive ? 700 : 400 })}>x</NavLink>;', false],
@@ -53,16 +55,56 @@ const FIXTURES: Array<[string, boolean]> = [
   ['export const inner = () => { el.innerHTML = target; };', true],
   ['export const made = createElement(Link, { to: target });', true],
   ["export const nav = () => { location.assign('/x'); };", true],
+  // Security on #191: cloneElement, member and bare
+  ['export const cloned = React.cloneElement(<Link to="/x">x</Link>, { to: target });', true],
+  ['export const clonedBare = cloneElement(<Link to="/x">x</Link>, { to: target });', true],
+  // Every attribute that loads or navigates to a URL
+  ['export const img = <img src={target} />;', true],
+  ['export const frame = <iframe srcDoc={target} />;', true],
+  ['export const form = <form action={target} />;', true],
+  ['export const button = <button formAction={target} />;', true],
+  ['export const object = <object data={target} />;', true],
+  ['export const video = <video poster={target} />;', true],
+  ['export const use = <svg><use xlinkHref={target} /></svg>;', true],
+  ['export const useNs = <svg><use xlink:href={target} /></svg>;', true],
+  ['export const imgOk = <img src="/logo.png" alt="" />;', false],
+  // Computed HTML sinks
+  ["export const innerC = () => { el['innerHTML'] = target; };", true],
+  ["export const outerC = () => { el['outerHTML'] = target; };", true],
+  ["export const adjC = () => { el['insertAdjacentHTML']('beforeend', target); };", true],
+  ['export const innerT = () => { el[`innerHTML`] = target; };', true],
+  // Browser globals
+  ["export const doc = () => document.title;", true],
+  ["export const opened = () => open('/x');", true],
+  ['export const gt = () => globalThis.name;', true],
+  ['export const slf = () => self.name;', true],
+  ['export const tp = () => top?.name;', true],
+  ['export const prt = () => parent.name;', true],
+  ['export const frm = () => frames.length;', true],
+  // The JSX runtime by hand
+  ["import { jsx } from 'react/jsx-runtime';", true],
+  ["import { jsxDEV } from 'react/jsx-dev-runtime';", true],
+  ['export const viaRuntime = [jsx, jsxDEV];', false],
 ];
 
 it('the ESLint rules catch every way of building a link or HTML from data, and allow literals', () => {
   const source = FIXTURES.map(([line]) => line).join('\n');
   const messages = lint(source, 'src/plugins/nokaru-admin/admin/src/__lint_fixture__.tsx');
-  const flagged = new Set(messages.filter((m) => m.ruleId === 'no-restricted-syntax' || m.ruleId === 'no-restricted-globals').map((m) => m.line));
+  const flagged = new Set(messages.filter((m) => OUR_RULES.has(m.ruleId ?? '')).map((m) => m.line));
   const expected = new Set(FIXTURES.flatMap(([, bad], i) => (bad ? [i + 1] : [])));
   expect([...flagged].sort((a, b) => a - b)).toEqual([...expected].sort((a, b) => a - b));
   // Nothing else went wrong (a parse error would hide every rule)
   expect(messages.filter((m) => m.ruleId === null)).toEqual([]);
+});
+
+it.each([
+  ['.jsx', 'export const a = <Link to={target}>x</Link>;'],
+  ['.js', 'export const a = <a href={target}>x</a>;'],
+  ['.js', 'export const b = () => document.title;'],
+])('a %s file in the admin UI is parsed as JSX and held to the same rules', (ext, line) => {
+  const messages = lint(`${line}\n`, `src/plugins/nokaru-admin/admin/src/__lint_fixture__${ext}`);
+  expect(messages.filter((m) => m.ruleId === null)).toEqual([]);
+  expect(messages.filter((m) => OUR_RULES.has(m.ruleId ?? '')).map((m) => m.line)).toEqual([1]);
 });
 
 it('the same fixture outside the admin UI is not held to these rules (they are scoped)', () => {
@@ -70,7 +112,13 @@ it('the same fixture outside the admin UI is not held to these rules (they are s
   expect(messages.filter((m) => m.ruleId === 'no-restricted-syntax')).toEqual([]);
 });
 
-it.each(files(ADMIN).map((f) => [path.relative(ADMIN, f), f]))('%s passes the admin UI rules', (_name, file) => {
-  const messages = lint(fs.readFileSync(file, 'utf8'), path.relative(SERVER, file));
-  expect(messages.map((m) => `${m.line}: ${m.ruleId} ${m.message}`)).toEqual([]);
+it('every real admin source passes the admin UI rules (one ESLint run over them all)', () => {
+  const sources = files(ADMIN);
+  expect(sources.length).toBeGreaterThan(5);
+  const run = spawnSync(ESLINT, ['--format', 'json', ...sources], { cwd: SERVER, encoding: 'utf8' });
+  if (run.status !== 0 && run.status !== 1) throw new Error(`eslint failed (${run.status}): ${run.stderr}`);
+  const results = JSON.parse(run.stdout) as Array<{ filePath: string; messages: Message[] }>;
+  expect(results.map((f) => f.filePath).sort()).toEqual([...sources].sort());
+  const problems = results.flatMap((f) => f.messages.map((m) => `${path.relative(ADMIN, f.filePath)}:${m.line}: ${m.ruleId} ${m.message}`));
+  expect(problems).toEqual([]);
 });
