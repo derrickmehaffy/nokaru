@@ -7,6 +7,8 @@
  *  - Pacific/Auckland (UTC+13): setup's weigh-in date, a day ahead of UTC at the pinned noon;
  *    the Monday check-in banner's device-local Monday boundary, and the check-in sheet's
  *    completion time and device-local week.
+ *  - America/New_York and Pacific/Auckland: the check-in's steps week alignment (daily_steps, PR 13)
+ *    and readSteps' device-local days.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -15,6 +17,10 @@ const RUNS = [
   ['Pacific/Auckland', 'src/__tests__/setup.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/banner.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/sheet.test.tsx'],
+  ['America/New_York', 'src/features/checkin/__tests__/steps.test.ts'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/steps.test.ts'],
+  ['America/New_York', 'src/features/health/__tests__/readSteps.test.ts'],
+  ['Pacific/Auckland', 'src/features/health/__tests__/readSteps.test.ts'],
 ];
 
 const extra = process.argv.slice(2);

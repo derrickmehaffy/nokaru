@@ -18,6 +18,8 @@ import Constants from 'expo-constants';
 import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
+import { DEV_STEPS_KEY } from '@/features/health/devSample';
+
 import { isAllowedServerUrl } from '../../api/guardUrl';
 import { START_SEEDED_KEY, USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
@@ -25,7 +27,7 @@ import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { wipeTables } from '../../data/localTables';
 import { outbox } from '../../data/schema';
-import { clearGymAccountState } from '../gym/accountState';
+import { clearAccountDeviceState } from '@/auth/accountDeviceState';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
 import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../../state/serverUrl';
 
@@ -145,7 +147,10 @@ async function signOutForSwitch(): Promise<void> {
 export function wipeLocal(db: Db): void {
   wipeTables(db, { includeOutbox: true });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
-  clearGymAccountState();
+  // The sample steps record names rows the wipe just deleted (devSample.ts; a plain key, so a
+  // release bundle still holds no seed)
+  Storage.removeItemSync(DEV_STEPS_KEY);
+  clearAccountDeviceState();
   resetSyncRuntime();
 }
 

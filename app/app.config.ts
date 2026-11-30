@@ -116,12 +116,14 @@ const config: ExpoConfig = {
   name: 'Nokaru',
   slug: 'nokaru',
   scheme: 'nokaru',
-  version: '1.0.0',
+  // versionCode must rise for every APK that installs over the last one (0.1.0-proto shipped 1.0.0, code 1); versionName rises too.
+  version: '1.1.0',
   orientation: 'default',
   icon: './assets/nokaru-icon-1024.png',
   userInterfaceStyle: 'automatic',
   android: {
     package: 'app.nokaru',
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: './assets/nokaru-icon-foreground-1024.png',
       monochromeImage: './assets/nokaru-icon-monochrome-1024.png',
