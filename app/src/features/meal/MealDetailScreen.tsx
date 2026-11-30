@@ -480,7 +480,7 @@ function NumberCell({
       placeholderTextColor={t.muted}
       selectTextOnFocus
       maxFontSizeMultiplier={CELL_MAX_SCALE}
-      style={[styles.cell, { backgroundColor: t.surface2, color: t.text }]}
+      style={[styles.cell, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
     />
   );
 }
@@ -575,6 +575,8 @@ const styles = StyleSheet.create({
     width: CELL,
     minHeight: 48,
     borderRadius: radii.sm,
+    // A visible edge (3:1): the fill alone barely differs from the card
+    borderWidth: 1,
     paddingHorizontal: 8,
     textAlign: 'right',
     fontFamily: fonts.numeral700,

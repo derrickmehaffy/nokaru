@@ -107,3 +107,25 @@ describe('settings Sheet', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
   });
 });
+
+describe('input edges on screens', () => {
+  it('setup number inputs carry an underline in the 3:1 colour (their tiles have no edge)', async () => {
+    const { NumberInput } = jest.requireActual<typeof import('@/setup/ui')>('@/setup/ui');
+    await render(wrap(<NumberInput accessibilityLabel="Weight" />));
+    expect(StyleSheet.flatten(screen.getByLabelText('Weight').props.style)).toMatchObject({
+      borderBottomWidth: 1,
+      borderBottomColor: tokens.dark.inputBorder,
+    });
+  });
+
+  it.each([
+    ['features/today/LogBox.tsx', 1],
+    ['features/history/HistoryDayScreen.tsx', 2],
+    ['features/meal/MealDetailScreen.tsx', 1],
+  ])('%s gives its inputs the inputBorder edge', (file, count) => {
+    const fs = jest.requireActual<typeof import('fs')>('fs');
+    const path = jest.requireActual<typeof import('path')>('path');
+    const src = fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
+    expect(src.match(/borderColor: t\.inputBorder/g)).toHaveLength(count);
+  });
+});

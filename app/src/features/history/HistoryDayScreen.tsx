@@ -292,7 +292,7 @@ function PastLogBox({ day, onSend }: { day: string; onSend: (text: string, slot:
           onChangeText={setText}
           onSubmitEditing={submit}
           multiline
-          style={[body, styles.input, { color: t.text, backgroundColor: t.surface2 }]}
+          style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
         />
         <Pressable
           accessibilityRole="button"
@@ -361,7 +361,7 @@ function WeighInSheet({
             onSubmitEditing={save}
             keyboardType="decimal-pad"
             autoFocus
-            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2 }]}
+            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
           />
           <Text style={[body, { color: t.muted }]}>{unitWord(units)}</Text>
         </View>
@@ -384,7 +384,8 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.full },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 10 },
+  // A visible edge (3:1): the fill alone barely differs from the card
+  input: { flex: 1, minHeight: 48, borderRadius: radii.md, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10 },
   send: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
   slot: {
     alignSelf: 'flex-start',
