@@ -248,6 +248,42 @@ function track<T>(p: Promise<T>): Promise<T> {
   return p;
 }
 
+/** `api` with the run's checkpoints around every request (see call). */
+function guardedApi(run: Run, api: Api): Api {
+  return <T,>(path: string, init?: RequestInit) => call<T>(run, api, path, init);
+}
+
+/**
+ * Runs `fn` as a sync run: its requests are guarded like the flush's (gate, epoch, abort), and
+ * withSyncStopped waits for it. Resolves null when the run was stopped or gated. For a write that
+ * isn't an outbox op but must stop with sync (the pending profile patch, state/profilePatch.ts).
+ */
+export function runGuarded<T>(api: Api, fn: (guarded: Api) => Promise<T>): Promise<T | null> {
+  const run = startRun();
+  return track(
+    (async () => {
+      try {
+        checkpoint(run);
+        return await fn(guardedApi(run, api));
+      } catch (e) {
+        if (e instanceof SyncAborted) return null;
+        throw e;
+      }
+    })(),
+  );
+}
+
+/**
+ * A step every sync pass runs before the outbox flush, in the same guarded run. The app registers
+ * the pending profile patch (data/useSyncTriggers.ts); its errors never block the outbox.
+ */
+export type BeforeFlush = (db: Db, api: Api, opts: SyncOptions) => Promise<unknown>;
+let beforeFlush: BeforeFlush | null = null;
+
+export function setBeforeFlush(step: BeforeFlush | null): void {
+  beforeFlush = step;
+}
+
 /**
  * Cancels sync: in-flight requests are aborted, running passes stop at their next
  * checkpoint without writing, and this resolves once every one has settled.
@@ -1156,6 +1192,15 @@ export function getPullErrors(): ReadonlyMap<EntityName, string> {
 }
 
 async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
+  if (beforeFlush) {
+    try {
+      checkpoint(run);
+      await beforeFlush(db, guardedApi(run, api), opts);
+    } catch (e) {
+      if (e instanceof SyncAborted) return { sent: 0, remaining: outboxSize(db), stoppedBy: e.reason };
+      console.warn('sync: the step before the flush failed', e);
+    }
+  }
   const result = await flushIn(db, api, opts, run);
   // 'limit' isn't an error: pull anyway (syncAll re-arms the rest of the flush).
   if (result.stoppedBy && result.stoppedBy !== 'limit') return result;

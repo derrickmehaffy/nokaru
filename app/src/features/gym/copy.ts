@@ -111,6 +111,18 @@ export const copy = {
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
+  // Copy deck "Compact gym-day layout": the setup text behind a tap ({machine} is the card's name).
+  'lift.howTo.collapsed': 'How to set up',
+  'lift.howTo.expanded': 'Hide setup',
+  'lift.howTo.a11y.hint': 'Shows the seat, the starting position and the form cues for {machine}',
+  // Copy deck "Compact gym-day layout": the card's ⋯ menu (Swap opens the unchanged swap sheet;
+  // Do later is the same action as lift.swap.later).
+  'lift.more.a11y': 'More for {machine}',
+  'lift.more.swap': 'Swap',
+  'lift.more.swap.a11y.hint': 'Pick another exercise for the same muscles',
+  'lift.more.later': 'Do later',
+  'lift.more.later.a11y.hint': "Moves {machine} to the end of today's list",
+  'lift.more.close': 'Close menu',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',

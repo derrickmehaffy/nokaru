@@ -5,16 +5,27 @@
  * a week-4 check-in, on THIS DEVICE ONLY:
  * - the rows are inserted locally with no outbox op, so sync never sends them;
  * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
- *   here the check-in's profile write refuses (profileChange.ts), so Accept shows the
- *   "Couldn't save" state instead of sending the sample profile;
- * - "Remove sample weeks" deletes exactly the rows it wrote and restores the cached profile.
+ *   here a check-in Accept is queued as a pending profile patch but never sent (profileSync.ts),
+ *   so the pending state can be seen without the sample reaching the server;
+ * - "Remove sample weeks" deletes exactly the rows it wrote, discards any pending profile patch
+ *   (seeding refuses while one is waiting, so it can only be the sample's) and restores the
+ *   cached profile.
  * The week is slow (about 0.15 % a week), with 3 of 5 protein days, a day off, one strength and
  * one bonus session: the offer, the if-then suggestion and every stat line show.
+ *
+ * Steps (K6): "Seed sample weeks with steps" adds a daily_steps row for each of the 28 days and a
+ * starting steps target, so the week-4 check-in shows one steps state: `baseline` (no target, about
+ * 6,000 a day: the baseline is set), `raise` (target 6,000, 6,500 a day: raised to 7,000 with
+ * Keep 6,000) or `stepBack` (target 8,000, 5,000 a day: the step back to 7,000 is offered). The
+ * rows are local only (no op) and are also registered as Health Connect sample steps
+ * (`DEV_STEPS_KEY`), so readSteps and the clash merge leave them alone (PR 13); the check-in reads
+ * them only because the sample weeks are here too (model.ts checkInStepsSource), and the steps
+ * change they lead to is held like any other sample change.
  *
  * Guarded twice: the Developer options row only exists under __DEV__ (and is required lazily, so a
  * release bundle drops it), and these functions throw outside __DEV__.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
@@ -22,10 +33,14 @@ import { nowIso } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
+import { DEV_STEPS_KEY, sampleStepsHere } from '@/features/health/devSample';
+import { dailySteps } from '@/features/health/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { DEV_SAMPLE_KEY } from './flags';
 import { checkIns } from './schema';
+import { restoreStepsAutoMarks, stepsAutoSnapshot } from './stepsTarget';
 import { addDays, mondayOf } from './week';
 
 export { DEV_SAMPLE_KEY };
@@ -33,8 +48,14 @@ export { DEV_SAMPLE_KEY };
 
 interface SeedRecord {
   /** `checkIns`: answers written while the sample was here (devSample.ts noteSampleCheckIn). */
-  rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[]; checkIns?: string[] };
+  rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[]; checkIns?: string[]; steps?: string[] };
   profile: Profile | null;
+  /**
+   * The week markers of the automatic steps change (stepsTarget.ts) before the seed, put back on
+   * Remove: a change tried while the sample was here was the sample's, like its queued patch.
+   * Absent in records written before this field: Remove then clears the marker.
+   */
+  stepsAuto?: string | null;
 }
 
 function guard(): void {
@@ -50,10 +71,18 @@ function readRecord(): SeedRecord | null {
   }
 }
 
-/** Whether sample weeks are on this device (the profile write refuses while they are). */
+/** Whether sample weeks are on this device (profile changes are held, never sent, while they are). */
 export function hasSampleWeeks(): boolean {
   return readRecord() !== null;
 }
+
+/** The steps states the sample weeks can show at the week-4 check-in (K6). */
+export type SampleSteps = 'baseline' | 'raise' | 'stepBack';
+const STEPS_PLAN: Record<SampleSteps, { stepsTarget: number | null; daily: number }> = {
+  baseline: { stepsTarget: null, daily: 6040 },
+  raise: { stepsTarget: 6000, daily: 6500 },
+  stepBack: { stepsTarget: 8000, daily: 5000 },
+};
 
 /** The vectors' sample user, starting 4 weeks before this week's Monday. */
 export function sampleProfile(current: Profile, today: string): Profile {
@@ -74,15 +103,20 @@ export function sampleProfile(current: Profile, today: string): Profile {
 }
 
 /** Seeds the sample weeks (replacing an earlier seed). Local rows only, no ops. */
-export function seedSampleWeeks(db: Db, today: string): void {
+export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSteps } = {}): void {
   guard();
+  // A real change waiting to be sent would be discarded by Remove: seed after it has synced
+  if (!hasSampleWeeks() && useProfilePatch.getState().record) throw new Error('A profile change is waiting to sync. Seed after it has synced');
   removeSampleWeeks(db);
+  // Their rows would be counted as the sample's and removed with it
+  if (opts.steps && sampleStepsHere()) throw new Error('Remove the sample steps first (Health Connect, above)');
   const current = useProfile.getState().profile;
   if (!current) throw new Error('Sign in first: the sample keeps your units, zone and theme');
-  const profile = sampleProfile(current, today);
+  const plan = opts.steps ? STEPS_PLAN[opts.steps] : null;
+  const profile = { ...sampleProfile(current, today), ...(plan ? { stepsTarget: plan.stepsTarget } : {}) };
   const day = (n: number) => dateOfTrackingDay(profile.startDate, n);
   const at = nowIso();
-  const rec: SeedRecord = { rows: { weights: [], meals: [], dayOffs: [], sessions: [] }, profile: current };
+  const rec: SeedRecord = { rows: { weights: [], meals: [], dayOffs: [], sessions: [] }, profile: current, stepsAuto: stepsAutoSnapshot() };
 
   db.transaction((tx) => {
     for (let n = 1; n <= 28; n++) {
@@ -141,7 +175,24 @@ export function seedSampleWeeks(db: Db, today: string): void {
         .run();
       rec.rows.sessions.push(s);
     }
+    if (plan) {
+      rec.rows.steps = [];
+      for (let n = 1; n <= 28; n++) {
+        const localDate = day(n);
+        // A real day is never overwritten
+        const taken = tx
+          .select({ clientId: dailySteps.clientId })
+          .from(dailySteps)
+          .where(and(eq(dailySteps.localDate, localDate), isNull(dailySteps.deletedAt)))
+          .get();
+        if (taken) continue;
+        const id = newClientId();
+        tx.insert(dailySteps).values({ clientId: id, updatedAt: at, localDate, steps: plan.daily + (n % 3) * 10, source: 'health_connect' }).run();
+        rec.rows.steps.push(id);
+      }
+    }
   });
+  if (rec.rows.steps) Storage.setItemSync(DEV_STEPS_KEY, JSON.stringify({ rows: rec.rows.steps }));
   Storage.setItemSync(DEV_SAMPLE_KEY, JSON.stringify(rec));
   setProfile(profile);
 }
@@ -156,6 +207,11 @@ export function removeSampleWeeks(db: Db): void {
     if (rec.rows.meals.length) tx.delete(mealEntries).where(inArray(mealEntries.clientId, rec.rows.meals)).run();
     if (rec.rows.dayOffs.length) tx.delete(dayOffs).where(inArray(dayOffs.clientId, rec.rows.dayOffs)).run();
     if (rec.rows.sessions.length) tx.delete(workoutSessions).where(inArray(workoutSessions.clientId, rec.rows.sessions)).run();
+    const steps = rec.rows.steps ?? [];
+    if (steps.length) {
+      tx.delete(dailySteps).where(inArray(dailySteps.clientId, steps)).run();
+      tx.delete(outbox).where(and(eq(outbox.entity, 'daily_steps'), inArray(outbox.clientId, steps))).run();
+    }
     const answers = rec.rows.checkIns ?? [];
     if (answers.length) {
       tx.delete(checkIns).where(inArray(checkIns.clientId, answers)).run();
@@ -164,5 +220,9 @@ export function removeSampleWeeks(db: Db): void {
     }
   });
   Storage.removeItemSync(DEV_SAMPLE_KEY);
+  if (rec.rows.steps) Storage.removeItemSync(DEV_STEPS_KEY);
+  // Queued while the sample was here (never sent): the sample's, not the owner's
+  clearProfilePatch();
+  restoreStepsAutoMarks(rec.stepsAuto ?? null);
   if (rec.profile) setProfile(rec.profile);
 }

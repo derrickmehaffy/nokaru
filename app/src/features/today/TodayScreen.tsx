@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useRouter, type Href } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { dayOffCopy } from '@/features/dayoff/copy';
+import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
+import { DayMenu } from '@/features/dayoff/DayMenu';
+import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
+import { historyCopy } from '@/features/history/copy';
+import { NoticeBanner } from '@/features/notices/NoticeBanner';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { checkinCopy } from '@/features/checkin/copy';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
@@ -53,6 +61,8 @@ export function TodayScreen() {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
+  // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
+  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
@@ -189,9 +199,9 @@ export function TodayScreen() {
   const pendingDelete = usePendingDelete((s) => s.clientId);
   useEffect(() => {
     if (!pendingDelete) return;
-    const id = usePendingDelete.getState().take();
+    const id = usePendingDelete.getState().take(localDate, true);
     if (id) removeRef.current(id);
-  }, [pendingDelete]);
+  }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
   if (yesterdayDinner) {
@@ -217,6 +227,17 @@ export function TodayScreen() {
     });
   }
 
+  // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
+  const isDayOff = useIsDayOff(db, localDate);
+  const setDayOff = (off: boolean, withToast = true) => {
+    const date = localDate;
+    (off ? markDayOff(db, date) : unmarkDayOff(db, date))
+      .then(() => {
+        if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
+      })
+      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -237,7 +258,15 @@ export function TodayScreen() {
 
   // The Monday check-in, under the sync slot (both can show); local reads only.
   const checkIn = useCheckInBanner(db);
-  const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
+  const checkInEl = (
+    <>
+      <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
+      <UpdatePrompt />
+      {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
+      <NoticeBanner />
+    </>
+  );
 
   const heroEl = (
     <Hero
@@ -250,7 +279,7 @@ export function TodayScreen() {
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} />
+    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
   );
   // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
   const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
@@ -266,8 +295,19 @@ export function TodayScreen() {
 
   return (
     <View testID="today" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title="Today" eyebrow={dateLabel(now(), tz)} />
+      <ScreenHeader
+        title="Today"
+        eyebrow={dateLabel(now(), tz)}
+        right={
+          <DayMenu
+            isDayOff={isDayOff}
+            onToggleDayOff={() => setDayOff(!isDayOff)}
+            extra={[{ key: 'history', icon: 'history', title: historyCopy['menu.anotherDay'], onPress: () => router.push('/history' as Href) }]}
+          />
+        }
+      />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
         {wide ? (
           <View testID="today-wide" style={styles.columns}>
             <View style={styles.left}>

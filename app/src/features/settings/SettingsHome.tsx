@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 
 import { getMe, signOut } from '@/auth/client';
 import type { MeResponse } from '@/auth/schemas';
 import { useOptionalDb } from '@/data/DbProvider';
 import { useDevOptions } from '@/state/devOptions';
+import { useProfile } from '@/state/profile';
+import { useProfilePatch } from '@/state/profilePatch';
 import { useSettings, type ThemePreference } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -15,10 +17,19 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
+import { claudeCopy } from '@/features/claudeAccess/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
+import { CalorieTargetSheet } from './CalorieTargetSheet';
+import { MedicationRow, medicationRowShown } from './MedicationRow';
+import { saveCalorieTarget } from './targets';
+import { basisOfProfile } from '../../setup/formulaBasis';
+import { cfmt, checkinCopy } from '@/features/checkin/copy';
+import { groupThousands } from '@/features/today/logic';
+import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
-import { outboxCounts, unsyncedPhrase } from './serverSwitch';
+import { RemindersRows } from '@/features/reminders/RemindersRows';
+import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
@@ -68,6 +79,9 @@ export function SettingsHome() {
   const [me, setMe] = useState<Me>(null);
   const [confirm, setConfirm] = useState<{ unsynced: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editCalories, setEditCalories] = useState(false);
+  const [savingTarget, setSavingTarget] = useState(false);
+  const [targetNote, setTargetNote] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -80,10 +94,40 @@ export function SettingsHome() {
   }, []);
 
   const user = me && me !== 'offline' ? me.user : null;
-  const targets = me && me !== 'offline' ? targetSummary(me.profile) : null;
+  // The targets as this device knows them (follow-up 3): with a profile change waiting to be
+  // saved, the cached profile (the change on top); otherwise the fresh /api/me copy, or the cached
+  // one when that can't load (offline). The note goes only on a row whose field is pending.
+  const cached = useProfile((s) => s.profile);
+  const pendingPatch = useProfilePatch((s) => s.record?.patch ?? null);
+  const changePending = pendingPatch !== null && Object.keys(pendingPatch).length > 0;
+  const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
+  const targets = targetSummary(source as Record<string, unknown> | null);
+  const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
+    pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
+  const basis = source ? basisOfProfile(source as Record<string, unknown>) : null;
+  const calorieOverride = typeof (source as { calorieTarget?: unknown } | null)?.calorieTarget === 'number';
+  const saveCalories = async (requested: number | null) => {
+    if (!basis) return;
+    setSavingTarget(true);
+    try {
+      const r = await saveCalorieTarget(db, requested, basis);
+      if (r.result === 'invalid' || r.result === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else if (r.target === null) setTargetNote(null);
+      else setTargetNote(cfmt(r.clamped ? 'target.clamped' : 'target.saved', { n: groupThousands(r.target) }));
+      if (r.result !== 'failed') setEditCalories(false);
+      // The rows read the fresh /api/me copy when nothing is pending: fetch it again after a send
+      if (r.result === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingTarget(false);
+    }
+  };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
-  const askSignOut = () => setConfirm({ unsynced: db ? outboxCounts(db).total : 0 });
+  const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });
   const doSignOut = async () => {
     setBusy(true);
     try {
@@ -93,6 +137,16 @@ export function SettingsHome() {
       setConfirm(null);
     }
   };
+
+  const caloriesSheet = editCalories ? (
+    <CalorieTargetSheet
+      current={targets ? Number(targets.calories.replace(/,/g, '')) : null}
+      override={calorieOverride}
+      busy={savingTarget}
+      onSave={(v) => void saveCalories(v)}
+      onDismiss={() => setEditCalories(false)}
+    />
+  ) : null;
 
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
@@ -115,7 +169,7 @@ export function SettingsHome() {
   ) : null;
 
   return (
-    <SettingsScreen title="Settings" overlay={sheet}>
+    <SettingsScreen title="Settings" overlay={sheet ?? caloriesSheet}>
       <Section>
         <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
           <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
@@ -140,17 +194,27 @@ export function SettingsHome() {
         <Row
           icon="local_fire_department"
           title="Calories"
-          sub={targets ? (targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
+          sub={targets ? targetSub('calorieTarget', targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
           value={targets?.calories}
+          onPress={targets && basis ? () => setEditCalories(true) : undefined}
         />
         <Row
           icon="egg_alt"
           title="Protein"
-          sub={targets ? `${targets.proteinDay} counts as a protein day` : 'Not available yet'}
+          sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
           last
         />
       </Section>
+      {targetNote ? (
+        <Text accessibilityLiveRegion="polite" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
+          {targetNote}
+        </Text>
+      ) : null}
+
+      {medicationRowShown(me && me !== 'offline' ? me.profile : null) ? (
+        <MedicationRow db={db} profile={(changePending ? cached : me && me !== 'offline' ? me.profile : cached) as Record<string, unknown> | null} />
+      ) : null}
 
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" last />
@@ -173,12 +237,23 @@ export function SettingsHome() {
         <AppearancePicker />
       </View>
 
-      <Section title="Reminders">
-        <ComingSoonRow icon="notifications" title="Reminders" last />
-      </Section>
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          REMINDERS
+        </Text>
+        <RemindersRows />
+      </View>
 
       <Section title="Connections">
-        <HealthConnectRow last />
+        <HealthConnectRow />
+        <Row
+          testID="claude-access-row"
+          icon="smart_toy"
+          title={claudeCopy['row.title']}
+          sub={claudeCopy['row.sub']}
+          onPress={() => router.push('/settings/claude' as Href)}
+          last
+        />
       </Section>
 
       <Section>

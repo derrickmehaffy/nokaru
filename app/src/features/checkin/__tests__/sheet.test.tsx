@@ -24,6 +24,7 @@ import { setDbChangeSource } from '@/data/live';
 import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
+import { flushProfileNow } from '@/features/checkin/profileSync';
 import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
 import * as inputsModule from '@/features/checkin/inputs';
 import { buildCheckInWeek, resetCheckInWeekCache } from '@/features/checkin/model';
@@ -37,6 +38,7 @@ import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
+import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -291,6 +293,7 @@ beforeEach(() => {
   resetCheckInWeekCache();
   db = createMemoryDb();
   setDbChangeSource(memoryChangeSource(db));
+  clearProfilePatch();
   useProfile.setState({ profile: SAM });
   useLogDraft.getState().reset();
   useNetwork.setState({ online: true });
@@ -626,45 +629,100 @@ describe('the adaptive offer', () => {
     expect(screen.queryByText(checkinCopy['offer.slow'])).toBeNull();
   });
 
-  it('a failed save (offline) keeps the offer open, records no answer and no op; a later success records it', async () => {
+  // Follow-up 3: an Accept is the offline profile patch with its answer; the answer is recorded
+  // only once the server has the profile, and the card shows the pending state until then
+  it('offline: Accept shows the pending state (the choice, savePending, no buttons); nothing recorded until a sync saves it', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     useNetwork.setState({ online: false });
     await openSheet();
     await press('Accept');
+    const card = within(await screen.findByTestId('card-offer'));
+    expect(await card.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(card.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(checkinCopy['checkin.saveFailed'])).toBeNull();
+    // The new value shows at once; nothing is recorded and nothing was sent
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+    expect(calls).toEqual([]);
+    // Done and Later still work while it waits
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+
+    // Back online, the next sync pass sends it, then records the answer
+    useNetwork.setState({ online: true });
+    await act(async () => {
+      await flushProfileNow(db);
+    });
+    expect(profilePuts()).toHaveLength(1);
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1680);
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted' });
+    expect(weekOps()).toHaveLength(1);
+    expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a server that refuses for now (500) keeps the change pending: nothing recorded', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    profileHandler = () => json(500, { error: { status: 500 } });
+    await openSheet();
+    await press('Accept');
+    expect(await screen.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
+    expect(profilePuts()).toHaveLength(1);
+    expect(thisWeek()).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+    expect(useProfilePatch.getState().record?.checkIns).toHaveLength(1);
+  });
+
+  it('a 400 shows checkin.saveFailed, the offer is open again, the change is discarded and the target restored', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    serverProfile = SAM; // the server's own copy (the fake otherwise echoes the device's, patched)
+    profileHandler = () =>
+      json(400, { error: { status: 400, name: 'ValidationError', message: 'Invalid', details: { issues: [{ path: ['calorieTarget'], message: 'Too low', code: 'custom' }] } } });
+    await openSheet();
+    await press('Accept');
     expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
     expect(screen.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeOnTheScreen();
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);
-    expect(profilePuts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record).toBeNull();
     expect(useProfile.getState().profile?.calorieTarget).toBeNull();
 
-    // The server refuses (500): still nothing recorded
-    useNetwork.setState({ online: true });
-    profileHandler = () => json(500, { error: { status: 500 } });
-    await press('Accept');
-    await waitFor(() => expect(profilePuts()).toHaveLength(1));
-    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
-    expect(thisWeek()).toBeUndefined();
-    expect(weekOps()).toEqual([]);
-
-    // Back online and the server answers: recorded
+    // Accept again once the server takes it: recorded
     profileHandler = saved;
     await press('Accept');
     expect(await screen.findByText('Target is now 1,680 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
     expect(screen.queryByText(checkinCopy['checkin.saveFailed'])).toBeNull();
     expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted' });
-    expect(weekOps()).toHaveLength(1);
   });
 
-  it('a failed fast +200 save records nothing either', async () => {
+  it('the fast +200 offline: pending in the fast card, no Accept or Not now; nothing recorded', async () => {
     seedWeeks({ kgPerWeek: 1.2 });
     useNetwork.setState({ online: false });
     await openSheet();
     await press('Accept');
-    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
-    expect(screen.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    const card = within(screen.getByTestId('card-safety-fast'));
+    expect(await card.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
+    expect(card.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
+    expect(card.queryByRole('button')).toBeNull();
+    expect(useProfile.getState().profile?.calorieTarget).toBe(2030);
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);
+  });
+
+  it('a pending Accept survives closing and reopening the sheet', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    useNetwork.setState({ online: false });
+    await openSheet();
+    await press('Accept');
+    await screen.findByText(checkinCopy['checkin.savePending']);
+    await press('Later');
+    await act(async () => screen.unmount());
+    await openSheet();
+    const card = within(screen.getByTestId('card-offer'));
+    expect(card.getByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
   });
 
   it('no target changes without Accept, except the steps raise, which shows Keep {old}', async () => {
@@ -678,7 +736,7 @@ describe('the adaptive offer', () => {
     const onKeep = jest.fn();
     await render(
       <ThemeProvider>
-        <StepsCard ramp={{ action: 'raise', stepsTarget: 5600, twoWeekAvg: 4750, undo: { copyKey: 'steps.raise.undo', stepsTarget: 4600 } }} onKeep={onKeep} />
+        <StepsCard view={{ kind: 'raised', from: 4600, to: 5600, apply: false }} onKeep={onKeep} />
       </ThemeProvider>,
     );
     expect(screen.getByText("You've been meeting 4,600 steps, so your target is now 5,600.")).toBeOnTheScreen();
@@ -1122,12 +1180,12 @@ describe('review fixes', () => {
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['rec1', 'rec2']);
   });
 
-  it('a failed GET /api/me is a failed save: no PUT, the offer stays, nothing recorded', async () => {
+  it('a failed GET /api/me keeps the change pending: no PUT, nothing recorded', async () => {
     meHandler = () => json(500, { error: { status: 500 } });
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
     await press('Accept');
-    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(await screen.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
     expect(profilePuts()).toHaveLength(0);
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);

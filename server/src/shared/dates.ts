@@ -30,6 +30,17 @@ export const localDateOf = (d: Date, tz: string): string => {
   return `${year}-${month}-${day}`;
 };
 
+/**
+ * The Monday (`YYYY-MM-DD`) of the ISO week a calendar date falls in: the week a check-in's `weekOf`
+ * names. Pure calendar arithmetic, no time zone: pass a local date.
+ */
+export const mondayOf = (localDate: string): string => {
+  const [y, m, d] = localDate.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  return new Date(date.getTime() - sinceMonday * 86_400_000).toISOString().slice(0, 10);
+};
+
 /** Minutes after local midnight at which each slot ends: before 10:30, 15:00, 21:00. */
 const CUT_OFFS: Array<[number, Slot]> = [
   [10 * 60 + 30, 'breakfast'],

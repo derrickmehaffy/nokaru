@@ -5,7 +5,7 @@
 import { and, asc, between, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from './db';
-import { mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
+import { dayOffs, mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
 
 /** Non-tombstoned meals for a local day, oldest first. */
 export function mealsForDay(db: Db, localDate: string) {
@@ -58,6 +58,26 @@ export function savedMealChips(db: Db, limit = 6) {
 }
 export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
 
+/** The live day off on `localDate`, or undefined (one row: the live-unique index allows no more). */
+export function dayOffOn(db: Db, localDate: string) {
+  return db
+    .select({ clientId: dayOffs.clientId, localDate: dayOffs.localDate })
+    .from(dayOffs)
+    .where(and(eq(dayOffs.localDate, localDate), isNull(dayOffs.deletedAt)))
+    .get();
+}
+
+/** The dates of live days off from `from` to `to` (inclusive, `YYYY-MM-DD`), oldest first. */
+export function dayOffsBetween(db: Db, from: string, to: string): string[] {
+  return db
+    .select({ localDate: dayOffs.localDate })
+    .from(dayOffs)
+    .where(and(isNull(dayOffs.deletedAt), between(dayOffs.localDate, from, to)))
+    .orderBy(asc(dayOffs.localDate))
+    .all()
+    .map((r) => r.localDate);
+}
+
 /** The trend reads this many days of weigh-ins, ending with its date (Today and the check-in). */
 export const WEIGH_IN_WINDOW_DAYS = 90;
 
@@ -74,27 +94,23 @@ const daysBefore = (date: string, days: number): string => {
  * live rows only, one per date (the later `measuredAt` wins, A1), oldest first.
  */
 export function weighInWindow(db: Db, endDate: string, days: number = WEIGH_IN_WINDOW_DAYS): { localDate: string; weightKg: number }[] {
+  return weighInsSince(db, daysBefore(endDate, days - 1), endDate);
+}
+
+/**
+ * Live weigh-ins from `from` to `to` (inclusive), one per date (the later `measuredAt` wins, A1),
+ * oldest first. Progress's "All" range and its best-so-far read it from the profile's start date.
+ */
+export function weighInsSince(db: Db, from: string, to: string): { localDate: string; weightKg: number }[] {
   const rows = db
     .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
     .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, daysBefore(endDate, days - 1), endDate)))
+    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
     .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
     .all();
   const byDate = new Map<string, number>();
   for (const r of rows) byDate.set(r.localDate, r.weightKg);
   return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
-}
-
-/** The last `limit` live weigh-ins (date and kg only), oldest first (Progress's chart). */
-export function recentWeights(db: Db, limit = 90) {
-  return db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(isNull(weightEntries.deletedAt))
-    .orderBy(desc(weightEntries.localDate), desc(weightEntries.measuredAt))
-    .limit(limit)
-    .all()
-    .reverse();
 }
 
 /** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */

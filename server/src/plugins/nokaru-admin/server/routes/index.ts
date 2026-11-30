@@ -1,0 +1,22 @@
+import { ACTIONS } from '../actions';
+
+/** Signed in to the admin, and holding the action. Every route has both (tested). */
+export const guard = (action: string) => ({
+  policies: ['admin::isAuthenticatedAdmin', { name: 'admin::hasPermissions', config: { actions: [action] } }],
+});
+
+/**
+ * Admin API only (`/nokaru-admin/...`, the admin JWT in Authorization, so no cookie for a
+ * cross-site form to ride on). There's no route to read, change or delete audit rows.
+ */
+export default {
+  admin: {
+    type: 'admin',
+    routes: [
+      { method: 'GET', path: '/signups', handler: 'signups.list', config: guard(ACTIONS.signupsRead) },
+      { method: 'POST', path: '/signups/approve', handler: 'signups.approveMany', config: guard(ACTIONS.signupsApprove) },
+      { method: 'POST', path: '/signups/:documentId/approve', handler: 'signups.approve', config: guard(ACTIONS.signupsApprove) },
+      { method: 'POST', path: '/signups/:documentId/reject', handler: 'signups.reject', config: guard(ACTIONS.signupsApprove) },
+    ],
+  },
+};

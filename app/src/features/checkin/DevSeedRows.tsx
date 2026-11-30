@@ -12,7 +12,9 @@ import { localToday } from '@/features/gym/readiness';
 import { Row } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { label } from '@/theme/type';
-import { hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from './devSeed';
+import { hasSampleWeeks, removeSampleWeeks, seedSampleWeeks, type SampleSteps } from './devSeed';
+
+const STEPS_LABEL: Record<SampleSteps, string> = { baseline: 'baseline', raise: 'raise', stepBack: 'step back' };
 
 export function DevSeedRows() {
   const db = useDb();
@@ -36,8 +38,26 @@ export function DevSeedRows() {
             setNote(e instanceof Error ? e.message : String(e));
           }
         }}
-        last={!seeded}
       />
+      {(['baseline', 'raise', 'stepBack'] as const).map((v) => (
+        <Row
+          key={v}
+          testID={`dev-seed-weeks-steps-${v}`}
+          icon="directions_walk"
+          title={`Seed sample weeks with steps: ${STEPS_LABEL[v]}`}
+          sub="The same weeks, plus 28 days of steps and a starting steps target"
+          onPress={() => {
+            try {
+              seedSampleWeeks(db, localToday(now()), { steps: v });
+              setSeeded(true);
+              setNote(`Sample weeks with steps added (${STEPS_LABEL[v]}).`);
+            } catch (e) {
+              setNote(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          last={!seeded && v === 'stepBack'}
+        />
+      ))}
       {seeded ? (
         <Row
           testID="dev-remove-weeks"

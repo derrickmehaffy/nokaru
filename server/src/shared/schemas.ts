@@ -35,6 +35,16 @@ export const TimeZone = z.string().refine((tz) => {
   }
 }, 'Unknown timezone');
 
+/**
+ * An IANA zone name (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, that this
+ * runtime knows. Unlike {@link TimeZone}, a bare offset (`+05:00`, which Intl also accepts) is refused.
+ */
+export const IanaTimeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/, 'Not an IANA timezone name')
+  .pipe(TimeZone);
+
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
 const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
@@ -270,6 +280,11 @@ export const DailyStepsInput = z.object({
   localDate: LocalDate,
   steps: z.int().min(0).max(100_000),
   source: z.enum(['health_connect', 'manual']),
+  /**
+   * The phone's IANA zone when the day was counted, so a later reader knows what "that day" meant
+   * (additive; optional, stored as sent, and older apps leave it out).
+   */
+  timeZone: Nullable(IanaTimeZone),
 });
 export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 
@@ -281,7 +296,7 @@ export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
 
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
-const ExerciseId = z.string().trim().min(1).max(64);
+export const ExerciseId = z.string().trim().min(1).max(64);
 
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
@@ -438,8 +453,8 @@ const ProfileBase = z.object({
   units: z.enum(['imperial', 'metric']),
   timezone: TimeZone,
   theme: z.enum(['dark', 'light', 'system']),
-  /** Recipe documentIds */
-  favoriteRecipes: z.array(DocumentId).optional(),
+  /** Recipe documentIds, at most 500 (the stored JSON stays small) */
+  favoriteRecipes: z.array(DocumentId).max(500).optional(),
   /**
    * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
    * calorie cut and never raises steps on its own. Left out of a write: unchanged.
@@ -492,6 +507,16 @@ export const ProfileInput = ProfileBase.extend({
   calorieTargetAboveFloor({ formulaBasis: basis, calorieTarget: p.calorieTarget }, ctx);
 });
 export type ProfileInput = z.infer<typeof ProfileInput>;
+
+/**
+ * What `PATCH /api/me/profile` takes: any subset of the profile's fields, each validated as in
+ * `ProfileInput`; only those are written, so a device can't overwrite another device's newer edit
+ * of a field it didn't touch. Unknown keys are refused (a typo is an error, not a silent no-op), and
+ * the deprecated `sex` is not accepted here. The calorie floor depends on the formula basis, so the
+ * server checks it against the stored profile merged with the patch.
+ */
+export const ProfilePatchInput = ProfileBase.extend({ formulaBasis: FormulaBasisSchema }).partial().strict();
+export type ProfilePatchInput = z.infer<typeof ProfilePatchInput>;
 /** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
 export type ProfileWriteInput = ProfileInput;
 
@@ -502,8 +527,16 @@ export const Profile = ProfileFields.extend({
   medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
+  /**
+   * The Monday (`weekOf`) of the week the steps target last changed from one value to another; the
+   * server sets it, and the app reads it so two devices don't apply the same automatic steps change
+   * twice. `null` until a first change; optional so older fixtures still compile.
+   */
+  stepsChangedWeekOf: LocalDate.nullable().optional(),
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
   sex: FormulaBasisSchema.optional(),
+  /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */
+  mcpSharing: z.boolean().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
@@ -529,3 +562,18 @@ export const HealthResponse = z.object({
   commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** PUT /api/me/mcp-sharing: the separate consent for connected apps (off revokes them all). */
+export const McpSharingInput = z.object({ enabled: z.boolean() });
+
+/** One connected app, as GET /api/me/connected-apps lists it (never a token). */
+export const ConnectedApp = z.object({
+  id: z.string(),
+  clientHost: z.string(),
+  verified: z.boolean(),
+  scopes: z.array(z.string()),
+  includeHealthConnect: z.boolean(),
+  connectedAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+});
+export type ConnectedApp = z.infer<typeof ConnectedApp>;

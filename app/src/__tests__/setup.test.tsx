@@ -7,6 +7,7 @@ import { lbToKg, localDateOf } from '@nokaru/shared';
 
 import Setup1 from '@/app/setup/1';
 import Setup2 from '@/app/setup/2';
+import Setup3 from '@/app/setup/3';
 import { AuthGate } from '@/auth/gate';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
@@ -16,6 +17,7 @@ import { DbProvider } from '@/data/DbProvider';
 import { outbox, weightEntries } from '@/data/schema';
 import { START_SEEDED_KEY } from '@/features/progress/logic';
 import { device, deviceTimeZone, issuesToFieldErrors } from '@/setup/profile';
+import { PROFILE_PATCH_KEY } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { useSetupDraft } from '@/state/setupDraft';
@@ -93,6 +95,7 @@ const routes = {
   '(tabs)/index': () => <Text>Today screen</Text>,
   'setup/1': Setup1,
   'setup/2': Setup2,
+  'setup/3': Setup3,
 };
 
 /** Signed in as a Member without a profile: the gate sends us to setup. */
@@ -102,6 +105,14 @@ async function startSetup(initialUrl = '/setup/1') {
 }
 
 const continueButton = () => screen.getByRole('button', { name: 'Continue' });
+/** Step 2's Continue leads to the reminders step, whose Finish saves the profile. */
+async function finishButton() {
+  if (screen.queryByTestId('setup-2')) {
+    await fireEvent.press(continueButton());
+    await screen.findByTestId('setup-3');
+  }
+  return screen.getByRole('button', { name: 'Finish' });
+}
 
 async function pickBirthDate(month: string, day: string, year: string) {
   await fireEvent.press(screen.getByRole('button', { name: /^Birth date/ }));
@@ -210,7 +221,7 @@ describe('setup', () => {
     expect(screen.getByText(/A moderate deficit below a mostly sitting day/)).toBeOnTheScreen();
     // Steps have no number yet: "Your baseline" (cover) or "Baseline" (inner panel).
     expect(screen.getByText(/Baseline$/i)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+    expect(continueButton()).toBeEnabled();
   });
 
   it('imperial input 5′10″ shows 1,830 kcal and 145 g', async () => {
@@ -230,14 +241,14 @@ describe('setup', () => {
     expect(screen.getByText('145')).toBeOnTheScreen();
   });
 
-  it('a goal at or above the start weight shows a note and Finish stays enabled', async () => {
+  it('a goal at or above the start weight shows a note and Continue stays enabled', async () => {
     seedAboutYou();
     await startSetup('/setup/2');
     const note = 'Your goal is at or above your start weight. Targets here are for losing weight.';
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '80');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
     expect(screen.getByText(note)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
+    expect(continueButton()).toBeEnabled();
 
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '80');
     expect(screen.getByText(note)).toBeOnTheScreen();
@@ -254,7 +265,7 @@ describe('setup', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
 
     await waitFor(() => expect(screen).toHavePathname('/'));
     expect(screen.getByText('Today screen')).toBeOnTheScreen();
@@ -291,7 +302,7 @@ describe('setup', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
     await waitFor(() => expect(screen).toHavePathname('/'));
     await waitFor(() => expect(db.select().from(weightEntries).all()).toHaveLength(1));
     expect(db.select().from(weightEntries).all()[0]).toMatchObject({ weightKg: 100, localDate: '2026-11-29' });
@@ -305,7 +316,7 @@ describe('setup', () => {
       await startSetup('/setup/2');
       await fireEvent.changeText(await screen.findByLabelText('Starting weight in pounds'), startLb);
       await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '181');
-      await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+      await fireEvent.press(await finishButton());
       await waitFor(() => expect(screen).toHavePathname('/'));
     };
     await finishWith('220.4');
@@ -333,7 +344,7 @@ describe('setup', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
     expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
     expect(db.select().from(weightEntries).all()).toHaveLength(0);
   });
@@ -345,13 +356,14 @@ describe('setup', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
 
     expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
-    expect(screen).toHavePathname('/setup/2');
-    expect(screen.getByLabelText('Starting weight in kilograms')).toHaveDisplayValue('100');
-    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
-    expect(screen.getByText('1,830')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/setup/3');
+    // Not kept for a later sync: setup waits for the server (no profile on the device yet)
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
+    // The inputs are kept (step 2 shows them again on Back)
+    expect(useSetupDraft.getState()).toMatchObject({ startWeightText: '100', goalWeightText: '82' });
 
     // Retry once the server is back.
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
@@ -376,11 +388,14 @@ describe('setup', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
 
     expect(await screen.findByText('Too small')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen).toHavePathname('/setup/2');
+    // The refused patch is discarded; the inputs stay in the draft
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
+    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
     // Editing the field clears its error.
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '83');
     expect(screen.queryByText('Too small')).toBeNull();
@@ -455,7 +470,7 @@ describe('formula basis (owner decision)', () => {
     expect(await screen.findByText('1,730')).toBeOnTheScreen();
     expect(screen.getByText('145')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
     await waitFor(() => expect(screen).toHavePathname('/'));
     const data = (putCalls()[0].body as { data: Record<string, unknown> }).data;
     expect(data.formulaBasis).toBe('average');
@@ -483,7 +498,7 @@ describe('formula basis (owner decision)', () => {
     await startSetup('/setup/2');
     await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
     await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+    await fireEvent.press(await finishButton());
     expect(
       await screen.findByText(
         'This server needs an update before In between can be saved. Pick another option for now, or try again later.',

@@ -43,9 +43,12 @@ export function LogBox({
   tz,
   onSend,
   chips,
+  autoFocus = false,
 }: {
   /** The profile's timezone: the default slot follows its local time. */
   tz: string;
+  /** Focus the field on mount (the "Log food" app shortcut). */
+  autoFocus?: boolean;
   onSend: (text: string, slot: Slot) => void;
   /** Quick-log chips, after the slot chip. */
   chips?: ReactNode;
@@ -78,6 +81,7 @@ export function LogBox({
     <View style={[styles.box, { backgroundColor: t.surface }]}>
       <View style={styles.inputRow}>
         <TextInput
+          autoFocus={autoFocus}
           accessibilityLabel="What did you eat?"
           placeholder={'What did you eat? e.g. "2 eggs, toast, coffee"'}
           placeholderTextColor={t.muted}

@@ -1,0 +1,394 @@
+/**
+ * Nokaru's account-security rules on top of the end-users plugin's Better Auth (phase 4, P4-1;
+ * docs/contracts/auth-endpoints.md "Phase 4"). A project plugin, added through `defineAuth` in
+ * config/plugins.ts: the vendored plugin stays unpatched (gaps: docs/end-users-feedback.md).
+ *
+ * - **TOTP only** (decision 4): `two-factor/enable` with `method: 'otp'` is refused (400).
+ * - **No trusted devices** (SEC-045): `trustDevice` on any `two-factor/verify-*` is refused (400).
+ * - **A code to turn 2FA off or to get new backup codes** (decision 5, SEC-044): `disable` and
+ *   `generate-backup-codes` need `code`, a current authenticator code (its time step claimed once,
+ *   as totp-replay does) or an unused backup code (spent by compare-and-swap). Wrong codes count
+ *   towards the two-factor row's lockout (Better Auth's: 10, then 15 minutes).
+ * - **Hourly limits per user** (SEC-043): change-email and the 2FA changes, 5 per hour per user id.
+ * - **No email-code sign-in for a 2FA user** (SEC-041a): it would skip the second factor. After a
+ *   valid code, the new session is deleted and the answer is 403 `PASSWORD_SIGN_IN_REQUIRED`.
+ * - **Enrolment ends every other session** (SEC-042), as a password change does. Enrolment and a
+ *   new password (changed or reset) also disconnect the user's connected apps: the MCP stack
+ *   registers its revoker with `connectedAppsRevokers` (a no-op until it does).
+ * (Sessions keeping no IP address, SEC-046, is src/auth/session-privacy.ts.)
+ */
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import type { BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
+import type { Core } from '@strapi/strapi';
+
+import { recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
+import { createAttemptLimiter } from '../lib/attempt-limiter';
+
+const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
+const BASE32_PREFIX = 'base32:';
+
+export const PATHS = {
+  enable: '/two-factor/enable',
+  disable: '/two-factor/disable',
+  backupCodes: '/two-factor/generate-backup-codes',
+  verifyTotp: '/two-factor/verify-totp',
+  changeEmail: '/change-email',
+  emailOtpSignIn: '/sign-in/email-otp',
+  changePassword: '/change-password',
+  resetPassword: '/reset-password',
+  sendOtp: '/two-factor/send-otp',
+  verifyOtp: '/two-factor/verify-otp',
+} as const;
+
+/**
+ * SEC-056: Nokaru's second factor is an authenticator app only, so the emailed-code endpoints are
+ * refused. Otherwise any session, even one that skipped the second factor, could send code after
+ * code to the account's own inbox (only Better Auth's per-IP limit applied).
+ */
+const EMAILED_CODE_PATHS = new Set<string>([PATHS.sendOtp, PATHS.verifyOtp]);
+
+const VERIFY_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp']);
+const CODE_PATHS = new Set<string>([PATHS.disable, PATHS.backupCodes]);
+const PER_USER_LIMITED = new Set<string>([PATHS.changeEmail, PATHS.enable, PATHS.disable, PATHS.backupCodes]);
+
+/** Better Auth's own lockout for the second factor (verify-two-factor.mjs defaults). */
+export const LOCKOUT = { maxFailedAttempts: 10, durationMs: 15 * 60 * 1000 };
+
+/** Change-email and the 2FA changes: 5 per hour per user (SEC-043). */
+export const accountChangeAttempts = createAttemptLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
+
+type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+type Plain = Record<string, unknown>;
+type SessionRef = { session: { id: string; token: string; userId: string }; user: { id: string; twoFactorEnabled?: boolean | null } };
+interface TwoFactorRow {
+  id: number;
+  userId: string;
+  secret?: string | null;
+  backupCodes?: string | null;
+  failedVerificationCount?: number | null;
+  lockedUntil?: string | Date | null;
+}
+
+const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
+const bodyOf = (ctx: HookContext): Plain => (isPlain((ctx as { body?: unknown }).body) ? ((ctx as { body: Plain }).body) : {});
+const strapi = (): Core.Strapi => (globalThis as unknown as { strapi: Core.Strapi }).strapi;
+const refuse = (status: 'BAD_REQUEST' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string, message: string) =>
+  new APIError(status, { code, message });
+
+/** Compared as bytes, in constant time; different lengths are simply different. */
+export const sameCode = (a: string, b: string): boolean => {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/** RFC 4648 base32 (no padding needed), as authenticator secrets are written. */
+export const base32Decode = (input: string): Uint8Array => {
+  const clean = input.replace(/=+$/, '').toUpperCase();
+  const out: number[] = [];
+  let bits = 0;
+  let value = 0;
+  for (const char of clean) {
+    const index = BASE32_ALPHABET.indexOf(char);
+    if (index === -1) throw new Error('Not base32');
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Uint8Array.from(out);
+};
+
+/** RFC 4226 HOTP, 6 digits (SHA-1), the code Better Auth's TOTP uses for a time step. */
+export const hotp = (secret: string | Uint8Array, counter: number): string => {
+  const message = Buffer.alloc(8);
+  message.writeBigUInt64BE(BigInt(counter));
+  const hmac = createHmac('sha1', typeof secret === 'string' ? Buffer.from(secret) : Buffer.from(secret)).update(message).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary = ((hmac[offset] & 0x7f) << 24) | (hmac[offset + 1] << 16) | (hmac[offset + 2] << 8) | hmac[offset + 3];
+  return String(binary % 1_000_000).padStart(6, '0');
+};
+
+/** The time step `code` belongs to (this 30-second period or one on either side), or null. */
+export const stepOfCode = (secret: string | Uint8Array, code: string, now = Date.now()): number | null => {
+  const current = Math.floor(now / 30_000);
+  for (const step of [current + 1, current, current - 1]) {
+    if (sameCode(code, hotp(secret, step))) return step;
+  }
+  return null;
+};
+
+const decryptSecret = async (key: unknown, data: string): Promise<string | Uint8Array> => {
+  const secret = await symmetricDecrypt({ key: key as string, data });
+  return secret.startsWith(BASE32_PREFIX) ? base32Decode(secret.slice(BASE32_PREFIX.length)) : secret;
+};
+
+const twoFactorRow = (userId: string) => strapi().db.query(TWO_FACTOR_UID).findOne({ where: { userId } }) as Promise<TwoFactorRow | null>;
+
+/** One wrong code: counts towards the row's lockout, as Better Auth's own verification does. */
+const countFailure = async (row: TwoFactorRow) => {
+  const failures = (row.failedVerificationCount ?? 0) + 1;
+  await strapi()
+    .db.query(TWO_FACTOR_UID)
+    .update({
+      where: { id: row.id },
+      data: {
+        failedVerificationCount: failures,
+        ...(failures >= LOCKOUT.maxFailedAttempts ? { lockedUntil: new Date(Date.now() + LOCKOUT.durationMs) } : {}),
+      },
+    });
+};
+
+/**
+ * Checks `code` for the signed-in user's second factor and spends it: an authenticator code claims
+ * its time step (a later one than the last taken, in one conditional update), a backup code is
+ * removed from the encrypted list by compare-and-swap. Throws the refusal; returns on success.
+ */
+const spendCode = async (ctx: HookContext, userId: string, code: unknown) => {
+  if (typeof code !== 'string' || code.trim() === '') {
+    throw refuse('BAD_REQUEST', 'CODE_REQUIRED', 'Enter a code from your authenticator app, or a backup code.');
+  }
+  const row = await twoFactorRow(userId);
+  // No second factor to check: Better Auth's own endpoint answers
+  if (!row?.secret) return;
+  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
+    throw refuse('TOO_MANY_REQUESTS', 'ACCOUNT_TEMPORARILY_LOCKED', 'Too many wrong codes: try again later.');
+  }
+  const key = ctx.context.secretConfig;
+  const trimmed = code.trim();
+
+  if (/^\d{6}$/.test(trimmed)) {
+    const step = stepOfCode(await decryptSecret(key, row.secret), trimmed);
+    if (step !== null) {
+      const { count } = (await strapi()
+        .db.query(TWO_FACTOR_UID)
+        .updateMany({
+          where: { id: row.id, $or: [{ lastTotpStep: null }, { lastTotpStep: { $lt: step } }] },
+          data: { lastTotpStep: step, failedVerificationCount: 0, lockedUntil: null },
+        })) as { count: number };
+      if (count === 1) return;
+    }
+  } else if (row.backupCodes) {
+    const stored = JSON.parse(await symmetricDecrypt({ key: key as string, data: row.backupCodes })) as string[];
+    let matched = -1;
+    // Every code is compared, so the time taken doesn't say which one matched
+    stored.forEach((candidate, i) => {
+      if (sameCode(candidate, trimmed) && matched === -1) matched = i;
+    });
+    if (matched !== -1) {
+      const remaining = stored.filter((_, i) => i !== matched);
+      const data = await symmetricEncrypt({ key: key as string, data: JSON.stringify(remaining) });
+      const { count } = (await strapi()
+        .db.query(TWO_FACTOR_UID)
+        .updateMany({
+          where: { id: row.id, backupCodes: row.backupCodes },
+          data: { backupCodes: data, failedVerificationCount: 0, lockedUntil: null },
+        })) as { count: number };
+      if (count === 1) return;
+    }
+  }
+  await countFailure(row);
+  throw refuse('FORBIDDEN', 'INVALID_CODE', 'That code is not valid.');
+};
+
+/**
+ * Revokers of a user's connected-app grants (the MCP stack, #44–#60, registers one): called when
+ * two-factor is turned on and when the password changes. A no-op while none is registered. Kept on
+ * a global key, not a module-local array: Strapi loads the compiled copy of this file (dist/), and a
+ * plugin or a test may load another copy, and every copy must see the same list.
+ */
+type Revoker = (userId: string) => Promise<void>;
+const REVOKERS = Symbol.for('nokaru.connectedAppsRevokers');
+const registry = globalThis as unknown as Record<symbol, Revoker[] | undefined>;
+export const connectedAppsRevokers: Revoker[] = (registry[REVOKERS] ??= []);
+const revokeConnectedApps = async (userId: string) => {
+  for (const revoke of connectedAppsRevokers) await revoke(userId);
+};
+
+const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
+
+/** A notice to the user's own address (P4-3); never fails the request. */
+const notify = async (userId: string, name: AccountEmail) => {
+  const to = await recipientOf(userId);
+  // No name in security emails (SEC-049)
+  if (to?.email) await sendAccountEmail(name, to.email, {}, to.preferredLocale);
+};
+
+/** The signed-in user of a code-checked change, read before Better Auth may replace the session. */
+const codeCheckedFor = new WeakMap<object, string>();
+
+/** The user a password reset is for, read before Better Auth spends the reset token. */
+const resetFor = new WeakMap<object, string>();
+
+/**
+ * Whether `password` is the user's, checked as `DELETE /api/me` does (the credential account and
+ * the engine's verifier). Only to keep a wrong password from spending a code: Better Auth's own
+ * endpoint still does the check that counts.
+ */
+const passwordMatches = async (userId: string, password: unknown): Promise<boolean> => {
+  if (typeof password !== 'string' || password === '') return false;
+  const credential = (await strapi().db.query('plugin::end-users.account').findOne({
+    where: { userId, providerId: 'credential' },
+    select: ['password'],
+  })) as { password: string | null } | null;
+  if (!credential?.password) return false;
+  const engine = strapi().plugin('end-users').service('engine').get() as { verifyPassword(hash: string, plain: string): Promise<boolean> };
+  return engine.verifyPassword(credential.password, password);
+};
+
+/**
+ * The signed-in user of the request, read as the Content API reads it (the end-users engine, from
+ * the Bearer header or the session cookie). A before hook can run ahead of the bearer plugin's own
+ * hook, which is what lets Better Auth's `getSessionFromCtx` see a Bearer token, so it isn't used.
+ */
+const signedInUserId = async (ctx: HookContext): Promise<string | null> => {
+  const headers = (ctx as { headers?: Headers }).headers;
+  if (!headers) return null;
+  const engine = strapi().plugin('end-users').service('engine').get() as {
+    lookupSession(headers: Headers): Promise<{ session: { userId: string } | null }>;
+  };
+  const { session } = await engine.lookupSession(headers);
+  return session?.userId ?? null;
+};
+
+export const accountSecurity = (): BetterAuthPlugin => ({
+  id: 'nokaru-account-security',
+
+  hooks: {
+    before: [
+      {
+        // SEC-045: a trusted device is a cookie, of no use to the app, and skips the second factor
+        matcher: (c) => VERIFY_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          if ('trustDevice' in bodyOf(ctx)) {
+            throw refuse('BAD_REQUEST', 'TRUST_DEVICE_NOT_SUPPORTED', 'Trusting a device is not supported.');
+          }
+        }),
+      },
+      {
+        // SEC-056: no emailed two-factor codes, whoever asks
+        matcher: (c) => EMAILED_CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async () => {
+          throw refuse('BAD_REQUEST', 'TOTP_ONLY', 'Two-factor uses an authenticator app.');
+        }),
+      },
+      {
+        // Decision 4: an authenticator app, never codes by email, as the second factor
+        matcher: (c) => c.path === PATHS.enable,
+        handler: createAuthMiddleware(async (ctx) => {
+          const method = bodyOf(ctx).method;
+          if (method !== undefined && method !== 'totp') {
+            throw refuse('BAD_REQUEST', 'TOTP_ONLY', 'Two-factor uses an authenticator app.');
+          }
+        }),
+      },
+      {
+        // SEC-043: per signed-in user, not per address. Every attempt counts, successful or not
+        matcher: (c) => PER_USER_LIMITED.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = await signedInUserId(ctx);
+          if (!userId) return;
+          if (!accountChangeAttempts.consume(`${ctx.path}:${userId}`)) {
+            throw refuse('TOO_MANY_REQUESTS', 'TOO_MANY_ATTEMPTS', 'Too many attempts: try again in an hour.');
+          }
+        }),
+      },
+      {
+        // Decision 5 / SEC-044: the password (Better Auth's check) and a code (this one)
+        matcher: (c) => CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = await signedInUserId(ctx);
+          if (!userId) return;
+          // The password first: a wrong one leaves the code unspent (Better Auth then refuses it)
+          if (!(await passwordMatches(userId, bodyOf(ctx).password))) return;
+          await spendCode(ctx, userId, bodyOf(ctx).code);
+          codeCheckedFor.set(ctx.context, userId);
+        }),
+      },
+      {
+        // A reset has no session: note whose it is while the token is still there
+        matcher: (c) => c.path === PATHS.resetPassword,
+        handler: createAuthMiddleware(async (ctx) => {
+          const token = bodyOf(ctx).token ?? (ctx as { query?: Plain }).query?.token;
+          if (typeof token !== 'string' || token === '') return;
+          const verification = await ctx.context.internalAdapter.findVerificationValue(`reset-password:${token}`);
+          if (verification?.value) resetFor.set(ctx.context, verification.value);
+        }),
+      },
+    ],
+    after: [
+      {
+        // SEC-056 follow-up: the password step of a two-step sign-in offers the authenticator only.
+        // Better Auth lists "otp" (an emailed code) whenever a sender is configured, and those
+        // endpoints are refused (TOTP_ONLY), so it isn't offered
+        matcher: (c) => c.path === '/sign-in/email' || c.path === '/sign-in/username',
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned as { twoFactorRedirect?: unknown; twoFactorMethods?: unknown } | undefined;
+          if (!returned || returned instanceof Response || returned.twoFactorRedirect !== true || !Array.isArray(returned.twoFactorMethods)) return;
+          return ctx.json({ ...returned, twoFactorMethods: returned.twoFactorMethods.filter((m) => m !== 'otp') });
+        }),
+      },
+      {
+        // A new password (changed, or reset by email) disconnects the user's connected apps too, as
+        // it ends their other sessions (PM, with SEC-042)
+        matcher: (c) => c.path === PATHS.changePassword || c.path === PATHS.resetPassword,
+        handler: createAuthMiddleware(async (ctx) => {
+          const reset = resetFor.get(ctx.context);
+          resetFor.delete(ctx.context);
+          if (failed(ctx)) return;
+          const signedIn = (ctx.context.newSession ?? ctx.context.session) as SessionRef | null | undefined;
+          const userId = ctx.path === PATHS.resetPassword ? reset : signedIn?.user?.id;
+          if (!userId) return;
+          await revokeConnectedApps(userId);
+          // The account-takeover alarm (P4-3): sent after commit, on success only
+          await notify(userId, 'password-changed');
+        }),
+      },
+      {
+        // Notices (P4-3): two-factor turned off, new backup codes
+        matcher: (c) => CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = codeCheckedFor.get(ctx.context);
+          codeCheckedFor.delete(ctx.context);
+          if (failed(ctx) || !userId) return;
+          await notify(userId, ctx.path === PATHS.disable ? 'two-factor-disabled' : 'backup-codes-regenerated');
+        }),
+      },
+      {
+        // SEC-041a: a 2FA user signs in with the password and the second factor, never by email code
+        matcher: (c) => c.path === PATHS.emailOtpSignIn,
+        handler: createAuthMiddleware(async (ctx) => {
+          if (failed(ctx)) return;
+          const created = ctx.context.newSession as SessionRef | null | undefined;
+          if (!created?.user?.twoFactorEnabled) return;
+          await ctx.context.internalAdapter.deleteSession(created.session.token);
+          throw refuse('FORBIDDEN', 'PASSWORD_SIGN_IN_REQUIRED', 'Sign in with your password and your authenticator app.');
+        }),
+      },
+      {
+        // SEC-042: confirming enrolment (a code given while signed in that makes a new session)
+        // ends every other session and connected app, as a password change does
+        matcher: (c) => c.path === PATHS.verifyTotp,
+        handler: createAuthMiddleware(async (ctx) => {
+          if (failed(ctx)) return;
+          const created = ctx.context.newSession as SessionRef | null | undefined;
+          const caller = ctx.context.session as SessionRef | null | undefined;
+          if (!created || !caller || created.session.id === caller.session.id) return;
+          const engine = strapi().plugin('end-users').service('engine').get() as {
+            revokeSessions(userId: string, opts?: { except?: string }): Promise<void>;
+          };
+          await engine.revokeSessions(created.session.userId, { except: created.session.id });
+          await revokeConnectedApps(created.session.userId);
+          await notify(created.session.userId, 'two-factor-enabled');
+        }),
+      },
+    ],
+  },
+});

@@ -1,0 +1,62 @@
+# Label definitions. Sync them with .github/scripts/labels-sync.mjs (the PM runs it; see
+# docs/release-labels.md). The sync creates or updates these labels and never deletes others.
+#
+# Format: a list of `name`, `color` (6 hex digits, no #) and `description` (at most 100 characters).
+# Keep it to these three keys, one per line: the sync script reads this file without a YAML library.
+
+# Release bump. pr-labels sets one from the PR title; a person can set one by hand to override it.
+- name: semver:major
+  color: b60205
+  description: Breaking change. The next release bumps the major version.
+- name: semver:minor
+  color: 0e8a16
+  description: New feature. The next release bumps at least the minor version.
+- name: semver:patch
+  color: c2e0c6
+  description: Fix or performance change. The next release bumps at least the patch version.
+- name: changelog:skip
+  color: ededed
+  description: Left out of the release notes (docs, tests, CI, chores, builds, refactors).
+
+# Areas, from the title's scope.
+- name: area:app
+  color: 1d76db
+  description: The Android app (app/).
+- name: area:server
+  color: 5319e7
+  description: The Strapi server (server/).
+- name: area:shared
+  color: 0052cc
+  description: Code shared by the app and the server.
+- name: area:site
+  color: 0e8a16
+  description: The nokaru.app website (site/).
+- name: area:mcp
+  color: 4ce0be
+  description: The Claude connector (MCP).
+- name: area:ci
+  color: fbca04
+  description: GitHub Actions workflows and CI scripts.
+- name: area:deps
+  color: bfd4f2
+  description: Dependency updates.
+- name: area:release
+  color: f9d0c4
+  description: The release pipeline and release tooling.
+
+# Everything else.
+- name: security
+  color: d93f0b
+  description: Security fix or hardening. Mention it in the release notes.
+- name: release
+  color: 000000
+  description: A release PR (release vX.Y.Z), opened by release-prepare.
+- name: blocked
+  color: e11d21
+  description: Waiting on another PR, a decision or an outside change.
+- name: accessibility
+  color: 7057ff
+  description: A barrier for people using assistive technology, large text or other access needs.
+- name: needs-owner
+  color: fef2c0
+  description: Needs a decision or an action from the owner.

@@ -1,0 +1,12 @@
+{
+  "name": "end-users-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Claude connector for end users: an OAuth 2.1 authorization server, discovery metadata and an MCP endpoint over the end-users plugin. Generic: the app registers its own tools.",
+  "main": "strapi-server.js",
+  "strapi": {
+    "kind": "plugin",
+    "name": "end-users-mcp",
+    "displayName": "End users MCP"
+  }
+}

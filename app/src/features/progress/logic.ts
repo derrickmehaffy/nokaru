@@ -14,9 +14,6 @@ import { newClientId, stableClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { hasAnyWeighIn } from '@/data/queries';
 
-/** Phase-3 parts of Progress (chart, staircase, History) stay off until then. */
-export const features = { progressV2: false };
-
 /** Below this many weigh-in days, the trend is only a running mean: say so. */
 export const TREND_MIN_WEIGH_INS = 3;
 

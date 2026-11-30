@@ -24,6 +24,7 @@ import { isAllowedServerUrl } from '../api/guardUrl';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
+import { clearReminders } from '../features/reminders/notify';
 import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
 
 export { getMe };
@@ -223,11 +224,17 @@ export async function resendVerification(email: string): Promise<void> {
   await post('/send-verification-email', { email: email.trim() });
 }
 
-/** Best-effort server sign-out, then forget the token and role. Outbox ops are kept (E3 discards). */
+/**
+ * Best-effort server sign-out, then forget the token and role. Outbox ops are kept (E3 discards),
+ * and so is the pending profile patch (PM ruling, deviating from plan L5): the account guard and
+ * the server switch count it as one unsynced entry.
+ */
 export async function signOut(): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
+  // The reminders are this account's too: nothing fires for a signed-out phone (both off again)
+  clearReminders();
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {

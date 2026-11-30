@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+
+import { Button } from '@/auth/ui/kit';
+import { now } from '@/data/clock';
+import { Section, SettingsScreen, Sheet } from '@/features/settings/ui';
+import { resolveServerUrl, useServerUrl } from '@/state/serverUrl';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
+import { cfmt, claudeCopy, CONNECT_GUIDE_URL, MCP_PATH, relativeWhen, shortDay } from './copy';
+
+type Confirm = { kind: 'one'; app: ConnectedApp } | { kind: 'all' } | { kind: 'off' };
+type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ConnectedApps };
+
+/**
+ * Settings › Claude access (docs/contracts/connected-apps.md): the "share my data" switch, the
+ * connected apps (name, when connected, when last used) with Disconnect, and how to connect.
+ * Every disconnect asks first; turning sharing off does too, since it disconnects every app.
+ * No token, code or hash is ever shown (the API returns none, and only known fields are parsed).
+ */
+export function ClaudeAccessScreen() {
+  const { t } = useTheme();
+  const stored = useServerUrl((s) => s.serverUrl);
+  const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Bumped to read the list again (after a change, or Try again)
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  useEffect(() => {
+    let alive = true;
+    fetchConnectedApps()
+      .then((data) => {
+        if (alive) setLoad({ state: 'ready', data });
+      })
+      .catch(() => {
+        if (alive) setLoad({ state: 'error' });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tick]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      setConfirm(null);
+      reload();
+    } catch {
+      setError(claudeCopy['error.save']);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const data = load.state === 'ready' ? load.data : null;
+  const connectorUrl = `${resolveServerUrl(stored)}${MCP_PATH}`;
+
+  const sheet = confirm ? (
+    <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
+      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
+        {confirm.kind === 'one'
+          ? cfmt('confirm.one.title', { name: confirm.app.clientHost })
+          : claudeCopy[confirm.kind === 'all' ? 'confirm.all.title' : 'confirm.off.title']}
+      </Text>
+      <Text style={[body, { color: t.muted }]}>
+        {claudeCopy[confirm.kind === 'one' ? 'confirm.one.body' : confirm.kind === 'all' ? 'confirm.all.body' : 'confirm.off.body']}
+      </Text>
+      {error ? (
+        <Text accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
+          {error}
+        </Text>
+      ) : null}
+      <View style={{ gap: 8 }}>
+        <Button
+          title={confirm.kind === 'off' ? claudeCopy['confirm.off'] : claudeCopy[confirm.kind === 'all' ? 'all.disconnect' : 'app.disconnect']}
+          busy={busy}
+          onPress={() =>
+            void run(() =>
+              confirm.kind === 'one' ? disconnectApp(confirm.app.id) : confirm.kind === 'all' ? disconnectAll() : setSharing(false),
+            )
+          }
+        />
+        <Button variant="plain" title={claudeCopy['confirm.cancel']} disabled={busy} onPress={() => setConfirm(null)} />
+      </View>
+    </Sheet>
+  ) : null;
+
+  return (
+    <SettingsScreen title={claudeCopy.title} overlay={sheet}>
+      {load.state === 'loading' ? (
+        <Text style={[label, { color: t.muted, paddingHorizontal: 6 }]}>Loading…</Text>
+      ) : load.state === 'error' ? (
+        <View testID="claude-error" style={{ gap: 8 }}>
+          <Text style={[body, { color: t.text, paddingHorizontal: 6 }]}>{claudeCopy['error.load']}</Text>
+          <Button variant="secondary" icon="refresh" title={claudeCopy.retry} onPress={reload} />
+        </View>
+      ) : null}
+
+      {data ? (
+        <>
+          <Section>
+            <Pressable
+              testID="claude-sharing"
+              accessibilityRole="switch"
+              accessibilityLabel={`${claudeCopy['sharing.title']}, ${claudeCopy['sharing.sub']}`}
+              accessibilityState={{ checked: data.sharing, disabled: busy }}
+              disabled={busy}
+              onPress={() => (data.sharing ? setConfirm({ kind: 'off' }) : void run(() => setSharing(true)))}
+              style={styles.switchRow}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{claudeCopy['sharing.title']}</Text>
+                <Text style={[caption, { color: t.muted }]}>{claudeCopy['sharing.sub']}</Text>
+              </View>
+              <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+                <Switch value={data.sharing} trackColor={{ false: t.track, true: t.accentSoft }} thumbColor={data.sharing ? t.accent : t.muted} />
+              </View>
+            </Pressable>
+          </Section>
+          <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{claudeCopy.readOnly}</Text>
+          {error && !confirm ? (
+            <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, paddingHorizontal: 6 }]}>
+              {error}
+            </Text>
+          ) : null}
+
+          {data.apps.length === 0 ? (
+            <View testID="claude-empty" style={[styles.card, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+                {claudeCopy['empty.title']}
+              </Text>
+              <Text style={[label, { color: t.muted }]}>{claudeCopy['empty.body']}</Text>
+              <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
+                {connectorUrl}
+              </Text>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`${claudeCopy['empty.link']}, opens in your browser`}
+                onPress={() => void Linking.openURL(CONNECT_GUIDE_URL).catch(() => undefined)}
+                style={styles.link}
+              >
+                <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{claudeCopy['empty.link']}</Text>
+                <Icon name="open_in_new" size={18} color={t.accent} />
+              </Pressable>
+            </View>
+          ) : (
+            <Section title={claudeCopy['apps.title']}>
+              {data.apps.map((app, i) => (
+                <AppRow
+                  key={app.id}
+                  app={app}
+                  last={i === data.apps.length - 1}
+                  disabled={busy}
+                  onDisconnect={() => setConfirm({ kind: 'one', app })}
+                />
+              ))}
+            </Section>
+          )}
+          {data.apps.length > 1 ? (
+            <Button variant="secondary" title={claudeCopy['all.disconnect']} disabled={busy} onPress={() => setConfirm({ kind: 'all' })} />
+          ) : null}
+        </>
+      ) : null}
+    </SettingsScreen>
+  );
+}
+
+function AppRow({ app, last, disabled, onDisconnect }: { app: ConnectedApp; last: boolean; disabled: boolean; onDisconnect: () => void }) {
+  const { t } = useTheme();
+  const lines = [
+    cfmt('app.connected', { date: shortDay(app.connectedAt) }),
+    app.lastUsedAt ? cfmt('app.lastUsed', { when: relativeWhen(app.lastUsedAt, now()) }) : claudeCopy['app.notUsed'],
+  ];
+  const extras: string[] = [];
+  if (app.verified) extras.push(claudeCopy['app.verified']);
+  if (app.includeHealthConnect) extras.push(claudeCopy['app.health']);
+  return (
+    <View testID={`claude-app-${app.id}`} style={[styles.app, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
+      <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
+        <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
+        {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
+        disabled={disabled}
+        onPress={onDisconnect}
+        style={styles.disconnect}
+      >
+        <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },
+  card: { borderRadius: radii.lg, padding: 16, gap: 10 },
+  url: { borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.body500 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
+  app: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  disconnect: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+});
