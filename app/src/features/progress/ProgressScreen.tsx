@@ -127,7 +127,7 @@ export function ProgressScreen() {
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
       <View style={styles.heroHead}>
-        <Text testID="hero-label" style={[sectionLabel, { color: t.muted, flexShrink: 1 }]}>
+        <Text testID="hero-label" accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexShrink: 1 }]}>
           {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
         </Text>
         {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} /> : null}
@@ -162,6 +162,8 @@ export function ProgressScreen() {
           <TextInput
             autoFocus={shortcutFocus}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
+            // TalkBack reads the error with the field (RN has no aria-describedby on Android)
+            accessibilityHint={error ?? undefined}
             value={text}
             onChangeText={(v) => {
               setError(null);
@@ -170,7 +172,8 @@ export function ProgressScreen() {
             onSubmitEditing={() => void save()}
             keyboardType="decimal-pad"
             inputMode="decimal"
-            placeholder="Log"
+            // Says what the field is for, not just "Log" (its only visible label)
+            placeholder="Log weight"
             placeholderTextColor={t.muted}
             maxFontSizeMultiplier={HERO_MAX_SCALE}
             maxLength={5}
