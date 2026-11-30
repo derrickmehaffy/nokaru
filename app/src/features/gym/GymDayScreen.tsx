@@ -98,6 +98,7 @@ import {
   StopSignsSheet,
 } from './ui';
 import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -269,6 +270,8 @@ function GymDay({
   const readiness = useReadiness();
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
+  // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
+  const [seenSetup] = useState(() => setupSeen());
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
@@ -462,6 +465,8 @@ function GymDay({
       Alert.alert(copy['lift.saveFailed']);
       return;
     }
+    // Saved: this session's exercises have had their setup shown; next time it starts closed.
+    markSetupSeen(possibleSlots(d).map((s) => d.exercises[s].exercise ?? s));
     restEnded();
     // The summary stays mounted: nothing is resting any more (no countdown on background).
     draftRef.current = { ...d, rest: null };
@@ -671,6 +676,7 @@ function GymDay({
                   index={exIdx}
                   week={week}
                   draft={draft.exercises[e.slot]}
+                  setupSeen={seenSetup.has(draft.exercises[e.slot].exercise ?? e.id)}
                   last={last[draft.exercises[e.slot].exercise ?? e.id]}
                   atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
                   onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
@@ -966,6 +972,7 @@ function MachineCard({
   index,
   week,
   draft,
+  setupSeen: seen,
   last,
   atGym,
   onWeightText,
@@ -978,6 +985,8 @@ function MachineCard({
   index: number;
   week: number;
   draft: SlotDraft;
+  /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
+  setupSeen: boolean;
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
@@ -1003,6 +1012,10 @@ function MachineCard({
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
+  const name = swap ? swap.name : e.name;
+  // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
+  const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
+  const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
 
   return (
     <Card testID={`machine-${e.id}`}>
@@ -1010,14 +1023,14 @@ function MachineCard({
         <ExerciseImage
           testID={`image-${e.id}`}
           imageId={swap ? swap.imageId : e.imageId}
-          name={swap ? swap.name : e.name}
+          name={name}
         />
         <Text
           testID={`name-${e.id}`}
           accessibilityRole="header"
           style={[headline, { color: t.text, flex: 1 }]}
         >
-          {swap ? swap.name : e.name}
+          {name}
         </Text>
       </View>
       {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
@@ -1030,18 +1043,11 @@ function MachineCard({
       >
         <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['lift.swap']}</Text>
       </Pressable>
-      {cues.map((c) => (
-        <Text key={c} style={[body, { color: t.text }]}>
-          {c}
-        </Text>
-      ))}
       {last ? (
         <Muted testID={`last-${e.id}`}>
           {lastLine(last, variantId, atGym)}
         </Muted>
-      ) : (
-        <Muted>{copy['lift.firstTime']}</Muted>
-      )}
+      ) : null}
       {hint && hint.type !== 'firstTime' ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
@@ -1053,10 +1059,34 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {e.warmupSet ? (
-        <Muted testID={`warmup-note-${e.id}`}>
-          {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
-        </Muted>
+      <Pressable
+        testID={`howto-${e.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={setupOpen ? copy['lift.howTo.expanded'] : copy['lift.howTo.collapsed']}
+        accessibilityState={{ expanded: setupOpen }}
+        accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
+        onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
+        style={{ minHeight: GYM_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}
+      >
+        <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
+        <Text style={[label, { color: t.accent, flexShrink: 1 }]}>
+          {setupOpen ? copy['lift.howTo.expanded'] : copy['lift.howTo.collapsed']}
+        </Text>
+      </Pressable>
+      {setupOpen ? (
+        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
+          {cues.map((c) => (
+            <Text key={c} style={[body, { color: t.text }]}>
+              {c}
+            </Text>
+          ))}
+          {last ? null : <Muted>{copy['lift.firstTime']}</Muted>}
+          {e.warmupSet ? (
+            <Muted testID={`warmup-note-${e.id}`}>
+              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+            </Muted>
+          ) : null}
+        </View>
       ) : null}
 
       <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>

@@ -111,6 +111,10 @@ export const copy = {
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
+  // Copy deck "Compact gym-day layout": the setup text behind a tap ({machine} is the card's name).
+  'lift.howTo.collapsed': 'How to set up',
+  'lift.howTo.expanded': 'Hide setup',
+  'lift.howTo.a11y.hint': 'Shows the seat, the starting position and the form cues for {machine}',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
