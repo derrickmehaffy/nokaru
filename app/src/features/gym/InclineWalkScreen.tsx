@@ -26,6 +26,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { MAX_WALK_MIN, weekOf, type WalkRating } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ImageSearchLink } from '@/features/exercises/ImageSearchLink';
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -291,6 +292,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
           {copy['cardio.walk.title']}
         </Text>
         <Muted>{fmt('cardio.walk.sub', { w: draft?.planWeek ?? weekOf(sequenceNo).planWeek })}</Muted>
+        <ImageSearchLink exerciseId="incline-walk" name={copy['cardio.walk.title']} testID="walk-look" />
       </View>
       <StopSignsIconButton />
     </View>
