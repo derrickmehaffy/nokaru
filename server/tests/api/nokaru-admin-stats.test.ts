@@ -76,7 +76,8 @@ describe('the answer', () => {
 
     const res = await stats();
     const data = res.body.data;
-    const last = (series: Array<{ count?: number; calls?: number }>) => series[series.length - 1];
+    type Point = { count: number; calls: number };
+    const last = (series: Point[]): Point => series[series.length - 1];
     expect(last(data.mealsPerDay).count).toBe(last(base.mealsPerDay).count + 2);
     expect(last(data.failedEstimatesPerDay).count).toBe(last(base.failedEstimatesPerDay).count + 1);
     expect(last(data.weighInsPerDay).count).toBe(last(base.weighInsPerDay).count + 1);
