@@ -9,12 +9,15 @@ import { now } from '@/data/clock';
 import { NOTICE_ICON, noticesCopy } from './copy';
 import { bannerNotice, relevantNotices } from './logic';
 import type { Notice } from './schema';
-import { dismissNotice, installedVersionCode, refreshNotices, useNotices } from './store';
+import { syncNoticeAlerts } from './alerts';
+import { dismissNotice, installedVersionCode, markNoticesNotified, refreshNotices, useNotices } from './store';
 
 /** Fetch the notices on mount and whenever the app comes back (throttled to every 15 minutes). */
 export function useNoticeRefresh(): void {
   useEffect(() => {
     void refreshNotices();
+    // Keep the background check registered (or not) to match the opt-in
+    void syncNoticeAlerts();
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void refreshNotices();
     });
@@ -42,6 +45,11 @@ export function NoticeBanner() {
   const notices = useNotices((s) => s.notices);
   const dismissed = useNotices((s) => s.dismissed);
   const notice = bannerNotice(notices, now(), installedVersionCode(), dismissed);
+  // Seen here, so the background check won't also post it as a notification
+  const shownId = notice?.id ?? null;
+  useEffect(() => {
+    if (shownId) markNoticesNotified([shownId]);
+  }, [shownId]);
   if (!notice) return null;
   return <NoticeCard notice={notice} onDismiss={() => dismissNotice(notice.id)} />;
 }
