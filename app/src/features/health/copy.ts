@@ -11,7 +11,7 @@ export const healthCopy = {
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
   // deck
-  'health.connect.body': 'Samsung Health already counts them. Health Connect lets this app read them, so you don’t type anything.',
+  'health.connect.body': "Samsung Health already counts them. Health Connect lets this app read them, so you don't type anything.",
   // deck
   'health.connect.read.steps': 'Steps',
   // deck

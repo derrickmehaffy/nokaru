@@ -156,7 +156,10 @@ describe('connect Health Connect', () => {
       'health.priority.body':
         "In Health Connect, open the app priority for Steps and move Samsung Health to the top. Then steps from your phone and watch aren't counted twice.",
       'health.revoked.short': 'Permission off',
+      'health.connect.body': "Samsung Health already counts them. Health Connect lets this app read them, so you don't type anything.",
     });
+    // The app's copy uses straight apostrophes, as the deck does
+    for (const text of Object.values(healthCopy)) expect(text).not.toMatch(/[\u2018\u2019]/);
     const source = readFileSync(join(__dirname, '..', 'copy.ts'), 'utf8');
     expect(source).not.toMatch(/PM copy needed/);
   });
