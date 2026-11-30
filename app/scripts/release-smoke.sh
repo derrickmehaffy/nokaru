@@ -11,7 +11,8 @@
 # first (a different signature can't install over it), so the emulator's local app data is lost.
 #
 # Exit codes: 0 the app cold-started and is running; 3 it crashed or died at start-up (the
-# verdict); anything else the check itself couldn't run (no emulator, install failed, …).
+# verdict); 4 the APK didn't install (its own failure, e.g. a bad signature or parse error);
+# anything else the check itself couldn't run (no emulator, …).
 set -euo pipefail
 
 APK="${1:?usage: release-smoke.sh <signed-release.apk>}"
@@ -23,7 +24,11 @@ adb_emu="$here/adb-emu.sh"
 [ -s "$APK" ] || { echo "release-smoke: no APK at $APK" >&2; exit 2; }
 
 "$adb_emu" uninstall "$PKG" >/dev/null 2>&1 || true
-"$adb_emu" install "$APK" >/dev/null
+if ! out="$("$adb_emu" install "$APK" 2>&1)"; then
+  echo "release-smoke: FAIL, the APK didn't install:" >&2
+  tail -5 <<<"$out" >&2
+  exit 4
+fi
 "$adb_emu" logcat -c -b all
 "$adb_emu" shell am force-stop "$PKG"
 "$adb_emu" shell am start -W -n "$PKG/.MainActivity" >/dev/null
