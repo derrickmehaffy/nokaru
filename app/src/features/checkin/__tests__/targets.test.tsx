@@ -8,6 +8,7 @@
  * week-4 check-in, and the steps baseline / ramp read weeks 3–4 (tracking days 15–28).
  */
 import { Stack } from 'expo-router';
+import Storage from 'expo-sqlite/kv-store';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { dateOfTrackingDay, type Profile } from '@nokaru/shared';
 
@@ -18,18 +19,18 @@ import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
-import { mealEntries, weightEntries } from '@/data/schema';
+import { mealEntries, syncState, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
-import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
+import { completeCheckIn, findCheckIn, saveCheckIn } from '@/features/checkin/data';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { buildCheckInWeek, checkInStepsSource, resetCheckInWeekCache } from '@/features/checkin/model';
-import { applyStepsAtCheckIn, resetStepsTries, stepsView } from '@/features/checkin/stepsTarget';
+import { applyStepsAtCheckIn, clearStepsAutoMarks, resetStepsTries, stepsView } from '@/features/checkin/stepsTarget';
 import { saveDaySteps } from '@/features/health/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
-import { useProfile } from '@/state/profile';
+import { PROFILE_SERVER_AT_KEY, setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
@@ -113,6 +114,7 @@ function steps(from: number, to: number, count: number) {
 let online = true;
 let serverProfile: Profile | null;
 let putStatus = 200;
+let meHold: Promise<void> | null = null;
 const calls: { method: string; path: string; body: unknown }[] = [];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -122,6 +124,7 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {
   calls.push({ method, path: url.pathname, body });
   if (!online) throw new TypeError('Network request failed');
   if (method === 'GET' && url.pathname === '/api/me') {
+    if (meHold) await meHold;
     return json(200, { user: { documentId: 'user1', name: 'Sam Example', email: 'sam@example.com' }, role: 'Member', profile: serverProfile ?? useProfile.getState().profile });
   }
   if (method === 'PUT' && url.pathname === '/api/me/profile') {
@@ -162,7 +165,8 @@ beforeEach(() => {
   setClock(() => local(MONDAY));
   resetSyncRuntime();
   resetCheckInWeekCache();
-  resetStepsTries();
+  clearStepsAutoMarks();
+  Storage.removeItemSync(PROFILE_SERVER_AT_KEY);
   db = createMemoryDb();
   setDbChangeSource(memoryChangeSource(db));
   clearProfilePatch();
@@ -175,6 +179,7 @@ beforeEach(() => {
   calls.length = 0;
   online = true;
   putStatus = 200;
+  meHold = null;
   serverProfile = null;
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   seedWeeks();
@@ -228,7 +233,14 @@ describe('applyStepsAtCheckIn', () => {
   });
 });
 
+/** check_ins has been pulled completely (sync_state.pulledAt), now. */
+function pulled(at = new Date(local(MONDAY) + 60_000).toISOString()) {
+  db.insert(syncState).values({ entity: 'check_ins', pulledAt: at }).onConflictDoUpdate({ target: syncState.entity, set: { pulledAt: at } }).run();
+}
+
 describe('the steps card at the check-in', () => {
+  beforeEach(() => pulled());
+
   it('the first check-in after week 2 sets the baseline and shows "Your steps target starts at {n}, your own average."', async () => {
     steps(15, 28, 6040);
     await openSheet();
@@ -284,7 +296,7 @@ describe('the steps card at the check-in', () => {
     await press('Later');
     await act(async () => screen.unmount());
     resetCheckInWeekCache();
-    // A restart: this run's memory is gone; the recorded row must hold it
+    // A restart: the memory of this run is gone, the row and the week's marker are not
     resetStepsTries();
     await openSheet();
     expect(stepsCard().getByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
@@ -355,6 +367,7 @@ describe('the steps card at the check-in', () => {
     db = createMemoryDb();
     setDbChangeSource(memoryChangeSource(db));
     seedWeeks();
+    pulled();
     steps(15, 28, 5000);
     await openSheet();
     expect(stepsCard().getByRole('button', { name: 'Set to 7,100' })).toBeOnTheScreen();
@@ -371,5 +384,77 @@ describe('the steps card at the check-in', () => {
     await act(async () => undefined);
     expect(puts()).toHaveLength(1);
     expect(row()).toBeUndefined();
+  });
+
+  it('a refused change is not sent again after a restart either (the week is marked on the device)', async () => {
+    putStatus = 400;
+    serverProfile = { ...SAM, stepsTarget: 6000 };
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    steps(15, 28, 6500);
+    await openSheet();
+    expect(await stepsCard().findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    await press('Later');
+    await act(async () => screen.unmount());
+    resetCheckInWeekCache();
+    resetStepsTries();
+    putStatus = 200;
+    await openSheet();
+    await act(async () => undefined);
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('no completed check_ins pull yet (a fresh sign-in, a second device): the card shows, nothing is applied', async () => {
+    db.delete(syncState).run();
+    // Another device already set the baseline: the profile has it, this week's row isn't here yet
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    steps(15, 28, 6500);
+    await openSheet();
+    expect(stepsCard().getByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
+    expect(stepsCard().queryByRole('button')).toBeNull();
+    await act(async () => undefined);
+    expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a pull older than the profile is not enough: the profile may carry a change whose row is not pulled yet', async () => {
+    db.delete(syncState).run();
+    pulled('2026-11-01T00:00:00.000Z');
+    setProfile({ ...SAM, stepsTarget: 6000 }); // the server's copy, loaded at 12:00
+    steps(15, 28, 6500);
+    await openSheet();
+    await act(async () => undefined);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('a second device with the new target and the pulled row raises nothing more', async () => {
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 7000 } });
+    steps(15, 28, 7600);
+    // The first device's answer, pulled: the raise 6,000 → 7,000 this week
+    saveCheckIn(db, { weekOf: MONDAY, weekNo: 4, stepsChange: { action: 'raise', from: 6000, to: 7000, undone: false } });
+    await openSheet();
+    expect(stepsCard().getByText("You've been meeting 6,000 steps, so your target is now 7,000.")).toBeOnTheScreen();
+    await act(async () => undefined);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('the automatic change waits for a save already in flight, and is not used up by it', async () => {
+    db.delete(syncState).run();
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+    steps(15, 28, 6500);
+    let release: () => void = () => undefined;
+    meHold = new Promise<void>((r) => (release = r));
+    await openSheet();
+    // A slow offer Accept is on the wire (its GET held)
+    await press('Accept');
+    // The pull completes meanwhile: the raise may now apply, but a save is in flight
+    await act(async () => {
+      pulled();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      release();
+      meHold = null;
+    });
+    await waitFor(() => expect(puts().map((p) => p.stepsTarget)).toContain(7000));
   });
 });

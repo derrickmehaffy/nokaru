@@ -19,6 +19,7 @@
  * (inputs.ts `targetHistory`: any `stepsChange` resets `weeksAtCurrentTarget`).
  */
 import { stepRamp, stepsBaseline, type StepHoldReason } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
 
 import type { CheckInInputs } from './inputs';
 
@@ -102,18 +103,55 @@ export function stepsView(live: StepsAtCheckIn, change: StepsChange | null | und
 }
 
 /**
- * The automatic changes (baseline, raise) already tried in this app run, by week and value: one
- * try each, so a refused one (400) isn't sent again every time the sheet renders or remounts. A
- * restart tries again.
+ * At most ONE automatic steps change (the baseline or a raise) per check-in week, on this device:
+ * a device-only kv marker per week (`checkin.stepsAuto`), set once the change was queued (sent,
+ * pending or refused). So a refused one (400) isn't sent again on every launch, and a restart
+ * can't apply it twice. The in-memory set backs it up when kv can't be written. Cleared with the
+ * account (auth/accountDeviceState.ts). The sheet also waits for a completed check_ins pull
+ * (model.ts `stepsAutoReady`), so a change another device made is seen first.
  */
+export const STEPS_AUTO_KEY = 'checkin.stepsAuto';
+/** Weeks kept in the marker (older ones can't be due again). */
+const KEEP_WEEKS = 12;
 const tried = new Set<string>();
-export function tryOnce(weekOf: string, view: { kind: string; n?: number; to?: number }): boolean {
-  const key = `${weekOf}:${view.kind}:${view.n ?? view.to}`;
-  if (tried.has(key)) return false;
-  tried.add(key);
-  return true;
+
+function readMarks(): string[] {
+  try {
+    const raw = Storage.getItemSync(STEPS_AUTO_KEY);
+    const v = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
-/** Forget the tries: an account wipe (auth/accountDeviceState.ts), and tests. */
+
+/** Whether this week's automatic steps change may still be tried. */
+export function canTryAutoSteps(weekOf: string): boolean {
+  return !tried.has(weekOf) && !readMarks().includes(weekOf);
+}
+
+/** This week's automatic steps change was queued: never again for this week. */
+export function markAutoSteps(weekOf: string): void {
+  tried.add(weekOf);
+  try {
+    const weeks = [...readMarks().filter((w) => w !== weekOf), weekOf].slice(-KEEP_WEEKS);
+    Storage.setItemSync(STEPS_AUTO_KEY, JSON.stringify(weeks));
+  } catch (e) {
+    console.warn('checkin: could not store the steps marker (kept for this run)', e);
+  }
+}
+
+/** Forgets this run's memory only (tests: an app restart). */
 export function resetStepsTries(): void {
   tried.clear();
+}
+
+/** Forgets the marker too: an account wipe (auth/accountDeviceState.ts). */
+export function clearStepsAutoMarks(): void {
+  tried.clear();
+  try {
+    Storage.removeItemSync(STEPS_AUTO_KEY);
+  } catch {
+    // nothing stored
+  }
 }

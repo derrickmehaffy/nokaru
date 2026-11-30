@@ -20,8 +20,11 @@ export function StepsCard({
   onKeep,
   onSet,
   onKeepOffer,
+  waiting = false,
 }: {
   view: StepsView;
+  /** The automatic change isn't applied yet (waiting for a completed check-in pull): no Keep. */
+  waiting?: boolean;
   pending?: boolean;
   error?: boolean;
   busy?: boolean;
@@ -58,7 +61,7 @@ export function StepsCard({
         <Card testID="card-steps">
           <Para>{cfmt('steps.raise', { old, n: groupThousands(view.to) })}</Para>
           {notes}
-          {error ? null : (
+          {error || waiting ? null : (
             <Buttons>
               <CardButton title={cfmt('steps.raise.undo', { old })} disabled={busy} onPress={() => onKeep?.(view.from)} />
             </Buttons>

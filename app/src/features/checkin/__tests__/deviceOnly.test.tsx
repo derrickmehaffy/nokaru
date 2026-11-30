@@ -33,7 +33,7 @@ import { CheckInSheet } from '@/features/checkin/CheckInSheet';
 import { completeCheckIn } from '@/features/checkin/data';
 import { resetCheckInWeekCache } from '@/features/checkin/model';
 import { checkIns } from '@/features/checkin/schema';
-import { resetStepsTries, tryOnce } from '@/features/checkin/stepsTarget';
+import { canTryAutoSteps, clearStepsAutoMarks, markAutoSteps, resetStepsTries, STEPS_AUTO_KEY } from '@/features/checkin/stepsTarget';
 import { connectSteps } from '@/features/health/connect';
 import { saveDaySteps } from '@/features/health/data';
 import { setHcForTests } from '@/features/health/hc';
@@ -95,7 +95,7 @@ const everythingSent = () => JSON.stringify(server.requests);
 beforeEach(() => {
   setClock(() => NOW);
   resetSyncRuntime();
-  resetStepsTries();
+  clearStepsAutoMarks();
   db = createMemoryDb();
   server = createFakeServer();
   secure.__store.clear();
@@ -215,11 +215,18 @@ describe('sign-out', () => {
     setDbChangeSource(() => () => undefined);
   });
 
-  it('an account wipe forgets the steps target changes tried this run (they were the old account’s)', () => {
-    expect(tryOnce('2026-11-30', { kind: 'raised', to: 7000 })).toBe(true);
-    expect(tryOnce('2026-11-30', { kind: 'raised', to: 7000 })).toBe(false);
+  it("an account wipe forgets the week's automatic steps change marker (it was the old account's)", () => {
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    markAutoSteps('2026-11-30');
+    expect(canTryAutoSteps('2026-11-30')).toBe(false);
+    // A restart keeps the marker (device kv)…
+    resetStepsTries();
+    expect(canTryAutoSteps('2026-11-30')).toBe(false);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).not.toBeNull();
+    // …an account wipe does not
     clearAccountDeviceState();
-    expect(tryOnce('2026-11-30', { kind: 'raised', to: 7000 })).toBe(true);
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).toBeNull();
   });
 });
 

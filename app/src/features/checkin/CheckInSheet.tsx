@@ -38,7 +38,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
-import { applyStepsAtCheckIn, stepsChangeFor, stepsView, tryOnce, type StepsChange } from './stepsTarget';
+import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, markAutoSteps, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
@@ -93,8 +93,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   /** The profile change and its answer go together; the answer is recorded once the change is saved (PM ruling). */
   // One save at a time: a double tap must not send two changes (state updates too late for that)
   const inFlight = useRef(false);
-  const change = async (which: ChangeCard, patch: ProfilePatch, answer: PendingCheckIn) => {
-    if (inFlight.current) return;
+  /** Resolves true when the change was queued (sent, pending or refused), false when nothing was. */
+  const change = async (which: ChangeCard, patch: ProfilePatch, answer: PendingCheckIn): Promise<boolean> => {
+    if (inFlight.current) return false;
     inFlight.current = true;
     setBusy(true);
     let outcome: Awaited<ReturnType<typeof queueProfileChange>> = 'failed';
@@ -105,6 +106,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       setBusy(false);
     }
     setFailed(outcome === 'failed' || outcome === 'invalid' ? which : null);
+    return outcome !== 'failed';
   };
 
   const acceptFast = () => {
@@ -142,16 +144,26 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const stepsChange = (pendingSteps?.answer.stepsChange ?? offerSteps ?? row?.stepsChange ?? null) as StepsChange | null;
   const stepsShown = week.hasSteps ? stepsView(applyStepsAtCheckIn({ inputs: week.inputs.steps }), stepsChange) : null;
   const stepsAnswer = (sc: StepsChange): PendingCheckIn => ({ weekOf: week.weekOf, card: 'steps', base: stepsBase(week), answer: { stepsChange: sc } });
-  // The baseline and the raise are applied without Accept (A18, A19), tried once per app run: a
-  // refused one (400) shows saveFailed and isn't sent again until the app restarts
+  // The baseline and the raise are applied without Accept (A18, A19): at most once per week on this
+  // device (the week's marker, set only once it was queued), and only after a completed check_ins
+  // pull (week.stepsAutoReady), so another device's change for the week is seen first. Until then
+  // the card is shown without applying (and without Keep).
   const toApply =
     stepsShown && (stepsShown.kind === 'baselineSet' || stepsShown.kind === 'raised') && stepsShown.apply ? stepsShown : null;
+  const autoWaiting = toApply !== null && !week.stepsAutoReady;
+  const autoBusy = useRef(false);
   useEffect(() => {
-    if (!toApply || !tryOnce(week.weekOf, toApply)) return;
-    if (toApply.kind === 'baselineSet') void change('steps', { stepsTarget: toApply.n }, stepsAnswer(stepsChangeFor.baseline(toApply.n)));
-    else void change('steps', { stepsTarget: toApply.to }, stepsAnswer(stepsChangeFor.raise(toApply.from, toApply.to)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per sheet, from the first decision
-  }, [toApply]);
+    if (!toApply || !week.stepsAutoReady || autoBusy.current || busy || !canTryAutoSteps(week.weekOf)) return;
+    autoBusy.current = true;
+    const queued =
+      toApply.kind === 'baselineSet'
+        ? change('steps', { stepsTarget: toApply.n }, stepsAnswer(stepsChangeFor.baseline(toApply.n)))
+        : change('steps', { stepsTarget: toApply.to }, stepsAnswer(stepsChangeFor.raise(toApply.from, toApply.to)));
+    void queued.then((ok) => {
+      if (ok) markAutoSteps(week.weekOf);
+      autoBusy.current = false;
+    });
+  });
   const keepRaise = (old: number) => {
     if (stepsShown?.kind !== 'raised') return;
     void change('steps', { stepsTarget: old }, stepsAnswer(stepsChangeFor.keep(stepsShown.from, stepsShown.to)));
@@ -271,6 +283,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         onKeep={keepRaise}
         onSet={setStepBack}
         onKeepOffer={() => dismiss('steps')}
+        waiting={autoWaiting}
       />
     ) : null;
 
