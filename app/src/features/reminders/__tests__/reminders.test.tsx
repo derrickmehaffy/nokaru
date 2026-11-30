@@ -29,8 +29,16 @@ import {
   reminderAwareBehavior,
   syncReminders,
 } from '../notify';
-import { useReminderPrefs } from '../prefs';
-import { DEFAULT_PREFS, parsePrefs, REMINDERS_KEY, reloadReminderPrefs, setReminderPref, timeLabel, TIME_CHOICES } from '../prefs';
+import {
+  DEFAULT_PREFS,
+  parsePrefs,
+  REMINDERS_KEY,
+  reloadReminderPrefs,
+  setReminderPref,
+  timeLabel,
+  TIME_CHOICES,
+  useReminderPrefs,
+} from '../prefs';
 import { ReminderSync, RESYNC_MS } from '../ReminderSync';
 import { RemindersRows } from '../RemindersRows';
 import { mondayTrigger, nextEveningAt, phoneDate } from '../schedule';
