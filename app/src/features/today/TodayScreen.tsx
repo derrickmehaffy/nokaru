@@ -261,7 +261,7 @@ export function TodayScreen() {
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
-      <NoticeBanner />
+      <NoticeBanner focused={focused} />
     </>
   );
 

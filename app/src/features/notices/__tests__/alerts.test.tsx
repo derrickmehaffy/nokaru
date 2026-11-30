@@ -31,7 +31,7 @@ import {
 import { noticeToAlert } from '../logic';
 import { NoticeAlertsRow } from '../NoticeAlertsRow';
 import { NoticeBanner } from '../NoticeBanner';
-import { dismissNotice, resetNotices, useNotices } from '../store';
+import { dismissNotice, refreshNotices, resetNotices, useNotices } from '../store';
 import { createFakeNoticesServer, notice, type FakeNoticesServer } from './fakeServer';
 
 jest.mock('expo-application', () => ({ nativeBuildVersion: '10200', nativeApplicationVersion: '1.2.0' }));
@@ -68,6 +68,7 @@ jest.mock('expo-background-task', () => {
   };
 });
 
+const refreshNoticesForTest = () => refreshNotices({ force: true });
 const secure = SecureStore as unknown as { __store: Map<string, string> };
 const registered = (TaskManager as unknown as { __registered: Set<string> }).__registered;
 const perm = Notifications.getPermissionsAsync as jest.Mock;
@@ -220,6 +221,33 @@ describe('the background check', () => {
     dismissNotice('other');
     expect(await runNoticesCheck()).toBe('nothing');
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('a banner on a Today tab that is not on screen does not count as seen', async () => {
+    server.notices = [IMPORTANT];
+    appState = 'active';
+    const view = await render(
+      <ThemeProvider>
+        <NoticeBanner focused={false} />
+      </ThemeProvider>,
+    );
+    expect(await screen.findByTestId('notice-maint')).toBeOnTheScreen();
+    expect(useNotices.getState().notified.has('maint')).toBe(false);
+    appState = 'background';
+    expect(await runNoticesCheck()).toBe('posted');
+
+    // Coming back to Today marks the next one as seen
+    server.notices = [IMPORTANT, { ...IMPORTANT, id: 'next', startsAt: '2026-11-29T03:00:00.000Z' }];
+    nowMs += 60 * 60_000;
+    await view.rerender(
+      <ThemeProvider>
+        <NoticeBanner focused />
+      </ThemeProvider>,
+    );
+    await act(async () => {
+      await refreshNoticesForTest();
+    });
+    await waitFor(() => expect(useNotices.getState().notified.has('next')).toBe(true));
   });
 
   it('without permission it posts nothing and never asks; it posts once allowed again', async () => {

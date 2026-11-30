@@ -40,16 +40,17 @@ export function openNoticeLink(link: string | null): void {
  * Today's notice banner: the first relevant notice not dismissed, under the check-in banner.
  * One calm card for every kind (no red, no warning icon) with Dismiss and, for a link, Open.
  */
-export function NoticeBanner() {
+export function NoticeBanner({ focused = true }: { focused?: boolean }) {
   useNoticeRefresh();
   const notices = useNotices((s) => s.notices);
   const dismissed = useNotices((s) => s.dismissed);
   const notice = bannerNotice(notices, now(), installedVersionCode(), dismissed);
-  // Seen here, so the background check won't also post it as a notification
+  // Seen here, so the background check won't also post it as a notification. Only while Today is
+  // on screen: as a tab it stays mounted behind other screens, where nobody sees the banner.
   const shownId = notice?.id ?? null;
   useEffect(() => {
-    if (shownId) markNoticesNotified([shownId]);
-  }, [shownId]);
+    if (shownId && focused) markNoticesNotified([shownId]);
+  }, [shownId, focused]);
   if (!notice) return null;
   return <NoticeCard notice={notice} onDismiss={() => dismissNotice(notice.id)} />;
 }
