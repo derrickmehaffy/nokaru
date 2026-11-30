@@ -65,7 +65,7 @@ default, and it can be shorter or longer by agreement.
   and its Health Connect integration;
 - the server code (`server/`) and the hosted API at **api.nokaru.app**,
   including authentication and the per-user data it stores;
-- the MCP connector for Claude and other clients (`/api/end-users-mcp/`) and
+- the MCP connector for Claude and other clients (`/api/fitness/`) and
   its OAuth endpoints. It's deployed but off until it's configured, and it's
   in scope either way;
 - the website at **nokaru.app** (`site/`);

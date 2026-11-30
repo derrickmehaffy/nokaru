@@ -13,7 +13,7 @@ import { totpCode } from '../helpers/totp';
 import { as, createUser, TEST_PASSWORD } from '../helpers/users';
 
 const HOST = 'localhost:1337';
-const BASE = '/api/end-users-mcp';
+const BASE = '/api/fitness';
 const RESOURCE = `http://${HOST}${BASE}/mcp`;
 const CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';

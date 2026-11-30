@@ -6,7 +6,7 @@ import { hashToken } from '../../src/plugins/end-users-mcp/server/services/token
 import { PRESETS } from '../../src/shared/gym';
 
 const HOST = 'localhost:1337';
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 const DAY = 86_400_000;
 const today = new Date().toISOString().slice(0, 10);
