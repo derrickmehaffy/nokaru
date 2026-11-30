@@ -69,8 +69,8 @@ Owner: Server session. Changes go through the PM (roadmap §3).
   No session is created, and no `set-auth-token` or `set-cookie` is sent: email verification is
   required. A new address gets a verification email; an existing one gets nothing, and its password
   is unchanged. **The app must never read `user` (or anything else) from a sign-up answer.** It
-  shows "Check your email" on any 200. (The server replaces Better Auth's own body, which differs
-  between the two cases; see EU-001 in `docs/end-users-feedback.md`.)
+  shows "Check your email" on any 200. (The server sends this constant body itself, in place of
+  the engine's.)
 - **400** `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_WEAK` (minimum 8 characters, maximum 128), or
   `VALIDATION_ERROR` (for example a malformed email). Errors pass through as Better Auth sends them.
 - **429** when rate limited.
@@ -207,9 +207,8 @@ On the server's host (`PUBLIC_URL`), served by `/.well-known/assetlinks.json` (s
      transaction (`sync.md`, "Tombstones and deleted accounts"): every meal, weight, saved meal,
      day off, workout and meal photo; the AI usage rows are kept but anonymised; the plugin deletes
      the profile, sign-in methods and sessions.
-- **Better Auth's own `POST /api/auth/delete-user` stays disabled.** With no password, it deletes
-  any session younger than a day, so a stolen token alone could delete an account. `DELETE
-  /api/me` always asks for the password.
+- **Better Auth's own `POST /api/auth/delete-user` stays disabled.** Deleting an account always
+  goes through `DELETE /api/me`, which asks for the password.
 - **An account without a password** (a social sign-in only, not offered yet) can't use this
   endpoint; that will need a re-authentication flow when social sign-in arrives.
 
