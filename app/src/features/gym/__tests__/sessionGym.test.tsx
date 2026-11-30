@@ -13,6 +13,7 @@ import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import Today from '@/app/(tabs)/index';
 import GymDayRoute from '@/app/gym/day';
+import SessionReviewRoute from '@/app/history/session/[clientId]';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
 import GymsLayout from '@/app/settings/gyms/_layout';
@@ -125,6 +126,7 @@ const routes = {
   '(tabs)/index': Today,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
+  'history/session/[clientId]': SessionReviewRoute,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
   'settings/gyms/add': AddGymRoute,
@@ -567,7 +569,7 @@ describe('the logger', () => {
     expect(alert.mock.calls[0][0]).toBe(`${expected} sets left. Finish anyway?`);
   });
 
-  it('the summary shows "1 lift not possible here" only when a slot was skipped, with no icon or colour', async () => {
+  it('the review shows the slot not possible here as "Skipped", in words, with no icon or colour', async () => {
     // Big-box without the row machine, the cable stack and dumbbells: only the seated row is skipped.
     const equipment = { ...PRESETS['big-box'] } as Record<string, unknown>;
     for (const family of ['seated-row', 'cable', 'dumbbells']) delete equipment[family];
@@ -580,21 +582,23 @@ describe('the logger', () => {
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    const line = screen.getByTestId('summary-skipped');
-    expect(line).toHaveTextContent('1 lift not possible here');
-    // A plain text line in the muted colour: no icon beside it.
-    expect(within(screen.getByTestId('gym-summary')).queryAllByText(/^[a-z_]+$/)).toEqual([]);
+    // After Finish the session's review replaces the gym day (the "Session saved" summary)
+    const line = await screen.findByTestId('review-skipped-seated-row');
+    expect(line).toHaveTextContent(/Skipped$/);
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(1);
+    // Plain muted text: no icon beside it.
+    expect(within(line).queryAllByText(/^[a-z_]+$/)).toEqual([]);
   });
 
-  it('a session with nothing skipped shows no skipped line', async () => {
+  it('a session with nothing skipped shows no skipped slot in its review', async () => {
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openMove();
     await startSession();
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
-    expect(screen.queryByTestId('summary-skipped')).toBeNull();
+    expect(await screen.findByTestId('session-review')).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toEqual([]);
   });
 
   it("skipped slots don't move sequenceNo or planWeek", async () => {
