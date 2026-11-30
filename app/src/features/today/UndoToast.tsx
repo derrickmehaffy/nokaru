@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
+import { useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 
 /** How long an Undo stays on screen. */
@@ -90,6 +91,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
   const { t } = useTheme();
   // Above the system navigation / taskbar (edge-to-edge): seen on the inner screen.
   const insets = useSafeAreaInsets();
+  useAnnounceUnderSheet(toast?.message, toast?.id, 'Undo');
   if (!toast) return null;
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: 12 + insets.bottom }]}>

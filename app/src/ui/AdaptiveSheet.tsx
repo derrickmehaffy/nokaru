@@ -22,7 +22,8 @@
  * - `inner: 'pane'` at 600 dp and up is not modal: the pane sits beside the list, it doesn't
  *   cover it, so the list stays reachable. The same sheet on the cover (a bottom sheet) is modal.
  * - Whatever the screen draws itself (a toast, say) is behind the host: hidden from accessibility
- *   and under the scrim while a sheet is open.
+ *   and under the scrim while a sheet is open. Toasts use `useAnnounceUnderSheet` so a toast that
+ *   appears then is still spoken, with a note when its action (Undo, Change) waits for the sheet.
  * - Opt-out: `modal={false}` renders the sheet in place, as before the host, and hides nothing.
  *   No caller needs it today.
  * - Without a SheetRoot (a screen rendered alone in a test), the sheet renders in place.
@@ -37,6 +38,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -97,6 +99,35 @@ interface SheetRootApi {
   host: RefObject<ComponentRef<typeof View> | null>;
 }
 const RootContext = createContext<SheetRootApi | null>(null);
+/** Whether a modal sheet covers the app now. */
+const CoveredContext = createContext(false);
+
+/** Whether a modal sheet covers the app (and so hides it from screen readers) now. */
+export function useCoveredBySheet(): boolean {
+  return useContext(CoveredContext);
+}
+
+/** What a toast says while a sheet hides it: its words, and that its action waits for the sheet. */
+export function toastUnderSheet(message: string, action?: string | null): string {
+  // App copy, pending PM confirmation: "{message}. {action} available after closing"
+  return action ? `${message}. ${action} available after closing` : message;
+}
+
+/**
+ * A toast drawn by the screen sits behind the sheets, so while a modal sheet is open it is hidden
+ * from screen readers with the rest of the app (its live region stays quiet). It is announced
+ * instead, once per toast (`key`), when it appears under an open sheet. With no sheet open the
+ * toast's own live region speaks and nothing is announced here.
+ */
+export function useAnnounceUnderSheet(message: string | null | undefined, key: unknown, action?: string | null) {
+  const covered = useCoveredBySheet();
+  const announce = useEffectEvent(() => {
+    if (covered && message) AccessibilityInfo.announceForAccessibility(toastUnderSheet(message, action));
+  });
+  useEffect(() => {
+    announce();
+  }, [message, key]);
+}
 
 const sameGaps = (a: Gaps | null, b: Gaps) => !!a && a.top === b.top && a.left === b.left && a.right === b.right && a.bottom === b.bottom;
 
@@ -128,32 +159,34 @@ export function SheetRoot({ children }: { children: ReactNode }) {
   const covered = entries.some((e) => e.modal);
   return (
     <RootContext.Provider value={api}>
-      <View ref={host} collapsable={false} style={styles.fill}>
-        <View
-          testID="sheet-root-content"
-          style={styles.fill}
-          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={covered}
-        >
-          {children}
+      <CoveredContext.Provider value={covered}>
+        <View ref={host} collapsable={false} style={styles.fill}>
+          <View
+            testID="sheet-root-content"
+            style={styles.fill}
+            importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+            accessibilityElementsHidden={covered}
+          >
+            {children}
+          </View>
+          {entries.map((e, i) => {
+            // Only the top sheet is reachable: one under a modal sheet hides too.
+            const under = entries.slice(i + 1).some((above) => above.modal);
+            return (
+              <View
+                key={e.id}
+                testID="sheet-root-layer"
+                pointerEvents="box-none"
+                style={[styles.layer, e.gaps]}
+                importantForAccessibility={under ? 'no-hide-descendants' : 'auto'}
+                accessibilityElementsHidden={under}
+              >
+                {e.element}
+              </View>
+            );
+          })}
         </View>
-        {entries.map((e, i) => {
-          // Only the top sheet is reachable: one under a modal sheet hides too.
-          const under = entries.slice(i + 1).some((above) => above.modal);
-          return (
-            <View
-              key={e.id}
-              testID="sheet-root-layer"
-              pointerEvents="box-none"
-              style={[styles.layer, e.gaps]}
-              importantForAccessibility={under ? 'no-hide-descendants' : 'auto'}
-              accessibilityElementsHidden={under}
-            >
-              {e.element}
-            </View>
-          );
-        })}
-      </View>
+      </CoveredContext.Provider>
     </RootContext.Provider>
   );
 }
