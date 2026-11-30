@@ -7,6 +7,7 @@ import { emailSendLimits } from '../src/auth/email-send-limits';
 import { sessionPrivacy } from '../src/auth/session-privacy';
 import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
+import { publicUrlFrom } from '../src/lib/public-url';
 import { SITE_ORIGIN } from '../src/lib/site';
 
 const allowedMediaTypes = [
@@ -78,7 +79,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
     enabled: true,
     resolve: './src/plugins/end-users-mcp',
     config: {
-      publicUrl: env('PUBLIC_URL', ''),
+      // NOKARU_PUBLIC_URL, else PUBLIC_URL (src/lib/public-url.ts)
+      publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
       allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
       // Linked from the consent screen (https only)
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),

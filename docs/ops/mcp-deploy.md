@@ -1,24 +1,24 @@
 # Deploying the Claude connector (MCP)
 
-The connector is the `end-users-mcp` plugin. It needs **no new secret**, but `PUBLIC_URL` must be set: its tokens are random
+The connector is the `end-users-mcp` plugin. It needs **no new secret**, but `NOKARU_PUBLIC_URL` must be set: its tokens are random
 values stored hashed, and it signs nothing. It reuses the server's own settings.
 
 ## What the owner sets in Strapi Cloud (Variables tab)
 
 | Variable | Value | Needed? |
 |---|---|---|
-| `PUBLIC_URL` | `https://api.nokaru.app` | **Required.** The issuer, the MCP resource URL and the allowed Host/Origin all come from it. In production, without an https `PUBLIC_URL`, every connector route answers **503** and the server logs an error once. The rest of the API keeps working (SEC-055). |
+| `NOKARU_PUBLIC_URL` | `https://api.nokaru.app` | **Required.** The issuer, the MCP resource URL and the allowed Host/Origin all come from it, as do `server.url` (emailed links, App Links) and the CORS origin. **Strapi Cloud manages its own `PUBLIC_URL`**, which can't be set to our domain, so ours is read first and `PUBLIC_URL` is only the fallback. In production, without an https public URL, every connector route answers **503** and the server logs an error once. The rest of the API keeps working (SEC-055). At boot the log says which variable was used (`[public-url] from NOKARU_PUBLIC_URL`), by name only. |
 | `PROXY_MAX_IPS` | the real number of proxy hops in front of Strapi on Cloud | **Required for correct client IPs** (SEC-002): the per-IP limits on the OAuth endpoints and the sign-in page key on it. Set it to the measured hop count; until it's measured, leave the current value. |
 | `MCP_ALLOWED_CLIENT_ID_HOSTS` | leave unset (default `claude.ai`) | No. Claude's client metadata document is on `claude.ai`. Only add a host if another client must connect. |
 | `MCP_PRIVACY_POLICY_URL` | leave unset (default `https://nokaru.app/privacy#connector`) | No. |
 
 Nothing else changes. `END_USERS_SECRET`, the database and the email settings stay as they are.
 
-If `PUBLIC_URL` changes, also check:
+If `NOKARU_PUBLIC_URL` changes, also check:
 - the custom domain `api.nokaru.app` is active on the Cloud project (Settings › Domains) and serves
   https;
 - the app's server URL points at the same address (emailed links and App Links are built from
-  `PUBLIC_URL` too).
+  `NOKARU_PUBLIC_URL` too).
 
 ## The URLs, once deployed
 

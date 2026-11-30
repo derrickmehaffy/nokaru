@@ -11,8 +11,12 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   // gzip/br for JSON over 1 KB (harmless if Strapi Cloud's proxy also compresses)
   { name: 'strapi::compression', config: { threshold: 1024 } },
   'strapi::security',
-  // Only PUBLIC_URL (and localhost outside production): not every Origin, as the default reflects
-  { name: 'strapi::cors', config: { origin: corsOrigins({ PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) } },
+  // Only the public URL (NOKARU_PUBLIC_URL, else PUBLIC_URL; and localhost outside production): not
+  // every Origin, as the default reflects
+  {
+    name: 'strapi::cors',
+    config: { origin: corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) },
+  },
   'strapi::poweredBy',
   'strapi::query',
   // One photo is at most 4 MB (lib/image MAX_IMAGE_BYTES): refused while uploading, not after.

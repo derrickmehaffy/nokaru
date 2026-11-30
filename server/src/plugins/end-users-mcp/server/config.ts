@@ -5,7 +5,7 @@ import { COPY } from './lib/copy';
  * default; `publicUrl` decides the issuer, the protected resource and the allowed Host/Origin.
  */
 export interface McpPluginConfig {
-  /** The server's public https address (PUBLIC_URL). Empty in local development and tests. */
+  /** The server's public https address (NOKARU_PUBLIC_URL, else PUBLIC_URL). Empty in local development and tests. */
   publicUrl: string;
   /** Only client ID metadata documents on these hosts are ever fetched (CIMD SSRF control). */
   allowedClientIdHosts: string[];

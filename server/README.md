@@ -107,7 +107,8 @@ Step-by-step checklist (secrets, variables, first admin, approving yourself, che
   - Strapi's secrets: `APP_KEYS`, `API_TOKEN_SALT`, `ADMIN_JWT_SECRET`, `TRANSFER_TOKEN_SALT`,
     `JWT_SECRET`, `ENCRYPTION_KEY`;
   - `END_USERS_SECRET` (long and random; the server refuses to start without it);
-  - `PUBLIC_URL` (the project's https URL);
+  - `NOKARU_PUBLIC_URL` (the server's https URL, `https://api.nokaru.app`). It's read before
+    `PUBLIC_URL`, which Strapi Cloud manages itself and which is only the fallback;
   - email: **`EMAIL_PROVIDER=strapi-cloud`** (the production setting for now). Nokaru then
     configures no email provider at all, so Strapi Cloud's built-in sender is used; Cloud's docs
     describe "a basic email provider out of the box" and say a configured provider replaces it. The
@@ -122,7 +123,8 @@ Step-by-step checklist (secrets, variables, first admin, approving yourself, che
     debug fingerprints).
 - **Domain:** the API runs on the Cloud project URL for now, and may move to a custom domain
   (`api.nokaru.app`). Nothing in the code names a host: emailed links and App Links come from
-  `PUBLIC_URL` (`server.url`), so a move only changes that variable and the app's server URL.
+  `NOKARU_PUBLIC_URL`, else `PUBLIC_URL` (`server.url`), so a move only changes that variable and
+  the app's server URL.
 - **One instance** on the first deploy, so the plugin's migrations run once.
 - After the deploy, run `scripts/smoke-cloud.sh <PUBLIC_URL>` (needs `curl` and `jq`). It's
   read-only and makes no estimate. It checks health, assetlinks (package and fingerprints), public
