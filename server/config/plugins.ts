@@ -79,8 +79,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
     enabled: true,
     resolve: './src/plugins/end-users-mcp',
     config: {
-      // NOKARU_PUBLIC_URL, else PUBLIC_URL (src/lib/public-url.ts)
-      publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
+      // NOKARU_PUBLIC_URL, else CLOUD_APP_URL, else PUBLIC_URL (src/lib/public-url.ts)
+      publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
       allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
       // Linked from the consent screen (https only)
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),

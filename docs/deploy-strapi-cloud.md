@@ -141,9 +141,9 @@ keeps that reservation. Many of those would use up `AI_MONTHLY_BUDGET_USD`.
 
 ## Later
 
-- **Custom domain** (`api.nokaru.app`): set **`NOKARU_PUBLIC_URL`** to it (Cloud manages
-  `PUBLIC_URL` itself; ours is read first), and change the app's server URL. Nothing else names a
-  host.
+- **Custom domain** (`api.nokaru.app`): make it the project's **default** domain, so Cloud's
+  `CLOUD_APP_URL` is it (read before `PUBLIC_URL`; `NOKARU_PUBLIC_URL` overrides both), and change
+  the app's server URL. Nothing else names a host.
 - **Email from `nokaru.app`:** set `EMAIL_PROVIDER=resend` with `RESEND_API_KEY` (or `nodemailer`
   with `EMAIL_SMTP_*`), plus `EMAIL_FROM`.
 - **Release signing:** add the release certificate's fingerprint to `ANDROID_CERT_SHA256`, comma

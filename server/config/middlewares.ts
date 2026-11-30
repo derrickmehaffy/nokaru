@@ -11,11 +11,11 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   // gzip/br for JSON over 1 KB (harmless if Strapi Cloud's proxy also compresses)
   { name: 'strapi::compression', config: { threshold: 1024 } },
   'strapi::security',
-  // Only the public URL (NOKARU_PUBLIC_URL, else PUBLIC_URL; and localhost outside production): not
+  // Only the public URL (src/lib/public-url.ts; and localhost outside production): not
   // every Origin, as the default reflects
   {
     name: 'strapi::cors',
-    config: { origin: corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) },
+    config: { origin: corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) },
   },
   'strapi::poweredBy',
   'strapi::query',

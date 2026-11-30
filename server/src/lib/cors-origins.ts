@@ -13,7 +13,7 @@ export const DEV_ORIGINS = [
   'http://127.0.0.1:8081',
 ];
 
-export function corsOrigins(env: { NOKARU_PUBLIC_URL?: string; PUBLIC_URL?: string; NODE_ENV?: string }): string[] {
+export function corsOrigins(env: { NOKARU_PUBLIC_URL?: string; CLOUD_APP_URL?: string; PUBLIC_URL?: string; NODE_ENV?: string }): string[] {
   const origins: string[] = [];
   const { url: publicUrl, source } = publicUrlFrom(env);
   if (publicUrl) {
