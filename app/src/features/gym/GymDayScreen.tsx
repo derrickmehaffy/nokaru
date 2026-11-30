@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   type GestureResponderEvent,
   Keyboard,
@@ -53,16 +54,19 @@ import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
+  activeSlot,
   changeGym,
   clearDraft,
   createDraft,
-  currentSlot,
   doLater,
+  dropStaleStartNow,
   hasLoggedSet,
   doneSetCount,
   loadDraft,
   onDraftGymRekeyed,
   possibleSlots,
+  requiredSetLeft,
+  startNow as chooseStartNow,
   MAX_WEIGHT,
   nextLabelAfter,
   nextSlotAfter,
@@ -571,11 +575,14 @@ function GymDay({
     const r = draftRef.current.rest;
     if (!r) return;
     restEnded();
-    update((d) => ({ ...d, rest: null }));
     // The list advances now, never on the tick: from the card the rest started on to what the
-    // bar named next (that card again while it has a set to do). A row tapped meanwhile stays.
+    // bar named next (that card again while it has a set to do, or the Start now choice). A row
+    // tapped meanwhile stays. A Start now choice that is finished (or swapped, or gone) is dropped
+    // here, after "Next" was read from it: the day's order is current again.
     const from = r.afterSlot;
-    if (from) setPick((p) => (p === from ? nextSlotAfter(draftRef.current, from, r.afterIndex) : p));
+    const next = from ? nextSlotAfter(draftRef.current, from, r.afterIndex) : null;
+    update((d) => dropStaleStartNow({ ...d, rest: null }));
+    if (from) setPick((p) => (p === from ? next : p));
   }, [update, restEnded]);
 
   const addRest = () => {
@@ -783,11 +790,34 @@ function GymDay({
     closeSwap();
     laterAndMove(slot);
   };
-  // Do later moves the slot behind the others, so it isn't the one open any more.
+  // Start now (owner feedback: busy machines): a row's exercise becomes the current one. It opens,
+  // the rest bar's "Next" and the advance after a rest follow it, and the screen reader's focus
+  // goes to its card's title. The choice is kept in the draft (device-only), so a fold, an unfold
+  // or a relaunch keeps it; save and discard clear it with the draft.
+  const focusCardTitle = useRef(false);
+  const cardTitle = useRef<ComponentRef<typeof Text>>(null);
+  const startNowAt = (slot: SlotId) => {
+    update((d) => chooseStartNow(d, slot));
+    setPick(slot);
+    focusCardTitle.current = true;
+  };
+  // Do later moves the slot behind the others, so it isn't the one open any more (a Start now
+  // choice of it is dropped too: doLater).
   const laterAndMove = (slot: SlotId) => {
     setPick((p) => (p === slot ? null : p));
     update((d) => doLater(d, slot));
   };
+
+  // After Start now, the newly current card's title takes the screen reader's focus once it's laid
+  // out (on the inner screen the right pane remounts for it).
+  useEffect(() => {
+    if (!focusCardTitle.current) return;
+    focusCardTitle.current = false;
+    const id = setTimeout(() => {
+      if (cardTitle.current) AccessibilityInfo.sendAccessibilityEvent(cardTitle.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [pick, draft.startNow]);
 
   // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
   const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
@@ -832,7 +862,8 @@ function GymDay({
   // Gym density A: the user's pick while it's still done this session, else the current exercise.
   const order = slotOrder(draft);
   const open = possibleSlots(draft);
-  const expanded = pick !== null && open.includes(pick) ? pick : currentSlot(draft);
+  const current = activeSlot(draft);
+  const expanded = pick !== null && open.includes(pick) ? pick : current;
 
   const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
@@ -964,8 +995,11 @@ function GymDay({
     );
   };
   // An exercise as one row; at 600 dp and up `selected` says whether the right pane shows it.
+  // A row of an exercise with a required set left is Start now (the whole 64 dp row); any other
+  // row (all done: the optional set) opens without changing what's current.
   const exerciseRow = (exIdx: number, selected?: boolean) => {
     const e = SLOT_EXERCISES[exIdx];
+    const startable = e.slot !== expanded && requiredSetLeft(draft, e.slot);
     return (
       <ExerciseRow
         key={e.id}
@@ -974,7 +1008,9 @@ function GymDay({
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
-        onOpen={() => setPick(e.slot)}
+        startable={startable}
+        largeText={largeText}
+        onOpen={() => (startable ? startNowAt(e.slot) : setPick(e.slot))}
       />
     );
   };
@@ -992,6 +1028,9 @@ function GymDay({
         week={week}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
+        current={cardEx.slot === current}
+        titleRef={cardTitle}
+        onBusyLater={() => laterAndMove(cardEx.slot)}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
         holdIncrease={draft.holdIncrease === true}
@@ -1245,6 +1284,8 @@ export const LIST_PANE_DP = 300;
 const PANE_GAP = 16;
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
+/** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
+const CARD_FOCUS_DELAY_MS = 100;
 /** The rest dock's padding above and below the bar (the bottom inset is added under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
@@ -1482,6 +1523,8 @@ function ExerciseRow({
   draft: x,
   later,
   selected,
+  startable = false,
+  largeText = false,
   onOpen,
 }: {
   index: number;
@@ -1494,6 +1537,10 @@ function ExerciseRow({
    * where a tap expands the row in place.
    */
   selected?: boolean;
+  /** A tap makes it the current exercise (Start now): it has a required set left and isn't open. */
+  startable?: boolean;
+  /** Large text: the Start now cue is its icon only, so the name keeps its room. */
+  largeText?: boolean;
   onOpen: () => void;
 }) {
   const { t } = useTheme();
@@ -1536,21 +1583,21 @@ function ExerciseRow({
   // The screen reader hears the status without the name twice, and the unit in words:
   // "Leg press, 2 of 2 · 90 pounds. Tap to open."
   const status = rowText(spokenW).slice(name.length + ' · '.length);
+  // A moved row is spoken as "Moved to later", not the bare "later" the row shows (PM)
+  const spokenStatus = state === 'later' ? copy['lift.row.later.spoken'] : status;
   const trailing = state === 'next' || state === 'later' ? weight : null;
   // One column: a chevron that expands the row in place. Two panes: the selected row is outlined and
   // points at its pane (an outline and an arrow, not colour alone); the others have no arrow.
   const twoPane = selected !== undefined;
-  const chevron = twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
+  const chevron = startable ? null : twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
+  const machine = swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name;
   const icon = { done: 'check_circle', partial: 'timelapse', later: 'schedule', next: 'radio_button_unchecked' }[state];
   return (
     <View testID={`machine-${e.id}`}>
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt('lift.row.a11y', {
-          machine: swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name,
-          status,
-        })}
+        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })}
         accessibilityState={twoPane ? { selected } : { expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({
@@ -1573,6 +1620,13 @@ function ExerciseRow({
           {text}
         </Text>
         {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
+        {/* Start now: a play icon and the words (the icon alone at large text), never colour alone. */}
+        {startable ? (
+          <View testID={`row-start-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <Icon name="play_arrow" size={22} color={t.accent} />
+            {largeText ? null : <Text style={[label, { color: t.accent }]}>{copy['lift.row.start']}</Text>}
+          </View>
+        ) : null}
         {chevron ? (
           <Icon testID={`row-chevron-${e.id}`} name={chevron} size={22} color={selected ? t.accent : t.muted} />
         ) : null}
@@ -1640,7 +1694,16 @@ function MachineCard({
   onCardLayout,
   onRowLayout,
   onWeightFocus,
+  current = false,
+  titleRef,
+  onBusyLater,
 }: {
+  /** The current exercise (Start now, else the day's order): its title says so to screen readers. */
+  current?: boolean;
+  /** The title, for the screen reader's focus after Start now. */
+  titleRef?: RefObject<ComponentRef<typeof Text> | null>;
+  /** "Busy, do later": the same action as ⋯ › Do later, in one tap. */
+  onBusyLater?: () => void;
   /** Default `machine-<id>`; the right pane's card is `pane-machine-<id>` (its row keeps `machine-<id>`). */
   testID?: string;
   /** The card's y in the list, and a row's box in the card ('weight', or a set's index): GymDay keeps them in view. */
@@ -1721,12 +1784,14 @@ function MachineCard({
   // Controls are named for the exercise shown; the header also says which machine was planned
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
   const instead = fmt('lift.swap.instead', { machine: e.name });
+  const headerName = swap ? `${name}, ${instead}` : name;
   const title = (
     <Text
+      ref={titleRef}
       testID={`name-${e.id}`}
       accessibilityRole="header"
       // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
-      accessibilityLabel={swap ? `${name}, ${instead}` : name}
+      accessibilityLabel={current ? fmt('lift.card.current.a11y', { machine: headerName }) : headerName}
       maxFontSizeMultiplier={1.6}
       style={[headline, { color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
     >
@@ -1772,6 +1837,19 @@ function MachineCard({
       </View>
       {stacked ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {/* Always on the open card (never shown or hidden by a tick), so nothing under it moves when
+          a set is logged. */}
+      {onBusyLater ? (
+        <GymButton
+          testID={`busy-later-${e.id}`}
+          icon="schedule"
+          label={copy['lift.busyLater']}
+          accessibilityLabel={fmt('lift.busyLater.a11y', { machine: name })}
+          accessibilityHint={fmt('lift.more.later.a11y.hint', { machine: name })}
+          onPress={onBusyLater}
+          style={{ alignSelf: 'flex-start' }}
+        />
+      ) : null}
       <Muted>{target}</Muted>
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>

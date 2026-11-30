@@ -107,6 +107,20 @@ export interface GymDraft {
    * weight): the card keeps the "Next time" hint.
    */
   suggested?: true;
+  /**
+   * "Start now" (owner feedback on 1.2.1: machines were busy): the exercise the user chose to do
+   * now, out of the day's order. Local to this device and this draft: toSessionInput never sends
+   * it, so it is cleared with the draft on save or discard. It counts only while that slot is still
+   * done this session as that exercise (a swap, a skip or Do later drops it) and has a required
+   * set left; then the day's order (currentSlot) takes over again. See startedNow.
+   */
+  startNow?: StartNow;
+}
+
+export interface StartNow {
+  slot: SlotId;
+  /** The slot's exercise when it was chosen: a swap to another one since makes the choice stale. */
+  exercise: string | null;
 }
 
 /** What the slot is done as this session: its swap's name when swapped, else the machine's. */
@@ -125,9 +139,9 @@ const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((
  *  - else the next such slot in the day's order;
  *  - else, with nothing left after it, the first such slot before it (a slot left
  *    behind while working out of order).
- * `afterIndex` is its place in the order when the rest started: a Do later since then
- * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
- * when nothing after that place is left).
+ * `afterIndex` is its place in the order when the rest started: a Do later of it since then
+ * (the card's "Busy, do later" or ⋯ › Do later) closes its card, so when the rest ends the
+ * current exercise opens (activeSlot), and that is what "Next" names.
  */
 export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
   const open = possibleSlots(d);
@@ -136,11 +150,20 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   const toDo = (s: SlotId) => s !== afterSlot && open.includes(s) && hasUnticked(d, s);
   const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
   const deferred = afterIndex !== undefined && at > afterIndex;
-  if (stillHere && !deferred) return afterSlot;
-  const from = deferred ? afterIndex : at + 1;
+  // Put off mid-rest: the bar names what the advance will open.
+  if (deferred) return activeSlot(d);
+  // Start now: the chosen exercise is what comes next, from any other card; after its own set it
+  // stays while it has a set to do, and once it is finished the day's order takes over again.
+  const c = d.startNow;
+  if (c && c.slot === afterSlot && choiceHolds(d, c)) {
+    return stillHere ? afterSlot : currentSlot(d);
+  }
+  const chosen = startedNow(d);
+  if (chosen && chosen !== afterSlot) return chosen;
+  if (stillHere) return afterSlot;
+  const from = at + 1;
   const later = order.slice(from).find(toDo);
   if (later) return later;
-  if (stillHere) return afterSlot;
   return order.slice(0, from).find(toDo) ?? null;
 }
 
@@ -148,7 +171,7 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
  * Whether a slot still has a required set to tick: its warm-up set or one of the plan
  * week's required sets (an optional "+ 2nd set" never keeps a slot current).
  */
-function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
+export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
   const { requiredSets } = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
   return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
 }
@@ -162,6 +185,39 @@ function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
 export function currentSlot(d: GymDraft): SlotId | null {
   const open = possibleSlots(d);
   return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+}
+
+/** Whether a Start now choice still names this session's slot as the same exercise. */
+function choiceHolds(d: GymDraft, c: StartNow): boolean {
+  return possibleSlots(d).includes(c.slot) && d.exercises[c.slot].exercise === c.exercise;
+}
+
+/**
+ * The slot chosen with Start now, while the choice holds: still done this session, as the same
+ * exercise (no swap since), with a required set left. Else null: the day's order applies.
+ */
+export function startedNow(d: GymDraft): SlotId | null {
+  const c = d.startNow;
+  return c && choiceHolds(d, c) && requiredSetLeft(d, c.slot) ? c.slot : null;
+}
+
+/** The exercise that is current: the Start now choice while it holds, else the day's order. */
+export function activeSlot(d: GymDraft): SlotId | null {
+  return startedNow(d) ?? currentSlot(d);
+}
+
+/** Start now: `slot` becomes the current exercise (only one with a required set left can). */
+export function startNow(d: GymDraft, slot: SlotId): GymDraft {
+  if (!possibleSlots(d).includes(slot) || !requiredSetLeft(d, slot)) return d;
+  return { ...d, startNow: { slot, exercise: d.exercises[slot].exercise } };
+}
+
+/** The draft without a Start now choice that no longer holds (its exercise is finished, swapped or gone). */
+export function dropStaleStartNow(d: GymDraft): GymDraft {
+  if (!d.startNow || startedNow(d) !== null) return d;
+  const rest = { ...d };
+  delete rest.startNow;
+  return rest;
 }
 
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
@@ -345,7 +401,10 @@ export function doLater(d: GymDraft, slot: SlotId): GymDraft {
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  return { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+  // A slot chosen with Start now that is put off is no longer the one to do now.
+  if (d.startNow?.slot === slot) delete moved.startNow;
+  return moved;
 }
 
 const isOrder = (v: unknown): v is SlotId[] =>
@@ -459,6 +518,8 @@ const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
 const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
 const STATUSES = new Set(['main', 'swap', 'lastUsed', 'skip', 'allBusy']);
+const isStartNow = (v: unknown): v is StartNow =>
+  isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
 
 /**
  * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
@@ -491,8 +552,10 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
       exercises[slot] = e as unknown as SlotDraft;
     }
+    const { startNow: storedChoice, ...v2 } = raw;
     return {
-      ...(raw as unknown as GymDraft),
+      ...(v2 as unknown as GymDraft),
+      ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       order: isOrder(raw.order) ? raw.order : undefined,

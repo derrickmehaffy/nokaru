@@ -143,6 +143,22 @@ export const copy = {
   'lift.row.optional.count': '+{n} optional',
   // App copy, PM-approved: {optional} above, once every added set is ticked.
   'lift.row.optional.countDone': '+{n} optional done',
+  // App copy, PM-approved: Start now (owner feedback on 1.2.1, busy machines). A tap on
+  // the row of an exercise with a set left makes it the current one; the row shows this cue.
+  'lift.row.start': 'Start now',
+  // App copy, PM-approved: that row's spoken label; {status} is the row's own words
+  // after the name ("3 sets", "1 of 2 · 90 lb", "later").
+  'lift.row.start.a11y': 'Start {machine} now. {status}.',
+  // App copy, PM-approved: a moved row's status for screen readers (the visible row says "later")
+  'lift.row.later.spoken': 'Moved to later',
+  // App copy, PM-approved: the current card's title, spoken ({machine} is its name,
+  // with "Instead of …" for a swap).
+  'lift.card.current.a11y': '{machine}. Current exercise.',
+  // App copy, PM-approved: the one-tap Do later on the open card (the same action as
+  // ⋯ › Do later, which stays).
+  'lift.busyLater': 'Busy, do later',
+  // App copy, PM-approved: its spoken label (its hint is lift.more.later.a11y.hint).
+  'lift.busyLater.a11y': '{machine} is busy, do it later',
 
   // App copy, PM-approved: the units as a screen reader says them (accessibility
   // labels only; the visible text keeps "lb" and "kg").

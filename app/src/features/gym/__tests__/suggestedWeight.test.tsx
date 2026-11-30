@@ -329,8 +329,9 @@ describe('spoken units: never "lb" or "kg" in what the screen reader says', () =
       // Today's starting weight, explained (chest press: 12 on every set last time).
       `Up ${unit === 'lb' ? 5 : 2.5} ${word} from last time: 12 on every set`,
     ]));
-    // The done rows (week 1: one set each) say their weight in words.
-    for (const row of ['Leg press', 'Seated row']) expect(said.some((s) => s.startsWith(`${row}, 1 of 1 · `) && s.includes(word))).toBe(true);
+    // The rows with a set done (week 1: one set each) say their weight in words; a part-done row
+    // is a Start now button (#217): "Start Seated row now. 1 of 1 · 100 pounds."
+    for (const row of ['Leg press', 'Seated row']) expect(said.some((s) => s.includes(row) && s.includes(`1 of 1 · `) && s.includes(word))).toBe(true);
     expect(said.filter((s) => /\b(lb|kg)\b/.test(s))).toEqual([]);
     // The visible text is unchanged.
     expect(screen.getByTestId('last-chest-press')).toHaveTextContent(new RegExp(`Last time: ${unit === 'lb' ? 100 : 40} ${unit} × 12/12`));
