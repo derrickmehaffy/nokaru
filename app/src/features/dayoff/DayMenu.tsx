@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -30,7 +30,18 @@ interface Props {
 export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const button = useRef<ComponentRef<typeof View>>(null);
   const [open, setOpen] = useState(false);
+  // Under the button, right-aligned to it (the header's height differs on the cover and inner
+  // screens). Until measured, the cover's header height.
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const show = () => {
+    setOpen(true);
+    button.current?.measureInWindow?.((x: number, y: number, w: number, h: number) => {
+      if (Number.isFinite(x) && Number.isFinite(y) && (w > 0 || h > 0)) setAnchor({ top: y + h + 4, right: Math.max(8, width - (x + w)) });
+    });
+  };
   const items: DayMenuItem[] = [
     {
       key: 'dayoff',
@@ -44,16 +55,24 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
   return (
     <>
       <Pressable
+        ref={button}
         testID="day-menu-button"
         accessibilityRole="button"
         accessibilityLabel={dayOffCopy['menu.label']}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(true)}
+        onPress={show}
         style={styles.button}
       >
         <Icon name="more_horiz" color={t.muted} />
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal
+        visible={open}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+      >
         <Pressable
           testID="day-menu-backdrop"
           accessibilityLabel="Close the menu"
@@ -64,7 +83,10 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
           testID="day-menu"
           accessibilityRole="menu"
           accessibilityLabel={dayOffCopy['menu.label']}
-          style={[styles.menu, { top: insets.top + 68, right: 16 + insets.right, backgroundColor: t.surfaceHi }]}
+          style={[
+            styles.menu,
+            { top: anchor?.top ?? insets.top + 68, right: anchor?.right ?? 16 + insets.right, backgroundColor: t.surfaceHi },
+          ]}
         >
           {items.map((item) => (
             <Pressable
