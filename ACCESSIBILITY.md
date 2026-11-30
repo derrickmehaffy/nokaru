@@ -43,9 +43,16 @@ We'd rather tell you than have you find out. As of phase 2 (app version 1.1):
 - **No full TalkBack audit yet.** Controls have labels, but no one has yet gone through every
   screen and flow with TalkBack from start to finish. Reading order, announcements of changes
   (such as an estimate filling in) and custom controls may be rough.
-- **Some text doesn't scale all the way.** The bottom tab and navigation rail labels stop growing at
-  1.3× and screen titles at 1.6×, so they fit; icons don't scale with text. The rest of the text
-  follows your font size.
+- **Some text stops growing before your font size does**, so large numbers and fixed-width layouts
+  still fit:
+  - tab and navigation rail labels, and small badges in Settings, stop at 1.3×;
+  - screen titles and the big numbers (Today's calories, protein and stat chips, Progress, meal
+    totals, the check-in stats, setup, and the gym timers and steppers) stop at 1.6×;
+  - the meal breakdown table stops at 1.3×, and its column headings don't grow at all;
+  - icons don't scale with text.
+
+  Body text, lists, buttons and form fields follow your font size. At 200%, the capped text is
+  smaller than the text around it.
 - **Charts** planned for the progress screen will need a text alternative; that isn't designed yet.
 - **Photo logging**, when it arrives, will need a camera; typing a meal will always work instead.
 - The app has not been tested with Switch Access or external keyboards.
