@@ -23,7 +23,7 @@ import { mealEntries } from '@/data/schema';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
 import { foregroundBehavior } from '@/features/gym/notify';
 import { reminderCopy } from './copy';
-import { useReminderPrefs, type ReminderKey } from './prefs';
+import { resetReminderPrefs, useReminderPrefs, type ReminderKey } from './prefs';
 import { mondayTrigger, nextEveningAt, phoneDate } from './schedule';
 
 export const REMINDER_CHANNEL = 'reminders';
@@ -161,6 +161,24 @@ export function loggedOn(db: Db, date: string): boolean {
     .limit(1)
     .get();
   return !!meal || !!dayOffOn(db, date);
+}
+
+/**
+ * The account is signing out or being wiped: cancel what is scheduled and forget the choices,
+ * so a signed-out phone never nudges and the next account opts in itself (both off again).
+ * Synchronous for the callers; the cancels run in the background and fail soft.
+ */
+export function clearReminders(): void {
+  const p = readPending();
+  try {
+    Storage.removeItemSync(PENDING_KEY);
+  } catch {
+    // ignore
+  }
+  resetReminderPrefs();
+  for (const entry of Object.values(p)) {
+    if (entry) void Notifications.cancelScheduledNotificationAsync(entry.id).catch(() => undefined);
+  }
 }
 
 let chain: Promise<void> = Promise.resolve();

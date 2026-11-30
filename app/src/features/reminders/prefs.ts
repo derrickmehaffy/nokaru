@@ -1,7 +1,7 @@
 /**
  * Reminder preferences: on/off and a time for each of the two reminders (spec §8.1 step 5,
- * §7). A device preference in kv (like the gym check-in reminder): not account data, never
- * an outbox op. Both are off by default.
+ * §7). Kept in kv on the device, never an outbox op, but they belong to the signed-in account:
+ * sign-out and an account wipe reset them (notify.ts clearReminders). Both are off by default.
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
@@ -58,6 +58,16 @@ export function setReminderPref(key: ReminderKey, patch: Partial<ReminderPref>):
     // keep the in-memory value for this run
   }
   return prefs;
+}
+
+/** Both off again, as on a new install (sign-out, account wipe). */
+export function resetReminderPrefs(): void {
+  try {
+    Storage.removeItemSync(REMINDERS_KEY);
+  } catch {
+    // ignore
+  }
+  useReminderPrefs.setState({ prefs: DEFAULT_PREFS });
 }
 
 /** Re-read from kv (tests, and after an account clear). */

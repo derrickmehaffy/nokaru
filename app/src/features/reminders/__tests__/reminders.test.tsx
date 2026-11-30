@@ -21,6 +21,7 @@ import { markDayOff } from '@/features/dayoff/data';
 import { foregroundBehavior, REST_KIND } from '@/features/gym/notify';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import {
+  clearReminders,
   installReminderHandling,
   isReminder,
   REMINDER_CHANNEL,
@@ -28,6 +29,7 @@ import {
   reminderAwareBehavior,
   syncReminders,
 } from '../notify';
+import { useReminderPrefs } from '../prefs';
 import { DEFAULT_PREFS, parsePrefs, REMINDERS_KEY, reloadReminderPrefs, setReminderPref, timeLabel, TIME_CHOICES } from '../prefs';
 import { ReminderSync, RESYNC_MS } from '../ReminderSync';
 import { RemindersRows } from '../RemindersRows';
@@ -54,6 +56,7 @@ jest.mock('expo-notifications', () => {
 
 const N = Notifications as jest.Mocked<typeof Notifications>;
 const local = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+const useReminderPrefsState = () => useReminderPrefs.getState().prefs;
 let db: Db;
 let nowMs: number;
 let n = 0;
@@ -207,6 +210,23 @@ describe('syncReminders', () => {
     await syncReminders(db, () => nowMs);
     expect(N.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
     expect(scheduled()[1].trigger).toMatchObject({ weekday: 2, hour: 10, minute: 30 });
+  });
+});
+
+describe('clearReminders (sign-out, account wipe)', () => {
+  it('cancels what is scheduled and turns both off again', async () => {
+    setReminderPref('evening', { on: true, time: '21:00' });
+    setReminderPref('checkin', { on: true });
+    await syncReminders(db, () => nowMs);
+    const ids = await Promise.all(N.scheduleNotificationAsync.mock.results.map((r) => r.value as Promise<string>));
+    clearReminders();
+    await act(async () => undefined);
+    expect(N.cancelScheduledNotificationAsync.mock.calls.map((c) => c[0]).sort()).toEqual([...ids].sort());
+    reloadReminderPrefs();
+    expect(useReminderPrefsState()).toEqual(DEFAULT_PREFS);
+    // Nothing left to cancel or re-schedule afterwards
+    await syncReminders(db, () => nowMs);
+    expect(N.scheduleNotificationAsync).toHaveBeenCalledTimes(2);
   });
 });
 
