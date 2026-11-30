@@ -518,8 +518,21 @@ describe('hero and stats', () => {
     seedWeeks({ kgPerWeek: 0.5, weeks: 3 }); // nothing at all in the week in review
     await openSheet();
     const stats = within(screen.getByTestId('card-stats'));
-    // kcal, protein, active minutes, strength, days logged: no data
-    expect(stats.getAllByText(checkinCopy['checkin.stat.noData'])).toHaveLength(5);
+    // kcal, protein, active minutes, strength, days logged: no data (shown as before)
+    expect(stats.getAllByText(checkinCopy['checkin.stat.noData'], { includeHiddenElements: true })).toHaveLength(5);
+    // TalkBack tells them apart: one stop each, "<stat>: nothing logged yet" (icons are hidden)
+    for (const name of ['Average calories', 'Protein days', 'Active minutes', 'Strength sessions', 'Days logged']) {
+      expect(stats.getByLabelText(`${name}: nothing logged yet`)).toBeOnTheScreen();
+    }
+  });
+
+  it('a stat with data reads its own line, with no extra spoken label', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const stats = within(screen.getByTestId('card-stats'));
+    // Calories have data in this week: read as its line, not as "nothing logged"
+    expect(stats.queryByLabelText('Average calories: nothing logged yet')).toBeNull();
+    expect(stats.getByText(/kcal a day on average$/)).toBeOnTheScreen();
   });
 
   it('with no step data there is no steps line, no steps card and no steps offer', async () => {
