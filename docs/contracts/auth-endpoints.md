@@ -300,8 +300,9 @@ A link opened in a browser instead of the app still works, but the app's session
   **30 sign-in codes per day**, so a flood of resets can't keep anyone from signing in. For this
   count only, a `+suffix` is dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so
   `sam+a@x` and `sam@x` share it.
-- **All of them together:** a daily ceiling on the auth emails **actually sent**
-  (`EMAIL_SEND_DAILY_CEILING`, 500 by default). Past it, an email is dropped and the server logs a
+- **All of them together:** a daily ceiling on the emails **actually sent** to a typed address
+  (verification, reset, change of email, sign-in code, magic link; `EMAIL_SEND_DAILY_CEILING`, 500
+  by default). Two-step codes, the "email changed" notice and the welcome are never dropped. Past it, an email is dropped and the server logs a
   warning (no address in it); **the API answer doesn't change**. Calls for an address with no
   account send nothing, so they don't count toward it.
 - The 429 is the same whether or not the address has an account. The app shows "Too many

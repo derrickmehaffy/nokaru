@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  CEILING_TEMPLATES,
   countable,
   EMAIL_SEND_PATHS,
   everything,
@@ -173,6 +174,13 @@ it('30 links per mailbox per day over plus variants; sign-in codes keep their ow
 });
 
 describe('the daily ceiling, at the real send (SEC-053)', () => {
+  it('covers only the emails sent to a typed address, never a two-step code or a security notice', () => {
+    expect([...CEILING_TEMPLATES].sort()).toEqual(
+      ['end-users.change-email', 'end-users.email-otp', 'end-users.magic-link', 'end-users.reset-password', 'end-users.verify-email']
+    );
+    for (const k of ['end-users.two-factor-otp', 'end-users.email-changed', 'end-users.welcome']) expect(CEILING_TEMPLATES.has(k)).toBe(false);
+  });
+
   it('a call for an address with no account sends nothing and uses none of it', async () => {
     const before = everything.count('all');
     expect((await reset(newAddress())).status).toBe(200);

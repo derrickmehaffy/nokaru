@@ -168,8 +168,16 @@ type Templates = { sendTemplate: (key: string, to: string, data: Record<string, 
 const WRAPPED = Symbol.for('nokaru.emailSendLimits.wrapped');
 
 /**
+ * The emails a caller can send to an address they type. A two-step code, the "your email changed"
+ * notice and the welcome go to an account's own address and are never dropped.
+ */
+export const CEILING_TEMPLATES = new Set(
+  ['verify-email', 'reset-password', 'change-email', 'magic-link', 'email-otp'].map((n) => `end-users.${n}`)
+);
+
+/**
  * SEC-053: the daily ceiling, at the real send. Wraps the email plugin's `sendTemplate`, which the
- * end-users auth emails go through (`end-users.*` templates). Under the ceiling, the send counts and
+ * end-users auth emails go through, for the templates in CEILING_TEMPLATES only. Under the ceiling, the send counts and
  * goes ahead. Over it, the email is dropped and a warning logged (at most hourly); the caller sees
  * a normal return, so API answers don't change. Other emails pass untouched.
  */
@@ -178,7 +186,7 @@ export const limitAuthSends = (strapi: { plugin(name: string): { service(name: s
   if (templates[WRAPPED]) return;
   const original = templates.sendTemplate.bind(templates);
   templates.sendTemplate = async (key, to, data, opts) => {
-    if (!key.startsWith('end-users.')) return original(key, to, data, opts);
+    if (!CEILING_TEMPLATES.has(key)) return original(key, to, data, opts);
     const now = Date.now();
     if (everything.count(ALL, now) >= settings.dailyCeiling) {
       alert(settings.dailyCeiling, now);
