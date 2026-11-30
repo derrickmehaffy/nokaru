@@ -1,11 +1,12 @@
 # Notices and app config contract: `/api/notices`, `/api/app-config`
 
-Status: **agreed, not built yet.** The server implements it in the admin plugin work (N1 and N5),
-and the app builds against this file. Owner: Server session; changes go through the PM.
+Status: **agreed, not built yet.** The server implements it in the admin plugin work (N1 and N5).
+The app builds against this file on App B's `app/notices` branch (its PR links back here). Owner: Server session; changes go through the PM.
 
 **The design** (the owner's decision, research memo 25):
 - notices are **pulled** by the app; there's **no push**, no FCM and no real-time channel;
-- they show as **in-app banners**, and an `important` one also as a background local notification;
+- they show as **in-app banners**, and an `important` one also as a local notification (see
+  "The app" below for when);
 - a minimum app version is a **calm prompt, never forced**, and lives in `app-config`, not on a
   notice;
 - **release notes stay on GitHub Releases** and aren't repeated as notices.
@@ -17,10 +18,8 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
 
 - **Who:** any signed-in user (Bearer), Pending included. A maintenance notice matters before
   approval too. Signed out → 403 (as `/api/me`, EU-016).
-- **Query:**
-  - `since` (optional, ISO 8601 with offset): only notices **created or edited after** that time;
-  - without it, every active notice.
-  - A malformed `since` → 400.
+- **Query:** none. The answer is always **every active notice**, so a notice missing from it has
+  ended or been deleted. `ETag` and 304 keep the repeat reads cheap.
 - **Answer** `200`:
   ```json
   {
@@ -43,8 +42,10 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
   ```
   - **Active** means `startsAt <= now` and (`endsAt` is null or `now < endsAt`). Notices not
     started yet, and ended ones, are never returned.
-  - Newest `startsAt` first, **at most 20**.
-  - `serverTime` is the value to send as `since` next time.
+  - Newest `startsAt` first. **At most 20**, and the admin limit below keeps the active ones within
+    that, so nothing is ever cut off.
+  - `serverTime` is the server's clock, for display only (for example "ends in 2 hours" when the
+    phone's clock is off).
 - **Fields:**
 
   | Field | Type | Notes |
@@ -64,19 +65,30 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
     (`MAJOR*10000 + MINOR*100 + PATCH`, docs/release-github.md). The server returns every active
     notice.
 - **The app:**
-  - re-reads on start and on resume, at most once every 15 minutes;
-  - keeps dismissed ids locally;
+  - re-reads on start and on resume, at most once every 15 minutes, and in a **background fetch**
+    (`expo-background-task`, Android WorkManager underneath) at the OS's own pace, at least every
+    15 minutes and best effort;
+  - keeps dismissed ids, and the ids it has notified about, locally;
   - when a notice disappears from the answer (ended, or deleted), it stops showing it.
+- **The local notification for `important`:** once per notice id, ever.
+  - **Found in a background fetch:** it posts a local notification on its own **"Notices"**
+    channel, separate from the reminders channel in #114, so either can be turned off alone.
+  - **Found while the app is open:** the banner only. The id counts as notified, so it doesn't
+    pop up later.
+  - **Notification permission denied** (Android 13+), or the channel turned off: the banner only.
+    The app doesn't ask for the permission just for notices.
 - **Caching:** `Cache-Control: private, max-age=300`, plus an `ETag`; `If-None-Match` → 304. It's
   `private` because the request carries a Bearer token, so no shared cache stores it.
 - **Limits:**
-  - the server keeps at most 50 notices that haven't ended, and the admin page refuses more;
-  - the answer has at most 20;
+  - the server keeps **at most 20 notices that haven't ended** (active or scheduled), and the
+    admin page refuses a 21st. So the answer, at most 20, always holds every active notice;
   - the usual per-user API rate limits apply.
 
 ## `GET /api/app-config`
 
-- **Who:** anyone, with **no auth** (the app reads it before sign-in too).
+- **Who:** anyone, signed in or not (the app reads it before sign-in too). The route is declared
+  with `auth: false`, so it needs **no role permission**. A Public-role grant alone wouldn't do,
+  because a signed-in user doesn't get Public's grants (EU-015) and would get 403.
 - **Answer** `200`:
   ```json
   { "minVersionCode": 10200 }
