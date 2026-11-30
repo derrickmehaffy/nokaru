@@ -7,11 +7,11 @@ export const settingsCopy = {
   // (the offline profile patch, follow-up 3). PM wording on #95; the check-in's
   // `checkin.savePending` reads the same.
   'settings.savePending': "Saved on this phone. It'll be sent when Nokaru can reach the server.",
-  // Settings › Daily targets › Calories: the manual target (K6, A17). Added (PR 17), PM copy needed;
+  // Settings › Daily targets › Calories: the manual target (K6, A17). PM wording from copy-deck-checkin.md;
   // what was saved reads the check-in deck's `target.saved` / `target.clamped`.
   'settings.calories.title': 'Calorie target',
-  'settings.calories.help': 'Type your own daily target, or use the one worked out from your profile.',
+  'settings.calories.help': 'Set your own daily target, or go back to the one Nokaru works out from your profile.',
   'settings.calories.field': 'Calories a day',
   'settings.calories.save': 'Save',
-  'settings.calories.auto': 'Use the auto target',
+  'settings.calories.auto': "Use Nokaru's target",
 } as const;
