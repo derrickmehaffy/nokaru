@@ -196,6 +196,22 @@ describe('the notices name the device and the time, safely', () => {
     expect(notice.text).toMatch(/On \d{1,2} \w+ \d{4} at \d{2}:\d{2} \([\w/]+\)/);
   });
 
+  it('a crafted app model ("Call support at 555") never reaches the email: the notice names the app and Android only', async () => {
+    const user = await createUser({ role: 'Member' });
+    const crafted = 'Nokaru/1.2.0 (Android 16; Call support at 555)';
+    const before = emailCount(user.email);
+    const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).set('User-Agent', crafted).send({ password: TEST_PASSWORD });
+    const confirm = await request()
+      .post('/api/auth/two-factor/verify-totp')
+      .set(as(user.token))
+      .set('User-Agent', crafted)
+      .send({ code: await code(enable.body.totpURI) });
+    expect(confirm.status).toBe(200);
+    const notice = await latestEmail(user.email, { after: before });
+    expect(notice.text).toContain('from the Nokaru app on Android 16.');
+    for (const part of [notice.text, notice.html, notice.subject]) expect(part).not.toMatch(/Call support|555/);
+  });
+
   it('a request with no User-Agent reads "an unknown device"', () => {
     expect(deviceForEmail(undefined)).toBe('an unknown device');
     expect(deviceForEmail('okhttp/4.12.0')).toBe('the Nokaru app');
@@ -205,6 +221,8 @@ describe('the notices name the device and the time, safely', () => {
     expect(deviceForEmail('Nokaru/1.2.0 (Android x; Visit evil.example)')).toBe('the Nokaru app');
     expect(deviceForEmail('Mozilla/5.0 (Windows NT 10.0) Firefox/130.0')).toBe('Firefox on Windows');
     expect(deviceForEmail('curl/8.0 call support now')).toBe('an unknown device');
+    // The session list may show one strict model token; an email never shows the model
+    expect(deviceForEmail('Nokaru/1.2.0 (Android 16; Call support at 555)')).toBe('the Nokaru app on Android 16');
     expect(changedAtFor(new Date('2026-11-30T14:05:00Z'), 'Europe/London')).toBe('30 November 2026 at 14:05 (Europe/London)');
     expect(changedAtFor(new Date('2026-11-30T14:05:00Z'), 'Not/AZone')).toBe('30 November 2026 at 14:05 (UTC)');
   });
