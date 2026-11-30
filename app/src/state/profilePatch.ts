@@ -42,6 +42,8 @@ import { PROFILE_PATCH_KEY, setProfile, useProfile } from './profile';
 import { useSession } from './session';
 
 export { PROFILE_PATCH_KEY };
+/** kv key of the last seq handed out: seq never restarts, not even after a send or a clear. */
+export const PROFILE_PATCH_SEQ_KEY = 'profile.pendingPatchSeq';
 
 export type ProfilePatch = Partial<ProfileInputT>;
 
@@ -101,6 +103,20 @@ function write(rec: PatchRecord | null): void {
   useProfilePatch.setState({ record: rec });
 }
 
+let lastSeq = 0;
+
+/** The next seq: higher than any handed out before (kv, memory, the pending record). */
+function nextSeq(prev: PatchRecord | null): number {
+  let stored = 0;
+  try {
+    stored = Number(Storage.getItemSync(PROFILE_PATCH_SEQ_KEY)) || 0;
+  } catch {
+    // unreadable: the other sources still count
+  }
+  lastSeq = Math.max(lastSeq, stored, prev?.seq ?? 0) + 1;
+  return lastSeq;
+}
+
 /**
  * Queues `patch` (coalesced over any pending one: newer fields win) with an optional check-in
  * answer that waits for it, and applies it to the local profile at once. One kv write holds both.
@@ -109,9 +125,11 @@ function write(rec: PatchRecord | null): void {
 export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn } = {}): void {
   const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ProfilePatch;
   const prev = readRecord();
+  const seq = nextSeq(prev);
+  Storage.setItemSync(PROFILE_PATCH_SEQ_KEY, String(seq));
   write({
     v: 1,
-    seq: (prev?.seq ?? 0) + 1,
+    seq,
     patch: { ...prev?.patch, ...defined },
     checkIns: [...(prev?.checkIns ?? []), ...(opts.checkIn ? [opts.checkIn] : [])],
   });

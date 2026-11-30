@@ -356,6 +356,21 @@ describe('queue and flush', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('seq never restarts: a queue after a send or a clear gets a higher seq (finding 5)', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    const first = useProfilePatch.getState().record!.seq;
+    await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+    expect(useProfilePatch.getState().record).toBeNull();
+    queueProfilePatch({ stepsTarget: 9000 });
+    const second = useProfilePatch.getState().record!.seq;
+    expect(second).toBeGreaterThan(first);
+    clearProfilePatch();
+    queueProfilePatch({ stepsTarget: 9100 });
+    expect(useProfilePatch.getState().record!.seq).toBeGreaterThan(second);
+  });
+});
+
 describe('clearing', () => {
   it('signing out clears profile.pendingPatch', async () => {
     queueProfilePatch({ calorieTarget: 1680 });
