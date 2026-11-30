@@ -18,6 +18,7 @@ import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
+import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
 import { enforceProxyHops, type ProxyApp } from './lib/proxy';
@@ -40,6 +41,8 @@ export default {
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
+    // "My usuals": a meal logged from a saved meal counts a use of it (the owner's own, live)
+    strapi.documents.use(savedMealUseMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);

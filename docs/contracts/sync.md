@@ -86,9 +86,16 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
-  The server never reads through either id: nothing from the named recipe or saved meal is
-  copied into the entry or answered back, and the named row is never changed, whoever owns it
-  (`tests/api/saved-meal-ref.test.ts`). Any read-through added later checks the owner first.
+  Nothing from the named recipe or saved meal is copied into the entry or answered back
+  (`tests/api/saved-meal-ref.test.ts`). The one read-through is the saved meal's use count, below,
+  and it changes only the caller's own live saved meal.
+- **Saved-meal use** (server-owned, additive): `useCount` (integer, from 0) and `lastUsedAt` (ISO or
+  `null`) on a saved meal, for ranking "My usuals". Creating a meal entry with `source: "saved"` and
+  `savedMeal` naming the **caller's own, live** saved meal adds 1 and sets `lastUsedAt` to the
+  server's time, and moves the saved meal's `updatedAt`, so the next pull carries it. Another user's
+  id, a tombstoned or dangling id, any other `source`, a meal-entry update or tombstone, and a
+  create that fails (a 409 duplicate) change nothing. Both fields are ignored on input. A row from
+  before them may answer `useCount: null`; the shared `SavedMeal` schema reads it as 0.
 
 ## Pull (keyset, compound cursor)
 
