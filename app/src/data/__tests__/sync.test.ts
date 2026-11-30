@@ -358,6 +358,31 @@ describe('flush', () => {
     expect(server.liveRows('weight-entries')).toHaveLength(0);
   });
 
+  it('a server null for a NOT NULL column with a default (a row older than the attribute) takes the default, and the pull goes on', async () => {
+    server.seed('meal-entries', {
+      clientId: cid(7),
+      eatenAt: '2026-11-20T12:30:00.000Z',
+      localDate: '2026-11-20',
+      slot: 'lunch',
+      description: 'Lentil soup',
+      source: 'ai',
+      calories: 420,
+      proteinG: 24,
+      estimateStatus: 'done',
+      // Stored before these attributes existed: Strapi answers null.
+      estimateExact: null,
+      restaurantPortion: null,
+      servings: null,
+    });
+    await pull(db, server.api, 'meal_entries');
+    expect(db.select().from(mealEntries).where(eq(mealEntries.clientId, cid(7))).get()).toMatchObject({
+      calories: 420,
+      estimateExact: false,
+      restaurantPortion: false,
+      servings: 1,
+    });
+  });
+
   it('stores server estimate fields on the local meal after create', async () => {
     await enqueue(db, {
       entity: 'meal_entries',
