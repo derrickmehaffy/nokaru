@@ -147,7 +147,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     const row = screen.getByTestId('row-chest-press');
     expect(within(row).getByText(fmt('lift.row.next', { machine: 'Chest press', sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
     expect(flat(row).minHeight).toBeGreaterThanOrEqual(64);
-    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Chest press', status: '1 set' }));
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.start.a11y', { machine: 'Chest press', status: '1 set' }));
     expect(row.props.accessibilityState).toMatchObject({ expanded: false });
   });
 
@@ -358,7 +358,7 @@ describe('screen-reader labels after a swap', () => {
     const instead = fmt('lift.swap.instead', { machine: 'Leg press' });
     // The header says both, as the visible "Instead of Leg press" line under it does.
     expect(screen.getByTestId('swapped-leg-press')).toHaveTextContent(instead);
-    expect(screen.getByTestId('name-leg-press').props.accessibilityLabel).toBe(`${shown}, ${instead}`);
+    expect(screen.getByTestId('name-leg-press').props.accessibilityLabel).toBe(fmt('lift.card.current.a11y', { machine: `${shown}, ${instead}` }));
     // Every control names the exercise shown, never the machine planned.
     const controls = [
       screen.getByTestId('weight-leg-press').props.accessibilityLabel,
@@ -380,7 +380,7 @@ describe('screen-reader labels after a swap', () => {
     // Collapsed, the row says both too.
     await expand('chest-press');
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
-      fmt('lift.row.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
+      fmt('lift.row.start.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
     );
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
   });
