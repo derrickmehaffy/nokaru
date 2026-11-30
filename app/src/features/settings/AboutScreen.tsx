@@ -9,6 +9,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { NoticesList } from '@/features/notices/NoticeBanner';
+import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { noticesCopy } from '@/features/notices/copy';
 import { appVersionLabel, buildCommit } from './appInfo';
 import { Row, Section, SettingsScreen, Toast } from './ui';
@@ -70,6 +71,7 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
         <Text accessibilityRole="header" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
           {noticesCopy['section.title']}
         </Text>
+        <NoticeAlertsRow />
         <NoticesList />
       </View>
       <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>

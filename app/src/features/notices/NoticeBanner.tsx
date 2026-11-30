@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -9,17 +9,30 @@ import { now } from '@/data/clock';
 import { NOTICE_ICON, noticesCopy } from './copy';
 import { bannerNotice, relevantNotices } from './logic';
 import type { Notice } from './schema';
-import { dismissNotice, installedVersionCode, refreshNotices, useNotices } from './store';
+import { syncNoticeAlerts } from './alerts';
+import { dismissNotice, installedVersionCode, markNoticesNotified, refreshNotices, useNotices } from './store';
 
 /** Fetch the notices on mount and whenever the app comes back (throttled to every 15 minutes). */
 export function useNoticeRefresh(): void {
   useEffect(() => {
     void refreshNotices();
+    // Keep the background check registered (or not) to match the opt-in
+    void syncNoticeAlerts();
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void refreshNotices();
     });
     return () => sub.remove();
   }, []);
+}
+
+/** Whether the app is in the foreground, following AppState changes. */
+export function useAppActive(): boolean {
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'));
+    return () => sub.remove();
+  }, []);
+  return active;
 }
 
 /** Opens a notice's link in the browser: https only, checked again here. */
@@ -37,11 +50,20 @@ export function openNoticeLink(link: string | null): void {
  * Today's notice banner: the first relevant notice not dismissed, under the check-in banner.
  * One calm card for every kind (no red, no warning icon) with Dismiss and, for a link, Open.
  */
-export function NoticeBanner() {
+export function NoticeBanner({ focused = true }: { focused?: boolean }) {
   useNoticeRefresh();
   const notices = useNotices((s) => s.notices);
   const dismissed = useNotices((s) => s.dismissed);
   const notice = bannerNotice(notices, now(), installedVersionCode(), dismissed);
+  // Seen here, so the background check won't also post it as a notification. Only while Today is on
+  // screen AND the app is in the foreground: Today stays mounted behind other screens, and stays
+  // "focused" after Home, when the background task can refresh the list in this same process (QA
+  // on #140: the new notice was marked seen and never posted).
+  const active = useAppActive();
+  const shownId = notice?.id ?? null;
+  useEffect(() => {
+    if (shownId && focused && active) markNoticesNotified([shownId]);
+  }, [shownId, focused, active]);
   if (!notice) return null;
   return <NoticeCard notice={notice} onDismiss={() => dismissNotice(notice.id)} />;
 }

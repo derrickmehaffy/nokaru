@@ -7,7 +7,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Notice } from './schema';
-import { NOTICES_CACHE_KEY, useNotices } from './store';
+import { NOTICES_CACHE_KEY, NOTICES_DISMISSED_KEY, NOTICES_NOTIFIED_KEY, useNotices } from './store';
 
 export const SAMPLE_NOTICE_ID = 'dev-sample-notice';
 
@@ -44,10 +44,19 @@ export function showSampleNotice(now: number): void {
   refuseOutsideDev();
   const s = useNotices.getState();
   const notices = [sampleNotice(now), ...s.notices.filter((n) => n.id !== SAMPLE_NOTICE_ID)];
+  // Fresh each time: not dismissed and not yet notified, so the background check can post it again
   const dismissed = new Set(s.dismissed);
   dismissed.delete(SAMPLE_NOTICE_ID);
-  useNotices.setState({ notices, dismissed });
+  const notified = new Set(s.notified);
+  notified.delete(SAMPLE_NOTICE_ID);
+  useNotices.setState({ notices, dismissed, notified });
   persist(notices);
+  try {
+    Storage.setItemSync(NOTICES_DISMISSED_KEY, JSON.stringify([...dismissed]));
+    Storage.setItemSync(NOTICES_NOTIFIED_KEY, JSON.stringify([...notified]));
+  } catch {
+    // only for this run then
+  }
 }
 
 export function removeSampleNotice(): void {
