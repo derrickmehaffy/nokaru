@@ -17,6 +17,7 @@ import { clientIdConflictMiddleware } from './middlewares/document/client-id-con
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
+import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
@@ -47,6 +48,7 @@ export default {
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
     strapi.documents.use(approvedEmailMiddleware(strapi) as never);
     registerNokaruEmails(strapi);

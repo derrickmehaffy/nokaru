@@ -204,6 +204,9 @@ export const SavedMealInput = z.object({
 });
 export type SavedMealInput = z.infer<typeof SavedMealInput>;
 
+/** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
+export const MAX_SAVED_MEALS = 200;
+
 /**
  * Server-owned use of a saved meal, for ranking "My usuals": bumped when the owner logs a meal entry
  * with `source: 'saved'` that names it (create only). Ignored on input. A row from before these

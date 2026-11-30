@@ -47,12 +47,21 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
   `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
   "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
-  `restaurantPortion: true` re-estimates (server group D). A hand edit of the totals sets
-  `estimateExact: false`.
+  `restaurantPortion: true` re-estimates (server group D), once: a retried or concurrent update
+  that sends it again finds it already on and doesn't call the model again. A hand edit of the
+  totals sets `estimateExact: false`.
+- **Saved meals edited by hand.** The same rule: a `PUT` that sends `items` without `calories` and
+  `proteinG` gets the items' sums (protein to 0.1 g); totals sent with the items are kept as the
+  user's edit. A create still sends its totals (`SavedMealInput` requires them).
+- **At most 200 live saved meals per owner** (`MAX_SAVED_MEALS`). The next create, or a `PUT` that
+  brings a tombstoned one back (`deletedAt: null`), is **400** with `error.details.code`
+  `too_many_saved_meals`. Tombstoned saved meals don't count; edits and tombstones always work.
 - **Label entries** (phase 1b, [`photo.md`](photo.md#label-entries)). A meal entry with a `label`
   is exact: the server sets its one item and its totals from the label, `source: "label"` and
   `estimateExact: true`, and never estimates it. A `PUT` with a new `label` (a change of
   `servingsEaten`) rescales it. `source: "label"` without a `label` is 400.
+- **Meal fine-tune** (v1.3.0, [`meal-finetune.md`](meal-finetune.md)). Item `quantity`, `unit` and
+  `fixed`, the stored `correction` that re-estimates, and saved-meal use counts. Agreed, not built yet.
 - **Meal estimate fields** (roadmap §3.4). `estimateStatus` is `pending`, `done`, `low` or `failed`.
   When it's `failed`, `estimateError` says why:
 
