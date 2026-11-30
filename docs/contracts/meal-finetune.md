@@ -53,7 +53,8 @@ type Unit =
 
 **`quantity` and `unit`**
 - They are sent together or not at all; one without the other is **400**.
-- Either can be `null` on an update to clear it. Leaving them out on an update follows §E.
+- On an update, `null` clears them: `{ quantity: null }` or `{ unit: null }` alone clears **both**.
+  `null` for one with a value for the other is **400**. Leaving both out follows §E.
 - The app sets them, either parsed from the portion or typed by the user. The estimator does not
   fill them in v1.3.
 
@@ -141,7 +142,18 @@ stored **with no model call**, so a retried `PUT` costs nothing.
 | `error.details.code` | When |
 |---|---|
 | `correction_with_numbers` | the same `PUT` also sends `items`, `calories` or `proteinG` |
-| `label_exact` | the entry has a `label`. The same applies to `restaurantPortion: true` on a label entry, which was silently skipped before. The user clears the label first. |
+| `label_exact` | the entry is **label-exact** (`estimateExact: true`). The same applies to `restaurantPortion: true`, which was silently skipped on a label entry before. |
+
+**What "label-exact" means.** The refusal depends on `estimateExact: true`, not on whether
+`label` is set:
+- a hand edit of `calories`, `proteinG` or `items` already sets `estimateExact: false` and keeps
+  the `label` ([`photo.md`](photo.md#label-entries)). That entry is now an ordinary hand edit, so it
+  **accepts** a correction and a restaurant portion;
+- the re-estimate replaces the items as usual. The stored `label` stays as the record of what was
+  read, and a later `PUT` with a `label` makes the entry exact again;
+- the existing restaurant-portion check (`current.label` in `meal-estimate`) moves to
+  `estimateExact` too;
+- the user can still clear the label with `label: null`, which also makes the entry non-exact.
 
 **Failure** (from the model, the daily limit or the budget) behaves as a re-estimate does today:
 - `estimateStatus: "failed"` with `estimateError`;
@@ -196,7 +208,7 @@ merges each sent item with a stored one:
   - with no match it stays unset;
   - when the sent item includes `fixed` (or `null`), what was sent wins.
 
-**`restaurantPortion: true` on a label entry.** This is now **400 `label_exact`**, where before it
+**`restaurantPortion: true` on a label-exact entry.** This is now **400 `label_exact`**, where before it
 was a silent no-op. A 1.2.x device with a stale copy can still send it; this is accepted.
 1.2.1's sync treats a 400 as invalid, marks the op failed and moves on, so nothing stalls, and
 1.3.0 replaces 1.2.x.
@@ -212,8 +224,12 @@ was a silent no-op. A 1.2.x device with a stale copy can still send it; this is 
 7. The same row sent with a changed calories or protein becomes `fixed: "hand"`.
 8. Explicit `quantity: null` / `unit: null` / `fixed: null` clears them.
 9. The same rules apply on a saved-meal `PUT`.
-10. `restaurantPortion: true` on a label entry is 400 `label_exact`, with no model call and no ledger
-    row.
+10. `restaurantPortion: true` on a label-exact entry is 400 `label_exact`, with no model call and
+    no ledger row.
+11. A hand-edited label entry (`estimateExact: false`, `label` still set) accepts a correction and
+    a restaurant portion, and re-estimates.
+12. `{ quantity: null }` alone clears both `quantity` and `unit`; `{ quantity: null, unit: "g" }` is
+    400.
 
 ## F. Not in v1.3
 
