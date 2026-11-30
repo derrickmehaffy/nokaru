@@ -18,19 +18,32 @@ export async function approveUser(
     .findOne({ where: { email: address }, select: ['documentId', 'email'] })) as { documentId: string; email: string } | null;
   if (!user) throw new Error(`No end user with the email ${address}`);
 
+  return approveUserById(strapi, user.documentId, role).then((r) => ({ ...r, email: user.email }));
+}
+
+/**
+ * Gives the end user `documentId` exactly the role `role`, through the end-users user service (as
+ * the admin's Roles field would). Returns what the user had and has now. Throws when there is no
+ * such role. Used by the CLI and the Nokaru admin plugin.
+ */
+export async function approveUserById(
+  strapi: Core.Strapi,
+  documentId: string,
+  role: AppRole = 'Member'
+): Promise<{ documentId: string; before: string[]; after: string[] }> {
   const target = (await strapi.db
     .query('plugin::end-users.role')
     .findOne({ where: { name: role }, select: ['documentId'] })) as { documentId: string } | null;
   if (!target) throw new Error(`No role named ${role}`);
 
   const roles = strapi.plugin('end-users').service('role');
-  const names = async () => ((await roles.getForUser(user.documentId)) as Array<{ name: string }>).map((r) => r.name).sort();
+  const names = async () => ((await roles.getForUser(documentId)) as Array<{ name: string }>).map((r) => r.name).sort();
   const before = await names();
   await strapi
     .plugin('end-users')
     .service('user')
-    .update(user.documentId, { data: { roles: { set: [{ documentId: target.documentId }] } } });
-  return { documentId: user.documentId, email: user.email, before, after: await names() };
+    .update(documentId, { data: { roles: { set: [{ documentId: target.documentId }] } } });
+  return { documentId, before, after: await names() };
 }
 
 /** The CLI's arguments, and whether it may run: never in production without --force. */
