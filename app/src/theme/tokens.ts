@@ -4,6 +4,8 @@ export interface Palette {
   surface2: string;
   surfaceHi: string;
   border: string;
+  /** Edges of inputs and fields: at least 3:1 against bg, surface, surface2 and surfaceHi (WCAG 1.4.11). */
+  inputBorder: string;
   track: string;
   text: string;
   muted: string;
@@ -29,6 +31,7 @@ export const tokens: { dark: Palette; light: Palette } = {
     surface2: '#1B2320',
     surfaceHi: '#22302A',
     border: '#2C3833',
+    inputBorder: '#6C7A73',
     track: '#2A3531',
     text: '#EDF2EF',
     muted: '#9DABA4',
@@ -51,6 +54,7 @@ export const tokens: { dark: Palette; light: Palette } = {
     surface2: '#EBEFEA',
     surfaceHi: '#E2EBE5',
     border: '#CFD6D0',
+    inputBorder: '#7D8681',
     track: '#DCE3DD',
     text: '#131816',
     muted: '#4F5954',
