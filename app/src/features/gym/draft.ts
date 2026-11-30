@@ -20,7 +20,8 @@ import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
-import { defaultReps, formatWeight, warmupWeight } from './plan';
+import { defaultReps, MAX_WEIGHT, warmupWeight } from './plan';
+import { startWeightText } from './progress';
 import type { WorkoutCardio, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
@@ -96,6 +97,17 @@ export interface GymDraft {
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
+  /**
+   * Set at start when the readiness result says start light (holdsIncrease): no weight is
+   * pre-filled higher than last time's this session (a swap's included). Absent: false.
+   */
+  holdIncrease?: true;
+  /**
+   * The weights were pre-filled from the progression's suggestion (startWeight), so the card
+   * explains today's number. Absent in a draft started before that (it pre-filled last time's
+   * weight): the card keeps the "Next time" hint.
+   */
+  suggested?: true;
   /**
    * "Start now" (owner feedback on 1.2.1: machines were busy): the exercise the user chose to do
    * now, out of the day's order. Local to this device and this draft: toSessionInput never sends
@@ -234,21 +246,27 @@ function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
   return sets;
 }
 
-/** The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere). */
-function prefill(last: Record<string, LastWeight>, exercise: string): { weightText: string; unit: WeightUnit | null } {
-  const prev = last[exercise];
-  return prev ? { weightText: formatWeight(prev.weight), unit: prev.unit } : { weightText: '', unit: null };
+/**
+ * The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere):
+ * the progression's suggestion (startWeight), the same one the card's hint shows.
+ */
+export function prefill(
+  last: Record<string, LastWeight>,
+  exercise: string,
+  holdIncrease = false,
+): { weightText: string; unit: WeightUnit | null } {
+  return startWeightText(last[exercise], exercise, holdIncrease);
 }
 
 /** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
-function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>): SlotDraft {
+function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>, holdIncrease = false): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
-  const prev = last[sel.exercise];
+  const w = prefill(last, sel.exercise, holdIncrease);
   return {
     exercise: sel.exercise,
     status: sel.status,
-    weightText: prev ? formatWeight(prev.weight) : '',
-    unit: prev?.unit ?? 'lb',
+    weightText: w.weightText,
+    unit: w.unit ?? 'lb',
     sets: freshSets(slot, planWeek),
   };
 }
@@ -262,14 +280,17 @@ export function createDraft(args: {
   /** Per slot, last time's choice at this gym (lastUsedBySlot). */
   lastUsed: Record<SlotId, string | null>;
   last: Record<string, LastWeight>;
+  /** The readiness result says start light (holdsIncrease): never pre-fill an increase. */
+  holdIncrease?: boolean;
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
+  const hold = args.holdIncrease === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const busy: string[] = [];
   const ex = {} as Record<SlotId, SlotDraft>;
   for (const slot of SLOTS as readonly SlotId[]) {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
-    ex[slot] = slotFor(slot, sel, planWeek, args.last);
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold);
   }
   return {
     v: 2,
@@ -284,6 +305,8 @@ export function createDraft(args: {
     warmup: idleTimer(),
     finisher: idleTimer(),
     rest: null,
+    suggested: true,
+    ...(hold ? { holdIncrease: true as const } : {}),
   };
 }
 
@@ -310,7 +333,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
-    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {});
+    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -352,11 +375,11 @@ export function changeGym(
     }
     const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
     if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = slotFor(slot, sel, planWeek, a.last);
+      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease);
       continue;
     }
-    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise).weightText;
-    const fresh = prefill(a.last, cur.exercise);
+    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise, d.holdIncrease).weightText;
+    const fresh = prefill(a.last, cur.exercise, d.holdIncrease);
     ex[slot] = untouched
       ? { exercise: cur.exercise, status: sel.status, weightText: fresh.weightText, unit: fresh.unit ?? cur.unit, sets: cur.sets }
       : { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets };
@@ -396,7 +419,7 @@ export function possibleSlots(d: GymDraft): SlotId[] {
   });
 }
 
-export const MAX_WEIGHT = 2000;
+export { MAX_WEIGHT };
 
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
@@ -540,6 +563,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
       rest: isRest(raw.rest) ? raw.rest : null,
+      holdIncrease: raw.holdIncrease === true ? true : undefined,
+      suggested: raw.suggested === true ? true : undefined,
     };
   }
 
