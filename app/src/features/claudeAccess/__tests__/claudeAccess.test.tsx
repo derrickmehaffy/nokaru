@@ -164,7 +164,7 @@ describe('Claude access', () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await renderIt();
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
-    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/end-users-mcp/mcp');
+    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/fitness/mcp');
     await fireEvent.press(screen.getByRole('link', { name: 'How to connect Claude, opens in your browser' }));
     expect(open).toHaveBeenCalledWith(CONNECT_GUIDE_URL);
     expect(CONNECT_GUIDE_URL).toBe('https://github.com/derrickmehaffy/nokaru/blob/main/docs/mcp-connect.md');
