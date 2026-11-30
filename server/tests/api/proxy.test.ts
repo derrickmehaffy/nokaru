@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { enforceProxyHops } from '../../src/lib/proxy';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
@@ -51,6 +52,25 @@ describe('PROXY_MAX_IPS=2 (this experimental core honours the Strapi 5 proxy opt
     expect(clientIp('198.51.100.66, 203.0.113.7, 192.0.2.1').ip).toBe('203.0.113.7');
     expect(clientIp('203.0.113.7, 192.0.2.1').ip).toBe('203.0.113.7');
     expect(clientIp('198.51.100.66, 203.0.113.7, 192.0.2.1').ips).toEqual(['203.0.113.7', '192.0.2.1']);
+  });
+});
+
+describe('a config override that drops the hop count (as a bare { koa: true } would)', () => {
+  it('is spoofable on its own, and enforceProxyHops puts the count back, logged', () => {
+    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number };
+    const before = app.maxIpsCount;
+    try {
+      app.maxIpsCount = 0;
+      // What the bug would be: Koa trusts every entry, so the client's own leftmost one wins
+      expect(clientIp('198.51.100.66, 203.0.113.7, 192.0.2.1').ip).toBe('198.51.100.66');
+      const error = jest.fn();
+      enforceProxyHops(app, process.env.PROXY_MAX_IPS, { error });
+      expect(app.maxIpsCount).toBe(2);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(clientIp('198.51.100.66, 203.0.113.7, 192.0.2.1').ip).toBe('203.0.113.7');
+    } finally {
+      app.maxIpsCount = before;
+    }
   });
 });
 

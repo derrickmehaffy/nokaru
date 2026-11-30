@@ -19,6 +19,7 @@ import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique'
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { effortFrom } from './services/estimator';
+import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
   DEFAULT_PHOTO_EFFORT,
   DEFAULT_PHOTO_MODEL,
@@ -48,6 +49,8 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // SEC-001: the X-Forwarded-For hop count holds whatever a deploy's config override did
+    enforceProxyHops(strapi.server.app as unknown as ProxyApp, process.env.PROXY_MAX_IPS, strapi.log);
     // The plugin's auth emails go out with Nokaru's templates (src/emails/senders). First, so the
     // ceiling below wraps it and still sees the plugin's own end-users.* keys
     routeAuthEmails(strapi);

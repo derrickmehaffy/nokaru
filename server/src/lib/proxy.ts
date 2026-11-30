@@ -23,3 +23,27 @@ export function proxyConfig(raw: string | undefined): ProxyConfig | undefined {
   }
   return { koa: true, ipHeader: 'X-Forwarded-For', maxIpsCount: n };
 }
+
+/** The parts of the Koa app the proxy trust lives on. */
+export type ProxyApp = { proxy: boolean; maxIpsCount: number };
+
+/**
+ * Enforces the hop count on the running Koa app, at boot (PM, after #197). Strapi Cloud's build
+ * replaces `config/env/production/server` with `proxy: { koa: true }`. Strapi deep-merges that, so
+ * today our `maxIpsCount` survives (security verified live), but a future override that drops it
+ * would make Koa trust **every** X-Forwarded-For entry, and `ctx.ip` would be the leftmost one, which
+ * the client writes. So the count is set here from PROXY_MAX_IPS whatever the config ended up as:
+ * - proxy trust on: `maxIpsCount` = PROXY_MAX_IPS (default 1); "off" with trust forced on gets 1;
+ * - proxy trust off: nothing to enforce.
+ * Anything it had to correct is logged as an error (it means a config override changed it).
+ */
+export function enforceProxyHops(app: ProxyApp, raw: string | undefined, log: { error(message: string): void }): void {
+  if (!app.proxy) return;
+  const wanted = proxyConfig(raw)?.maxIpsCount ?? DEFAULT_PROXY_MAX_IPS;
+  if (app.maxIpsCount !== wanted) {
+    log.error(
+      `[proxy] proxy trust is on but the hop count was ${app.maxIpsCount || 'unset (every X-Forwarded-For entry trusted, so client IPs could be spoofed)'}; set to ${wanted} from PROXY_MAX_IPS. Something overrode server.proxy: check the deployed config.`
+    );
+    app.maxIpsCount = wanted;
+  }
+}
