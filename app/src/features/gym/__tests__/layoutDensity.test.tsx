@@ -4,7 +4,7 @@
  * and the gym folded into the header once a set is logged. Checked at the 360 dp cover and
  * the 752 dp inner sizes, and at 200% font.
  */
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -51,6 +51,13 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
 
 const T = Date.parse('2026-11-29T18:00:00.000Z');
 const COVER = { width: 360, height: 840 };
+const INNER = { width: 752, height: 835 };
+const SIZES = [
+  ['cover 360', COVER, 1],
+  ['inner 752', INNER, 1],
+  ['cover 360 at 200%', COVER, 2],
+  ['inner 752 at 200%', INNER, 2],
+] as const;
 
 let db: Db;
 beforeEach(() => {
@@ -152,5 +159,97 @@ describe('B. setup behind "How to set up"', () => {
     expect(setupSeen().size).toBe(0);
     Storage.setItemSync(SETUP_SEEN_KEY, '{"a":1}');
     expect(setupSeen().size).toBe(0);
+  });
+});
+
+type El = ReturnType<typeof screen.getByTestId>;
+const flat = (el: El) => (StyleSheet.flatten(el.props.style as never) ?? {}) as Record<string, unknown>;
+
+/** The host elements strictly between `el` and its ancestor `stop`. */
+function between(el: El, stop: El): El[] {
+  const out: El[] = [];
+  let p = el.parent as El | null;
+  while (p && p !== stop) {
+    out.push(p);
+    p = p.parent as El | null;
+  }
+  if (!p) throw new Error('not a descendant');
+  return out;
+}
+
+function descendants(el: El): El[] {
+  const kids = ((el.children ?? []) as (El | string)[]).filter((c): c is El => typeof c === 'object');
+  return kids.flatMap((c) => [c, ...descendants(c)]);
+}
+
+/** Nothing in `el` can cut its content off: no fixed height, no hidden overflow, no line cap. */
+function expectNoClipping(el: El) {
+  for (const v of [el, ...descendants(el)]) {
+    const s = flat(v);
+    expect({ id: v.props.testID, height: s.height, maxHeight: s.maxHeight, overflow: s.overflow, lines: v.props.numberOfLines }).toEqual({
+      id: v.props.testID,
+      height: undefined,
+      maxHeight: undefined,
+      overflow: undefined,
+      lines: undefined,
+    });
+  }
+}
+
+function expectTarget(el: El) {
+  const s = flat(el);
+  expect(s.minHeight).toBeGreaterThanOrEqual(56);
+  expect(s.minWidth).toBeGreaterThanOrEqual(56);
+}
+
+describe('C. one compact row per set, and the weight in one row', () => {
+  it.each(SIZES)('at %s every set (warm-up, working, optional) is one row that wraps, never clips', async (_name, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    await openDay();
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    const rows = screen.getAllByTestId(/^set-leg-press-\d+$/);
+    expect(rows).toHaveLength(3);
+    for (const [i, row] of rows.entries()) {
+      expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+      expectNoClipping(row);
+      // The done button sits in the set's row itself, beside the reps stepper (no column between).
+      const toggle = within(row).getByTestId(`toggle-leg-press-${i}`);
+      expect(toggle.parent).toBe(row);
+      expectTarget(toggle);
+      const setName = i === 0 ? copy['lift.warmupSet'] : fmt('lift.set', { n: i });
+      for (const dir of ['down', 'up']) {
+        const btn = within(row).getByLabelText(`${setName} reps ${dir}`);
+        expectTarget(btn);
+        for (const v of between(btn, row)) expect(flat(v).flexDirection).toBe('row');
+      }
+      // The reps value: headline size, capped at 1.6× like every gym numeral.
+      const reps = within(row).getByTestId(`reps-leg-press-${i}`);
+      expect(flat(reps).fontSize).toBe(26);
+      expect(reps.props.maxFontSizeMultiplier).toBe(1.6);
+      // State in words for screen readers and by icon on screen, never colour alone.
+      expect(toggle.props.accessibilityState).toMatchObject({ checked: false });
+      expect(within(toggle).getByText('radio_button_unchecked', { includeHiddenElements: true })).toBeOnTheScreen();
+      // Large text: the set's name takes its own line, so the controls keep their size.
+      const label = within(row).getByTestId(`set-label-leg-press-${i}`);
+      expect(flat(label).width === '100%').toBe(fontScale > 1.3);
+    }
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    const ticked = screen.getByTestId('toggle-leg-press-1');
+    expect(ticked.props.accessibilityState).toMatchObject({ checked: true });
+    expect(within(ticked).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it.each(SIZES)('at %s the weight is one row with its label inline', async (_name, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    await openDay();
+    const row = screen.getByTestId('weight-row-chest-press');
+    expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expectNoClipping(row);
+    expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }))).toBeOnTheScreen();
+    expect(within(row).getByTestId('weight-chest-press')).toBeOnTheScreen();
+    for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir}`));
+    const input = within(row).getByTestId('weight-chest-press');
+    expect(input.props.maxFontSizeMultiplier).toBe(1.6);
+    expect(flat(input).minHeight).toBeGreaterThanOrEqual(56);
   });
 });

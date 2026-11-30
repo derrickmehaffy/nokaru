@@ -91,7 +91,6 @@ import {
   GYM_TARGET,
   GymButton,
   Muted,
-  SectionLabel,
   Stepper,
   StopSignsIconButton,
   StopSignsRow,
@@ -1012,6 +1011,8 @@ function MachineCard({
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
+  // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
+  const stacked = useWindowDimensions().fontScale > 1.3;
   const name = swap ? swap.name : e.name;
   // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
   const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
@@ -1089,89 +1090,104 @@ function MachineCard({
         </View>
       ) : null}
 
-      <SectionLabel>{fmt('lift.weight', { unit: draft.unit })}</SectionLabel>
-      <Stepper
-        minusLabel={`${e.name} weight down`}
-        plusLabel={`${e.name} weight up`}
-        onMinus={() => onStepWeight(-1)}
-        onPlus={() => onStepWeight(1)}
-      >
-        <TextInput
-          testID={`weight-${e.id}`}
-          accessibilityLabel={`${e.name} weight in ${draft.unit}`}
-          value={draft.weightText}
-          onChangeText={(raw) => {
-            const { text, capped } = sanitizeWeightText(raw);
-            setCapNote(capped);
-            onWeightText(text);
-          }}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={t.muted}
-          maxFontSizeMultiplier={1.6}
-          style={[
-            hero,
-            {
-              color: t.text,
-              minHeight: 56,
-              minWidth: 96,
-              textAlign: 'center',
-              backgroundColor: t.surface2,
-              borderRadius: radii.md,
-              paddingHorizontal: 8,
-            },
-          ]}
-        />
-      </Stepper>
+      {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
+      <View testID={`weight-row-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <Text style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}>
+          {fmt('lift.weight', { unit: draft.unit })}
+        </Text>
+        <Stepper
+          compact
+          minusLabel={`${e.name} weight down`}
+          plusLabel={`${e.name} weight up`}
+          onMinus={() => onStepWeight(-1)}
+          onPlus={() => onStepWeight(1)}
+        >
+          <TextInput
+            testID={`weight-${e.id}`}
+            accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+            value={draft.weightText}
+            onChangeText={(raw) => {
+              const { text, capped } = sanitizeWeightText(raw);
+              setCapNote(capped);
+              onWeightText(text);
+            }}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={t.muted}
+            maxFontSizeMultiplier={1.6}
+            style={[
+              headline,
+              {
+                color: t.text,
+                minHeight: GYM_TARGET,
+                minWidth: 72,
+                textAlign: 'center',
+                backgroundColor: t.surface2,
+                borderRadius: radii.md,
+                paddingHorizontal: 8,
+              },
+            ]}
+          />
+        </Stepper>
+      </View>
       {capNote ? (
         <Muted testID={`weight-cap-${e.id}`}>{fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}</Muted>
       ) : null}
 
       {draft.sets.map((s, i) => {
         const setName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });
+        const optional = !s.warmup && s.setIndex > plan.requiredSets;
+        // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
           <View
             key={`${s.warmup ? 'w' : 's'}${s.setIndex}`}
             testID={`set-${e.id}-${i}`}
             style={{
-              gap: 8,
-              padding: 8,
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 4,
+              padding: 4,
+              paddingLeft: 8,
               borderRadius: radii.md,
               backgroundColor: s.done ? t.surfaceHi : t.surface2,
             }}
           >
-            <Text style={[label, { color: t.muted }]}>
+            <Text
+              testID={`set-label-${e.id}-${i}`}
+              style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
+            >
               {setName}
-              {!s.warmup && s.setIndex > plan.requiredSets ? ` · ${optionalLabel}` : ''}
+              {optional ? `\n${optionalLabel}` : ''}
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-              <View style={{ flexGrow: 1, minWidth: 180 }}>
-                <Stepper
-                  minusLabel={`${setName} reps down`}
-                  plusLabel={`${setName} reps up`}
-                  onMinus={() => onStepReps(i, -1)}
-                  onPlus={() => onStepReps(i, 1)}
-                >
-                  <Text
-                    testID={`reps-${e.id}-${i}`}
-                    maxFontSizeMultiplier={1.6}
-                    style={[hero, { color: t.text }]}
-                    accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
-                  >
-                    {s.reps}
-                  </Text>
-                </Stepper>
-              </View>
-              <GymButton
-                testID={`toggle-${e.id}-${i}`}
-                icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
-                label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-                accessibilityLabel={`${e.name} ${setName}`}
-                accessibilityState={{ checked: s.done }}
-                onPress={() => onToggle(i)}
-                style={{ flexGrow: 1 }}
-              />
-            </View>
+            <Stepper
+              compact
+              minusLabel={`${setName} reps down`}
+              plusLabel={`${setName} reps up`}
+              onMinus={() => onStepReps(i, -1)}
+              onPlus={() => onStepReps(i, 1)}
+            >
+              <Text
+                testID={`reps-${e.id}-${i}`}
+                maxFontSizeMultiplier={1.6}
+                style={[headline, { color: t.text, textAlign: 'center' }]}
+                accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
+              >
+                {s.reps}
+              </Text>
+            </Stepper>
+            {/* Done is said by the icon (a check against an empty circle) and to screen readers by
+                the checked state, never by colour alone. */}
+            <GymButton
+              testID={`toggle-${e.id}-${i}`}
+              iconOnly
+              icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
+              iconFilled={s.done}
+              label={s.done ? copy['lift.done'] : copy['lift.notDone']}
+              accessibilityLabel={`${e.name} ${setName}`}
+              accessibilityState={{ checked: s.done }}
+              onPress={() => onToggle(i)}
+            />
           </View>
         );
       })}
