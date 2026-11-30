@@ -19,6 +19,7 @@ import { Icon } from '@/ui/Icon';
 import { securityErrorMessage } from './api';
 import { copySensitive } from './clipboard';
 import { securityCopy } from './copy';
+import { NoScreenCapture } from './NoScreenCapture';
 
 type Step =
   | { s: 'loading' }
@@ -41,7 +42,8 @@ const APP_CODE = /^\d{6}$/;
  * the code (turns it on; the token is swapped and every other device signed out) → the backup
  * codes, shown once. When on: new backup codes, and turn off (password and a code; the token is
  * swapped). The setup key and the codes live in this screen's state only: never stored, never
- * logged, copied with the clipboard's sensitive flag.
+ * logged, copied with the clipboard's sensitive flag and cleared from it a minute later. While the
+ * key or the codes are on screen, screenshots and recording are blocked (SEC-060).
  */
 export function TwoStepScreen() {
   const { t } = useTheme();
@@ -203,6 +205,7 @@ export function TwoStepScreen() {
       const { setup } = step;
       content = (
         <>
+          <NoScreenCapture captureKey="nokaru.twoStep.setupKey" />
           <Heading title={securityCopy['twoStep.add.title']} />
           <Button icon="open_in_new" title={securityCopy['twoStep.add.open']} onPress={() => void open(setup.uri)} />
           {note ? <Banner tone="info">{note}</Banner> : null}
@@ -236,6 +239,7 @@ export function TwoStepScreen() {
     case 'codes':
       content = (
         <>
+          <NoScreenCapture captureKey="nokaru.twoStep.backupCodes" />
           {step.after === 'on' ? (
             <Banner tone="info" icon="check_circle" title={securityCopy['twoStep.on']}>
               {securityCopy['twoStep.on.othersSignedOut']}
@@ -382,13 +386,13 @@ function Secret({ text, testID }: { text: string; testID?: string }) {
   );
 }
 
-/** Copies with the sensitive flag; says "Copied" for a moment. */
+/** Copies with the sensitive flag (cleared from the clipboard in a minute); says so for a while. */
 function CopyButton({ text, title, done }: { text: string; title: string; done: string }) {
   const { t } = useTheme();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
+    const timer = setTimeout(() => setCopied(false), 6000);
     return () => clearTimeout(timer);
   }, [copied]);
   return (
@@ -403,7 +407,9 @@ function CopyButton({ text, title, done }: { text: string; title: string; done: 
       style={({ pressed }) => [styles.copy, { backgroundColor: t.surface2, opacity: pressed ? 0.85 : 1 }]}
     >
       <Icon name={copied ? 'check' : 'content_copy'} size={20} color={t.text} />
-      <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{copied ? done : title}</Text>
+      <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, fontFamily: fonts.body600, flexShrink: 1 }]}>
+        {copied ? done : title}
+      </Text>
     </Pressable>
   );
 }

@@ -52,13 +52,19 @@ export function errorCodeOf(body: unknown): string | undefined {
 /** A session of a two-step user that skipped the second step (contract, Phase 4). */
 export const TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
 
-/** `Retry-After` / `X-Retry-After` in seconds (a positive number only; dates are ignored). */
+/** The longest wait the app shows or uses: a day. A server's larger value is cut to this (SEC-060). */
+export const MAX_RETRY_AFTER_S = 86_400;
+
+/** A wait in seconds, at most MAX_RETRY_AFTER_S (an endless or absurd value included). */
+export const clampRetryAfter = (s: number): number => Math.min(s, MAX_RETRY_AFTER_S);
+
+/** `Retry-After` / `X-Retry-After` in seconds (a positive number only; dates are ignored), at most a day. */
 export function retryAfterOf(headers: Headers): number | undefined {
   for (const name of ['retry-after', 'x-retry-after']) {
     const raw = headers.get(name);
     if (raw && /^\d+$/.test(raw.trim())) {
       const n = Number(raw.trim());
-      if (n > 0) return n;
+      if (n > 0) return clampRetryAfter(n);
     }
   }
   return undefined;
@@ -124,6 +130,15 @@ function emit(listeners: Set<Listener>): void {
 let tokenSwap: Promise<void> | null = null;
 const MAX_SWAP_WAITS = 1000;
 
+/**
+ * Counts completed token swaps (SEC-060). A request notes the count it left under; a 401 is put
+ * down to a swap race, and sent again, only when a swap completed after the request left.
+ */
+let swapGeneration = 0;
+
+/** How many token swaps have completed (a refused swap doesn't count). */
+export const tokenSwapGeneration = (): number => swapGeneration;
+
 /** Resolves once no token swap is in flight (requests read the token only after this). */
 export async function settledTokenSwap(): Promise<void> {
   for (let i = 0; tokenSwap; i++) {
@@ -148,7 +163,10 @@ export async function withTokenSwap<T>(fn: (token: string | null) => Promise<T>)
     } catch {
       token = null;
     }
-    return await fn(token);
+    const result = await fn(token);
+    // Completed: the new token is stored. Requests that left before this may 401 and go again.
+    swapGeneration++;
+    return result;
   } finally {
     if (tokenSwap === held) tokenSwap = null;
     release();
@@ -235,9 +253,12 @@ export async function apiFetch<T = unknown>(
     headers.set('Content-Type', 'application/json');
   }
   let sentToken: string | null = null;
+  let sentGeneration = swapGeneration;
   if (auth) {
     // A token swap in flight: wait for the new token rather than send the old one.
     await settledTokenSwap();
+    // Noted before the token is read: a swap that completes from here on counts as "after".
+    sentGeneration = swapGeneration;
     let token: string | null = null;
     try {
       token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
@@ -313,12 +334,17 @@ export async function apiFetch<T = unknown>(
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
   }
   if (status === 401) {
-    // A race with a token swap: this request went out with the old token, and the stored one has
-    // changed since. That 401 says nothing about the session now: send it again once with the new
-    // token (the server refused it, so nothing was done), and never sign out for it.
     const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY).catch(() => null);
+    // A race with a token swap: a swap completed after this request left (with the old token).
+    // That 401 says nothing about the session now: send it again once with the new token (the
+    // server refused it, so nothing was done), and never sign out for it. Never a second resend.
+    if (sentToken && swapGeneration !== sentGeneration) {
+      if (stored && stored !== sentToken && !retried) return apiFetch<T>(path, init, true);
+      throw new ApiError('unauthorized', { status, body });
+    }
+    // No swap since it left, but the stored token isn't the one sent (signed out, or signed in
+    // again, meanwhile): not resent, nobody signed out, and the token stored now isn't touched.
     if (sentToken && stored !== sentToken) {
-      if (stored && !retried) return apiFetch<T>(path, init, true);
       throw new ApiError('unauthorized', { status, body });
     }
     // The token is invalid or expired: forget it here, so no later request re-sends it.

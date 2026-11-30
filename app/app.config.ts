@@ -106,6 +106,10 @@ export const BLOCKED_PERMISSIONS = [
   // Merged by WorkManager (expo-background-task) for expedited / long-running work, which the
   // app never asks for: its background task is a plain periodic fetch.
   'android.permission.FOREGROUND_SERVICE',
+  // Merged by expo-screen-capture for its screenshot listener, which the app never uses: it only
+  // sets FLAG_SECURE while the two-step setup key or backup codes are on screen (SEC-060).
+  'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.DETECT_SCREEN_CAPTURE',
 ] as const;
 
 /**
