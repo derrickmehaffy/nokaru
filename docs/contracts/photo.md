@@ -173,7 +173,8 @@ Server-owned fields sent by a client are ignored, not refused.
 
 ## Camera logging, step 2 (post-release)
 
-Status: **draft, not agreed**. Sources: the photo session's plan, §4, §5, §7 and §8, S1–S3. Every
+Status: **draft; decisions taken by the PM (2026-12-01); the cap amount is the owner's call**.
+Built after v1.3.0 is cut. Sources: the photo session's plan, §4, §5, §7 and §8, S1–S3. Every
 change is additive. Nothing else in the answers above changes:
 - label prefill uses the existing `mode=label` answer;
 - only the 512 px meal thumbnail is kept;
@@ -184,21 +185,19 @@ change is additive. Nothing else in the answers above changes:
 
 ### S1. A per-user monthly AI cap
 
-- **`AI_USER_MONTHLY_BUDGET_USD`**, default **3**. It is a cap on one user's spend this UTC month,
+- **`AI_USER_MONTHLY_BUDGET_USD`**, a config value, never hard-coded. The proposed default is
+  **3**, and the amount is **the owner's call** (it's spending). It is a cap on one user's spend
+  this UTC month,
   over **every** AI call on the ledger: typed meals, photos, previews, labels, scales and
   re-estimates.
 - **Where it's checked:** in `reserve()`, under the same per-owner lock, with one more SUM of
   `cost_usd` on `month` filtered by owner. The order is the daily limit, then this cap, then the
   all-users budget.
-- **A refusal is `user_budget`**, the same as `budget`:
-  - **429** on `estimate/photo` and `estimate/scale`;
+- **A refusal, without breaking 1.2.x:**
+  - **429** with `error.details.code: "user_budget"` on `estimate/photo` and `estimate/scale`;
   - on a save or a re-estimate, the entry keeps what was sent, with `estimateStatus: "failed"` and
-    `estimateError: "user_budget"`.
-- **`EstimateError` gains `user_budget`.** *Compatibility, to confirm:* 1.2.x parses
-  `estimateError` with a strict enum, so an entry carrying the new value would fail to parse there.
-  The options are:
-  - accept this (1.3.0 replaces 1.2.x, and a 1.2.x device rarely reaches $3);
-  - store `budget` instead and keep `user_budget` only in the 429 body.
+    **`estimateError: "budget"`**. That's an existing value, because 1.2.x parses `estimateError`
+    with a strict enum. `EstimateError` is unchanged.
 - **Account deletion** removes the user's `meal-photo` rows (the SEC-016 cascade). A test pins it.
 
 ### S2. Meal-photo calibration and a range
@@ -209,12 +208,12 @@ change is additive. Nothing else in the answers above changes:
   estimates on sync.
 - **Where it never applies:** to labels, scales, typed food, a correction or restaurant
   re-estimate (those run the text estimator), or fixed rows.
-- **How it's applied:** item calories are multiplied and rounded half up. *Decision to confirm:*
-  protein is left unchanged, because the bias was measured on kcal only, and step 1 has no protein
-  error yet. The totals stay the sums of the items.
-- **When it's skipped:** when the `note` states an amount, meaning it contains a digit or a number
-  word (`one` to `twelve`, `half`, `a dozen`). *Decision to confirm:* this rule is simple and
-  errs towards skipping. The alternative is the shared `parsePortion` run on the note.
+- **How it's applied:** item **calories only** are multiplied, rounded half up. Protein is
+  unchanged for now. The totals stay the sums of the items.
+- **Follow-up, before protein is ever scaled:** measure the protein bias offline, on the existing
+  golden-set results, with no new paid calls.
+- **When it's skipped:** when the `note` states an amount, meaning the shared `parsePortion`
+  finds a quantity in it, **or** it contains a digit. It's one tested parser, with no word list.
 - **What the meal `PhotoEstimate` gains:**
   - `adjustment`: the factor applied, or `1` when skipped;
   - `rawCalories`: the total before the factor;
@@ -223,7 +222,7 @@ change is additive. Nothing else in the answers above changes:
     point estimate.
 - **What a saved meal entry gains:** **`estimateAdjustment`**, server-owned, a number, or null when
   none applied (every non-photo entry and every row from before). The review shows "Photo
-  estimates run low · +20 % added" while it is above 1.
+  estimates run low · adjusted +20 %" while it is above 1, for transparency.
   - A hand edit of the items or totals sets it to null, and so does a later correction or
     restaurant re-estimate. The numbers are no longer the adjusted ones.
 - **"Remove the +20 %":** the app sends the raw item numbers as a hand edit, which sets
@@ -243,7 +242,8 @@ change is additive. Nothing else in the answers above changes:
 ### Tests (server)
 
 1. **S1:**
-   - the cap refuses with 429 `user_budget` on a preview and with `failed`/`user_budget` on a save;
+   - the cap refuses with 429 `user_budget` on a preview and with `failed`/`budget` on a save, so
+     a 1.2.x parse of the entry still succeeds;
    - another user is unaffected;
    - the daily limit and the all-users budget still refuse first, in order;
    - concurrent calls can't pass the cap (Postgres-meaningful);
@@ -251,7 +251,8 @@ change is additive. Nothing else in the answers above changes:
 2. **S2:**
    - the factor applies per item on meal previews and saves, and never on labels, scales, typed
      food or re-estimates;
-   - a note with an amount skips it;
+   - a note where `parsePortion` finds a quantity skips it, and so does one with only a digit;
+     a note with neither doesn't;
    - `adjustment`, `rawCalories` and `range` are right, including the low-confidence range;
    - `estimateAdjustment` is stored, then cleared by a hand edit and by a re-estimate;
    - the environment variable is bounded, and an invalid value falls back to 1.20 with a warning.
