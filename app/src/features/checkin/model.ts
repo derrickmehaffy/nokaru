@@ -38,6 +38,7 @@ import { dailySteps } from '@/features/health/schema';
 import { dailyTargets } from '@/features/today/logic';
 import { useProfile } from '@/state/profile';
 import { checkInHistory, findCheckIn, type CheckInRow } from './data';
+import { sampleWeeksHere } from './devSample';
 import { CHECKIN_UI_ENABLED, MEDICATION_MODE_ENABLED } from './flags';
 import * as inputsModule from './inputs';
 import type { CheckInInputs, PlanWithWords, StepsSource } from './inputs';
@@ -89,10 +90,13 @@ export interface CheckInWeekArgs {
  * The check-in's steps input (PR 13): daily_steps, when this phone is connected to Health Connect
  * or any day is stored (another device's, or from before a revoked permission). Otherwise null, so
  * a user who never connected sees no steps lines (K5 decision 3). Null too while Developer options'
- * sample steps are on the device: a sample total must never become a steps target or a stepsChange.
+ * sample steps are on the device: a sample total must never become a steps target or a stepsChange
+ * (unless the sample weeks are here too, whose changes are never sent: devSeed.ts).
  */
 export function checkInStepsSource(db: Db): StepsSource | null {
-  if (sampleStepsHere()) return null;
+  // With the sample weeks here too (the steps variants of "Seed sample weeks"), their steps count:
+  // every check-in answer and profile change is then held on the device (devSeed.ts)
+  if (sampleStepsHere() && !sampleWeeksHere()) return null;
   const anyDay =
     db.select({ clientId: dailySteps.clientId }).from(dailySteps).where(isNull(dailySteps.deletedAt)).limit(1).get() !== undefined;
   return activeConnectedAt() !== null || anyDay ? dailyStepsSource(db) : null;

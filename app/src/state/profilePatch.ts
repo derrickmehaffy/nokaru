@@ -57,8 +57,8 @@ export type ProfilePatch = Partial<ProfileInputT>;
  */
 export interface PendingCheckIn {
   weekOf: string;
-  /** Which card asked: the sheet shows that card as pending. */
-  card: 'fast' | 'offer';
+  /** Which card asked: the sheet shows that card as pending ('steps': the steps target, K6). */
+  card: 'fast' | 'offer' | 'steps';
   base: Record<string, unknown>;
   answer: Record<string, unknown>;
   /** Failed attempts to record it after the change was saved (dropped after the 5th). */

@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CHECKIN_CONSTANTS, isCounted, stepRamp, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
+import { CHECKIN_CONSTANTS, isCounted, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -33,14 +33,16 @@ import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
 import { Buttons, CardButton } from './cards/ui';
-import { finishCheckIn, offerAnswer, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
+import { finishCheckIn, offerAnswer, stepsBase, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
 import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
+import { applyStepsAtCheckIn, stepsChangeFor, stepsView, tryOnce, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
-type Dismissable = 'fast' | 'doctor' | 'low' | 'offer';
+type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
+type ChangeCard = 'fast' | 'offer' | 'steps';
 
 export function CheckInSheet({ db, onClose }: { db: Db; onClose: () => void }) {
   const week = useCheckInWeek(db);
@@ -65,7 +67,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const insets = useSafeAreaInsets();
   const [dismissed, setDismissed] = useState<Set<Dismissable>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<'fast' | 'offer' | null>(null);
+  const [failed, setFailed] = useState<ChangeCard | null>(null);
   const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
 
   const { decision, row, profile } = week;
@@ -83,15 +85,15 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   // Answers waiting for the profile patch (this week's), and the last refused one
   const waiting = useProfilePatch((st) => st.record?.checkIns);
   const rejected = useProfilePatch((st) => st.rejected?.checkIns);
-  const pendingOf = (card: 'fast' | 'offer') => [...(waiting ?? [])].reverse().find((c) => c.weekOf === week.weekOf && c.card === card) ?? null;
+  const pendingOf = (card: ChangeCard) => [...(waiting ?? [])].reverse().find((c) => c.weekOf === week.weekOf && c.card === card) ?? null;
   const pendingFast = pendingOf('fast');
   const pendingOffer = pendingOf('offer');
-  const refused = (card: 'fast' | 'offer') => (rejected ?? []).some((c) => c.weekOf === week.weekOf && c.card === card);
+  const refused = (card: ChangeCard) => (rejected ?? []).some((c) => c.weekOf === week.weekOf && c.card === card);
 
   /** The profile change and its answer go together; the answer is recorded once the change is saved (PM ruling). */
   // One save at a time: a double tap must not send two changes (state updates too late for that)
   const inFlight = useRef(false);
-  const change = async (which: 'fast' | 'offer', patch: ProfilePatch, answer: PendingCheckIn) => {
+  const change = async (which: ChangeCard, patch: ProfilePatch, answer: PendingCheckIn) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
@@ -131,6 +133,32 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const declineOffer = (o: OfferOption) => {
     if (!decision.offer) return;
     recordOffer(db, week, { key: 'offer.slow', option: o, options: decision.offer.options }, 'declined');
+  };
+
+  // The steps target (K6): a change waiting in the patch or recorded on the row wins over the live
+  // decision (stepsTarget.ts). The slow offer's steps option is the offer card's, not this card's.
+  const pendingSteps = pendingOf('steps');
+  const offerSteps = (pendingOffer?.answer.stepsChange ?? null) as StepsChange | null;
+  const stepsChange = (pendingSteps?.answer.stepsChange ?? offerSteps ?? row?.stepsChange ?? null) as StepsChange | null;
+  const stepsShown = week.hasSteps ? stepsView(applyStepsAtCheckIn({ inputs: week.inputs.steps }), stepsChange) : null;
+  const stepsAnswer = (sc: StepsChange): PendingCheckIn => ({ weekOf: week.weekOf, card: 'steps', base: stepsBase(week), answer: { stepsChange: sc } });
+  // The baseline and the raise are applied without Accept (A18, A19), tried once per app run: a
+  // refused one (400) shows saveFailed and isn't sent again until the app restarts
+  const toApply =
+    stepsShown && (stepsShown.kind === 'baselineSet' || stepsShown.kind === 'raised') && stepsShown.apply ? stepsShown : null;
+  useEffect(() => {
+    if (!toApply || !tryOnce(week.weekOf, toApply)) return;
+    if (toApply.kind === 'baselineSet') void change('steps', { stepsTarget: toApply.n }, stepsAnswer(stepsChangeFor.baseline(toApply.n)));
+    else void change('steps', { stepsTarget: toApply.to }, stepsAnswer(stepsChangeFor.raise(toApply.from, toApply.to)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per sheet, from the first decision
+  }, [toApply]);
+  const keepRaise = (old: number) => {
+    if (stepsShown?.kind !== 'raised') return;
+    void change('steps', { stepsTarget: old }, stepsAnswer(stepsChangeFor.keep(stepsShown.from, stepsShown.to)));
+  };
+  const setStepBack = (to: number) => {
+    if (stepsShown?.kind !== 'stepBackOffer') return;
+    void change('steps', { stepsTarget: to }, stepsAnswer(stepsChangeFor.stepBack(stepsShown.from, to)));
   };
 
   const answers = weekAnswers(week);
@@ -232,9 +260,19 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         onLater={() => dismiss('offer')}
       />
     ) : null;
-  const ramp = week.hasSteps && week.inputs.steps.ramp ? stepRamp(week.inputs.steps.ramp) : null;
-  // K6 (PR 17) applies the raise and the step back to the profile (applyStepsAtCheckIn)
-  const steps = ramp ? <StepsCard key="steps" ramp={ramp} onKeep={() => undefined} /> : null;
+  const steps =
+    stepsShown && !dismissed.has('steps') ? (
+      <StepsCard
+        key="steps"
+        view={stepsShown}
+        pending={pendingSteps !== null}
+        error={failed === 'steps' || refused('steps')}
+        busy={busy}
+        onKeep={keepRaise}
+        onSet={setStepBack}
+        onKeepOffer={() => dismiss('steps')}
+      />
+    ) : null;
 
   const done = () => {
     finishCheckIn(db, week);
