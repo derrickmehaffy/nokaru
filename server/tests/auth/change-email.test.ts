@@ -93,6 +93,63 @@ it('the approval link works once: a second tap is the expired-link answer and se
   expect(row.email).toBe(next.toLowerCase());
 });
 
+it('a scanner or another user does not spend the link; the user\u2019s own tap still works once (PM)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const stranger = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
+  const approve = await linkIn(user.email, oldBefore);
+  const url = `/api/auth/verify-email?token=${approve.token}`;
+
+  // A mail scanner or link preview: no session. Refused, nothing sent, nothing spent
+  const scanner = await request().get(url);
+  expect(scanner.status).toBe(401);
+  expect(scanner.body).toMatchObject({ code: 'SIGN_IN_REQUIRED' });
+  // Signed in as someone else: Better Auth's own answer, nothing spent
+  const wrong = await request().get(url).set(as(stranger.token));
+  expect(wrong.status).toBe(401);
+  expect(wrong.body).toMatchObject({ code: 'INVALID_USER' });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(0);
+
+  // The user's own tap still works, once
+  expect((await request().get(url).set(as(user.token))).status).toBe(200);
+  await latestEmail(next, { after: 0 });
+  const again = await request().get(url).set(as(user.token));
+  expect(again.status).toBe(401);
+  expect(again.body).toMatchObject({ code: 'TOKEN_EXPIRED' });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(1);
+});
+
+it('a spent link stays spent: another spelling of the same token, or an untrusted callback, gets no redirect and no mail', async () => {
+  const user = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
+  const { token } = await linkIn(user.email, oldBefore);
+  expect((await request().get(`/api/auth/verify-email?token=${token}`).set(as(user.token))).status).toBe(200);
+  await latestEmail(next, { after: 0 });
+
+  // The signature's last base64url character carries two unused bits: change only those
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const i = ALPHABET.indexOf(token.slice(-1));
+  const respelled = token.slice(0, -1) + ALPHABET[(i & ~3) | ((i + 1) & 3)];
+  expect(respelled).not.toBe(token);
+  const variant = await request().get(`/api/auth/verify-email?token=${respelled}`).set(as(user.token));
+  // jose accepts the other spelling, so it's this hook that refuses it
+  expect(variant.status).toBe(401);
+  expect(variant.body).toMatchObject({ code: 'TOKEN_EXPIRED' });
+
+  const offsite = await request().get(`/api/auth/verify-email?token=${token}&callbackURL=${encodeURIComponent('https://elsewhere.example/x')}`).set(as(user.token));
+  expect(offsite.status).not.toBe(302);
+  expect(offsite.headers.location).toBeUndefined();
+
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(1);
+});
+
 it('two taps at once: one goes on, one gets the expired-link answer', async () => {
   const user = await createUser({ role: 'Member' });
   const next = newAddress();

@@ -221,18 +221,42 @@ const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
  * confirmation. Each approval spends a row in Better Auth's verification table, kept until the token
  * would have expired anyway; a second use gets Better Auth's own expired-link answer and sends
  * nothing. Two taps at once both write a row; only the first row's request goes on.
+ *
+ * Only the request that can approve spends the link: a session (the app's Bearer) whose user is the
+ * token's. Mail scanners and link previews fetch URLs without one, so they must not burn it (PM).
+ * Better Auth itself approves with no session at all, so that is refused here (the contract already
+ * says "with Bearer"), as is another user's session (Better Auth's own answer, INVALID_USER), and
+ * neither spends the link.
  */
 const APPROVAL_SPENT = 'change-email-approved:';
 
+/** Better Auth's error answer: the redirect when it has a callback it trusts, else the 401. */
+const refuseApproval = (ctx: HookContext, code: string, message: string): never => {
+  const callbackURL = ((ctx as { query?: Plain }).query ?? {}).callbackURL;
+  const trusted = ctx.context as unknown as { isTrustedOrigin(url: string, settings?: { allowRelativePaths?: boolean }): boolean };
+  // Only a callback Better Auth's own origin check would accept (this hook runs before that check)
+  if (typeof callbackURL === 'string' && callbackURL !== '' && trusted.isTrustedOrigin(callbackURL, { allowRelativePaths: true })) {
+    throw ctx.redirect(`${callbackURL}${callbackURL.includes('?') ? '&' : '?'}error=${code}`);
+  }
+  throw refuse('UNAUTHORIZED', code, message);
+};
+
 const spendApproval = async (ctx: HookContext): Promise<void> => {
-  const query = ((ctx as { query?: Plain }).query ?? {}) as Plain;
-  const token = query.token;
+  const token = ((ctx as { query?: Plain }).query ?? {}).token;
   if (typeof token !== 'string' || token === '') return;
   // An invalid or expired token is Better Auth's to refuse, as before
-  const payload = (await verifyJWT(token, ctx.context.secret)) as { requestType?: unknown; exp?: unknown } | null;
-  if (payload?.requestType !== 'change-email-confirmation') return;
+  const payload = (await verifyJWT(token, ctx.context.secret)) as { email?: unknown; requestType?: unknown; exp?: unknown } | null;
+  if (payload?.requestType !== 'change-email-confirmation' || typeof payload.email !== 'string') return;
 
-  const identifier = APPROVAL_SPENT + createHash('sha256').update(token).digest('hex');
+  const userId = await signedInUserId(ctx);
+  if (!userId) refuseApproval(ctx, 'SIGN_IN_REQUIRED', 'Sign in to the app to approve this change.');
+  const user = (await strapi().db.query('plugin::end-users.user').findOne({ where: { documentId: userId }, select: ['email'] })) as { email: string } | null;
+  if (!user || user.email.toLowerCase() !== payload.email.toLowerCase()) refuseApproval(ctx, 'INVALID_USER', 'Invalid user');
+
+  // Keyed on the signed claims, not the token's text: base64url has more than one spelling of the
+  // same bytes, and every spelling would verify
+  const claims = JSON.stringify([payload.email, (payload as { updateTo?: unknown }).updateTo ?? null, (payload as { iat?: unknown }).iat ?? null, payload.exp ?? null]);
+  const identifier = APPROVAL_SPENT + createHash('sha256').update(claims).digest('hex');
   const expiresAt = new Date(typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000);
   const already = await ctx.context.internalAdapter.findVerificationValue(identifier);
   let first = !already;
@@ -242,13 +266,8 @@ const spendApproval = async (ctx: HookContext): Promise<void> => {
     const rows = (await strapi().db.query(VERIFICATION_UID).findMany({ where: { identifier }, select: ['id', 'documentId'], orderBy: { id: 'asc' } })) as Array<{ documentId: string }>;
     first = rows.length > 0 && rows[0].documentId === mine.id;
   }
-  if (first) return;
   // The same answer as an expired link (email-verification.mjs, redirectOnError)
-  const callbackURL = query.callbackURL;
-  if (typeof callbackURL === 'string' && callbackURL !== '') {
-    throw ctx.redirect(`${callbackURL}${callbackURL.includes('?') ? '&' : '?'}error=TOKEN_EXPIRED`);
-  }
-  throw refuse('UNAUTHORIZED', 'TOKEN_EXPIRED', 'Token expired');
+  if (!first) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
 };
 
 /**
