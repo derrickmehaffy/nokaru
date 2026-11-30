@@ -88,8 +88,8 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 
 ### Slot outcomes and "something hurt" (v1.3.0, additive)
 
-Status: **draft, for the PM's yes**. Server first; the app side comes after the release unless the
-app sessions finish early.
+Status: **agreed (the PM, 2026-12-01), not built yet**. Server first; the app side comes after the
+release unless the app sessions finish early.
 
 Two optional fields on a workout session record how it went. Both are **additive**:
 - 1.2.x and the current app leave them out and drop them when they parse a session (a plain
@@ -98,8 +98,15 @@ Two optional fields on a workout session record how it went. Both are **additive
 - a `PUT` that sends one replaces it as a whole, like `sets` and `cardio`;
 - `null` clears one.
 
-They are owner-only like the rest of the session. They are not exposed to the Claude connector in
-this version.
+They are owner-only like the rest of the session.
+
+**`somethingHurt` is health data:**
+- it is included in account export and deletion, like every per-user record (the session is
+  exported and deleted whole);
+- it is never sent to analytics or written to logs;
+- it is not exposed to the Claude connector until the owner decides on M7.
+
+`slots` are not exposed to the connector in this version either.
 
 **`slots`**: an array of `SlotOutcome`, at most 20, or null/absent. One entry per planned exercise
 slot.
@@ -108,7 +115,7 @@ slot.
 |---|---|---|
 | `exerciseId` | string 1–64 | the **planned** exercise (a library id). Unique within `slots`. What was done instead is still each set's `swapId` |
 | `order` | integer 1–20, or null/absent | the position it was done in (1 = first). Unique within `slots` when set; null for a slot not done at all |
-| `outcome` | `done`, `skipped`, `done_later` or `swapped` | `done_later`: done after its planned place |
+| `outcome` | `done`, `skipped`, `done_later` or `swapped` | `done_later`: done after its planned place. It keeps its real `order`, so the review can show "moved later" from the order alone |
 | `reason` | see below, or null/absent | **required** for `skipped` and `swapped`; **refused** for `done` and `done_later` |
 
 `reason` is one of:
