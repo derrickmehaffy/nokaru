@@ -1,0 +1,238 @@
+# Meal fine-tune contract: label numbers, item amounts, corrections, usuals (v1.3.0)
+
+Status: **agreed, not built yet**. Owner: the PM. The server parts are built by the server
+session, and the app parts by the app session. The shared test vectors are in
+`server/tests/fixtures/food-units/food-units-vectors.json`.
+
+This is about fixing a meal after it's logged, in four ways:
+- type the numbers from a label;
+- change an item's amount and have its numbers follow;
+- correct the meal in a few words;
+- log a saved meal again.
+
+The first two make no model call.
+
+## A. Use the label numbers
+
+**Whole meal: already live.** Sending `PUT /api/meal-entries/:id` with
+`label: { servingSize, kcalPerServing, proteinPerServing, servingsEaten }` turns *any* entry into an
+exact label entry ([`photo.md`](photo.md#label-entries)):
+- it gets one item, with totals = per serving × servings eaten;
+- it is marked `source: "label"` and `estimateExact: true`;
+- the estimator never runs on it.
+
+How the app uses it:
+- **only the totals are known:** the app sends `servingSize: "serving"`, the total as
+  `kcalPerServing`, and `servingsEaten: 1`;
+- **"Clear label":** sends `label: null`. The entry becomes non-exact and keeps its items.
+
+**One item:** the app computes the item's numbers from the label (per serving × servings, using
+the rounding in §B) and sends the row with `fixed: "label"`.
+
+## B. `MealItem` gains an amount and a fixed flag
+
+This applies to meal entries and saved meals, in `@nokaru/shared`.
+
+```ts
+MealItem = {
+  name: string;      // 1–200
+  portion: string;   // ≤ 200, the display text, unchanged
+  calories: number;  // integer ≥ 0
+  proteinG: number;  // ≥ 0
+  // new, all optional, so every stored row stays valid:
+  quantity?: number;           // > 0 and ≤ 10000, at most 3 decimals
+  unit?: Unit;
+  fixed?: 'hand' | 'label';
+};
+type Unit =
+  | 'g' | 'kg' | 'oz' | 'lb'                               // mass
+  | 'ml' | 'l' | 'fl_oz' | 'cup' | 'tbsp' | 'tsp'          // volume
+  | 'scoop' | 'serving'                                    // label units
+  | 'slice' | 'piece';                                     // counts
+```
+
+**`quantity` and `unit`**
+- They are sent together or not at all; one without the other is **400**.
+- On an update, `null` clears them: `{ quantity: null }` or `{ unit: null }` alone clears **both**.
+  `null` for one with a value for the other is **400**. Leaving both out follows §E.
+- The app sets them, either parsed from the portion or typed by the user. The estimator does not
+  fill them in v1.3.
+
+**`fixed`** means the user set this row's numbers by hand (`hand`) or from a label (`label`).
+- **Every re-estimate keeps fixed rows exactly as they are.** That covers a restaurant portion and
+  a correction (§C).
+- Fixed rows go to the model as fixed data, and the server puts them back after the call, so the
+  model can't change them.
+- The totals are still the sum of the items.
+
+**Shared helpers** (pure functions in `@nokaru/shared`):
+- `parsePortion(text)` returns `{ quantity, unit }` or `null`;
+- `convertQuantity(quantity, from, to)` returns a number or `null`;
+- `scalePortion(item, quantity, unit)` returns the item or `null`;
+- `formatQuantity(quantity, unit)` returns the display text.
+
+The rules below are what the shared vectors pin. Both the server and app test suites run the same
+JSON file.
+
+**Converting units**
+- Units convert only mass to mass and volume to volume, never mass to volume.
+- The factors are the exact US customary ones:
+
+  | Unit | Equals |
+  |---|---|
+  | oz | 28.349523125 g |
+  | lb | 16 oz |
+  | fl oz | 29.5735295625 ml |
+  | cup | 8 fl oz |
+  | tbsp | ½ fl oz |
+  | tsp | ⅓ tbsp |
+
+- `scoop`, `serving`, `slice` and `piece` scale only to themselves. Anything else is `null`.
+
+**Ounces**
+- "oz" is a mass unit, so drinks are written "fl oz".
+- Rescaling oz to oz on the same item is a plain ratio, so "8 oz" → "12 oz" works whether the item
+  is a drink or a solid.
+- A plain "oz" is never converted to ml.
+
+**Rounding:** calories round half-up to a whole number, protein to 0.1 g, and the quantity is
+stored to 3 decimals.
+
+**The parser is strict.** Anything it can't read stays free text, with no `quantity` or `unit`, and
+rescaling is off for that item. Nothing falls back to the estimator automatically.
+- **It reads:**
+  - "8oz" and "1/2 cup";
+  - "1 1/2 cups" and "1½ cup";
+  - "a cup of rice";
+  - "1 cup (240 ml)", where the first amount wins;
+  - counts such as "2 eggs" and "1 large banana", which become `piece`.
+- **It returns `null` for:**
+  - ranges, a bare number, and a decimal comma;
+  - "2 x 100g";
+  - gallons, pints, mg, kcal, pinches and handfuls.
+
+**Display:**
+- g and ml from 10 upwards are whole numbers;
+- cups, tablespoons and counts snap to ⅛, ¼, ⅓, ½, ⅔ or ¾ when within 0.02 ("1/3 cup", "2 slices").
+
+**Confirming:** the app asks the user to confirm a rescale above 10× or below 0.1×.
+
+## C. Correction re-estimate
+
+`PUT /api/meal-entries/:id` accepts **`correction`**, a trimmed string of 1–200 characters.
+
+**Storing it**
+- It is stored on the entry as `correction`, visible to the owner only, like `description`.
+- It is returned in reads and pulls, and the app shows it as "Fixed: …".
+- A new correction replaces the old one. `correction: null` clears it without estimating.
+
+**Re-estimating**
+- A non-null `correction` re-estimates the meal through the same ledger path as
+  `restaurantPortion`, under the 60-a-day limit and the monthly budget.
+- `EstimateInput` gains `correction?` and `items?`: the current items, with fixed rows marked.
+- The prompt places both inside data tags, and the correction wins over the description.
+- It works offline: the `PUT` waits in the outbox, and the server re-estimates when it arrives.
+- A photo meal is corrected from its description and items only, since no image is kept.
+
+**Dedupe:** a correction identical to the stored one, while `estimateStatus` isn't `failed`, is
+stored **with no model call**, so a retried `PUT` costs nothing.
+
+**Refused (400):**
+
+| `error.details.code` | When |
+|---|---|
+| `correction_with_numbers` | the same `PUT` also sends `items`, `calories` or `proteinG` |
+| `label_exact` | the entry is **label-exact** (`estimateExact: true`). The same applies to `restaurantPortion: true`, which was silently skipped on a label entry before. |
+
+**What "label-exact" means.** The refusal depends on `estimateExact: true`, not on whether
+`label` is set:
+- a hand edit of `calories`, `proteinG` or `items` already sets `estimateExact: false` and keeps
+  the `label` ([`photo.md`](photo.md#label-entries)). That entry is now an ordinary hand edit, so it
+  **accepts** a correction and a restaurant portion;
+- the re-estimate replaces the items as usual. The stored `label` stays as the record of what was
+  read, and a later `PUT` with a `label` makes the entry exact again;
+- the existing restaurant-portion check (`current.label` in `meal-estimate`) moves to
+  `estimateExact` too;
+- the user can still clear the label with `label: null`, which also makes the entry non-exact.
+
+**Failure** (from the model, the daily limit or the budget) behaves as a re-estimate does today:
+- `estimateStatus: "failed"` with `estimateError`;
+- the stored items and totals are kept;
+- the correction stays stored, so "Retry" can send it again.
+
+**Never logged in full.** The correction text is food and health text the user typed, so neither
+the server nor the app ever writes it in full outside the entry itself. That covers:
+- logs;
+- error messages and `error.details`;
+- the AI usage ledger;
+- crash reports and the console.
+
+At most they record its **length**, never a hash or a prefix: an unsalted hash of a short phrase
+can be reversed by guessing. The same rule applies to `description`.
+
+**Tests:**
+- the server's correction tests spy on `strapi.log` and on the ledger row, and assert that the text
+  never appears, including on a model failure and on a 400;
+- the app's outbox and sync tests assert the same for the console when the op fails.
+
+## D. Saved meals ("My usuals")
+
+- When items are sent, the totals are recomputed from them, as on meal entries.
+- There is a cap on saved meals per user.
+- `lastUsedAt` and `useCount` are maintained by the server. They count when a meal entry is created
+  with `source: "saved"` and a `savedMeal` that the caller owns and that isn't tombstoned. A
+  foreign or deleted id is stored as before, but not counted.
+- Items accept the new `MealItem` fields from §B.
+- The app's "My usuals" list ranks by `useCount`, then `lastUsedAt`.
+
+## E. Compatibility with the 1.2.x app
+
+The change is additive on the wire. 1.2.x parses `MealItem` with a plain `z.object`, which drops
+unknown keys, so it reads entries that carry `quantity`, `unit`, `fixed` and `correction` without
+error. 1.2.x never sends `correction`.
+
+**Item edits that leave out the new fields.** A 1.2.x device, or any client, can send `items`
+without `quantity`, `unit` or `fixed`. On a `PUT` to a meal entry or a saved meal, the server
+merges each sent item with a stored one:
+- **Matching:** a sent item matches the first stored item, not already matched, with the **same
+  `name` and `portion`** (trimmed, exact).
+- **`quantity` and `unit`:**
+  - when the sent item leaves them out, they are kept from the match;
+  - with no match (a new row, or a changed name or portion), they are cleared, because a changed
+    portion makes the old quantity a wrong base;
+  - when the sent item includes them (or `null` to clear), what was sent wins.
+- **`fixed`:**
+  - when the sent item leaves it out and its `calories` and `proteinG` equal the match's, the
+    match's `fixed` is kept, so a label row stays `label`;
+  - when they differ, the row becomes `fixed: "hand"`, an ordinary hand edit;
+  - with no match it stays unset;
+  - when the sent item includes `fixed` (or `null`), what was sent wins.
+
+**`restaurantPortion: true` on a label-exact entry.** This is now **400 `label_exact`**, where before it
+was a silent no-op. A 1.2.x device with a stale copy can still send it; this is accepted.
+1.2.1's sync treats a 400 as invalid, marks the op failed and moves on, so nothing stalls, and
+1.3.0 replaces 1.2.x.
+
+**Tests (server, with FS1/FS2):**
+1. A `PUT` with items that leave out `quantity` and `unit`, with the same name and portion, keeps
+   them.
+2. The same with a changed portion clears them.
+3. The same with a changed name clears them.
+4. A reordered list matches by name and portion, not by position.
+5. A duplicate name and portion matches in order, each stored item at most once.
+6. A `fixed: "label"` row sent with the same numbers stays `label`.
+7. The same row sent with a changed calories or protein becomes `fixed: "hand"`.
+8. Explicit `quantity: null` / `unit: null` / `fixed: null` clears them.
+9. The same rules apply on a saved-meal `PUT`.
+10. `restaurantPortion: true` on a label-exact entry is 400 `label_exact`, with no model call and
+    no ledger row.
+11. A hand-edited label entry (`estimateExact: false`, `label` still set) accepts a correction and
+    a restaurant portion, and re-estimates.
+12. `{ quantity: null }` alone clears both `quantity` and `unit`; `{ quantity: null, unit: "g" }` is
+    400.
+
+## F. Not in v1.3
+
+- **Label photo for this flow:** `POST /api/estimate/photo` with `mode=label` already returns the
+  numbers that would prefill the §A sheet. It comes after the freeze, with the camera work.
+- **The estimator filling `quantity` and `unit`:** that needs a prompt change and a golden-set check.
