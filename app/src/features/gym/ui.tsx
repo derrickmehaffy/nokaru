@@ -21,6 +21,7 @@ export function GymButton({
   icon,
   testID,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityState,
   style,
   disabled,
@@ -34,6 +35,7 @@ export function GymButton({
   icon?: string;
   testID?: string;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   accessibilityState?: { checked?: boolean; disabled?: boolean };
   style?: ViewStyle;
   disabled?: boolean;
@@ -48,6 +50,7 @@ export function GymButton({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? text}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled, ...accessibilityState }}
       disabled={disabled}
       onPress={disabled ? undefined : onPress}
