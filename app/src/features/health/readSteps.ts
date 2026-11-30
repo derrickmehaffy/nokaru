@@ -6,8 +6,8 @@
  *   re-totals from 2 days before the last read's day (at least the last 3 days, because Samsung
  *   Health pushes late), so days the app wasn't opened on are never lost; at most 30 days back.
  * - One upsert per local day (saveDaySteps: update the live row, or create one), each a row plus
- *   its outbox op in one transaction. An unchanged total writes nothing; 0 steps from Health
- *   Connect is "no data" and writes nothing.
+ *   its outbox op in one transaction. An unchanged or lower total on a Health Connect day writes
+ *   nothing (two phones never ping-pong a day); 0 steps from Health Connect is "no data".
  * - Local dates are the phone's own days (PM ruling): the caller passes the device zone, which is
  *   also the zone Health Connect buckets in (hc.ts timezone caveat), so days are exact.
  * - Runs on foreground and Sync now only (useSyncTriggers, Settings), never in the background in
@@ -81,7 +81,10 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
     if (!(d.steps > 0)) continue;
     const steps = Math.min(Math.round(d.steps), 100_000);
     const before = stepsForDay(db, d.localDate);
-    if (before && before.steps === steps && before.source === 'health_connect') continue;
+    // Two connected phones can read different totals for one day (their Health Connect priority
+    // lists differ): a Health Connect day only ever rises, so they never undo each other's write.
+    // A typed-in day is replaced; a missing day is created.
+    if (before && before.source === 'health_connect' && steps <= before.steps) continue;
     saveDaySteps(db, { localDate: d.localDate, steps, source: 'health_connect' });
     daysWritten += 1;
   }

@@ -20,6 +20,10 @@ import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { wipeLocal } from '@/features/settings/serverSwitch';
 import { useSession } from '@/state/session';
 import { saveDaySteps, stepsForDay } from '../data';
+import { setHcForTests } from '../hc';
+import { resetHealthStateForTests, setHealthState, HC_STATE_KEY } from '../healthState';
+import { readSteps } from '../readSteps';
+import Storage from 'expo-sqlite/kv-store';
 import { dailyStepsCarryOver } from '../merge';
 import { dailySteps } from '../schema';
 
@@ -188,6 +192,47 @@ describe('the clash rule (one daily_steps row per localDate)', () => {
     const mine = saveDaySteps(db, { localDate: DAY, steps: 4000, source: 'health_connect' });
     await pull(db, server.api, 'daily_steps');
     expect(liveRows().map((r) => r.clientId)).toEqual([mine.clientId]);
+  });
+});
+
+describe('two connected phones (review I2)', () => {
+  afterEach(() => setHcForTests(null));
+
+  it("each phone's own Health Connect total doesn't ping-pong: the second round sends no PUT", async () => {
+    Storage.removeItemSync(HC_STATE_KEY);
+    resetHealthStateForTests();
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null });
+    const dbB = createDb('memory');
+    // Phone A's Health Connect has 5,000 for the day, phone B's 3,000 (another priority order)
+    const hcWith = (steps: number) =>
+      setHcForTests({ hcStatus: async () => 'available', hasStepsPermission: async () => true, stepsByLocalDay: async () => [{ localDate: DAY, steps }] });
+    const now = new Date(T0);
+    const round = async () => {
+      hcWith(5000);
+      await readSteps(db, { now, tz: 'UTC' });
+      await syncAll(db, server.api);
+      hcWith(3000);
+      await readSteps(dbB, { now, tz: 'UTC' });
+      await syncAll(dbB, server.api);
+    };
+    await round();
+    await round();
+    await round();
+    server.clearRequests();
+    await round();
+    expect(writes().filter((r) => r.method === 'PUT')).toEqual([]);
+    expect(server.liveRows('daily-steps').map((r) => r.steps)).toEqual([5000]);
+    for (const d of [db, dbB]) expect(liveRows(d).map((r) => r.steps)).toEqual([5000]);
+  });
+
+  it('a manual day is still replaced by a Health Connect total, even a lower one; no row is created as usual', async () => {
+    Storage.removeItemSync(HC_STATE_KEY);
+    resetHealthStateForTests();
+    setHealthState({ connectedAt: '2026-11-20T09:00:00.000Z', lastSyncAt: null });
+    saveDaySteps(db, { localDate: DAY, steps: 9000, source: 'manual' });
+    setHcForTests({ hcStatus: async () => 'available', hasStepsPermission: async () => true, stepsByLocalDay: async () => [{ localDate: DAY, steps: 4000 }] });
+    await readSteps(db, { now: new Date(T0), tz: 'UTC' });
+    expect(stepsForDay(db, DAY)).toMatchObject({ steps: 4000, source: 'health_connect' });
   });
 });
 
