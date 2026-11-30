@@ -279,7 +279,9 @@ function MealEditor({
   return (
     <View style={{ flex: 1 }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <Text style={[sectionLabel, { color: t.muted }]}>What you ate</Text>
+        <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+          What you ate
+        </Text>
         <View style={[styles.box, { backgroundColor: t.surface2 }]}>
           <Text style={[body, { color: t.text }]}>{meal.description}</Text>
         </View>
@@ -306,7 +308,9 @@ function MealEditor({
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           <View style={styles.cardHead}>
             <Icon name="auto_awesome" size={18} color={t.accent} />
-            <Text style={[sectionLabel, { color: t.muted, flex: 1 }]}>{meal.source === 'ai' ? 'Estimate' : 'Numbers'}</Text>
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
+              {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
+            </Text>
             {status ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
@@ -316,11 +320,11 @@ function MealEditor({
 
           <View style={styles.itemRow}>
             <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+            {/* Column heads scale like the cells (to 1.3) and wrap: "protein / g" fits 64 dp on two lines */}
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               kcal
             </Text>
-            {/* Column heads stay unscaled: 64 dp is too narrow for "protein g" at 200%. */}
-            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               protein g
             </Text>
           </View>
@@ -372,7 +376,19 @@ function MealEditor({
             </Pressable>
           )}
 
-          <View style={[styles.totalRow, { borderTopColor: t.border }]}>
+          <View
+            testID="total-row"
+            // With items, the total is read-only: one stop, with its units (the cells are labelled inputs otherwise)
+            accessible={hasItems}
+            accessibilityLabel={
+              hasItems
+                ? `Total ${total.calories != null ? `${groupThousands(total.calories)} kcal` : 'kcal not set'}, ${
+                    total.proteinG != null ? `${total.proteinG} g protein` : 'protein not set'
+                  }`
+                : undefined
+            }
+            style={[styles.totalRow, { borderTopColor: t.border }]}
+          >
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
@@ -421,7 +437,9 @@ function MealEditor({
 
         {meal.notes ? (
           <View style={{ gap: 4 }}>
-            <Text style={[sectionLabel, { color: t.muted }]}>What we assumed</Text>
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+              What we assumed
+            </Text>
             <Text style={[label, { color: t.muted }]}>{meal.notes}</Text>
           </View>
         ) : null}
@@ -480,7 +498,7 @@ function NumberCell({
       placeholderTextColor={t.muted}
       selectTextOnFocus
       maxFontSizeMultiplier={CELL_MAX_SCALE}
-      style={[styles.cell, { backgroundColor: t.surface2, color: t.text }]}
+      style={[styles.cell, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
     />
   );
 }
@@ -544,7 +562,13 @@ function ToggleRow({
         <Text style={[caption, { color: t.muted }]}>{sub}</Text>
         {note ? <Text style={[caption, { color: t.text }]}>{note}</Text> : null}
       </View>
-      <Icon name={on ? 'check_box' : 'check_box_outline_blank'} filled={on} color={on ? t.accent : t.muted} />
+      {/* The glyph matches what TalkBack says it is: a switch or a checkbox */}
+      <Icon
+        name={role === 'switch' ? (on ? 'toggle_on' : 'toggle_off') : on ? 'check_box' : 'check_box_outline_blank'}
+        filled={on}
+        size={role === 'switch' ? 32 : undefined}
+        color={on ? t.accent : t.muted}
+      />
     </Pressable>
   );
 }
@@ -569,12 +593,15 @@ const styles = StyleSheet.create({
   badge: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   colHead: { width: CELL, textAlign: 'right' },
-  nameInput: { ...body, paddingVertical: 2, paddingHorizontal: 0, minHeight: 32 },
-  portionInput: { ...caption, paddingVertical: 0, paddingHorizontal: 0, minHeight: 24 },
+  // 48 dp touch targets (were 32 and 24)
+  nameInput: { ...body, paddingVertical: 2, paddingHorizontal: 0, minHeight: 48 },
+  portionInput: { ...caption, paddingVertical: 0, paddingHorizontal: 0, minHeight: 48 },
   cell: {
     width: CELL,
     minHeight: 48,
     borderRadius: radii.sm,
+    // A visible edge (3:1): the fill alone barely differs from the card
+    borderWidth: 1,
     paddingHorizontal: 8,
     textAlign: 'right',
     fontFamily: fonts.numeral700,

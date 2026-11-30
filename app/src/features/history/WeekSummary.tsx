@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { groupThousands } from '@/features/today/logic';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -6,6 +6,9 @@ import { radii } from '@/theme/tokens';
 import { caption, fonts } from '@/theme/type';
 import { historyCopy } from './copy';
 import type { WeekStats } from './logic';
+
+/** From this font scale the tiles stack (History's rows use the same threshold; kept here, no cycle). */
+export const STACK_FONT_SCALE = 1.3;
 
 /** The "Last 7 days" tiles: average kcal, protein days and average steps (days off left out). */
 export function WeekSummary({
@@ -44,14 +47,19 @@ export function WeekSummary({
       sub: stepsTarget != null ? `target ${groupThousands(stepsTarget)}` : '',
     },
   ];
+  // At large text the tiles stack, full width: three across, a number like "10,234" wraps or clips
+  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   return (
     <View style={{ gap: 8 }}>
-      <View testID="week-summary" accessibilityLabel={historyCopy['summary.label']} style={styles.row}>
-        {tiles.map((tile) => (
+      <View testID="week-summary" style={[styles.row, stacked && styles.rowStacked]}>
+        {tiles.map((tile, i) => (
           <View
             key={tile.key}
             accessible
-            accessibilityLabel={`${tile.name}: ${tile.value}${tile.sub ? `, ${tile.sub}` : ''}`}
+            // The first tile says what they cover ("Last 7 days"): a label on the row isn't read on Android
+            accessibilityLabel={`${i === 0 ? `${historyCopy['summary.label']}. ` : ''}${tile.name}: ${tile.value}${
+              tile.sub ? `, ${tile.sub}` : ''
+            }`}
             style={[styles.tile, { backgroundColor: t.surface }]}
           >
             <Text style={[caption, { color: t.muted }]} maxFontSizeMultiplier={1.6}>
@@ -77,6 +85,7 @@ export function WeekSummary({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
+  rowStacked: { flexDirection: 'column' },
   tile: { flex: 1, minWidth: 0, borderRadius: radii.md, padding: 12, gap: 2 },
   value: { fontFamily: fonts.numeral700, fontSize: 20, lineHeight: 26, fontVariant: ['tabular-nums'] },
 });

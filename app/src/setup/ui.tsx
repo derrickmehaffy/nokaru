@@ -279,6 +279,9 @@ export function NumberInput({ size = 20, style, ...props }: TextInputProps & { s
           paddingHorizontal: 0,
           minHeight: 48,
           fontVariant: ['tabular-nums'],
+          // The tile is borderless, so an underline marks the field (3:1, WCAG 1.4.11)
+          borderBottomWidth: 1,
+          borderBottomColor: t.inputBorder,
         },
         style,
       ]}

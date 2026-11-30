@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -9,6 +9,21 @@ import { Icon } from '@/ui/Icon';
 
 /** How long an Undo stays on screen. */
 export const UNDO_MS = 5000;
+/** The shortest Undo window while a screen reader is on. */
+export const SCREEN_READER_UNDO_MS = 15_000;
+
+/** How long Undo stays: the user's recommended timeout, longer with a screen reader on. */
+export async function undoTimeoutMs(): Promise<number> {
+  try {
+    const [recommended, reader] = await Promise.all([
+      AccessibilityInfo.getRecommendedTimeoutMillis(UNDO_MS),
+      AccessibilityInfo.isScreenReaderEnabled(),
+    ]);
+    return Math.max(UNDO_MS, recommended, reader ? SCREEN_READER_UNDO_MS : 0);
+  } catch {
+    return UNDO_MS;
+  }
+}
 
 export interface Toast {
   id: number;
@@ -30,6 +45,18 @@ export function useUndoToast() {
   const current = useRef<ActiveToast | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextId = useRef(1);
+  // Long enough to reach with TalkBack: Android's "Time to take action" setting, and never under
+  // SCREEN_READER_UNDO_MS while a screen reader is on (WCAG 2.2.1)
+  const timeout = useRef(UNDO_MS);
+  useEffect(() => {
+    let alive = true;
+    void undoTimeoutMs().then((ms) => {
+      if (alive) timeout.current = ms;
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const end = useCallback((expire: boolean) => {
     if (timer.current) clearTimeout(timer.current);
@@ -47,7 +74,7 @@ export function useUndoToast() {
       const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
       current.current = next;
       setToast(next);
-      timer.current = setTimeout(() => end(true), UNDO_MS);
+      timer.current = setTimeout(() => end(true), timeout.current);
     },
     [end],
   );
@@ -71,7 +98,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
         style={[styles.toast, { backgroundColor: t.text }]}
       >
         <Icon name="check_circle" size={20} color={t.bg} />
-        <Text numberOfLines={2} style={[body, { color: t.bg, flex: 1 }]}>
+        <Text numberOfLines={3} style={[body, { color: t.bg, flex: 1 }]}>
           {toast.message}
         </Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={onUndo} style={styles.undo}>
