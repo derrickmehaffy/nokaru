@@ -3,7 +3,8 @@
  * and the guarded switch.
  *
  * Sessions, local data and the outbox belong to one server. Switching:
- *  1. refuses while the outbox has ops (pending or failed) unless the caller
+ *  1. refuses while the outbox has ops (pending or failed), or a profile patch
+ *     waits (counted as one entry), unless the caller
  *     explicitly discards them ("Sync first" or "Discard and switch");
  *  2. stops sync and holds it off for the whole switch;
  *  3. signs out (best-effort server sign-out, then the local session: token,
@@ -18,6 +19,8 @@ import Constants from 'expo-constants';
 import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
+import { DEV_STEPS_KEY } from '@/features/health/devSample';
+
 import { isAllowedServerUrl } from '../../api/guardUrl';
 import { START_SEEDED_KEY, USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
@@ -25,8 +28,9 @@ import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { wipeTables } from '../../data/localTables';
 import { outbox } from '../../data/schema';
-import { clearGymAccountState } from '../gym/accountState';
+import { clearAccountDeviceState } from '@/auth/accountDeviceState';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
+import { clearProfilePatch, pendingPatchCount } from '../../state/profilePatch';
 import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../../state/serverUrl';
 
 /** kv key of the cached profile (written by Today/setup when present). Cleared on a switch. */
@@ -115,6 +119,13 @@ export function outboxCounts(db: Db): OutboxCounts {
   return { pending: total - failed, failed, total };
 }
 
+/** The outbox plus one pending entry for a waiting profile patch (PM ruling on L5): what sign-out and a switch count. */
+export function unsyncedCounts(db: Db): OutboxCounts {
+  const c = outboxCounts(db);
+  const patch = pendingPatchCount();
+  return { pending: c.pending + patch, failed: c.failed, total: c.total + patch };
+}
+
 /** "1 entry hasn't synced" / "3 entries haven't synced". */
 export function unsyncedPhrase(n: number): string {
   return n === 1 ? "1 entry hasn't synced" : `${n} entries haven't synced`;
@@ -139,12 +150,18 @@ async function signOutForSwitch(): Promise<void> {
 /**
  * Empties every local table (data, sync_state, outbox, and any table a later
  * feature adds, e.g. workout_sessions: data/localTables.ts reads them from
- * sqlite_master), the account's kv keys and the gym's account state. Sync must be held.
+ * sqlite_master), the account's kv keys, the gym's account state and the pending
+ * profile patch. Sync must be held.
+ * Shared with Delete account (deleteAccount.ts). `server.url` is not touched.
  */
-function wipeLocal(db: Db): void {
+export function wipeLocal(db: Db): void {
   wipeTables(db, { includeOutbox: true });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
-  clearGymAccountState();
+  // The sample steps record names rows the wipe just deleted (devSample.ts; a plain key, so a
+  // release bundle still holds no seed)
+  Storage.removeItemSync(DEV_STEPS_KEY);
+  clearAccountDeviceState();
+  clearProfilePatch();
   resetSyncRuntime();
 }
 
@@ -161,14 +178,14 @@ export async function switchServer(
   if (!verdict.ok) return { ok: false, reason: 'invalid', message: verdict.reason };
   if (verdict.url.toLowerCase() === resolveServerUrl().toLowerCase()) return { ok: false, reason: 'same' };
 
-  const counts = outboxCounts(db);
+  const counts = unsyncedCounts(db);
   if (counts.total > 0 && !opts.discard) return { ok: false, reason: 'outbox', counts };
 
   let blocked: OutboxCounts | null = null;
   await withSyncStopped(async () => {
     // Re-check with sync held: an op enqueued after the first check (or by a sync
     // pass that was still finishing) is never wiped without consent.
-    const again = outboxCounts(db);
+    const again = unsyncedCounts(db);
     if (again.total > 0 && !opts.discard) {
       blocked = again;
       return;

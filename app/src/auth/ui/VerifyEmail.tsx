@@ -10,13 +10,17 @@ import { AuthScreen, Banner, BrandMark, Button, Field, TextLink, Title } from '.
 
 /**
  * The verification link target. Works signed out (the gate lets these routes
- * through). 200 → remember "email verified" and let the gate route (sign-in
- * when signed out); verifying never signs anyone in, and the app holds no
+ * through). Nothing is called until "Verify email" is tapped (SEC-019).
+ * 200 → remember "email verified" and let the gate route (sign-in when signed out); verifying never signs anyone in, and the app holds no
  * password to sign in with. 401 INVALID_TOKEN → expired copy with a resend.
  */
 export default function VerifyEmail() {
   const router = useRouter();
   const { token } = useLocalSearchParams<{ token?: string }>();
+  // SEC-019: a link only navigates. Any app can open a nokaru:// link, and an explicit
+  // intent with an https URL looks just like a verified App Link, so every entry waits
+  // for a tap on "Verify email" before the call.
+  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<AuthErrorKind | null>(token ? null : 'invalidToken');
   const [attempt, setAttempt] = useState(0);
   const [email, setEmail] = useState('');
@@ -24,7 +28,7 @@ export default function VerifyEmail() {
   const [resendError, setResendError] = useState<AuthErrorKind | null>(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !confirmed) return;
     let live = true;
     verifyEmail(token).then(
       () => {
@@ -39,7 +43,7 @@ export default function VerifyEmail() {
     return () => {
       live = false;
     };
-  }, [token, attempt, router]);
+  }, [token, confirmed, attempt, router]);
 
   const resend = useCallback(async () => {
     setBusy(true);
@@ -58,11 +62,17 @@ export default function VerifyEmail() {
     <AuthScreen footer={<TextLink title="Back to sign in" onPress={() => router.replace('/login')} align="center" />}>
       <View style={{ gap: 18 }}>
         <BrandMark size={48} />
-        <Title sub={error === 'invalidToken' ? undefined : 'One moment.'}>
-          {error === 'invalidToken' ? 'Link expired' : 'Verifying your email'}
-        </Title>
+        {error === 'invalidToken' ? (
+          <Title>Link expired</Title>
+        ) : confirmed ? (
+          <Title sub="One moment.">Verifying your email</Title>
+        ) : (
+          <Title sub="Tap the button to verify your address.">Verify your email</Title>
+        )}
       </View>
-      {error === 'invalidToken' ? (
+      {!confirmed && error !== 'invalidToken' ? (
+        <Button title="Verify email" icon="mark_email_read" onPress={() => setConfirmed(true)} />
+      ) : error === 'invalidToken' ? (
         <>
           <Banner icon="link_off">This link has expired or was already used. Send a new one.</Banner>
           <Field

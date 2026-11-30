@@ -81,8 +81,10 @@ describe('workout_sessions sync wiring', () => {
     expect(PULL_ENTITIES).toContain('workout_sessions');
   });
 
-  it('fields[] equals the local table columns', () => {
-    const columns = Object.values(getTableColumns(workoutSessions)).map((c) => c.name);
+  it('fields[] equals the local table columns, minus the local-only gymClientId', () => {
+    const columns = Object.values(getTableColumns(workoutSessions))
+      .map((c) => c.name)
+      .filter((c) => c !== 'gymClientId');
     expect([...ENTITY_FIELDS.workout_sessions].sort()).toEqual(columns.sort());
   });
 

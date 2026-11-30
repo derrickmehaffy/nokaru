@@ -22,6 +22,15 @@ npm run develop           # http://localhost:1337/admin
 
 - `npm run develop` builds the vendored plugin first (`npm run build:plugins`, skipped when up to
   date).
+- Strapi never opens a browser on start (`admin.autoOpen: false` in `config/admin.ts`). On a fresh
+  local database, a super admin is seeded from `DEV_ADMIN_EMAIL` / `DEV_ADMIN_PASSWORD` when
+  `SEED_DEV_ADMIN=true` (set in `.env.example`), `NODE_ENV=development` and the database is SQLite or
+  localhost; it is skipped once any admin exists, and never runs in production or on a remote
+  database (`src/bootstrap/dev-admin.ts`). For a one-off run without a `.env`:
+  `SEED_DEV_ADMIN=true DEV_ADMIN_EMAIL=… DEV_ADMIN_PASSWORD=… npm run develop`.
+- `.env.example` leaves `DEV_ADMIN_EMAIL` / `DEV_ADMIN_PASSWORD` blank on purpose: every local run
+  (the server's own, QA's and security's) sets them in its own **untracked** `.env`, never in a
+  committed file. With either one blank, the seed logs a warning and creates nothing.
 - In development, emails are not sent. Each one is a JSON file in `.tmp/emails/`: open the newest
   one to follow a verification or reset link.
 - Meal estimates need `ANTHROPIC_API_KEY`. Without it, meals still save, with

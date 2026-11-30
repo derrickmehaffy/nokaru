@@ -1,0 +1,60 @@
+package app.nokaru.restcountdown
+
+import androidx.core.app.NotificationCompat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RestCountdownSpecTest {
+  private val now = 1_800_000_000_000L
+
+  @Test
+  fun buildsAnOngoingSilentCountdownToTheRestEnd() {
+    val spec = RestCountdownSpecs.build(now + 90_000, now, "Rest", "Next: Leg press")
+    assertNotNull(spec)
+    spec!!
+    assertEquals("rest-countdown", spec.channelId)
+    assertEquals("Rest", spec.title)
+    assertEquals("Next: Leg press", spec.body)
+    assertEquals(now + 90_000, spec.whenMs)
+    assertEquals(90_000L, spec.timeoutAfterMs)
+    assertTrue(spec.ongoing)
+    assertTrue(spec.usesChronometer)
+    assertTrue(spec.chronometerCountDown)
+    assertTrue(spec.showWhen)
+    assertTrue(spec.onlyAlertOnce)
+    assertTrue(spec.silent)
+    assertEquals(0, spec.visibility) // Notification.VISIBILITY_PRIVATE
+  }
+
+  @Test
+  fun theCountdownIsPrivateOnTheLockScreenPerNotification() {
+    // Per notification, not per channel (Android ignores an app-created channel's setting).
+    val spec = RestCountdownSpecs.build(now + 90_000, now, "Rest", "Next: Leg press")!!
+    assertEquals(NotificationCompat.VISIBILITY_PRIVATE, spec.visibility)
+    assertTrue(spec.visibility != NotificationCompat.VISIBILITY_PUBLIC)
+    assertTrue(spec.visibility != NotificationCompat.VISIBILITY_SECRET)
+  }
+
+  @Test
+  fun aRestThatIsOverBuildsNothing() {
+    assertNull(RestCountdownSpecs.build(now, now, "Rest", ""))
+    assertNull(RestCountdownSpecs.build(now - 1, now, "Rest", ""))
+  }
+
+  @Test
+  fun theBodyCarriesNoCountdownDigits() {
+    // The chronometer shows the time; the body is only what comes next.
+    val spec = RestCountdownSpecs.build(now + 61_000, now, "Rest", "Next: Seated row")!!
+    assertTrue(!Regex("\\d:\\d\\d").containsMatchIn(spec.title + spec.body))
+  }
+
+  @Test
+  fun oneNotificationIdSoShowReplacesAndClearCancels() {
+    val a = RestCountdownSpecs.build(now + 90_000, now, "Rest", "a")!!
+    val b = RestCountdownSpecs.build(now + 30_000, now, "Rest", "b")!!
+    assertEquals(a.notificationId, b.notificationId)
+  }
+}

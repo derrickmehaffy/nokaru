@@ -97,6 +97,8 @@ export default function Login() {
     banner = <ErrorBanner kind={error} onRetry={() => void submit()} />;
   } else if (notice === 'guardError') {
     banner = <ErrorBanner kind="localCheck" onRetry={() => void submit()} />;
+  } else if (notice === 'accountDeleted') {
+    banner = <Banner tone="info" icon="check_circle">Your account has been deleted.</Banner>;
   } else if (notice === 'passwordChanged') {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
   } else if (notice === 'emailVerified') {

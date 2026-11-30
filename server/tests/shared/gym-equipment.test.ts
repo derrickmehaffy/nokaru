@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   EQUIPMENT_DATA,
   EQUIPMENT_FAMILIES,
+  EQUIPMENT_LABELS,
   EquipmentProfile,
   PRESETS,
   SLOTS,
@@ -28,8 +29,12 @@ const v = fixture.vectors as {
 
 describe('the research data (gym-equipment.json v1.1)', () => {
   it('the shared data equals the fixture', () => {
-    const { families, implicit, requirements, cardioPreference, presets, slotCandidates } = fixture;
-    expect(JSON.parse(JSON.stringify(EQUIPMENT_DATA))).toEqual({ families, implicit, requirements, cardioPreference, presets, slotCandidates });
+    const { families, implicit, requirements, cardioPreference, labels, presets, slotCandidates } = fixture;
+    expect(JSON.parse(JSON.stringify(EQUIPMENT_DATA))).toEqual({ families, implicit, requirements, cardioPreference, labels, presets, slotCandidates });
+  });
+
+  it('the labels are exported typed: the walk-or-march fallback', () => {
+    expect(EQUIPMENT_LABELS['brisk-walk-or-march']).toEqual({ copyKey: 'cardio.fallback', text: 'Brisk walk, marching or seated marching' });
     expect(fixture.version).toBe('1.1');
   });
 

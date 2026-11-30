@@ -6,14 +6,22 @@ import { getMe, signOut } from '@/auth/client';
 import type { MeResponse } from '@/auth/schemas';
 import { useOptionalDb } from '@/data/DbProvider';
 import { useDevOptions } from '@/state/devOptions';
+import { useProfile } from '@/state/profile';
+import { useProfilePatch } from '@/state/profilePatch';
 import { useSettings, type ThemePreference } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
+import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
+import { gymsCopy } from '@/features/gyms/copy';
+import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
-import { outboxCounts, unsyncedPhrase } from './serverSwitch';
+import { settingsCopy } from './copy';
+import { RestAlertsRow } from './RestAlertsRow';
+import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
@@ -75,10 +83,19 @@ export function SettingsHome() {
   }, []);
 
   const user = me && me !== 'offline' ? me.user : null;
-  const targets = me && me !== 'offline' ? targetSummary(me.profile) : null;
+  // The targets as this device knows them (follow-up 3): with a profile change waiting to be
+  // saved, the cached profile (the change on top); otherwise the fresh /api/me copy, or the cached
+  // one when that can't load (offline). The note goes only on a row whose field is pending.
+  const cached = useProfile((s) => s.profile);
+  const pendingPatch = useProfilePatch((s) => s.record?.patch ?? null);
+  const changePending = pendingPatch !== null && Object.keys(pendingPatch).length > 0;
+  const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
+  const targets = targetSummary(source as Record<string, unknown> | null);
+  const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
+    pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
-  const askSignOut = () => setConfirm({ unsynced: db ? outboxCounts(db).total : 0 });
+  const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });
   const doSignOut = async () => {
     setBusy(true);
     try {
@@ -135,13 +152,13 @@ export function SettingsHome() {
         <Row
           icon="local_fire_department"
           title="Calories"
-          sub={targets ? (targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
+          sub={targets ? targetSub('calorieTarget', targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
           value={targets?.calories}
         />
         <Row
           icon="egg_alt"
           title="Protein"
-          sub={targets ? `${targets.proteinDay} counts as a protein day` : 'Not available yet'}
+          sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
           last
         />
@@ -149,6 +166,16 @@ export function SettingsHome() {
 
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" last />
+      </Section>
+
+      <Section title="Gym">
+        <Row
+          icon="fitness_center"
+          title={gymsCopy['gyms.title']}
+          onPress={() => router.push('/settings/gyms')}
+        />
+        {exactAlarmSupported() ? <RestAlertsRow /> : null}
+        <CheckInReminderRow />
       </Section>
 
       <View style={{ gap: 8 }}>
@@ -163,7 +190,7 @@ export function SettingsHome() {
       </Section>
 
       <Section title="Connections">
-        <ComingSoonRow icon="hub" title="Connections" last />
+        <HealthConnectRow last />
       </Section>
 
       <Section>
@@ -174,6 +201,19 @@ export function SettingsHome() {
       </Section>
 
       <Button variant="secondary" icon="logout" title="Sign out" onPress={askSignOut} />
+
+      {/* Separated from the rest, in the usual colours: a calm, deliberate action. */}
+      <View style={styles.danger}>
+        <Section title="Account">
+          <Row
+            icon="person_remove"
+            title="Delete account"
+            sub="Removes your account and everything you logged"
+            onPress={() => router.push('/settings/delete-account')}
+            last
+          />
+        </Section>
+      </View>
     </SettingsScreen>
   );
 }
@@ -192,6 +232,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingHorizontal: 6,
   },
+  danger: { marginTop: 16 },
   warn: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: radii.md, alignItems: 'flex-start' },
   sectionTitle: { fontFamily: fonts.body600, fontSize: 13, lineHeight: 18, letterSpacing: 13 * 0.06, paddingHorizontal: 6 },
 });

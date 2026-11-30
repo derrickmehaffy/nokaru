@@ -2,7 +2,7 @@ import { StyleSheet, Text } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AuthScreen, Button } from '@/auth/ui/kit';
+import { AuthScreen, Button, FOOTER_CLEARANCE } from '@/auth/ui/kit';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 // Regression tests for layout bugs seen on the emulator (C1 device check).
@@ -34,5 +34,16 @@ describe('auth kit layout', () => {
     );
     const style = StyleSheet.flatten(screen.getByTestId('auth-two-pane').props.style);
     expect(style).toMatchObject({ paddingTop: 24, paddingBottom: 48 });
+  });
+
+  it('with a pinned footer, the scroll content keeps clear of it (Check your email, inner)', async () => {
+    await wrap(
+      <AuthScreen footer={<Text>Footer</Text>}>
+        <Text>Resend link</Text>
+      </AuthScreen>,
+    );
+    const style = StyleSheet.flatten(screen.getByTestId('auth-scroll').props.contentContainerStyle);
+    expect(FOOTER_CLEARANCE).toBeGreaterThanOrEqual(32);
+    expect(style.paddingBottom).toBe(FOOTER_CLEARANCE);
   });
 });

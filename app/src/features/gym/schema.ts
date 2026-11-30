@@ -27,8 +27,24 @@ export const workoutSessions = sqliteTable(
     sets: text('sets', { mode: 'json' }).$type<WorkoutSet[]>().notNull(),
     cardio: text('cardio', { mode: 'json' }).$type<WorkoutCardio[]>().notNull(),
     notes: text('notes'),
+    /**
+     * The gym it was at: the gym's documentId once synced (a plain id, like a meal's
+     * `recipe`; a dangling one is kept). Null for sessions from before My gyms.
+     */
+    gymId: text('gymId'),
+    /**
+     * Local only (LOCAL_ONLY_FIELDS, never sent or requested): the gym's clientId when
+     * the session went to the server with gymId null because the gym's create had
+     * failed. When that gym's create later succeeds, the session is patched with the
+     * gym's documentId (refs.ts backfillRefs). Pulls never touch it.
+     */
+    gymClientId: text('gymClientId'),
   },
-  (t) => [index('workout_sessions_sequenceNo_idx').on(t.sequenceNo)],
+  (t) => [
+    index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),
+    index('workout_sessions_gymId_idx').on(t.gymId),
+    index('workout_sessions_gymClientId_idx').on(t.gymClientId),
+  ],
 );
 
 export type WorkoutSessionRow = typeof workoutSessions.$inferSelect;
