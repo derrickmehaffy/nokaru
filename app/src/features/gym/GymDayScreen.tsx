@@ -276,12 +276,22 @@ function GymDay({
   // one). The list keeps room for it under its last item at all times, rested or not, so neither
   // the rows nor the scroll's end move when a rest starts or ends. The room only ever grows: the
   // dock's measured height replaces the estimate when it's taller, and is never given back.
-  const [dockMeasured, setDockMeasured] = useState(0);
-  const dockRoom = Math.max(restDockEstimate(fontScale, insets.bottom), dockMeasured);
-  const onDockLayout = useCallback((e: LayoutChangeEvent) => {
-    const h = Math.ceil(e.nativeEvent.layout.height);
-    setDockMeasured((m) => (h > m ? h : m));
-  }, []);
+  // At 600 dp and up the dock is the right pane's footer: the rest bar (while resting) over Finish
+  // and save, which is always there (QA: a long card left Finish 11 dp above the gesture bar). Each
+  // layout keeps its own measure, so a fold doesn't carry the footer's room into the one column.
+  const [dockMeasured, setDockMeasured] = useState({ column: 0, pane: 0 });
+  const dockKey = wide ? 'pane' : 'column';
+  const dockRoom = Math.max(
+    wide ? paneFooterEstimate(fontScale, insets.bottom) : restDockEstimate(fontScale, insets.bottom),
+    dockMeasured[dockKey],
+  );
+  const onDockLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const h = Math.ceil(e.nativeEvent.layout.height);
+      setDockMeasured((m) => (h > m[dockKey] ? { ...m, [dockKey]: h } : m));
+    },
+    [dockKey],
+  );
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   // The session has its gym now: a "This session" pick is consumed (after render, since the
@@ -743,30 +753,37 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
-  // Out of the list's flow: absolutely placed at the bottom of the screen (the right pane at 600 dp
-  // and up), above the navigation bar's inset, over the end of the list.
+  // Out of the list's flow: absolutely placed at the bottom of the screen, above the navigation
+  // bar's inset, over the end of the list.
+  const dockStyle = {
+    position: 'absolute' as const,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: DOCK_PAD,
+    paddingBottom: DOCK_PAD + insets.bottom,
+    backgroundColor: t.gymBg,
+  };
+  const finishButton = (
+    <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
+  );
   const restDock = draft.rest ? (
-    <View
-      testID="rest-dock"
-      onLayout={onDockLayout}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingTop: DOCK_PAD,
-        paddingBottom: DOCK_PAD + insets.bottom,
-        backgroundColor: t.gymBg,
-      }}
-    >
-      <View style={wide ? null : column}>
-        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane={wide} />
+    <View testID="rest-dock" onLayout={onDockLayout} style={dockStyle}>
+      <View style={column}>
+        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} />
       </View>
     </View>
   ) : null;
+  // The right pane's footer (600 dp and up): the rest bar while resting, over Finish and save.
+  const paneFooter = (
+    <View testID="gym-pane-footer" onLayout={onDockLayout} style={[dockStyle, { gap: 8 }]}>
+      {draft.rest ? <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane /> : null}
+      {finishButton}
+    </View>
+  );
   const finishBlock = (
     <>
-      <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
+      {wide ? null : finishButton}
       <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
       {needsRecheck(readiness, localToday()) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
       <Pressable
@@ -897,8 +914,9 @@ function GymDay({
                 {finisherRow}
               </ScrollView>
               <View testID="gym-pane" style={{ flex: 1 }}>
-                {/* A new selection starts at the top of the pane (keyed on it). Room for the rest dock
-                    under Finish and save at all times, so a rest never moves the card. */}
+                {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
+                    (the rest bar and Finish and save) under the last item at all times, so a rest
+                    never moves the card and nothing hides under the footer. */}
                 <ScrollView
                   key={expanded ?? 'none'}
                   testID="gym-pane-scroll"
@@ -908,7 +926,7 @@ function GymDay({
                   {card}
                   {finishBlock}
                 </ScrollView>
-                {restDock}
+                {paneFooter}
               </View>
             </View>
           ) : (
@@ -1079,6 +1097,11 @@ const DOCK_PAD = 8;
  * large text, the words under the time too; then the dock's own padding and the bottom inset.
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
+/** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
+export function paneFooterEstimate(fontScale: number, bottomInset: number): number {
+  return restDockEstimate(fontScale, bottomInset) + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
+}
+
 export function restDockEstimate(fontScale: number, bottomInset: number): number {
   const large = fontScale > 1.3;
   const time = 96 * Math.min(fontScale, 1.6);

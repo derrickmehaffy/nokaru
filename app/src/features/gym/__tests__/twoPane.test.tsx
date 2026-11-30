@@ -187,7 +187,7 @@ describe('H. two panes at 752', () => {
     await finishSlot('leg-press');
     const bar = screen.getByTestId('rest-panel');
     const pane = screen.getByTestId('gym-pane');
-    const dock = screen.getByTestId('rest-dock');
+    const dock = screen.getByTestId('gym-pane-footer');
     expect(isInside(bar, dock)).toBe(true);
     expect(isInside(dock, pane)).toBe(true);
     // Out of the pane's flow, at its bottom: the card above it never moves.

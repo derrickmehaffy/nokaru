@@ -19,7 +19,7 @@ import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ICON_FAMILY } from '@/ui/Icon';
 import { DRAFT_KEY } from '../draft';
-import { GymDayScreen, restDockEstimate } from '../GymDayScreen';
+import { GymDayScreen, paneFooterEstimate, restDockEstimate } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
 
@@ -161,14 +161,27 @@ describe.each([
 ] as const)('%s: a rest never moves the list', (_n, size, wide) => {
   beforeEach(() => setDims({ ...size, fontScale: 1 }));
 
-  // The next set's ✓ (QA's case), the next exercise, the set ticked, and Finish and save.
-  const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', 'finish-save', 'finisher-card'];
+  // The next set's ✓ (QA's case), the next exercise, the set ticked, and Finish and save. At 600 dp
+  // and up Finish and save is in the pane's footer, anchored at the bottom (checked on its own).
+  const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', ...(wide ? [] : ['finish-save']), 'finisher-card'];
+  // The dock: the rest dock on the cover (only while resting), the pane's footer at 752 (always).
+  const dockId = wide ? 'gym-pane-footer' : 'rest-dock';
+  const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, BOTTOM_INSET);
+  /** At 752, Finish and save is the footer's last child; the footer is pinned to the pane's bottom. */
+  const expectFinishPinned = () => {
+    if (!wide) return;
+    const footer = screen.getByTestId('gym-pane-footer');
+    const kids = (footer.children as El[]).filter((c) => typeof c === 'object');
+    expect(isInside(screen.getByTestId('finish-save'), kids[kids.length - 1])).toBe(true);
+    expect(flat(footer)).toMatchObject({ position: 'absolute', bottom: 0 });
+  };
 
   it('the bar is docked at the bottom, out of the list, above the bottom inset', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    const dock = screen.getByTestId('rest-dock');
+    const dock = screen.getByTestId(dockId);
     expect(isInside(screen.getByTestId('rest-panel'), dock)).toBe(true);
+    expectFinishPinned();
     expect(flat(dock)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
     // It is not in any scroll content, and it's the last thing in its container (drawn over the list).
     for (const id of ['gym-day-list', ...(wide ? ['gym-pane-scroll'] : [])]) expect(isInside(dock, screen.getByTestId(id))).toBe(false);
@@ -193,6 +206,7 @@ describe.each([
     // The ticked toggle's own look changes (filled check); where it sits doesn't.
     expect(resting).toEqual(before);
     expect(pad()).toEqual(padBefore);
+    expectFinishPinned();
 
     // Ending by running out.
     await advance(91_000);
@@ -232,22 +246,23 @@ describe.each([
     await openDay();
     const extra = wide ? 24 : 48;
     const bottom = () => listContent(wide).paddingBottom;
-    const estimate = restDockEstimate(1, BOTTOM_INSET);
-    // Not resting: already room for the bar (with the bottom inset) under Finish and save.
-    expect(screen.queryByTestId('rest-dock')).toBeNull();
+    const estimate = estimateAt(1);
+    // Not resting: already room for the bar (with the bottom inset) under the last item.
+    if (wide) expect(screen.queryByTestId('rest-panel')).toBeNull();
+    else expect(screen.queryByTestId('rest-dock')).toBeNull();
     expect(bottom()).toBe(estimate + extra);
 
     // The dock measures taller than the guess: the room grows to it (growing never moves a row).
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    await fireEvent(screen.getByTestId('rest-dock'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: size.width, height: estimate + 100.4 } } });
+    await fireEvent(screen.getByTestId(dockId), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: size.width, height: estimate + 100.4 } } });
     expect(bottom()).toBe(estimate + 101 + extra);
     // The rest ends: the room stays, so a list scrolled to its end isn't pulled back.
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
-    expect(screen.queryByTestId('rest-dock')).toBeNull();
+    expect(screen.queryByTestId('rest-panel')).toBeNull();
     expect(bottom()).toBe(estimate + 101 + extra);
     // A shorter measure later never shrinks it.
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
-    await fireEvent(screen.getByTestId('rest-dock'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: size.width, height: 80 } } });
+    await fireEvent(screen.getByTestId(dockId), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: size.width, height: 80 } } });
     expect(bottom()).toBe(estimate + 101 + extra);
   });
 
@@ -255,9 +270,10 @@ describe.each([
     setDims({ ...size, fontScale: 2 });
     jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
     await openDay();
-    expect(restDockEstimate(2, BOTTOM_INSET)).toBeGreaterThan(restDockEstimate(1, BOTTOM_INSET));
+    expect(estimateAt(2)).toBeGreaterThan(estimateAt(1));
+    expect(listContent(wide).paddingBottom).toBe(estimateAt(2) + (wide ? 24 : 48));
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    const dock = screen.getByTestId('rest-dock');
+    const dock = screen.getByTestId(dockId);
     for (const v of [dock, ...descendants(dock)]) {
       const s = flat(v);
       expect({ id: v.props.testID, height: s.height, maxHeight: s.maxHeight, overflow: s.overflow, lines: v.props.numberOfLines }).toEqual({
@@ -285,5 +301,39 @@ describe('the advance after a rest keeps what is on screen in place (PR 2)', () 
     const inFlow = (column.children as El[]).filter((c) => typeof c === 'object' && !isAbsolute(c));
     expect(inFlow).toHaveLength(1);
     expect(isInside(screen.getByTestId('gym-day-list'), inFlow[0])).toBe(true);
+  });
+});
+
+describe('QA: Finish and save stays in view on the inner screen, however long the card', () => {
+  it('at 752 with a long card: the footer holds Finish and save, outside the scrolling content, with constant room under the card', async () => {
+    setDims({ ...INNER, fontScale: 1 });
+    await openDay();
+    // A long card: the setup open (first time), a warm-up set, and two optional sets added.
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    expect(screen.getAllByTestId(/^toggle-leg-press-\d+$/).length).toBeGreaterThanOrEqual(3);
+    const footer = screen.getByTestId('gym-pane-footer');
+    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
+    expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(true);
+    expect(isInside(footer, screen.getByTestId('gym-pane-scroll'))).toBe(false);
+    expect(isInside(footer, screen.getByTestId('gym-pane'))).toBe(true);
+    // Discard and the readiness link stay at the end of the scroll; there's one Finish and save.
+    expect(isInside(screen.getByTestId('discard'), screen.getByTestId('gym-pane-scroll'))).toBe(true);
+    expect(screen.getAllByTestId('finish-save')).toHaveLength(1);
+    // The scroll keeps room for the whole footer (bar and Finish), rested or not.
+    const room = listContent(true).paddingBottom;
+    expect(room).toBe(paneFooterEstimate(1, BOTTOM_INSET) + 24);
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(isInside(screen.getByTestId('rest-panel'), footer)).toBe(true);
+    expect(listContent(true).paddingBottom).toBe(room);
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    expect(listContent(true).paddingBottom).toBe(room);
+    expect(isInside(screen.getByTestId('finish-save'), screen.getByTestId('gym-pane-footer'))).toBe(true);
+  });
+
+  it('the cover keeps Finish and save at the end of the list', async () => {
+    setDims({ ...COVER, fontScale: 1 });
+    await openDay();
+    expect(screen.queryByTestId('gym-pane-footer')).toBeNull();
+    expect(isInside(screen.getByTestId('finish-save'), screen.getByTestId('gym-day-list'))).toBe(true);
   });
 });
