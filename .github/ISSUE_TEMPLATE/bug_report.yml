@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in the app, the server or the website doesn't work as it should.
+title: "bug: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. **Don't include personal data:** no real email addresses, passwords, tokens, or your own weights, meals or other health numbers. Use made-up values, and redact screenshots and logs.
+
+        A security problem? Don't file it here: use **Report a security issue** on the previous page.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Android app
+        - Server (self-hosted or api.nokaru.app)
+        - Website (nokaru.app)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Today
+        2. Type "oatmeal with banana" and press send
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Settings › About. Leave empty for a website or server-only issue.
+      placeholder: 1.1.0 (2)
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel Fold, Android 16
+  - type: dropdown
+    id: server
+    attributes:
+      label: Server
+      options:
+        - The default server (api.nokaru.app)
+        - A server I host myself
+        - Not sure
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Check there's no personal data in them first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the open issues and this isn't one of them.
+          required: true
+        - label: This report contains no passwords, tokens, or personal or health data.
+          required: true
