@@ -241,9 +241,17 @@ change is additive. Nothing else in the answers above changes:
 
 - **`AI_FAKE=1`** replaces both estimators (text and photo) at bootstrap. The server **refuses to
   start** with it when `NODE_ENV=production`, and logs a warning in every other environment.
-- **Photo answers** are keyed by the **SHA-256 of the uploaded bytes**, from a fixture file
-  (`server/tests/fixtures/fake-estimator/answers.json`, `{ "<sha256>": PhotoEstimate }`) covering
-  a meal, a label, a scale and an unknown. An image with no entry answers `kind: "unknown"`.
+- **Photo answers are keyed by `mode`**, not by the image: the app resizes and re-encodes every
+  photo on the device, so the uploaded bytes' hash can't be predicted from a seed file (the photo
+  session's catch).
+  - `mode=meal`, `label` and `scale` (and `estimate/scale`) each return one canned answer of that
+    kind.
+  - `mode=auto` returns `kind: "unknown"`, unless the request carries **`X-Fake-Kind: meal | label
+    | scale | unknown`**. The header is read **only when `AI_FAKE=1`**, and ignored otherwise.
+  - **An optional override for server tests that upload exact bytes:** a fixture map,
+    `server/tests/fixtures/fake-estimator/answers.json` (`{ "<sha256>": PhotoEstimate }`), checked
+    first. The e2e seed images will be open-licence ones from #22's `photos/open-set.json`, which
+    already records each image's sha256. No owner photos are involved.
 - **Text answers:** one fixed answer for any description.
 - **The ledger still runs**, so the limits and caps stay testable: each fake call reserves and
   settles a row at **zero cost**.
@@ -267,7 +275,9 @@ change is additive. Nothing else in the answers above changes:
    - the environment variable is bounded, and an invalid value falls back to 1.20 with a warning.
 3. **S3:**
    - startup is refused under production;
-   - every fixture hash gets its answer, and an unknown one gets `kind: "unknown"`;
+   - each `mode` gets its canned answer, and `auto` gets `unknown`;
+   - `X-Fake-Kind` steers `auto`, and is ignored when `AI_FAKE` is off;
+   - a fixture hash overrides the mode answer;
    - ledger rows are written at zero cost;
    - no network client is constructed.
 
