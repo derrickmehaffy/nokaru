@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import { useRouter, type Href } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { subscribeTableChanges } from '@/data/live';
-import { installReminderHandling, isReminder, syncReminders } from './notify';
+import { installReminderHandling, openColdStartReminder, syncReminders } from './notify';
 import { useReminderPrefs } from './prefs';
 
 /** How long a burst of writes (a sync) settles before the evening check is re-scheduled. */
@@ -24,14 +23,7 @@ export function ReminderSync() {
   useEffect(() => {
     const open = (url: string) => router.push(url as Href);
     const uninstall = installReminderHandling(open);
-    Notifications.getLastNotificationResponseAsync()
-      .then((r) => {
-        if (!r || !isReminder(r.notification)) return;
-        const url = (r.notification.request.content.data as { url?: string } | undefined)?.url;
-        if (url === '/checkin') open(url);
-        return Notifications.clearLastNotificationResponseAsync();
-      })
-      .catch(() => undefined);
+    void openColdStartReminder(open);
     return uninstall;
   }, [router]);
 
@@ -45,9 +37,15 @@ export function ReminderSync() {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void syncReminders(db), RESYNC_MS);
     };
-    const off = subscribeTableChanges((table) => {
-      if (table === 'meal_entries' || table === 'day_offs') later();
-    });
+    // Fails soft: without a change feed it still re-syncs on mount and on resume
+    let off: () => void = () => undefined;
+    try {
+      off = subscribeTableChanges((table) => {
+        if (table === 'meal_entries' || table === 'day_offs') later();
+      });
+    } catch (e) {
+      console.warn('reminders: no change feed', e);
+    }
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void syncReminders(db);
     });

@@ -90,6 +90,22 @@ export function installReminderHandling(open: (url: string) => void): () => void
   };
 }
 
+/**
+ * A reminder tapped while the app was closed started it: route it once (the check-in; the
+ * evening check opens Today, which is where the app starts anyway). Fails soft.
+ */
+export async function openColdStartReminder(open: (url: string) => void): Promise<void> {
+  try {
+    const r = await Notifications.getLastNotificationResponseAsync();
+    if (!r || !isReminder(r.notification)) return;
+    const url = (r.notification.request.content.data as { url?: string } | undefined)?.url;
+    if (url === '/checkin') open(url);
+    await Notifications.clearLastNotificationResponseAsync();
+  } catch {
+    // no module or no response: nothing to route
+  }
+}
+
 let channelReady = false;
 async function ensureChannel(): Promise<void> {
   if (channelReady || Platform.OS !== 'android') return;
