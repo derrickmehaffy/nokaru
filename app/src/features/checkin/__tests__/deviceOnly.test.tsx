@@ -144,7 +144,7 @@ describe('Health Connect state stays on the device', () => {
       expect(w.path).toMatch(/^\/api\/daily-steps/);
       const data = (w.body as { data: Record<string, unknown> }).data;
       expect(Object.keys(data).sort()).toEqual(expect.arrayContaining(['localDate', 'source', 'steps']));
-      for (const k of Object.keys(data)) expect(['clientId', 'localDate', 'steps', 'source']).toContain(k);
+      for (const k of Object.keys(data)) expect(['clientId', 'localDate', 'steps', 'source', 'timeZone']).toContain(k);
     }
     const sent = everythingSent();
     for (const raw of ['hc-record-1', 'hc-record-2', 'com.sec.android.app.shealth', 'Watch', 'startTime', 'metadata']) expect(sent).not.toContain(raw);

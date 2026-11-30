@@ -36,6 +36,9 @@ const PINNED = {
   // origin/main at #82 (6400123): shipped, so pinned too (frozen).
   '0006_check_ins.sql': '6a6a165c13581938f4662e8b2833d5d5004b541a9421c6907b116f601c346a54',
   'meta/0006_snapshot.json': '5d1296afdd277553bdf40c09af0219912828b7f3cda98a190b88a94cbf0b5cd1',
+  // origin/main at #89 (f98e133): shipped in the 1.1.0 APK, so pinned too (frozen).
+  '0007_daily_steps.sql': '2c93730052ddc1e8cf9976df7ecd24c9f32882049d7e38610962288a683e687a',
+  'meta/0007_snapshot.json': 'ab6518e7cbbe0ad76cea50de94a61ed73252154d1ef0640b78c07b60a067dc90',
 };
 const PINNED_JOURNAL = [
   { idx: 0, version: '6', when: 1795923282279, tag: '0000_sour_terrax', breakpoints: true },
@@ -45,6 +48,7 @@ const PINNED_JOURNAL = [
   { idx: 4, version: '6', when: 1795972743974, tag: '0004_rekey_map', breakpoints: true },
   { idx: 5, version: '6', when: 1795982422015, tag: '0005_incline_feedback', breakpoints: true },
   { idx: 6, version: '6', when: 1795985246329, tag: '0006_check_ins', breakpoints: true },
+  { idx: 7, version: '6', when: 1795995136007, tag: '0007_daily_steps', breakpoints: true },
 ];
 
 const statements = (file: string) =>
@@ -71,12 +75,12 @@ function phase1Db() {
 }
 
 describe('migrations (append-only)', () => {
-  it('0000 to 0006 are unchanged (sha256 pinned)', () => {
+  it('0000 to 0007 are unchanged (sha256 pinned)', () => {
     for (const [file, digest] of Object.entries(PINNED)) expect([file, sha256(file)]).toEqual([file, digest]);
-    expect(readJournal().entries.slice(0, 7)).toEqual(PINNED_JOURNAL);
+    expect(readJournal().entries.slice(0, 8)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0007 in order, 0007_daily_steps last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0008 in order, 0008_daily_steps_time_zone last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -87,8 +91,9 @@ describe('migrations (append-only)', () => {
       '0005_incline_feedback',
       '0006_check_ins',
       '0007_daily_steps',
+      '0008_daily_steps_time_zone',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -97,7 +102,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -140,6 +145,25 @@ describe('migrations (append-only)', () => {
       'CREATE UNIQUE INDEX `daily_steps_documentId_unique` ON `daily_steps` (`documentId`);',
       'CREATE UNIQUE INDEX `daily_steps_localDate_live_unique` ON `daily_steps` (`localDate`) WHERE "daily_steps"."deletedAt" IS NULL;',
     ]);
+  });
+
+  it('0008 only adds the nullable timeZone column to daily_steps', () => {
+    expect(statements('0008_daily_steps_time_zone.sql')).toEqual(['ALTER TABLE `daily_steps` ADD `timeZone` text;']);
+  });
+
+  it('upgrading a 0007 database (the 1.1.0 APK) to 0008 keeps every daily_steps row, its op and cursor, with a null zone', () => {
+    const h = memoryDbUpTo('0007_daily_steps');
+    h.db.run(sql`insert into daily_steps (clientId, documentId, updatedAt, deletedAt, localDate, steps, source)
+      values ('a7000000-0000-4000-8000-000000000001', 'sdoc', ${T}, null, '2026-11-27', 6120, 'health_connect'),
+             ('a7000000-0000-4000-8000-000000000002', null, ${T}, null, '2026-11-28', 4812, 'manual')`);
+    h.db.run(sql`insert into sync_state (entity, cursorUpdatedAt, cursorDocumentId, pulledAt) values ('daily_steps', ${T}, 'sdoc', ${T})`);
+    h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
+      values ('daily_steps', 'a7000000-0000-4000-8000-000000000002', 'create', '{"localDate":"2026-11-28","steps":4812,"source":"manual"}', 0, 'pending', ${T})`);
+    const before = ['daily_steps', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
+    h.upgrade();
+    const after = ['daily_steps', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
+    expect(after[0]).toEqual((before[0] as Record<string, unknown>[]).map((r) => ({ ...r, timeZone: null })));
+    expect(after.slice(1)).toEqual(before.slice(1));
   });
 
   it('upgrading the previous database to 0007 creates daily_steps and keeps every earlier row', () => {
