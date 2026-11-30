@@ -1193,7 +1193,7 @@ function ExerciseRow({
         })}
       >
         <Icon name={icon} filled={state === 'done'} color={state === 'done' ? t.accent : t.muted} />
-        <Text testID={`row-text-${e.id}`} style={[body, { fontFamily: fonts.body600, color: t.text, flex: 1 }]}>
+        <Text testID={`row-text-${e.id}`} style={[body, { fontFamily: fonts.body600, color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
           {text}
         </Text>
         {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
@@ -1310,27 +1310,33 @@ function MachineCard({
   // Controls are named for the exercise shown; the header also says which machine was planned
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
   const instead = fmt('lift.swap.instead', { machine: e.name });
+  const title = (
+    <Text
+      testID={`name-${e.id}`}
+      accessibilityRole="header"
+      // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
+      accessibilityLabel={swap ? `${name}, ${instead}` : name}
+      maxFontSizeMultiplier={1.6}
+      style={[headline, { color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
+    >
+      {name}
+    </Text>
+  );
   // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
   const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
 
   return (
     <Card testID={`machine-${e.id}`}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ExerciseImage
           testID={`image-${e.id}`}
           imageId={swap ? swap.imageId : e.imageId}
           name={name}
         />
-        <Text
-          testID={`name-${e.id}`}
-          accessibilityRole="header"
-          // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
-          accessibilityLabel={swap ? `${name}, ${instead}` : name}
-          style={[headline, { color: t.text, flex: 1 }]}
-        >
-          {name}
-        </Text>
+        {/* The title shrinks and wraps at words; ⋯ keeps its 56 dp column. At large text the title
+            takes its own line under them, so a long word ("Bodyweight") never breaks mid-word. */}
+        {stacked ? <View style={{ flexGrow: 1 }} /> : title}
         <Pressable
           testID={`more-${e.id}`}
           accessibilityRole="button"
@@ -1341,6 +1347,7 @@ function MachineCard({
             height: GYM_TARGET,
             minWidth: GYM_TARGET,
             minHeight: GYM_TARGET,
+            flexShrink: 0,
             borderRadius: radii.full,
             alignItems: 'center',
             justifyContent: 'center',
@@ -1351,6 +1358,7 @@ function MachineCard({
           <Icon name="more_horiz" color={t.text} />
         </Pressable>
       </View>
+      {stacked ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       <Muted>{target}</Muted>
       {last ? (

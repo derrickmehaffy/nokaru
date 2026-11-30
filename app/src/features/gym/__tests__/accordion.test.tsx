@@ -354,3 +354,27 @@ describe('screen-reader labels after a swap', () => {
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
   });
 });
+
+describe('card titles wrap at words beside the ⋯ button', () => {
+  it.each(SIZES)('at %s: the title can shrink, ⋯ keeps its column; at large text the title has its own line', async (_n, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    await openDay();
+    await fireEvent.press(screen.getByTestId('more-leg-press'));
+    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+    const title = screen.getByTestId('name-leg-press');
+    expect(title).toHaveTextContent('Goblet squat to a bench');
+    expect(flat(title)).toMatchObject({ flexShrink: 1, minWidth: 0 });
+    expect(title.props.numberOfLines).toBeUndefined();
+    expect(title.props.maxFontSizeMultiplier).toBe(1.6);
+    const more = screen.getByTestId('more-leg-press');
+    expect(flat(more)).toMatchObject({ flexShrink: 0, width: 56 });
+    const head = screen.getByTestId('card-head-leg-press');
+    expect(more.parent).toBe(head);
+    if (fontScale > 1.3) expect(title.parent).not.toBe(head);
+    else expect(title.parent).toBe(head);
+    // The collapsed rows' words shrink and wrap the same way.
+    const rowText = screen.getByTestId('row-text-chest-press');
+    expect(flat(rowText)).toMatchObject({ flexShrink: 1, minWidth: 0 });
+  });
+});
