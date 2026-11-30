@@ -212,6 +212,15 @@ change is additive. Nothing else in the answers above changes:
   unchanged for now. The totals stay the sums of the items.
 - **Follow-up, before protein is ever scaled:** measure the protein bias offline, on the existing
   golden-set results, with no new paid calls.
+  - **Result (2026-12-01): not measurable from what is stored.** Step 1's Nutrition5k protein
+    predictions were never written: run 1 crashed before its JSON, and its log printed only kcal
+    (PR #22). The stored `golden-photo.json` and its progress file hold only the resume run
+    (labels, scales, injections).
+  - The only stored protein figures are the 2 open Commons meals: a croissant at 5 vs 5.5 g
+    (−9 %) and 4 fried eggs at 25 vs 25.2 g (−1 %). Two cases are too few for a bias estimate or a
+    95 % CI.
+  - Nothing was re-run. Measuring it needs the 30 Nutrition5k calls again (about $0.24, the PM's
+    OK); the runner now records protein. Until then, protein stays unscaled.
 - **When it's skipped:** when the `note` states an amount, meaning the shared `parsePortion`
   finds a quantity in it, **or** it contains a digit. It's one tested parser, with no word list.
 - **What the meal `PhotoEstimate` gains:**
