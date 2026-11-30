@@ -18,9 +18,11 @@ import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
 import { buildCheckInWeek } from '@/features/checkin/model';
 import { checkIns } from '@/features/checkin/schema';
-import { writeProfileChange } from '@/features/checkin/profileChange';
+import { queueProfileChange } from '@/features/checkin/profileSync';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
+import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 const OWN: Profile = {
@@ -50,6 +52,8 @@ const dev = globalThis as unknown as { __DEV__: boolean };
 beforeEach(() => {
   db = createMemoryDb();
   Storage.removeItemSync(DEV_SAMPLE_KEY);
+  clearProfilePatch();
+  useSession.setState({ role: 'Member', expired: false });
   useProfile.setState({ profile: OWN });
   useNetwork.setState({ online: true });
   setClock(() => Date.parse('2026-11-30T12:00:00.000Z'));
@@ -80,10 +84,23 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(week?.inputs.stats).toMatchObject({ proteinDays: { reached: 3, of: 5 }, strength: 1, bonus: 1, loggedDays: 6 });
   });
 
-  it('while the sample is here the profile write refuses: the sample profile is never sent', async () => {
+  it('while the sample is here an Accept is queued (pending) but never sent; Remove discards it', async () => {
     seedSampleWeeks(db, '2026-11-30');
-    await expect(writeProfileChange({ calorieTarget: 1680 })).resolves.toBe(false);
+    const answer = { weekOf: '2026-11-30', card: 'offer' as const, base: {}, answer: { adjustmentResponse: 'accepted' } };
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, answer)).resolves.toBe('pending');
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(db.select().from(checkIns).all()).toEqual([]);
+    removeSampleWeeks(db);
+    expect(useProfilePatch.getState().record).toBeNull();
+    expect(useProfile.getState().profile).toEqual(OWN);
+  });
+
+  it('seeding refuses while a real profile change waits to be sent (Remove would discard it)', () => {
+    queueProfilePatch({ stepsTarget: 9000 });
+    expect(() => seedSampleWeeks(db, '2026-11-30')).toThrow(/waiting to sync/);
+    expect(hasSampleWeeks()).toBe(false);
+    expect(useProfilePatch.getState().record).not.toBeNull();
   });
 
   it('Remove sample weeks deletes exactly its rows and restores the profile', () => {

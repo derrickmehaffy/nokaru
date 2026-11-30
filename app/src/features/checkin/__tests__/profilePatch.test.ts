@@ -1,0 +1,492 @@
+/**
+ * Follow-up 3 (plan K6, the non-steps part): the offline profile patch.
+ * - one coalesced pending patch in kv (`profile.pendingPatch`), applied to the local profile at once;
+ * - the flush refreshes with GET /api/me, merges the patch over the server's profile and PUTs the
+ *   FULL ProfileInput, before the outbox;
+ * - a check-in answer that waits for the patch is recorded only once the PUT is acknowledged, and a
+ *   kill at any point leaves both or neither (after the restart's flush: both).
+ * "A kill" is a fresh module registry built from what kv and SQLite held (jest.isolateModules).
+ * Dates are device-local; this suite runs under UTC, Pacific/Auckland and America/New_York.
+ * The fictional sample user only (constraints.md).
+ */
+import { eq } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
+import type { Profile } from '@nokaru/shared';
+
+import { ApiError } from '@/api/client';
+import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { enqueue } from '@/data/outbox';
+import { outbox } from '@/data/schema';
+import { resetSyncRuntime, syncAll, type Api } from '@/data/sync';
+// Registers the profile step before every flush, as the app does at start-up
+import '@/data/useSyncTriggers';
+import { signOut } from '@/auth/client';
+import { expireSession } from '@/auth/state';
+import { findCheckIn } from '@/features/checkin/data';
+import { flushProfileNow, queueProfileChange } from '@/features/checkin/profileSync';
+import { switchServer } from '@/features/settings/serverSwitch';
+import { useNetwork } from '@/state/network';
+import { PROFILE_KEY, useProfile, setProfile } from '@/state/profile';
+import {
+  clearProfilePatch,
+  flushProfilePatch,
+  PROFILE_PATCH_KEY,
+  queueProfilePatch,
+  useProfilePatch,
+  type PendingCheckIn,
+} from '@/state/profilePatch';
+import { setServerUrl } from '@/state/serverUrl';
+import { useSession } from '@/state/session';
+import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/fakeServer';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => 'test-token'),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
+
+const MONDAY = '2026-11-30';
+const local = (date: string, h = 12) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d, h).getTime();
+};
+
+const SAM: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-02T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-02',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: 'America/Los_Angeles',
+  theme: 'dark',
+  favoriteRecipes: ['rec1'],
+};
+
+/** The slow offer's Accept, as the sheet queues it (week 4, no row yet). */
+const ACCEPT: PendingCheckIn = {
+  weekOf: MONDAY,
+  card: 'offer',
+  base: { weekOf: MONDAY, weekNo: 4, stats: {}, safety: [], ifThenEvents: [{ week: 4, type: 'checkIn' }] },
+  answer: {
+    adjustmentOffered: {
+      key: 'offer.slow',
+      option: { kind: 'decreaseKcal', delta: -150, newTarget: 1680 },
+      options: [{ kind: 'decreaseKcal', delta: -150, newTarget: 1680 }],
+    },
+    adjustmentResponse: 'accepted',
+  },
+};
+
+// ---------------------------------------------------------------------------
+// The server: the profile endpoints, everything else the outbox fake server
+
+interface ProfileServer {
+  profile: Profile | null;
+  offline: boolean;
+  /** Thrown by the next request to a profile endpoint (GET or PUT). */
+  failNext: ApiError[];
+  /** Thrown by the next PUT, not applied. */
+  failPut: ApiError[];
+  /** The next PUT is applied, then the client never hears back (a kill after send). */
+  crashPut: boolean;
+  /** Every request in order: `GET /api/me`, `PUT /api/me/profile`, `POST /api/weight-entries`… */
+  log: string[];
+  puts: Record<string, unknown>[];
+  outbox: FakeServer;
+  api: Api;
+}
+
+function makeServer(profile: Profile | null = SAM): ProfileServer {
+  const s: ProfileServer = {
+    profile,
+    offline: false,
+    failNext: [],
+    failPut: [],
+    crashPut: false,
+    log: [],
+    puts: [],
+    outbox: createFakeServer(),
+    api: null as unknown as Api,
+  };
+  s.api = (async (rawPath: string, init: RequestInit = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    const path = rawPath.split('?')[0];
+    if (!path.startsWith('/api/me')) {
+      s.log.push(`${method} ${path}`);
+      return s.outbox.api(rawPath, init);
+    }
+    s.log.push(`${method} ${path}`);
+    await Promise.resolve();
+    if (s.offline) throw new ApiError('offline');
+    if (s.failNext.length) throw s.failNext.shift()!;
+    if (method === 'GET' && path === '/api/me') {
+      return { user: { documentId: 'user-1', name: 'Sam Example', email: 'sam@example.com' }, role: 'Member', profile: s.profile };
+    }
+    if (method === 'PUT' && path === '/api/me/profile') {
+      const data = (JSON.parse(String(init.body)) as { data: Record<string, unknown> }).data;
+      s.puts.push(data);
+      if (s.failPut.length) throw s.failPut.shift()!;
+      s.profile = { ...(data as Profile), documentId: 'prof1', updatedAt: '2026-11-30T12:00:00.000Z', favoriteRecipes: (data.favoriteRecipes as string[]) ?? [] };
+      if (s.crashPut) {
+        s.crashPut = false;
+        throw new CrashError();
+      }
+      return s.profile;
+    }
+    throw new ApiError('server', { status: 404 });
+  }) as Api;
+  return s;
+}
+
+let db: Db;
+let server: ProfileServer;
+const weekOps = (d: Db = db) => d.select().from(outbox).where(eq(outbox.entity, 'check_ins')).all();
+const stored = () => Storage.getItemSync(PROFILE_PATCH_KEY);
+
+/** What survives a kill: kv (these keys) and the SQLite file (`db`). */
+const KV = [PROFILE_PATCH_KEY, PROFILE_KEY, USER_ID_KEY];
+
+interface Booted {
+  profile: typeof import('@/state/profile');
+  patch: typeof import('@/state/profilePatch');
+  sync: typeof import('@/data/sync');
+  data: typeof import('@/features/checkin/data');
+}
+
+/** Kills the app and starts it again: fresh modules and stores, built from kv; the step registered as the app does. */
+function restart(): Booted {
+  const disk = KV.map((k) => [k, Storage.getItemSync(k)] as const);
+  let booted!: Booted;
+  jest.isolateModules(() => {
+    // A fresh registry is a fresh process: modules are loaded the way the app loads them at start
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded inside the fresh registry, mocks applied
+    const load = (id: string): unknown => require(id);
+    const S = (load('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+    for (const [k, v] of disk) {
+      if (v == null) S.removeItemSync(k);
+      else S.setItemSync(k, v);
+    }
+    (load('@/state/session') as typeof import('@/state/session')).useSession.setState({ role: 'Member', expired: false });
+    (load('@/state/serverUrl') as typeof import('@/state/serverUrl')).setServerUrl('http://localhost:1337');
+    // The app's start-up registration (the profile step before every flush)
+    load('@/data/useSyncTriggers');
+    booted = {
+      profile: load('@/state/profile') as Booted['profile'],
+      patch: load('@/state/profilePatch') as Booted['patch'],
+      sync: load('@/data/sync') as Booted['sync'],
+      data: load('@/features/checkin/data') as Booted['data'],
+    };
+  });
+  return booted;
+}
+
+beforeEach(() => {
+  setClock(() => local(MONDAY));
+  resetSyncRuntime();
+  clearProfilePatch();
+  Storage.removeItemSync(PROFILE_KEY);
+  Storage.setItemSync(USER_ID_KEY, 'user-1');
+  db = createDb('memory');
+  server = makeServer();
+  useSession.setState({ role: 'Member', expired: false });
+  useNetwork.setState({ online: true });
+  setServerUrl('http://localhost:1337');
+  setProfile(SAM);
+});
+
+afterEach(() => {
+  setClock(null);
+  jest.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+
+describe('queue and flush', () => {
+  it('a queued patch updates the local profile at once and survives an app kill; the flush then sends it', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1680 });
+    expect(server.puts).toEqual([]);
+
+    const app = restart();
+    expect(app.profile.useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(app.patch.useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1680 });
+    await expect(app.patch.flushProfilePatch(server.api)).resolves.toBe('sent');
+    expect(server.puts).toHaveLength(1);
+    expect(server.profile?.calorieTarget).toBe(1680);
+    expect(app.patch.useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a kill after the patch is stored but before the profile cache is: the restart still shows it', () => {
+    const real = Storage.setItemSync;
+    jest.spyOn(Storage, 'setItemSync').mockImplementation(((k: string, v: string) => {
+      if (k === PROFILE_KEY) throw new Error('killed');
+      real(k, v);
+    }) as never);
+    queueProfilePatch({ stepsTarget: 9000 });
+    jest.restoreAllMocks();
+    expect(JSON.parse(Storage.getItemSync(PROFILE_KEY)!).stepsTarget).toBeNull();
+    const app = restart();
+    expect(app.profile.useProfile.getState().profile?.stepsTarget).toBe(9000);
+  });
+
+  it('two patches coalesce, and the flush sends one PUT with the full merged ProfileInput, built on a fresh GET /api/me', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    queueProfilePatch({ stepsTarget: 9000, calorieTarget: 1700 });
+    expect(useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1700, stepsTarget: 9000 });
+    // Changed on another device meanwhile: the fresh copy wins for what the patch doesn't touch
+    server.profile = { ...SAM, goalWeightKg: 80 };
+
+    await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+    expect(server.log).toEqual(['GET /api/me', 'PUT /api/me/profile']);
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0]).toEqual({
+      heightCm: 178,
+      birthDate: '1990-03-10',
+      formulaBasis: 'male',
+      activityLevel: 'sedentary',
+      startWeightKg: 100,
+      goalWeightKg: 80,
+      startDate: '2026-11-02',
+      calorieTarget: 1700,
+      proteinTargetG: null,
+      stepsTarget: 9000,
+      units: 'imperial',
+      timezone: 'America/Los_Angeles',
+      theme: 'dark',
+      favoriteRecipes: ['rec1'],
+    });
+    expect(useProfile.getState().profile).toMatchObject({ goalWeightKg: 80, calorieTarget: 1700, stepsTarget: 9000 });
+    expect(stored()).toBeNull();
+    await expect(flushProfilePatch(server.api)).resolves.toBe('none');
+  });
+
+  it('a change queued while the PUT is on the wire is kept for the next flush', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const api: Api = (async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') await held;
+      return server.api(path, init);
+    }) as Api;
+    const flight = flushProfilePatch(api);
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    queueProfilePatch({ stepsTarget: 9000 });
+    release();
+    await expect(flight).resolves.toBe('sent');
+    expect(useProfilePatch.getState().record?.patch).toMatchObject({ stepsTarget: 9000 });
+    expect(useProfile.getState().profile?.stepsTarget).toBe(9000);
+    await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+    expect(server.profile).toMatchObject({ calorieTarget: 1680, stepsTarget: 9000 });
+  });
+
+  it('offline keeps the patch (and the local value)', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    server.offline = true;
+    await expect(flushProfilePatch(server.api)).resolves.toBe('offline');
+    expect(stored()).not.toBeNull();
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    // A 5xx keeps it too
+    server.offline = false;
+    server.failPut.push(new ApiError('server', { status: 503 }));
+    await expect(flushProfilePatch(server.api)).resolves.toBe('offline');
+    expect(stored()).not.toBeNull();
+    await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+  });
+
+  it('a 401 keeps the patch and pauses like the outbox: the session expires and the outbox waits', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    await enqueue(db, { entity: 'day_offs', clientId: '00000000-0000-4000-8000-000000000001', op: 'create', payload: { localDate: '2026-11-29', note: null } });
+    server.failNext.push(new ApiError('unauthorized', { status: 401 }));
+    const result = await syncAll(db, server.api);
+    expect(result.stoppedBy).toBe('expired');
+    expect(useSession.getState().expired).toBe(true);
+    expect(stored()).not.toBeNull();
+    expect(server.log).toEqual(['GET /api/me']);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+  });
+
+  it('a 400 discards the patch, puts the server profile back and keeps the issues for the screen', async () => {
+    queueProfilePatch({ calorieTarget: 1700 });
+    const issues = [{ path: ['calorieTarget'], message: 'Too low', code: 'custom' }];
+    server.failPut.push(new ApiError('invalid', { status: 400, issues }));
+    await expect(flushProfilePatch(server.api)).resolves.toBe('invalid');
+    expect(stored()).toBeNull();
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+    expect(useProfilePatch.getState().rejected?.issues).toEqual(issues);
+    // A merged body that fails the shared ProfileInput is refused here, with no PUT
+    server.log.length = 0;
+    queueProfilePatch({ calorieTarget: 900 });
+    expect(useProfilePatch.getState().rejected).toBeNull();
+    await expect(flushProfilePatch(server.api)).resolves.toBe('invalid');
+    expect(server.log).toEqual(['GET /api/me']);
+    expect(stored()).toBeNull();
+  });
+
+  it('the flush runs before the outbox, in the same sync pass', async () => {
+    await enqueue(db, { entity: 'day_offs', clientId: '00000000-0000-4000-8000-000000000002', op: 'create', payload: { localDate: '2026-11-29', note: null } });
+    queueProfilePatch({ calorieTarget: 1680 });
+    await syncAll(db, server.api);
+    expect(server.log.slice(0, 3)).toEqual(['GET /api/me', 'PUT /api/me/profile', 'POST /api/day-offs']);
+    expect(stored()).toBeNull();
+  });
+
+  it('a stopped sync (sign-out, wipe) never sends the patch', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    useSession.setState({ role: null });
+    await expect(flushProfileNow(db, server.api)).resolves.toMatchObject({ result: 'offline' });
+    expect(server.log).toEqual([]);
+    expect(stored()).not.toBeNull();
+  });
+});
+
+describe('clearing', () => {
+  it('signing out clears profile.pendingPatch', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    try {
+      await signOut();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(stored()).toBeNull();
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('the server-switch wipe clears profile.pendingPatch', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    const res = await switchServer(db, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn: async () => undefined });
+    expect(res.ok).toBe(true);
+    expect(stored()).toBeNull();
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it("another account's wipe clears profile.pendingPatch", async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    await expect(createAccountGuard(db).check('user-2')).resolves.toEqual({ ok: true });
+    expect(stored()).toBeNull();
+  });
+
+  it('a 401 (the session expiring) keeps it: the same account signs in again and it is sent', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    await expireSession();
+    expect(stored()).not.toBeNull();
+  });
+});
+
+describe('a check-in accept waits for the patch', () => {
+  it('online: sent at once, and the answer is recorded only after the PUT is acknowledged', async () => {
+    let putSeen = false;
+    const api: Api = (async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        expect(findCheckIn(db, MONDAY)).toBeUndefined();
+        putSeen = true;
+      }
+      return server.api(path, init);
+    }) as Api;
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, api)).resolves.toBe('sent');
+    expect(putSeen).toBe(true);
+    expect(findCheckIn(db, MONDAY)).toMatchObject({ adjustmentResponse: 'accepted', weekNo: 4 });
+    expect(weekOps()).toHaveLength(1);
+    expect(stored()).toBeNull();
+  });
+
+  it('offline: nothing recorded, the patch and the answer wait together', async () => {
+    useNetwork.setState({ online: false });
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('pending');
+    expect(server.log).toEqual([]);
+    expect(findCheckIn(db, MONDAY)).toBeUndefined();
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(useProfilePatch.getState().record?.checkIns).toEqual([ACCEPT]);
+  });
+
+  it('a queue that cannot be stored changes nothing', async () => {
+    const real = Storage.setItemSync;
+    jest.spyOn(Storage, 'setItemSync').mockImplementation(((k: string, v: string) => {
+      if (k === PROFILE_PATCH_KEY) throw new Error('disk full');
+      real(k, v);
+    }) as never);
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('failed');
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+    expect(findCheckIn(db, MONDAY)).toBeUndefined();
+    expect(server.log).toEqual([]);
+  });
+
+  it('a 400 records nothing and discards the patch', async () => {
+    server.failPut.push(new ApiError('invalid', { status: 400, issues: [{ path: ['calorieTarget'], message: 'Too low' }] }));
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('invalid');
+    expect(findCheckIn(db, MONDAY)).toBeUndefined();
+    expect(weekOps()).toEqual([]);
+    expect(stored()).toBeNull();
+    expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+    expect(useProfilePatch.getState().rejected?.checkIns).toEqual([ACCEPT]);
+  });
+
+  /** Both or neither: the server's profile changed exactly when the week's answer is recorded. */
+  function bothOrNeither(app: Booted) {
+    const changed = server.profile?.calorieTarget === 1680;
+    const recorded = app.data.findCheckIn(db, MONDAY)?.adjustmentResponse === 'accepted';
+    expect(changed).toBe(recorded);
+    return changed;
+  }
+
+  it('a kill between queue and flush: after the restart the patch is sent and the answer recorded', async () => {
+    useNetwork.setState({ online: false });
+    await queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api);
+    const app = restart();
+    expect(app.data.findCheckIn(db, MONDAY)).toBeUndefined();
+    expect(server.profile?.calorieTarget).toBeNull();
+    expect(app.profile.useProfile.getState().profile?.calorieTarget).toBe(1680);
+    await app.sync.syncAll(db, server.api);
+    expect(bothOrNeither(app)).toBe(true);
+    expect(weekOps()).toHaveLength(0); // the sync pass sent the answer's op on
+    expect(server.outbox.liveRows('check-ins')).toHaveLength(1);
+  });
+
+  it('a kill after the server applied the PUT but before the answer: the restart re-sends and records it', async () => {
+    server.crashPut = true;
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('pending');
+    expect(findCheckIn(db, MONDAY)).toBeUndefined();
+    const app = restart();
+    await app.sync.syncAll(db, server.api);
+    expect(server.puts).toHaveLength(2);
+    expect(bothOrNeither(app)).toBe(true);
+    expect(app.patch.useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a kill after the answer was recorded but before the patch was cleared: the restart re-sends, records nothing twice', async () => {
+    const before = Storage.getItemSync(PROFILE_PATCH_KEY);
+    useNetwork.setState({ online: false });
+    await queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api);
+    const pending = Storage.getItemSync(PROFILE_PATCH_KEY);
+    expect(before).toBeNull();
+    await expect(flushProfileNow(db, server.api)).resolves.toMatchObject({ result: 'sent' });
+    expect(findCheckIn(db, MONDAY)?.adjustmentResponse).toBe('accepted');
+    const row = findCheckIn(db, MONDAY);
+    // The clear never reached the disk
+    Storage.setItemSync(PROFILE_PATCH_KEY, pending!);
+    const app = restart();
+    await app.sync.syncAll(db, server.api);
+    expect(bothOrNeither(app)).toBe(true);
+    expect(app.data.findCheckIn(db, MONDAY)?.clientId).toBe(row?.clientId);
+    expect(server.outbox.liveRows('check-ins')).toHaveLength(1);
+    expect(app.patch.useProfilePatch.getState().record).toBeNull();
+  });
+});

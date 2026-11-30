@@ -29,7 +29,10 @@ import { DevServerFrame } from '@/features/settings/ui';
 import { buildCommit } from '@/features/settings/appInfo';
 import { DEV_OPTIONS_KEY, tapToast, useDevOptions } from '@/state/devOptions';
 import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/serverUrl';
+import { setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
+import { checkinCopy } from '@/features/checkin/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
@@ -464,6 +467,51 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('a profile change waiting to be saved (follow-up 3)', () => {
+  const CACHED = {
+    ...PROFILE,
+    documentId: 'prof1',
+    updatedAt: NOW,
+    formulaBasis: 'male',
+    startDate: '2026-11-02',
+    stepsTarget: null,
+    units: 'metric',
+    theme: 'dark',
+    favoriteRecipes: [],
+  };
+  afterEach(() => {
+    clearProfilePatch();
+    useProfile.setState({ profile: null });
+  });
+
+  it('Daily targets show the new value at once, with the pending note on each row', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ calorieTarget: 1700 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    // The server's copy (computed 1,830) is not shown over the change
+    expect(screen.getByText('1,700')).toBeOnTheScreen();
+    expect(screen.queryByText('1,830')).toBeNull();
+    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(2);
+  });
+
+  it('offline with nothing pending: the cached targets, no note', async () => {
+    setProfile(CACHED);
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError('Network request failed');
+    });
+    try {
+      await renderRouter(routes, { initialUrl: '/settings' });
+      await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
+      expect(screen.getByText('1,830')).toBeOnTheScreen();
+      expect(screen.queryByText(checkinCopy['checkin.savePending'])).toBeNull();
+    } finally {
+      fetchMock.mockImplementation(original);
+    }
   });
 });
 

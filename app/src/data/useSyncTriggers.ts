@@ -10,17 +10,23 @@
  *    `role` becomes 'Member' (so the queue flushes right after sign-in/approval).
  * syncAll is single-flight and gated on session.role === 'Member', so extra
  * triggers are cheap. All listeners and timers are removed on unmount.
+ *
+ * Every sync pass (these triggers, Today's pull-to-refresh, Developer options) sends the pending
+ * profile patch before the outbox (follow-up 3): registered here, at start-up.
  */
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
+import { flushProfileChanges } from '../features/checkin/profileSync';
 import { useSession } from '../state/session';
 import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
 import { onEnqueued } from './outbox';
-import { syncAll, type Api, type SyncOptions } from './sync';
+import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
+
+setBeforeFlush((db, api) => flushProfileChanges(db, api));
 
 export const ENQUEUE_DEBOUNCE_MS = 500;
 export const FOREGROUND_INTERVAL_MS = 5 * 60_000;

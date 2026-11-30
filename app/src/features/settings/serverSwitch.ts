@@ -27,6 +27,7 @@ import { wipeTables } from '../../data/localTables';
 import { outbox } from '../../data/schema';
 import { clearGymAccountState } from '../gym/accountState';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
+import { clearProfilePatch } from '../../state/profilePatch';
 import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../../state/serverUrl';
 
 /** kv key of the cached profile (written by Today/setup when present). Cleared on a switch. */
@@ -139,13 +140,15 @@ async function signOutForSwitch(): Promise<void> {
 /**
  * Empties every local table (data, sync_state, outbox, and any table a later
  * feature adds, e.g. workout_sessions: data/localTables.ts reads them from
- * sqlite_master), the account's kv keys and the gym's account state. Sync must be held.
+ * sqlite_master), the account's kv keys, the gym's account state and the pending
+ * profile patch. Sync must be held.
  * Shared with Delete account (deleteAccount.ts). `server.url` is not touched.
  */
 export function wipeLocal(db: Db): void {
   wipeTables(db, { includeOutbox: true });
   for (const key of ACCOUNT_KV_KEYS) Storage.removeItemSync(key);
   clearGymAccountState();
+  clearProfilePatch();
   resetSyncRuntime();
 }
 

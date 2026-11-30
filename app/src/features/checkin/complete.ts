@@ -3,8 +3,10 @@
  * one outbox op in one transaction (data.ts), so every answer works offline. Nothing is written
  * on open, and Later / "Ask me next week" write nothing (A14).
  *
- * The one exception is an accepted target change: it is recorded only after the profile write
- * succeeded (PM ruling, K5; see profileChange.ts), so a failed save leaves no answer behind.
+ * The one exception is an accepted target change (and the fast +200's Undo): it waits for the
+ * profile patch and is recorded only once the server has acknowledged it (PM ruling, K5;
+ * follow-up 3: offerAnswer/undoAnswer build it, profileSync.ts queues it, recordPendingCheckIns
+ * writes it), so a refused or never-sent change leaves no answer behind.
  *
  * `ifThenEvents` is the week's whole list and always starts with this week's `checkIn` event
  * (model.ts), so replaying the history next week sees the check-in (drops, graduations).
@@ -12,7 +14,8 @@
 import type { IfThenEventRecord, OfferOption, PlanArea } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import { completeCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
+import type { PendingCheckIn } from '@/state/profilePatch';
+import { completeCheckIn, findCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
 import { noteSampleCheckIn, sampleWeeksHere } from './devSample';
 import type { CheckInWeekModel } from './model';
 
@@ -93,8 +96,8 @@ export function recordSkip(db: Db, week: CheckInWeekModel, suggestion: Record<st
 }
 
 /**
- * The answer to an offer: 'declined' (No thanks), or 'accepted' **after** the profile write
- * succeeded. `stepsChange` for an accepted steps option.
+ * The answer to an offer: 'declined' (No thanks) here; 'accepted' waits for the profile patch
+ * (offerAnswer). `stepsChange` for an accepted steps option.
  */
 export function recordOffer(
   db: Db,
@@ -103,14 +106,42 @@ export function recordOffer(
   response: 'accepted' | 'declined',
   stepsChange: CheckInWrite['stepsChange'] = undefined,
 ): CheckInRow {
-  const write: CheckInWrite = { ...base(week), adjustmentOffered: offered as unknown as Record<string, unknown>, adjustmentResponse: response };
-  if (stepsChange !== undefined) write.stepsChange = stepsChange;
-  return save(db, write);
+  const { base: b, answer } = offerAnswer(week, offered, response, stepsChange);
+  return save(db, { ...b, ...answer } as CheckInWrite);
 }
 
-/** Undo of the accepted fast +200 (after the profile is back): stored as `null` (K3). */
-export function recordUndo(db: Db, week: CheckInWeekModel): CheckInRow {
-  return save(db, { weekOf: week.weekOf, adjustmentResponse: null });
+/** An accepted offer as it waits for the profile patch (recorded by recordPendingCheckIns). */
+export function offerAnswer(
+  week: CheckInWeekModel,
+  offered: OfferedAdjustment,
+  response: 'accepted' | 'declined',
+  stepsChange: CheckInWrite['stepsChange'] = undefined,
+): PendingCheckIn {
+  const answer: Record<string, unknown> = { adjustmentOffered: offered as unknown as Record<string, unknown>, adjustmentResponse: response };
+  if (stepsChange !== undefined) answer.stepsChange = stepsChange;
+  return { weekOf: week.weekOf, card: offered.key === 'safety.fast' ? 'fast' : 'offer', base: { ...base(week) }, answer };
+}
+
+/** Undo of the accepted fast +200, waiting for the profile to be back: stored as `null` (K3). */
+export function undoAnswer(week: CheckInWeekModel): PendingCheckIn {
+  return { weekOf: week.weekOf, card: 'fast', base: { weekOf: week.weekOf, weekNo: week.weekNo }, answer: { adjustmentResponse: null } };
+}
+
+/**
+ * Writes answers that waited for the profile patch, once it was acknowledged
+ * (state/profilePatch.ts onSent). The answer goes over the week's row; a week with no row yet gets
+ * the rest of the row as it was when the answer was given. Writing the same answer twice changes
+ * nothing (a re-sent patch after a kill). One answer failing never blocks the others.
+ */
+export function recordPendingCheckIns(db: Db, answers: readonly PendingCheckIn[]): void {
+  for (const a of answers) {
+    try {
+      const write = findCheckIn(db, a.weekOf) ? { ...a.answer, weekOf: a.weekOf } : { ...a.base, ...a.answer, weekOf: a.weekOf };
+      save(db, write as CheckInWrite);
+    } catch (e) {
+      console.warn('checkin: could not record an answer that waited for the profile', e);
+    }
+  }
 }
 
 /** Done: completes the week (offline-safe), with the `checkIn` event first in the list. */

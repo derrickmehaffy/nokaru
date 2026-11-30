@@ -1,0 +1,267 @@
+/**
+ * The offline profile patch (plan K6; follow-up 3). The profile isn't an outbox entity: it is one
+ * row per account, written whole with `PUT /api/me/profile`. A change is kept here as ONE
+ * coalesced pending patch in the kv-store (`profile.pendingPatch`) and shows in the local profile
+ * at once (state/profile.ts puts the patch on top of the server's copy).
+ *
+ * Sending (`flushProfilePatch`): fetch the profile fresh (`GET /api/me`), merge the patch over it
+ * and PUT the FULL ProfileInput. The server parses the whole ProfileInput and sets a field that is
+ * left out to null (favoriteRecipes to []), so a body of only the changed fields would be refused
+ * or would wipe data. medicationMode and its start date are not ProfileInput fields: the server
+ * keeps them. With no server profile yet (setup), the patch must be a full ProfileInput itself.
+ *
+ * A patch can carry check-in answers that wait for it (`PendingCheckIn`, features/checkin): the
+ * check-in rule is "nothing recorded until saved", so an accepted offer is recorded only once the
+ * server has acknowledged the PUT. The patch and its answers are one kv write, so a kill between
+ * queue and flush loses neither. After the acknowledgement the answers are recorded FIRST and the
+ * patch cleared after: a kill in between re-sends the same PUT and re-records the same answer
+ * (both idempotent), never a recorded answer without its saved profile.
+ *
+ * Outcomes:
+ * - 'sent': acknowledged; the answers are recorded and the patch cleared (a change queued while it
+ *   was on the wire is kept for the next flush).
+ * - 'none': nothing pending.
+ * - 'offline': not sent and KEPT (offline, a 5xx, a 403, a 401, an unexpected /api/me answer).
+ *   A 401 also marks the session expired, like the outbox: sync pauses until the next sign-in.
+ * - 'invalid': refused (a 400, or the merged body fails the shared ProfileInput). The patch and
+ *   its answers are DISCARDED (an invalid patch would block every later change) and the local
+ *   profile goes back to the server's. The issues are kept in `useProfilePatch.rejected` for the
+ *   screen that queued it; the screen keeps the user's input.
+ *
+ * Cleared on sign-out and with every account wipe (auth/client.ts, auth/accountGuard.ts,
+ * features/settings/serverSwitch.ts); kept across a 401, like the outbox.
+ */
+import { Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
+import { create } from 'zustand';
+
+import { ApiError, type ApiErrorKind } from '../api/client';
+import { MeResponseSchema } from '../auth/schemas';
+import type { Api } from '../data/sync';
+import { PROFILE_PATCH_KEY, setProfile, useProfile } from './profile';
+import { useSession } from './session';
+
+export { PROFILE_PATCH_KEY };
+
+export type ProfilePatch = Partial<ProfileInputT>;
+
+/**
+ * A check-in answer that waits for the patch (features/checkin/profileSync.ts records it).
+ * `answer` is written over the week's row; `base` is the rest of the row, used only when the week
+ * has no row yet at that point.
+ */
+export interface PendingCheckIn {
+  weekOf: string;
+  /** Which card asked: the sheet shows that card as pending. */
+  card: 'fast' | 'offer';
+  base: Record<string, unknown>;
+  answer: Record<string, unknown>;
+}
+
+export interface PatchRecord {
+  v: 1;
+  /** Bumped by every queue: a flush clears only what it sent. */
+  seq: number;
+  patch: ProfilePatch;
+  checkIns: PendingCheckIn[];
+}
+
+export interface Rejected {
+  issues: unknown[];
+  /** The answers that were waiting for the refused patch (not recorded). */
+  checkIns: PendingCheckIn[];
+}
+
+interface ProfilePatchStore {
+  /** The pending patch, or null. */
+  record: PatchRecord | null;
+  /** The last refused patch, until the next queue or clear. */
+  rejected: Rejected | null;
+}
+
+function readRecord(): PatchRecord | null {
+  try {
+    const raw = Storage.getItemSync(PROFILE_PATCH_KEY);
+    if (!raw) return null;
+    const r = JSON.parse(raw) as Partial<PatchRecord>;
+    if (!r || typeof r !== 'object' || typeof r.seq !== 'number' || !r.patch || typeof r.patch !== 'object') return null;
+    return { v: 1, seq: r.seq, patch: r.patch, checkIns: Array.isArray(r.checkIns) ? r.checkIns : [] };
+  } catch (e) {
+    console.warn('profilePatch: could not read the pending patch', e);
+    return null;
+  }
+}
+
+export const useProfilePatch = create<ProfilePatchStore>()(() => ({ record: readRecord(), rejected: null }));
+
+/** Persists `rec` (null removes it). Throws when the kv write fails. */
+function write(rec: PatchRecord | null): void {
+  if (rec) Storage.setItemSync(PROFILE_PATCH_KEY, JSON.stringify(rec));
+  else Storage.removeItemSync(PROFILE_PATCH_KEY);
+  useProfilePatch.setState({ record: rec });
+}
+
+/**
+ * Queues `patch` (coalesced over any pending one: newer fields win) with an optional check-in
+ * answer that waits for it, and applies it to the local profile at once. One kv write holds both.
+ * Throws when the patch can't be persisted; then nothing has changed.
+ */
+export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn } = {}): void {
+  const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ProfilePatch;
+  const prev = readRecord();
+  write({
+    v: 1,
+    seq: (prev?.seq ?? 0) + 1,
+    patch: { ...prev?.patch, ...defined },
+    checkIns: [...(prev?.checkIns ?? []), ...(opts.checkIn ? [opts.checkIn] : [])],
+  });
+  useProfilePatch.setState({ rejected: null });
+  // The patch is persisted first: a kill before this line still shows it (state/profile.ts read())
+  const current = useProfile.getState().profile;
+  if (current) setProfile(current);
+}
+
+/** Forgets the pending patch and its answers (sign-out, account wipe, dev sample removal). */
+export function clearProfilePatch(): void {
+  try {
+    Storage.removeItemSync(PROFILE_PATCH_KEY);
+  } catch {
+    // nothing stored
+  }
+  useProfilePatch.setState({ record: null, rejected: null });
+}
+
+/** The full ProfileInput: the profile's writable fields with `patch` on top (unvalidated). */
+export function profileInputOf(p: Profile, patch: ProfilePatch): Record<string, unknown> {
+  return {
+    heightCm: p.heightCm,
+    birthDate: p.birthDate,
+    activityLevel: p.activityLevel,
+    goalWeightKg: p.goalWeightKg,
+    startWeightKg: p.startWeightKg,
+    startDate: p.startDate,
+    calorieTarget: p.calorieTarget,
+    proteinTargetG: p.proteinTargetG,
+    stepsTarget: p.stepsTarget,
+    units: p.units,
+    timezone: p.timezone,
+    theme: p.theme,
+    favoriteRecipes: p.favoriteRecipes ?? [],
+    formulaBasis: p.formulaBasis ?? p.sex,
+    ...patch,
+  };
+}
+
+export type ProfileFlushResult = 'sent' | 'none' | 'offline' | 'invalid';
+
+export interface ProfileFlushDetail {
+  result: ProfileFlushResult;
+  /** Why it wasn't sent ('offline'). */
+  kind?: ApiErrorKind;
+  /** What was refused ('invalid'): zod issues, the server's or the client-side check's. */
+  issues?: unknown[];
+  /** The saved profile ('sent'), when the answer (or the fresh copy) gave one. */
+  profile?: Profile | null;
+}
+
+export interface ProfileFlushOptions {
+  /**
+   * Called once the PUT is acknowledged and before the patch is cleared, with what was sent:
+   * records its check-in answers. Without it the answers stay queued for a flush that has one.
+   */
+  onSent?: (sent: PatchRecord) => void;
+}
+
+/** Keep the patch and say why (a non-ApiError is a bug or an abort: it propagates). */
+function notSent(e: unknown): ProfileFlushDetail {
+  if (!(e instanceof ApiError)) throw e;
+  // A 401 pauses sync like the outbox does (the gate signs in again; the patch waits)
+  if (e.kind === 'unauthorized') useSession.getState().setExpired(true);
+  return { result: 'offline', kind: e.kind };
+}
+
+/** Refused: discard the patch and its answers, put the server's profile back, keep the issues. */
+function refuse(sent: PatchRecord, fresh: Profile | null, issues: unknown[]): ProfileFlushDetail {
+  const now = readRecord();
+  const waiting = now?.checkIns ?? sent.checkIns;
+  try {
+    write(null);
+  } catch (e) {
+    console.warn('profilePatch: could not discard the refused patch', e);
+  }
+  useProfilePatch.setState({ rejected: { issues, checkIns: waiting } });
+  if (fresh) setProfile(fresh);
+  return { result: 'invalid', issues };
+}
+
+/** After an acknowledged PUT: drop what was sent, keep a change queued meanwhile. */
+function clearSent(sent: PatchRecord, recorded: boolean): void {
+  const now = readRecord();
+  if (!now) return;
+  const left = recorded ? now.checkIns.slice(sent.checkIns.length) : now.checkIns;
+  try {
+    if (now.seq === sent.seq) write(left.length ? { ...now, patch: {}, checkIns: left } : null);
+    // A newer change arrived while this one was on the wire: it holds the newer values, keep it
+    else write({ ...now, checkIns: left });
+  } catch (e) {
+    console.warn('profilePatch: could not clear the sent patch (it is sent again, harmlessly)', e);
+  }
+}
+
+async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDetail> {
+  const rec = readRecord();
+  if (!rec) return { result: 'none' };
+
+  // A fresh copy first, so a field changed on another device isn't sent back stale
+  let fresh: Profile | null;
+  try {
+    const me = MeResponseSchema.safeParse(await api('/api/me'));
+    if (!me.success) return { result: 'offline', kind: 'server' };
+    if (me.data.profile == null) fresh = null;
+    else {
+      const p = Profile.safeParse(me.data.profile);
+      if (!p.success) return { result: 'offline', kind: 'server' };
+      fresh = p.data;
+    }
+  } catch (e) {
+    return notSent(e);
+  }
+
+  const body = ProfileInput.safeParse(fresh ? profileInputOf(fresh, rec.patch) : rec.patch);
+  if (!body.success) return refuse(rec, fresh, body.error.issues);
+
+  let raw: unknown;
+  try {
+    raw = await api('/api/me/profile', { method: 'PUT', body: JSON.stringify({ data: body.data }) });
+  } catch (e) {
+    if (e instanceof ApiError && e.kind === 'invalid' && e.status === 400) return refuse(rec, fresh, e.issues ?? []);
+    return notSent(e);
+  }
+
+  // Acknowledged. An answer that doesn't parse is still a save: the fresh copy with the body on it.
+  const answered = Profile.safeParse(raw);
+  const guess = fresh ? Profile.safeParse({ ...fresh, ...body.data }) : null;
+  const profile = answered.success ? answered.data : guess?.success ? guess.data : null;
+  opts.onSent?.(rec);
+  clearSent(rec, opts.onSent !== undefined);
+  if (profile) setProfile(profile);
+  return { result: 'sent', profile };
+}
+
+let flight: Promise<ProfileFlushDetail> | null = null;
+
+/** `flushProfilePatch` with the reason and the issues. Single-flight. */
+export function flushProfilePatchDetailed(api: Api, opts: ProfileFlushOptions = {}): Promise<ProfileFlushDetail> {
+  if (!flight) {
+    const p = send(api, opts).finally(() => {
+      if (flight === p) flight = null;
+    });
+    flight = p;
+  }
+  return flight;
+}
+
+/** Sends the pending patch (see the header). Never sends only the changed fields. */
+export async function flushProfilePatch(api: Api, opts: ProfileFlushOptions = {}): Promise<ProfileFlushResult> {
+  return (await flushProfilePatchDetailed(api, opts)).result;
+}

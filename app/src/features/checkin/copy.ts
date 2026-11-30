@@ -10,6 +10,7 @@
  *   column, and the area examples of A31. They are listed in the PR's decisions.
  * - `ifthen.dropped` has no copy (the plan just leaves the list), so it has no key.
  */
+import { copy as gymCopy } from '@/features/gym/copy';
 import { foodCopy } from '@/features/today/copy';
 
 export const checkinCopy = {
@@ -21,6 +22,9 @@ export const checkinCopy = {
   // (PM ruling: the online profile write; the offer stays open)
   'checkin.done': 'Done',
   'checkin.saveFailed': "Couldn't save the change. Try again when you're online.",
+  // added (follow-up 3, PM copy needed): an accepted change kept on the phone until it is saved
+  // (the offline profile patch). The text is the gym summary's existing offline line, verbatim.
+  'checkin.savePending': gymCopy['summary.saved.offline'],
 
   // Hero and stats
   'checkin.title': 'Week {n}',

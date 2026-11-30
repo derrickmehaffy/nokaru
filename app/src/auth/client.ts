@@ -23,6 +23,7 @@ import { AUTH_TOKEN_KEY, REQUEST_TIMEOUT_MS } from '../api/client';
 import { isAllowedServerUrl } from '../api/guardUrl';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
+import { clearProfilePatch } from '../state/profilePatch';
 import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
 
 export { getMe };
@@ -222,7 +223,11 @@ export async function resendVerification(email: string): Promise<void> {
   await post('/send-verification-email', { email: email.trim() });
 }
 
-/** Best-effort server sign-out, then forget the token and role. Outbox ops are kept (E3 discards). */
+/**
+ * Best-effort server sign-out, then forget the token and role. Outbox ops are kept (E3 discards).
+ * The pending profile patch is not (plan L5): it goes with the profile it was applied to. A 401
+ * (expireSession) keeps it, like the outbox.
+ */
 export async function signOut(): Promise<void> {
   try {
     await post('/sign-out', {}, { withToken: true });
@@ -230,6 +235,8 @@ export async function signOut(): Promise<void> {
     // Offline or already invalid: signing out locally is what matters.
   }
   await clearLocalSession();
+  // After the session's sync was stopped and awaited: no flush is left to send it
+  clearProfilePatch();
 }
 
 /** Send a 6-digit sign-in code. Answers the same for unknown addresses. */

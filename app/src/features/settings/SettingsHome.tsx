@@ -6,6 +6,8 @@ import { getMe, signOut } from '@/auth/client';
 import type { MeResponse } from '@/auth/schemas';
 import { useOptionalDb } from '@/data/DbProvider';
 import { useDevOptions } from '@/state/devOptions';
+import { useProfile } from '@/state/profile';
+import { useProfilePatch } from '@/state/profilePatch';
 import { useSettings, type ThemePreference } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -15,6 +17,7 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
+import { checkinCopy } from '@/features/checkin/copy';
 import { targetSummary } from './appInfo';
 import { RestAlertsRow } from './RestAlertsRow';
 import { outboxCounts, unsyncedPhrase } from './serverSwitch';
@@ -79,7 +82,14 @@ export function SettingsHome() {
   }, []);
 
   const user = me && me !== 'offline' ? me.user : null;
-  const targets = me && me !== 'offline' ? targetSummary(me.profile) : null;
+  // The targets as this device knows them (follow-up 3): with a profile change waiting to be
+  // saved, the cached profile (the change on top) and a note; otherwise the fresh /api/me copy,
+  // or the cached one when that can't load (offline)
+  const cached = useProfile((s) => s.profile);
+  const changePending = useProfilePatch((s) => s.record !== null && Object.keys(s.record.patch).length > 0);
+  const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
+  const targets = targetSummary(source as Record<string, unknown> | null);
+  const targetSub = (auto: string) => (changePending ? checkinCopy['checkin.savePending'] : auto);
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
   const askSignOut = () => setConfirm({ unsynced: db ? outboxCounts(db).total : 0 });
@@ -139,13 +149,13 @@ export function SettingsHome() {
         <Row
           icon="local_fire_department"
           title="Calories"
-          sub={targets ? (targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
+          sub={targets ? targetSub(targets.caloriesSource === 'override' ? 'Your override' : 'Auto from your profile') : 'Not available yet'}
           value={targets?.calories}
         />
         <Row
           icon="egg_alt"
           title="Protein"
-          sub={targets ? `${targets.proteinDay} counts as a protein day` : 'Not available yet'}
+          sub={targets ? targetSub(`${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
           last
         />

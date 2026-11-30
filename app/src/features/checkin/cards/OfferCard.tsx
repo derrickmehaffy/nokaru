@@ -4,6 +4,8 @@
  * one is picked first. The kcal option reads `offer.slow.kcal.floor` when the floor clamped it
  * (A11). Only shown when the decision has an offer: nothing for notEnoughLogging,
  * changeTooRecent, declinedRecently or noOptionLeft.
+ * Accepted but not saved yet (offline; follow-up 3): the offer with the chosen option and
+ * `checkin.savePending`, no buttons, until a sync saves it and records the answer.
  */
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -36,6 +38,7 @@ export function OfferCard({
   floor,
   medicationMode,
   answered,
+  pending = null,
   error,
   busy,
   onAccept,
@@ -48,6 +51,8 @@ export function OfferCard({
   medicationMode: boolean;
   /** This week's answer, once recorded. */
   answered: { response: 'accepted' | 'declined'; option: OfferOption } | null;
+  /** The accepted option while its profile change waits to be saved. */
+  pending?: OfferOption | null;
   error: boolean;
   busy: boolean;
   onAccept: (o: OfferOption) => void;
@@ -62,6 +67,18 @@ export function OfferCard({
     return (
       <Card testID="card-offer">
         <Para>{answered.response === 'accepted' ? acceptedText(answered.option) : checkinCopy['offer.declined']}</Para>
+      </Card>
+    );
+  }
+
+  if (pending) {
+    return (
+      <Card testID="card-offer">
+        <Para strong>{checkinCopy[offer.key]}</Para>
+        <View style={styles.flex}>
+          <Text style={[body, { color: t.text }]}>{optionText(pending, floor)}</Text>
+          <Note>{checkinCopy['checkin.savePending']}</Note>
+        </View>
       </Card>
     );
   }
