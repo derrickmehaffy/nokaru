@@ -78,8 +78,18 @@ describe('daily_steps sync wiring', () => {
     expect(ENTITY_TABLES.daily_steps).toBe(dailySteps);
   });
 
+  // Optional DailyStepsInput keys the server accepts but the app doesn't store or send yet. The app
+  // adds a column for each later (timeZone: server PR #90). Only optional keys may be listed here.
+  const SERVER_ONLY_OPTIONAL = ['timeZone'];
+
   it('ENTITY_FIELDS.daily_steps is exactly the DailyStepsInput keys plus the sync columns', () => {
-    expect([...ENTITY_FIELDS.daily_steps].sort()).toEqual([...Object.keys(DailyStepsInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort());
+    const keys = Object.keys(DailyStepsInput.shape).filter((k) => !SERVER_ONLY_OPTIONAL.includes(k));
+    expect([...ENTITY_FIELDS.daily_steps].sort()).toEqual([...keys, 'documentId', 'updatedAt', 'deletedAt'].sort());
+  });
+
+  it('every server-only key is optional in DailyStepsInput, so the app may leave it out', () => {
+    const shape = DailyStepsInput.shape as Record<string, { safeParse(v: unknown): { success: boolean } }>;
+    for (const key of SERVER_ONLY_OPTIONAL) expect(shape[key]?.safeParse(undefined).success).toBe(true);
   });
 
   it('pull requests /api/daily-steps with keyset params and fields[], never populate', async () => {
