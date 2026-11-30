@@ -42,6 +42,24 @@ jobs:
       # weigh-in date under Pacific/Auckland (UTC+13, a day ahead of UTC at the pinned noon).
       - run: npm run test:tz -- --ci
 
+  # The whole app suite in the owner's zone, America/Los_Angeles (UTC-8/-7): a date test that
+  # passes in UTC, Auckland and New York can still fail there, where an early-UTC instant is the
+  # day before (a fixture in #126 did). Its own job, in parallel, so app-checks' time is unchanged.
+  app-tests-owner-tz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- --ci
+
   # Non-blocking: unit tests on Node 26.
   app-tests-node26:
     runs-on: ubuntu-latest
