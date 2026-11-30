@@ -9,6 +9,7 @@ import {
   type GestureResponderEvent,
   Keyboard,
   Modal,
+  PixelRatio,
   Pressable,
   ScrollView,
   Text,
@@ -1003,7 +1004,10 @@ function RestBar({ rest, onAdd, onSkip }: { rest: RestState; onAdd: () => void; 
         style={[displayXL, { color: t.text }]}
         accessibilityLabel={(left) => fmt('rest.bar.a11y', { 'm:ss': left, total, exercise: rest.nextLabel })}
       />
-      <View testID="rest-meta" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, gap: 2 }}>
+      {/* At least 96 dp of words per unit of font scale: at large text they go under the time
+          instead of breaking the exercise's name mid-word. (PixelRatio, not the window hook, so
+          the tick doesn't subscribe the bar to window changes.) */}
+      <View testID="rest-meta" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 96 * PixelRatio.getFontScale(), gap: 2 }}>
         <Text style={[label, { color: t.accent }]}>{copy['rest.bar.title'].toUpperCase()}</Text>
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>

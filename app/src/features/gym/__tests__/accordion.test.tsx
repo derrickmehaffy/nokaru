@@ -3,7 +3,7 @@
  * rest bar, the collapsed warm-up and finisher, and the countdown kept out of the list's renders.
  * Checked at the 360 dp cover and the 752 dp inner sizes, and at 200% font.
  */
-import { StyleSheet } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -234,6 +234,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
 describe('D. compact rest bar', () => {
   it.each(SIZES)('at %s: the countdown, "of" and "Next", +30 s and Skip, wrapping and never clipped', async (_n, size, fontScale) => {
     setDims({ ...size, fontScale });
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(fontScale);
     await openDay();
     await finishSlot('leg-press');
     const bar = screen.getByTestId('rest-panel');
@@ -247,6 +248,8 @@ describe('D. compact rest bar', () => {
     expect(time.props.accessibilityLabel).toBe(fmt('rest.bar.a11y', { 'm:ss': '1:30', total: '1:30', exercise: 'Chest press' }));
     expect(within(bar).getByText(copy['rest.bar.title'].toUpperCase())).toBeOnTheScreen();
     expect(within(bar).getByText('of 1:30 · Next: Chest press')).toBeOnTheScreen();
+    // The words keep 96 dp per unit of font scale, so at 200% they go under the time rather than break a name.
+    expect(flat(within(bar).getByTestId('rest-meta')).minWidth).toBe(96 * fontScale);
     expect(within(bar).getByTestId('rest-add')).toHaveTextContent(copy['rest.bar.add']);
     const skip = within(bar).getByTestId('rest-skip');
     expect(skip).toHaveTextContent(copy['rest.bar.skip']);
