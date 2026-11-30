@@ -137,6 +137,10 @@
     "notes": {
       "type": "text"
     },
+    "correction": {
+      "type": "string",
+      "maxLength": 200
+    },
     "hasPhoto": {
       "type": "boolean",
       "default": false
