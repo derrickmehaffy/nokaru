@@ -5,8 +5,9 @@
  */
 import { exerciseLoad, progressionHint, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
 
+import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
-import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { formatWeight, MAX_WEIGHT, spokenWeight, stepWeight, weightStep } from './plan';
 
 const EPS = 1e-9;
 const to2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,4 +81,82 @@ export function startWeightText(
 ): { weightText: string; unit: WeightUnit | null } {
   const w = startWeight(last, variantId, holdIncrease);
   return w ? { weightText: formatWeight(w.weight), unit: w.unit } : { weightText: '', unit: null };
+}
+
+/**
+ * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
+ * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
+ * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
+ * has one, else the generic line.
+ */
+export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  if (assisted && hint.copyKey === 'hint.holdWeight') {
+    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
+  }
+  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
+  if (hint.copyKey === 'hint.harder') {
+    const own = `harder.${variantId}`;
+    if (own in copy) return own as CopyKey;
+  }
+  return hint.copyKey as CopyKey;
+}
+
+/**
+ * "Last time" for this variant, by its load: a weight for external moves, help for assisted
+ * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ */
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
+  const reps = last.reps.map((r) => r ?? '–').join('/');
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band') {
+    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
+  }
+  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
+  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
+  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
+}
+
+/**
+ * The line under "Last time" on the gym card, and the why line in the plan preview: one function,
+ * so the two never disagree. Null with no history (the first-time copy shows instead).
+ *  - A held increase (start light): says the weight stayed, and why.
+ *  - A draft that started at the suggestion (`suggested`): explains today's number. The normal
+ *    step (5 lb, 2.5 kg, one help step) says the change; a snap to the grid that makes it another
+ *    amount names today's weight ("Up to 42.5 kg", never "Up 1.5 kg"); no change at all (the
+ *    2000 cap) says the same weight. A back-off always names the weight.
+ *  - Otherwise the "Next time" hint.
+ * `spoken`: the screen reader's words ("pounds", never "lb").
+ */
+export function hintLine(a: {
+  last: LastWeight | undefined;
+  variantId: string;
+  holdIncrease?: boolean;
+  suggested?: boolean;
+  spoken?: boolean;
+}): string | null {
+  const { last, variantId, spoken = false } = a;
+  if (!last) return null;
+  const hint = hintFor(last, variantId);
+  const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  // The weight field started at last time's weight instead of this increase: say so, in its place.
+  if (a.holdIncrease && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  // The field started at this suggestion: say why today's number is what it is.
+  if (a.suggested && (raisesWeight(hint) || hint.type === 'backOff')) {
+    const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
+    const step = weight(change, hint.unit);
+    const today = weight(hint.nextWeight, hint.unit);
+    // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
+    // today's weight instead (PM: never "Up 1.5 kg").
+    const normal = hint.unit === last.unit && change === weightStep(hint.unit);
+    // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
+    if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
+    if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
+    if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
+    return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
+  }
+  const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
+  return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
 }

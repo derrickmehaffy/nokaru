@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -51,7 +51,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
+import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
@@ -107,7 +107,7 @@ import {
   weightStep,
   weightStepText,
 } from './plan';
-import { hintFor, raisesWeight } from './progress';
+import { hintLine, lastLine } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -1502,7 +1502,7 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
  * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
  * or none typed. `spoken`: as the screen reader says it ("90 pounds").
  */
-function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | null {
+export function rowWeight(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: string, spoken = false): string | null {
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
   const n = parseWeight(x.weightText);
@@ -1637,40 +1637,7 @@ function ExerciseRow({
 
 export { hintFor } from './progress';
 
-/**
- * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
- * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
- * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
- * has one, else the generic line.
- */
-export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  if (assisted && hint.copyKey === 'hint.holdWeight') {
-    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
-  }
-  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
-  if (hint.copyKey === 'hint.harder') {
-    const own = `harder.${variantId}`;
-    if (own in copy) return own as CopyKey;
-  }
-  return hint.copyKey as CopyKey;
-}
-
-/**
- * "Last time" for this variant, by its load: a weight for external moves, help for assisted
- * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
- */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
-  const reps = last.reps.map((r) => r ?? '–').join('/');
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band') {
-    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
-  }
-  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
-  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
-  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
-  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
-}
+export { hintCopyKey, lastLine } from './progress';
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
@@ -1740,30 +1707,9 @@ function MachineCard({
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
-  const hint = hintFor(last, variantId);
-  // The weight field started at last time's weight instead of this increase: say so, in its place.
-  const heldBack = holdIncrease && raisesWeight(hint);
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  const hintText = (spoken: boolean) => {
-    const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
-    if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
-    // The field started at this suggestion: say why today's number is what it is.
-    if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
-      const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
-      const step = weight(change, hint.unit);
-      const today = weight(hint.nextWeight, hint.unit);
-      // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
-      // today's weight instead (PM: never "Up 1.5 kg").
-      const normal = hint.unit === last.unit && change === weightStep(hint.unit);
-      // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
-      if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
-      if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
-      if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
-      return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
-    }
-    const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
-    return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
-  };
+  // The same line the plan preview shows (hintLine): null for a first time.
+  const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
+  const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -1856,11 +1802,11 @@ function MachineCard({
           {lastLine(last, variantId, atGym)}
         </Muted>
       ) : null}
-      {hint && hint.type !== 'firstTime' ? (
+      {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
-          <Text testID={`hint-${e.id}`} accessibilityLabel={hintText(true)} style={[label, { color: t.text, flex: 1 }]}>
-            {hintText(false)}
+          <Text testID={`hint-${e.id}`} accessibilityLabel={hintSaid ?? undefined} style={[label, { color: t.text, flex: 1 }]}>
+            {hintShown}
           </Text>
         </View>
       ) : null}
