@@ -237,8 +237,21 @@ it expires (7 days, refreshed while the app is used), and is deleted within a da
 
 ## Phase 4: account security (server P4-1)
 
-Passkeys and magic links are still not used. The session list and revoke routes come in P4-2.
-Everything below uses Bearer, as above, unless it says otherwise.
+Passkeys and magic links are still not used. Everything below uses Bearer, as above, unless it
+says otherwise.
+
+### Sessions (P4-2, host routes; any signed-in user, Pending included)
+
+| Call | Answer |
+|---|---|
+| `GET /api/me/sessions` | `200 { data: [{ id, current, device, createdAt, lastActiveAt, expiresAt }] }`: live sessions only, most recently active first. `device` is plain text from the User-Agent, at most 80 characters (`"Nokaru 1.2.0 · Android 16 · SM-F966"`, `"Chrome on Linux"`, `"Nokaru app"`, `"Unknown device"`). No token and no IP. Works for a session of any age (Better Auth's own `list-sessions` answers 403 after a day). |
+| `DELETE /api/me/sessions/:id` | `204`: that session is signed out at once. Another user's id, an unknown one or junk → **404** alike. Your own current id is signing out. |
+| `POST /api/me/sessions/revoke-others` | `200 { revoked: n }`: every other session ends, this one stays. Connected apps (Claude) are **not** sessions and stay connected; the app says so ("Connected apps like Claude stay connected; manage them in Connected apps"). |
+
+- At most 30 calls a minute per user → 429 `too_many_requests`.
+- Signed out → 403, as for `/api/me` (EU-016).
+- **The app sends `User-Agent: Nokaru/<version> (Android <release>; <model>)`** on every request,
+  so its sessions get a useful label. React Native's default `okhttp/…` shows as "Nokaru app".
 
 ### Two-factor (an authenticator app only)
 
