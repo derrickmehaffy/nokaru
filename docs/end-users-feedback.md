@@ -505,28 +505,6 @@ that PR.
 
 ---
 
-## EU-018: No supported way for a plugin page to read the signed-in end user
-
-- **Upstream location:** `server/src/engine/types.ts` (`AuthEngine.getSession`, `callNative`) and
-  `services/engine.ts` (`service('engine').get()`).
-- **Observed:** the Claude connector (`end-users-mcp`) serves its own OAuth authorize page on the
-  same origin. To know who is signing in, it signs the user in through
-  `engine.callNative('signInEmail', …)` (so the lockout and password policy apply), forwards the
-  engine's `Set-Cookie`, and reads the user back with `engine.getSession(new Headers({ cookie }))`.
-  Both are the engine's internal interface, not a documented plugin API: a change to the engine
-  (a cookie name, the `userId` it answers, a second factor step) would break the page silently.
-- **Expected:** a documented service, for example `service('session').fromRequest(ctx)` → the user
-  (documentId, roles) or null, and `service('session').signIn(ctx, { email, password })` that sets
-  the cookie and reports a second-factor step.
-- **Nokaru workaround:** `server/src/plugins/end-users-mcp/server/services/grants.ts`
-  (`currentUser`, `signIn`). Accounts with a second factor are told they can't connect apps yet.
-  **Delete once fixed:** switch to the documented service.
-- **Suggested fix:** expose and document the two calls; include the second-factor step.
-- **Acceptance test:** a plugin test that signs in through the service, reads the session back from
-  the cookie, and gets a second-factor answer for a user with TOTP.
-
----
-
 ## Local patches
 
 None. Nothing under `server/src/plugins/end-users/` differs from upstream `898ca17`, and
