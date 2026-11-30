@@ -277,6 +277,21 @@ The app tells the three kinds of `verify-email` link apart by the token's payloa
 (`change-email-confirmation`, `change-email-verification`, or none for sign-up), for display only.
 A link opened in a browser instead of the app still works, but the app's session then ends.
 
+### Emails (P4-3)
+
+All are email-plugin templates the owner can edit in the admin, per locale:
+- **`nokaru.change-email-approve`**, to the **current** address at step 1 of a change of email:
+  "Approve changing your Nokaru email address", with the new address **masked** (`s•••@example.com`)
+  and the approval link. The confirmation to the new address is still the plugin's `change-email`,
+  and the notice to the old address after the change is still `email-changed`.
+- **`nokaru.two-factor-enabled`**: two-factor is on. It says other devices were signed out and
+  connected apps disconnected.
+- **`nokaru.two-factor-disabled`**: two-factor was turned off.
+- **`nokaru.backup-codes-regenerated`**: new backup codes; the old ones stop working.
+
+Each is sent only when the change succeeded. A sending failure is logged and never undoes the
+change.
+
 ### Limits
 
 - Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.

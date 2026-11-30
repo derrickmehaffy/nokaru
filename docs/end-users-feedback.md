@@ -447,8 +447,8 @@ that PR.
   approval.
 - **Expected:** two templates, for example `change-email-approve` (to the current address, with the
   new one masked) and `change-email` (to the new one).
-- **Nokaru workaround:** a host sender for `sendChangeEmailConfirmation` with its own template
-  (P4-3).
+- **Nokaru workaround:** a host sender for `sendChangeEmailConfirmation` with its own template,
+  `nokaru.change-email-approve` (`server/src/emails/account-emails.ts`). **Delete once fixed.**
 - **Acceptance test:** the two mails have different subjects and texts.
 
 ## EU-024: `list-sessions` answers 403 for most of a session's life
