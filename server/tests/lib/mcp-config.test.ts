@@ -19,7 +19,7 @@ describe('end-users-mcp config', () => {
   it('the issuer is the public origin and the resource is the MCP URL exactly', () => {
     const e = endpoints({ ...defaultConfig, publicUrl: 'https://api.example.test/ignored' });
     expect(e.issuer).toBe('https://api.example.test');
-    expect(e.resource).toBe('https://api.example.test/api/end-users-mcp/mcp');
+    expect(e.resource).toBe('https://api.example.test/api/fitness/mcp');
     expect(e.allowedHosts).toEqual(['api.example.test']);
   });
 });
@@ -63,10 +63,10 @@ describe('end-users-mcp metadata with a public URL', () => {
   const config = { ...defaultConfig, publicUrl: 'https://api.example.test' };
 
   it('the request origin is ignored: everything comes from the public URL', () => {
-    expect(m.protectedResourceMetadata(config, 'http://evil.example.test').resource).toBe('https://api.example.test/api/end-users-mcp/mcp');
+    expect(m.protectedResourceMetadata(config, 'http://evil.example.test').resource).toBe('https://api.example.test/api/fitness/mcp');
     expect(m.authorizationServerMetadata(config, 'http://evil.example.test').issuer).toBe('https://api.example.test');
     expect(m.bearerChallenge(config, 'http://evil.example.test', 'invalid_token')).toBe(
-      'Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/api/end-users-mcp/mcp", scope="nokaru.read", error="invalid_token"'
+      'Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/api/fitness/mcp", scope="nokaru.read", error="invalid_token"'
     );
   });
 });

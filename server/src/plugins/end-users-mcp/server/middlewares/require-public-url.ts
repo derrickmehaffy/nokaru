@@ -13,7 +13,7 @@ export const isConnectorPath = (raw: string): boolean => {
     decoded = decodeURIComponent(raw);
   } catch {
     // Can't be read: refused when it looks like ours (fails closed)
-    return /end-users-mcp|well-known/i.test(raw);
+    return /fitness|end-users-mcp|well-known/i.test(raw);
   }
   const p = decoded.toLowerCase().replace(/\/{2,}/g, '/');
   return p === PLUGIN_PATH || p.startsWith(`${PLUGIN_PATH}/`) || p.startsWith(AS_METADATA_PATH) || p.startsWith(PRM_ROOT_PATH);
@@ -31,7 +31,7 @@ export const requirePublicUrl = (getConfig: () => McpPluginConfig, log: { error(
     if (!isConnectorPath(ctx.path) || publicUrlReady(getConfig())) return next();
     if (!logged) {
       logged = true;
-      log.error('end-users-mcp: PUBLIC_URL is not an https address, so the Claude connector is off (503). Set PUBLIC_URL=https://api.nokaru.app (docs/ops/mcp-deploy.md).');
+      log.error('end-users-mcp: the public URL is not an https address, so the Claude connector is off (503). On Strapi Cloud make api.nokaru.app the default domain (CLOUD_APP_URL), or set NOKARU_PUBLIC_URL (docs/ops/mcp-deploy.md).');
     }
     ctx.status = 503;
     ctx.set('Cache-Control', 'no-store');

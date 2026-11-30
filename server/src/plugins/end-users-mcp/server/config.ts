@@ -5,7 +5,7 @@ import { COPY } from './lib/copy';
  * default; `publicUrl` decides the issuer, the protected resource and the allowed Host/Origin.
  */
 export interface McpPluginConfig {
-  /** The server's public https address (PUBLIC_URL). Empty in local development and tests. */
+  /** The server's public https address (NOKARU_PUBLIC_URL, else CLOUD_APP_URL, else PUBLIC_URL). Empty in local development and tests. */
   publicUrl: string;
   /** Only client ID metadata documents on these hosts are ever fetched (CIMD SSRF control). */
   allowedClientIdHosts: string[];
@@ -46,7 +46,8 @@ export interface McpPluginConfig {
   privacyPolicyUrl: string;
 }
 
-export const PLUGIN_PATH = '/api/end-users-mcp';
+/** Where the connector's routes are served (routes/index.ts sets the matching `prefix`). */
+export const PLUGIN_PATH = '/api/fitness';
 export const MCP_PATH = `${PLUGIN_PATH}/mcp`;
 /** RFC 9728 §3.1: the well-known prefix, then the resource's path. */
 export const PRM_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
