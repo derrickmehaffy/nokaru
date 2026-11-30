@@ -47,8 +47,9 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
   `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
   "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
-  `restaurantPortion: true` re-estimates (server group D). A hand edit of the totals sets
-  `estimateExact: false`.
+  `restaurantPortion: true` re-estimates (server group D), once: a retried or concurrent update
+  that sends it again finds it already on and doesn't call the model again. A hand edit of the
+  totals sets `estimateExact: false`.
 - **Saved meals edited by hand.** The same rule: a `PUT` that sends `items` without `calories` and
   `proteinG` gets the items' sums (protein to 0.1 g); totals sent with the items are kept as the
   user's edit. A create still sends its totals (`SavedMealInput` requires them).
@@ -92,6 +93,9 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
+  The server never reads through either id: nothing from the named recipe or saved meal is
+  copied into the entry or answered back, and the named row is never changed, whoever owns it
+  (`tests/api/saved-meal-ref.test.ts`). Any read-through added later checks the owner first.
 
 ## Pull (keyset, compound cursor)
 
