@@ -85,6 +85,8 @@ jobs:
     permissions:
       contents: write
       issues: write
+      checks: read # the gates, checked again just before tagging
+      pull-requests: read
     steps:
       # The scripts come from main (the workflow of record), not from the release branch: this job
       # holds the write token. It reads the release commit's CHANGELOG with `notes --ref`.
@@ -102,6 +104,22 @@ jobs:
           name: nokaru-apk
           path: ${{ runner.temp }}/out
 
+      # Every gate again, just before tagging: the build waited for the owner's approval, and a QA
+      # rejection, a new push to the branch or a red check in the meantime must stop the release
+      - name: Still ready to publish?
+        id: recheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          node scripts/release/cli.mjs check-publish --version "$VERSION" > "$RUNNER_TEMP/recheck.txt"
+          now=$(sed -n 's/^sha=//p' "$RUNNER_TEMP/recheck.txt")
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::release/v$VERSION is now at $now, not the built $SHA: get QA on the new head and publish again."
+            exit 1
+          fi
+
       - name: Create the tag and the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,12 +135,7 @@ jobs:
             echo "::error::The build made $BUILT_VERSION ($BUILT_CODE), not $VERSION ($CODE)."
             exit 1
           fi
-          # Checked again here: the branch may have moved (a notes edit) or a tag appeared since
-          head=$(git ls-remote origin "refs/heads/release/v$VERSION" | cut -f1)
-          if [ "$head" != "$SHA" ]; then
-            echo "::error::release/v$VERSION is now at ${head:-nothing}, not the built $SHA: get a fresh QA approval and publish again."
-            exit 1
-          fi
+          # The tag, once more, at the last moment (another run may have made it)
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
             echo "::error::Tag $TAG already exists."
             exit 1
