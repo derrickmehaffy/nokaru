@@ -13,6 +13,37 @@ export default {
       handler: 'me.deleteAccount',
       config: { policies: ['plugin::end-users.is-authenticated'] },
     },
+    // Settings › Security, sessions (phase 4, P4-2): Pending users too
+    {
+      method: 'GET',
+      path: '/me/sessions',
+      handler: 'sessions.list',
+      config: { policies: ['plugin::end-users.is-authenticated'] },
+    },
+    {
+      method: 'POST',
+      path: '/me/sessions/revoke-others',
+      handler: 'sessions.revokeOthers',
+      config: { policies: ['plugin::end-users.is-authenticated'] },
+    },
+    {
+      method: 'DELETE',
+      path: '/me/sessions/:id',
+      handler: 'sessions.revoke',
+      config: { policies: ['plugin::end-users.is-authenticated'] },
+    },
+    {
+      // Only the fields sent (phase 2 follow-up): two devices don't overwrite each other's edits
+      method: 'PATCH',
+      path: '/me/profile',
+      handler: 'me.patchProfile',
+      config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      },
+    },
     {
       method: 'PUT',
       path: '/me/profile',
@@ -24,5 +55,30 @@ export default {
         ],
       },
     },
+    // Settings › Connected apps (the Claude connector): Members only
+    { method: 'GET', path: '/me/connected-apps', handler: 'connected-apps.list', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'PUT', path: '/me/mcp-sharing', handler: 'connected-apps.setSharing', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'DELETE', path: '/me/connected-apps/:id', handler: 'connected-apps.revoke', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'POST', path: '/me/connected-apps/revoke-all', handler: 'connected-apps.revokeAll', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
   ],
 };

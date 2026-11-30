@@ -36,7 +36,7 @@ export function useFinishSetup() {
         );
       }
       // Today needs the profile at once (offline too); /api/me refreshes it later.
-      if (result.profile) setProfile(result.profile);
+      if (result.profile) setProfile(result.profile, { fromServer: true });
       // Status becomes member at once; the /api/me refresh runs in the background.
       void profileSaved();
       router.replace('/');

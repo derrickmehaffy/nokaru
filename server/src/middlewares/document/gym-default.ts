@@ -1,36 +1,12 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
+import { acquireOwnerLock } from '../../lib/owner-lock';
 import { MAX_GYMS } from '../../shared/schemas';
 
 const GYM = 'api::gym.gym';
 
 type Context = { uid: string; action: string; params: { documentId?: string; data?: Record<string, unknown> } };
-
-/**
- * One gym write per owner at a time on this instance (Strapi Cloud runs one), held **until the
- * write's transaction commits or rolls back**. The Document Service opens its transaction before
- * this middleware runs, so releasing when the middleware returns would let the next writer read
- * before this one is committed (QA on #33: 12 concurrent creates passed the cap).
- */
-const locks = new Map<number, Promise<void>>();
-const acquire = async (key: number): Promise<() => void> => {
-  const previous = locks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const tail = previous.then(() => held);
-  locks.set(key, tail);
-  await previous;
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    release();
-    if (locks.get(key) === tail) locks.delete(key);
-  };
-};
 
 /**
  * Document Service middleware: an owner has at most one default gym.
@@ -71,7 +47,8 @@ export const gymDefaultMiddleware =
     if (ownerId === null) return next();
 
     const owner = ownerId;
-    const release = await acquire(owner);
+    // One gym write per owner at a time, held until the transaction ends (lib/owner-lock.ts)
+    const release = await acquireOwnerLock(`${GYM}:${owner}`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
         // Held until the (outer) transaction ends, whichever way

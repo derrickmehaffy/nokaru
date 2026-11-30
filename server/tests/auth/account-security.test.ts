@@ -201,6 +201,12 @@ describe('turning two-factor off, and new backup codes: the password and a code 
     const next = code(user.totpURI, 1); // enrolment took the previous step
     const disable = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: next });
     expect(disable.status).toBe(200);
+    // Turning it off rotates the session: a new token, the old one is gone (the app swaps)
+    const rotated = disable.headers['set-auth-token'];
+    expect(rotated).toBeTruthy();
+    expect(rotated).not.toBe(user.token);
+    expect((await request().get('/api/me').set(as(rotated))).status).toBe(200);
+    expect((await request().get('/api/me').set(as(user.token))).status).toBe(401);
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(false);
   });
 
@@ -271,6 +277,15 @@ describe('per-user hourly limits (SEC-043)', () => {
     expect((await ask(b.token, 0)).status).toBe(200);
   });
 
+  it('the limit is per endpoint: a used-up change-email budget does not block two-factor', async () => {
+    const user = await createUser({ role: 'Member' });
+    for (let n = 0; n < 5; n++) {
+      await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: `budget+${n}-${Date.now()}@example.test` });
+    }
+    expect((await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: `budget-x-${Date.now()}@example.test` })).status).toBe(429);
+    expect((await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD })).status).toBe(200);
+  });
+
 });
 
 describe('settings pinned at start', () => {
@@ -278,5 +293,39 @@ describe('settings pinned at start', () => {
     const settings = await getStrapi().plugin('end-users').service('settings').get();
     expect(settings.methods.twoFactor).toBe(true);
     expect(settings.account.allowUnverifiedEmailChange).toBe(false);
+  });
+});
+
+describe('SEC-056: no emailed two-factor codes', () => {
+  const refusedBoth = async (call: (path: string, body: object) => Promise<{ status: number; body: { code?: string } }>, email: string) => {
+    const before = emailCount(email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status, res.body.code]).toEqual([path, 400, 'TOTP_ONLY']);
+    }
+    expect(emailCount(email)).toBe(before);
+  };
+
+  it('a full (second-factor) session is refused on send-otp and verify-otp, and no email is sent', async () => {
+    const user = await enrolled();
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(user.token)).send(body), user.email);
+  });
+
+  it('a session that skipped the second factor is refused the same way', async () => {
+    const user = await enrolled();
+    const { token } = await engine().createSession(user.documentId, {});
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(token)).send(body), user.email);
+  });
+
+  it('mid sign-in, with the challenge cookie, nothing is sent either (end-users refuses first)', async () => {
+    const user = await enrolled();
+    const call = await challenge(user.email);
+    const before = emailCount(user.email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status >= 400]).toEqual([path, true]);
+      expect(['TOTP_ONLY', 'TWO_FACTOR_REQUIRED']).toContain(res.body.code);
+    }
+    expect(emailCount(user.email)).toBe(before);
   });
 });

@@ -19,6 +19,8 @@ export interface DayStepsWrite {
   localDate: string;
   steps: number;
   source: StepsOrigin;
+  /** The phone's IANA zone the day was counted in (readSteps). Left out: none is sent or changed. */
+  timeZone?: string;
 }
 
 /** The day's live row, if any (one row: a narrow query). */
@@ -60,7 +62,10 @@ export function saveDaySteps(db: Db, write: DayStepsWrite, opts: { localOnly?: b
     const changed: Record<string, unknown> = {};
     if (row.steps !== write.steps) changed.steps = write.steps;
     if (row.source !== write.source) changed.source = write.source;
+    // The zone rides along with every change (the zone this total was counted in); it never makes
+    // one on its own, so an older row keeps its null zone until its total changes
     if (Object.keys(changed).length === 0) return row;
+    if (write.timeZone !== undefined) changed.timeZone = write.timeZone;
     op = { entity: 'daily_steps', clientId: row.clientId, op: 'update', payload: changed };
   }
   const body = op.op === 'create' ? { ...op.payload, clientId: op.clientId } : (op.payload ?? {});

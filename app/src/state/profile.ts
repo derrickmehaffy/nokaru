@@ -11,9 +11,17 @@ import { Profile } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
+import { nowIso } from '@/data/clock';
+
 export const PROFILE_KEY = 'auth.profile';
 /** kv key of the one coalesced pending profile patch (state/profilePatch.ts owns it). */
 export const PROFILE_PATCH_KEY = 'profile.pendingPatch';
+/**
+ * kv key of when the server's profile was last stored here (ISO). The check-in's automatic steps
+ * change waits for a check_ins pull completed after it (features/checkin/model.ts): a profile may
+ * already carry another device's change whose check-in row hasn't been pulled yet.
+ */
+export const PROFILE_SERVER_AT_KEY = 'profile.serverAt';
 
 /** The pending patch's fields, read straight from kv (null: none, or unreadable). */
 function pendingFields(): Record<string, unknown> | null {
@@ -55,9 +63,12 @@ export const useProfile = create<ProfileStore>()(() => ({ profile: read() }));
 
 /**
  * Stores a profile the server answered with, the pending patch (if any) on top. Ignores (keeps the
- * old one) when it doesn't parse.
+ * old one) when it doesn't parse. `fromServer`: a real read of the server's profile (/api/me, the
+ * setup save, a refusal's fresh GET): stamps PROFILE_SERVER_AT_KEY. Our own saves (a queued patch,
+ * its acknowledgement, the dev seed) don't, so they never re-block the check-in's automatic steps
+ * change.
  */
-export function setProfile(raw: unknown): void {
+export function setProfile(raw: unknown, opts: { fromServer?: boolean } = {}): void {
   if (raw == null) return;
   const parsed = Profile.safeParse(raw);
   if (!parsed.success) {
@@ -67,6 +78,7 @@ export function setProfile(raw: unknown): void {
   const profile = withPending(parsed.data);
   useProfile.setState({ profile });
   try {
+    if (opts.fromServer) Storage.setItemSync(PROFILE_SERVER_AT_KEY, nowIso());
     Storage.setItemSync(PROFILE_KEY, JSON.stringify(profile));
   } catch (e) {
     console.warn('profile: could not cache the profile', e);
@@ -76,6 +88,7 @@ export function setProfile(raw: unknown): void {
 export function clearProfile(): void {
   useProfile.setState({ profile: null });
   try {
+    Storage.removeItemSync(PROFILE_SERVER_AT_KEY);
     Storage.removeItemSync(PROFILE_KEY);
   } catch {
     // nothing cached

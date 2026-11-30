@@ -79,6 +79,12 @@ describe('on-time rest alerts: exact alarms', () => {
     expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
   });
 
+  it('blocks FOREGROUND_SERVICE that WorkManager merges (the background task never runs in the foreground)', () => {
+    const config = loadConfig();
+    expect(config.android?.blockedPermissions).toContain('android.permission.FOREGROUND_SERVICE');
+    expect((config.android?.permissions ?? []).some((a) => a.includes('FOREGROUND_SERVICE'))).toBe(false);
+  });
+
   it('never USE_EXACT_ALARM: not asked, and blocked even if a library merges it', () => {
     const config = loadConfig();
     expect((config.android?.permissions ?? []).some((a) => a.endsWith('USE_EXACT_ALARM'))).toBe(false);

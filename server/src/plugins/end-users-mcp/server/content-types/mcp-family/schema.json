@@ -1,0 +1,51 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_mcp_families",
+  "info": {
+    "singularName": "mcp-family",
+    "pluralName": "mcp-families",
+    "displayName": "MCP token family",
+    "description": "One authorization's chain of rotated tokens. A durable revoked marker: once set, no token of the family works, including tokens written after it. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "family": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 64
+    },
+    "grant": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users-mcp.mcp-grant"
+    },
+    "revokedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "eu_mcp_families_revoked_idx",
+      "columns": [
+        "revoked_at"
+      ]
+    }
+  ]
+}
