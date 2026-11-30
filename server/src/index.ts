@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 
 import { ensureAuthSettings } from './bootstrap/auth-settings';
+import { registerNokaruEmails, routeAuthEmails } from './emails/senders';
+import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
@@ -36,9 +38,14 @@ export default {
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    // "You're in": once, when an account goes from Pending to Member, whoever approves it
+    strapi.documents.use(approvedEmailMiddleware(strapi) as never);
+    registerNokaruEmails(strapi);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // The plugin's auth emails go out with Nokaru's templates (src/emails/senders)
+    routeAuthEmails(strapi);
     // The Claude connector's read-only tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));

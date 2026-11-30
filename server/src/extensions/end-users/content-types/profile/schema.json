@@ -115,6 +115,10 @@
       "type": "boolean",
       "default": false
     },
+    "approvedEmailSentAt": {
+      "type": "datetime",
+      "private": true
+    },
     "medicationMode": {
       "type": "boolean",
       "default": false

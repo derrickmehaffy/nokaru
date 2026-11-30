@@ -112,11 +112,16 @@ describe('sign-in with the second factor', () => {
   });
 
   it('an email-code sign-in of a 2FA user is refused after a valid code, and leaves no session (SEC-041a)', async () => {
-    const user = await enrolled();
-    const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
+    // No code is emailed to a 2FA account (src/emails/senders), so this one is asked for just
+    // before enrolment: the refusal must hold even for a valid code
+    const user = await createUser({ role: 'Member' });
     const before = emailCount(user.email);
     await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' });
     const otp = /\b(\d{6})\b/.exec((await latestEmail(user.email, { after: before })).text)![1];
+    const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    expect(confirm.status).toBe(200);
+    const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
     const res = await request().post('/api/auth/sign-in/email-otp').send({ email: user.email, otp });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PASSWORD_SIGN_IN_REQUIRED');
