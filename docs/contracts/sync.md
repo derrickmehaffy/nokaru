@@ -86,6 +86,9 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
+  The server never reads through either id: nothing from the named recipe or saved meal is
+  copied into the entry or answered back, and the named row is never changed, whoever owns it
+  (`tests/api/saved-meal-ref.test.ts`). Any read-through added later checks the owner first.
 
 ## Pull (keyset, compound cursor)
 
