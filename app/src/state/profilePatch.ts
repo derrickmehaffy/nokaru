@@ -27,6 +27,8 @@
  *   its answers are DISCARDED (an invalid patch would block every later change) and the local
  *   profile goes back to the server's. The issues are kept in `useProfilePatch.rejected` for the
  *   screen that queued it; the screen keeps the user's input.
+ *   A change queued while the refused PUT was on the wire is kept (what it changed, and its
+ *   answers); only the sent answers count as rejected.
  *
  * Cleared on sign-out and with every account wipe (auth/client.ts, auth/accountGuard.ts,
  * features/settings/serverSwitch.ts); kept across a 401, like the outbox.
@@ -200,16 +202,32 @@ function notSent(e: unknown): ProfileFlushDetail {
   return { result: 'offline', kind: e.kind };
 }
 
-/** Refused: discard the patch and its answers, put the server's profile back, keep the issues. */
+const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+
+/**
+ * Refused: discard what was sent and its answers, put the server's profile back, keep the issues.
+ * A change queued while the PUT was on the wire survives (FU3 review 3): a field it set to a new
+ * value, a field the refused patch didn't have, and its answers. Only the sent answers are
+ * rejected.
+ */
 function refuse(sent: PatchRecord, fresh: Profile | null, issues: unknown[]): ProfileFlushDetail {
   const now = readRecord();
-  const waiting = now?.checkIns ?? sent.checkIns;
+  let keep: PatchRecord | null = null;
+  if (now && now.seq !== sent.seq) {
+    const sentPatch = sent.patch as Record<string, unknown>;
+    const patch = Object.fromEntries(
+      Object.entries(now.patch).filter(([k, v]) => !(k in sentPatch) || !same(v, sentPatch[k])),
+    ) as ProfilePatch;
+    const checkIns = now.checkIns.slice(sent.checkIns.length);
+    if (Object.keys(patch).length > 0 || checkIns.length > 0) keep = { ...now, patch, checkIns };
+  }
   try {
-    write(null);
+    write(keep);
   } catch (e) {
     console.warn('profilePatch: could not discard the refused patch', e);
   }
-  useProfilePatch.setState({ rejected: { issues, checkIns: waiting } });
+  useProfilePatch.setState({ rejected: { issues, checkIns: sent.checkIns } });
+  // The server's copy, with what survived on top (state/profile.ts)
   if (fresh) setProfile(fresh);
   return { result: 'invalid', issues };
 }

@@ -358,6 +358,47 @@ describe('queue and flush', () => {
 });
 
 describe('review fixes', () => {
+  /** `server.api` with the PUT held at the door until `release()`; `reached` resolves once it is. */
+  function heldPut() {
+    let release!: () => void;
+    let arrived!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const reached = new Promise<void>((r) => (arrived = r));
+    const api: Api = (async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        arrived();
+        await gate;
+      }
+      return server.api(path, init);
+    }) as Api;
+    return { api, reached, release };
+  }
+
+  it('a 400 keeps a change queued while the PUT was on the wire; only the sent answers are rejected (finding 3)', async () => {
+    const UNDO: PendingCheckIn = { weekOf: MONDAY, card: 'fast', base: { weekOf: MONDAY, weekNo: 4 }, answer: { adjustmentResponse: null } };
+    queueProfilePatch({ calorieTarget: 1700, proteinTargetG: 150 }, { checkIn: ACCEPT });
+    const put = heldPut();
+    const flight = flushProfilePatch(put.api);
+    await put.reached;
+    // Newer: a new field, and a sent field with a new value
+    queueProfilePatch({ stepsTarget: 9000, proteinTargetG: 160 }, { checkIn: UNDO });
+    server.failPut.push(new ApiError('invalid', { status: 400, issues: [{ path: ['calorieTarget'], message: 'Too low' }] }));
+    put.release();
+    await expect(flight).resolves.toBe('invalid');
+    expect(useProfilePatch.getState().record).toMatchObject({ patch: { stepsTarget: 9000, proteinTargetG: 160 }, checkIns: [UNDO] });
+    expect(useProfilePatch.getState().record?.patch).not.toHaveProperty('calorieTarget');
+    expect(useProfilePatch.getState().rejected?.checkIns).toEqual([ACCEPT]);
+    expect(useProfile.getState().profile).toMatchObject({ calorieTarget: null, stepsTarget: 9000, proteinTargetG: 160 });
+  });
+
+  it('a 400 with nothing queued meanwhile still discards everything (finding 3)', async () => {
+    queueProfilePatch({ calorieTarget: 1700 }, { checkIn: ACCEPT });
+    server.failPut.push(new ApiError('invalid', { status: 400, issues: [] }));
+    await expect(flushProfilePatch(server.api)).resolves.toBe('invalid');
+    expect(useProfilePatch.getState().record).toBeNull();
+    expect(useProfilePatch.getState().rejected?.checkIns).toEqual([ACCEPT]);
+  });
+
   it('an answer that fails to record after the PUT is kept, and the next flush re-sends and records it (finding 2)', async () => {
     jest.spyOn(checkinData, 'saveCheckIn').mockImplementationOnce(() => {
       throw new Error('disk busy');
