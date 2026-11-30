@@ -293,7 +293,8 @@ A link opened in a browser instead of the app still works, but the app's session
   - **sign-in**: the code send with `type: "sign-in"`;
   - **change of email**, counted on the new address.
 
-  Only a plausible address is counted (at most 254 characters, one `@`). The address is trimmed
+  An address string that can't be counted (over 254 characters, or not exactly one `@`) is refused
+  with 400 `INVALID_EMAIL`, so nothing is ever sent uncounted. The address is trimmed
   and lower-cased; plus-addressing counts as a different address here.
 - **Emails to one inbox:** **30 per day over every purpose.** For this count only, a `+suffix` is
   dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so `sam+a@x` and `sam@x`

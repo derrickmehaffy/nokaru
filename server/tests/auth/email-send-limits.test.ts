@@ -119,11 +119,11 @@ it('every reset route shares one budget: switching route never doubles the allow
   expect((await otp(user.email)).status).toBe(200);
 });
 
-it('an implausible address is not counted (no key is stored); the endpoint answers it', async () => {
+it('an address that cannot be counted is refused with 400 (never sent uncounted); no key is stored', async () => {
   const before = perDay.size();
   for (const email of ['x'.repeat(300) + '@example.test', 'no-at-sign', 'a@b@c']) {
     const res = await reset(email);
-    expect(res.status).not.toBe(429);
+    expect(res.status).toBe(400);
   }
   expect(perDay.size()).toBe(before);
   expect(countable('sam@example.test')).toBe(true);

@@ -138,8 +138,10 @@ export const emailSendLimits = ({ dailyCeiling = 500 }: { dailyCeiling?: number 
             const body = (ctx as { body?: unknown }).body;
             if (!route || !isPlain(body)) return;
             const email = body[route.field];
-            // Not a plausible address: nothing is counted, and the endpoint's own validation answers
-            if (!countable(email)) return;
+            // Not a string: the endpoint's own validation answers (nothing would be sent)
+            if (typeof email !== 'string') return;
+            // A string we can't count is refused here, never sent uncounted (fails closed)
+            if (!countable(email)) throw new APIError('BAD_REQUEST', { code: 'INVALID_EMAIL', message: 'Invalid email' });
             const now = Date.now();
             const key = `${route.purpose(body)}:${normalizeAddress(email)}`;
             const box = mailboxOf(email);
