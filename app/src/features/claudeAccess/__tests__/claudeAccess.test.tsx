@@ -184,12 +184,23 @@ describe('Claude access', () => {
     expect(screen.getByText('Disconnect claude.ai?')).toBeOnTheScreen();
   });
 
+  it('says what apps can read in the same words as the consent screen and the guide', () => {
+    const fs = jest.requireActual<typeof import('fs')>('fs');
+    const path = jest.requireActual<typeof import('path')>('path');
+    const LIST = 'food log, calories and protein, weight and trend, gym sessions, steps and targets';
+    expect(claudeCopy.readOnly).toContain(LIST);
+    expect(claudeCopy.readOnly).not.toMatch(/recipe/i);
+    const root = path.resolve(__dirname, '../../../../..');
+    expect(fs.readFileSync(path.join(root, 'docs/mcp-connect.md'), 'utf8').replace(/\s+/g, ' ')).toContain(LIST);
+    expect(fs.readFileSync(path.join(root, 'server/src/plugins/end-users-mcp/server/lib/copy.ts'), 'utf8')).toContain(LIST);
+  });
+
   it('relative times', () => {
     expect(relativeWhen('2026-11-30T11:59:30.000Z', NOW)).toBe('just now');
     expect(relativeWhen('2026-11-30T11:55:00.000Z', NOW)).toBe('5 min ago');
     expect(relativeWhen('2026-11-29T11:00:00.000Z', NOW)).toBe('yesterday');
     expect(relativeWhen('2026-11-27T11:00:00.000Z', NOW)).toBe('3 days ago');
-    // 05:00Z is Nov 1 in UTC, Auckland (+13) and New York (-4)
-    expect(relativeWhen('2026-11-01T05:00:00.000Z', NOW)).toBe('Nov 1');
+    // 10:00Z is Nov 1 in UTC, Auckland (+13, 23:00), New York (-4) and Los Angeles (-7, 03:00)
+    expect(relativeWhen('2026-11-01T10:00:00.000Z', NOW)).toBe('Nov 1');
   });
 });
