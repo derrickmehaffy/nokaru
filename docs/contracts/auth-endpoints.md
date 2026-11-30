@@ -289,7 +289,7 @@ After a successful change (and after a password reset by email), the user's addr
 | Step | Call | Answer |
 |---|---|---|
 | 1. Ask | `POST change-email { newEmail }` | `200 { status: true }`, the same whether or not the address is free (no enumeration). 403 `TWO_FACTOR_REQUIRED` for a 2FA user from a session that didn't pass it. Mails the **current** address. |
-| 2. Approve | The App Link `…/api/auth/verify-email?token=…` → `GET verify-email?token=…` **with Bearer** | `200 { status: true }`. Mails the **new** address. |
+| 2. Approve | The App Link `…/api/auth/verify-email?token=…` → `GET verify-email?token=…` **with Bearer** | `200 { status: true }`. Mails the **new** address. **Works once:** a second use of the same link gets the expired-link answer (`401 TOKEN_EXPIRED`, or the redirect with `error=TOKEN_EXPIRED` when it has a `callbackURL`) and mails nothing. |
 | 3. Confirm | The same, with the second link | `200 { status: true, user }`. The email is changed and verified, **every other session ends** (this one stays), and the old address gets a notice. |
 
 The app tells the three kinds of `verify-email` link apart by the token's payload `requestType`

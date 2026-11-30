@@ -2,6 +2,7 @@
  * Change email (phase 4, P4-1) through the end-users plugin, as the app does it: the current address
  * approves, the new address confirms, the old address is told; other sessions end, this one stays.
  */
+import { signJWT } from 'better-auth/crypto';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
@@ -14,6 +15,13 @@ afterAll(async () => {
 });
 
 /** The verify-email link in the newest mail to `to`, as the app's App Link handler gets it. */
+/** An approval token signed as Better Auth signs it, already expired. */
+const expiredApproval = async (email: string, updateTo: string) => {
+  const secret = process.env.END_USERS_SECRET;
+  if (!secret) throw new Error('END_USERS_SECRET is not set');
+  return signJWT({ email: email.toLowerCase(), updateTo: updateTo.toLowerCase(), requestType: 'change-email-confirmation' }, secret, -60);
+};
+
 const linkIn = async (to: string, after: number) => {
   const mail = await latestEmail(to, { after });
   const link = mail.links.find((l) => l.includes('/verify-email'));
@@ -51,6 +59,52 @@ it('current address approves, new address confirms, old address is told; other s
   expect(notice.links.some((l) => l.includes('/verify-email'))).toBe(false);
   expect((await request().get('/api/me').set(as(user.token))).status).toBe(200);
   expect((await request().get('/api/me').set(as(other))).status).toBe(401);
+});
+
+it('the approval link works once: a second tap is the expired-link answer and sends nothing (QA 1)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  expect((await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next })).status).toBe(200);
+  const approve = await linkIn(user.email, oldBefore);
+
+  expect((await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token))).status).toBe(200);
+  await latestEmail(next, { after: 0 });
+  const sent = emailCount(next);
+
+  const again = await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token));
+  expect(again.status).toBe(401);
+  expect(again.body).toMatchObject({ code: 'TOKEN_EXPIRED' });
+  // The same body as a link that really expired (Better Auth's own answer)
+  const expired = await request().get(`/api/auth/verify-email?token=${await expiredApproval(user.email, next)}`).set(as(user.token));
+  expect(expired.status).toBe(401);
+  expect(again.body).toEqual(expired.body);
+  const viaApp = await request().get(`/api/auth/verify-email?token=${approve.token}&callbackURL=/settings`).set(as(user.token));
+  expect(viaApp.status).toBe(302);
+  expect(viaApp.headers.location).toBe('/settings?error=TOKEN_EXPIRED');
+
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(sent);
+
+  // The first approval's confirmation still works
+  const confirm = await linkIn(next, 0);
+  expect((await request().get(`/api/auth/verify-email?token=${confirm.token}`).set(as(user.token))).status).toBe(200);
+  const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } });
+  expect(row.email).toBe(next.toLowerCase());
+});
+
+it('two taps at once: one goes on, one gets the expired-link answer', async () => {
+  const user = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
+  const approve = await linkIn(user.email, oldBefore);
+  const tap = () => request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token));
+  const statuses = (await Promise.all([tap(), tap()])).map((r) => r.status).sort();
+  expect(statuses).toEqual([200, 401]);
+  await latestEmail(next, { after: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(1);
 });
 
 it('an address that already has an account: the same answer, and no mail anywhere (no enumeration)', async () => {
