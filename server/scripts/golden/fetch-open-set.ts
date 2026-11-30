@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { sniffType } from '../../src/lib/image';
 import { loadOpenSet, openImagePath } from './photo-set';
 
 const USER_AGENT = 'nokaru-golden-eval/0.1 (open-licence test images; https://github.com/derrickmehaffy/nokaru)';
@@ -39,6 +40,8 @@ async function main(): Promise<void> {
     const body = Buffer.from(await res.arrayBuffer());
     if (body.length !== c.bytes) throw new Error(`${c.id}: ${body.length} bytes, expected ${c.bytes}`);
     if (sha256(body) !== c.sha256) throw new Error(`${c.id}: sha256 mismatch`);
+    const type = sniffType(body);
+    if (!type || !c.file.endsWith(type === 'jpeg' ? '.jpg' : `.${type}`)) throw new Error(`${c.id}: ${type ?? 'unknown'} data in ${c.file}`);
     fs.writeFileSync(openImagePath(c), body);
     console.log(`${c.id}: ${body.length} bytes`);
   }
