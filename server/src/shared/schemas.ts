@@ -296,7 +296,7 @@ export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
 
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
-const ExerciseId = z.string().trim().min(1).max(64);
+export const ExerciseId = z.string().trim().min(1).max(64);
 
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
@@ -529,6 +529,8 @@ export const Profile = ProfileFields.extend({
   updatedAt: IsoDateTime,
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
   sex: FormulaBasisSchema.optional(),
+  /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */
+  mcpSharing: z.boolean().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
@@ -554,3 +556,18 @@ export const HealthResponse = z.object({
   commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** PUT /api/me/mcp-sharing: the separate consent for connected apps (off revokes them all). */
+export const McpSharingInput = z.object({ enabled: z.boolean() });
+
+/** One connected app, as GET /api/me/connected-apps lists it (never a token). */
+export const ConnectedApp = z.object({
+  id: z.string(),
+  clientHost: z.string(),
+  verified: z.boolean(),
+  scopes: z.array(z.string()),
+  includeHealthConnect: z.boolean(),
+  connectedAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+});
+export type ConnectedApp = z.infer<typeof ConnectedApp>;
