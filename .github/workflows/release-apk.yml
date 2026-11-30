@@ -218,6 +218,30 @@ jobs:
       # start-up crash no debug build could show. A THROWAWAY copy is signed with a keystore made
       # in the step (app/scripts/ci-launch-gate.sh); the unsigned APK above is untouched. No
       # secret, no environment.
+      # The gate's scripts come from the WORKFLOW's own commit (main, when release-publish calls this),
+      # not from the release ref being built: a hotfix branch cut from an older tag doesn't have
+      # them (v1.2.2: exit 127). The app under test is still the release ref's APK built above.
+      - name: Gate scripts from the workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .gate-tools
+          sparse-checkout: app/scripts
+          persist-credentials: false
+
+      - name: The gate scripts are there
+        working-directory: .
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          for f in ci-launch-gate.sh release-smoke.sh adb-emu.sh; do
+            if [ ! -f ".gate-tools/app/scripts/$f" ]; then
+              echo "::error::Launch gate: .gate-tools/app/scripts/$f is missing at the workflow's commit ${WORKFLOW_SHA:-unknown}. The launch check can't run, so the build fails."
+              exit 1
+            fi
+          done
+          echo "Gate scripts from ${WORKFLOW_SHA:-unknown}"
+
       - name: Enable KVM for the emulator
         working-directory: .
         run: |
@@ -235,9 +259,9 @@ jobs:
           path: ${{ env.SYSIMG_DIR }}
           key: launch-gate-sysimg-android-35-google_apis-x86_64-v1
 
-      # Fails closed: a crash is the verdict (never retried); "no result" means the emulator or the
-      # gate's setup failed, which is retried once on a fresh image, then fails the job. The launch
-      # check is never skipped.
+      # Fails closed: a crash or a failed install is the verdict (never retried); "no result" means
+      # the emulator or the gate's setup failed, which is retried once on a fresh image, then fails
+      # the job. The launch check is never skipped.
       - name: Launch gate, attempt 1 (cold start on an emulator)
         id: gate1
         continue-on-error: true
@@ -247,9 +271,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-boot-timeout: 600
+          # Shorter on attempt 1, so a stuck emulator reaches the retry sooner
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-1.result"
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-1.result"
 
       - name: Did attempt 1 run the launch check?
         id: after1
@@ -274,7 +299,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-2.result"
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-2.result"
 
       - name: Launch gate verdict
         working-directory: .
@@ -287,6 +312,9 @@ jobs:
             ok) echo "Launch gate: the release APK cold-started with no crash." ;;
             crash)
               echo "::error::Launch gate: THE APP CRASHED at start-up on the emulator. See the 'Launch gate' step log (release-smoke) for the stack."
+              exit 1 ;;
+            install)
+              echo "::error::Launch gate: THE APK DIDN'T INSTALL on the emulator (signature, parse or SDK error). See the 'Launch gate' step log (release-smoke). This is not an emulator failure, so it wasn't retried."
               exit 1 ;;
             *)
               echo "::error::Launch gate: THE EMULATOR DIDN'T START (two attempts), so the launch check did not run. Failing closed; re-run the job. This is not an app crash."
