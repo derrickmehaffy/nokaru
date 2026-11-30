@@ -25,7 +25,7 @@ export const savedMealCapMiddleware =
     const data = context.params.data;
     if (!data) return next();
 
-    let ownerId: number | null = null;
+    let ownerId: number | null;
     if (context.action === 'create') {
       if (present(data.deletedAt)) return next();
       const set = (data.owner as { set?: Array<{ documentId?: string }> } | undefined)?.set?.[0]?.documentId;
