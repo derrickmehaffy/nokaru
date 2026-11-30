@@ -40,6 +40,7 @@ import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { DEV_SAMPLE_KEY } from './flags';
 import { checkIns } from './schema';
+import { restoreStepsAutoMarks, stepsAutoSnapshot } from './stepsTarget';
 import { addDays, mondayOf } from './week';
 
 export { DEV_SAMPLE_KEY };
@@ -49,6 +50,12 @@ interface SeedRecord {
   /** `checkIns`: answers written while the sample was here (devSample.ts noteSampleCheckIn). */
   rows: { weights: string[]; meals: string[]; dayOffs: string[]; sessions: string[]; checkIns?: string[]; steps?: string[] };
   profile: Profile | null;
+  /**
+   * The week markers of the automatic steps change (stepsTarget.ts) before the seed, put back on
+   * Remove: a change tried while the sample was here was the sample's, like its queued patch.
+   * Absent in records written before this field: Remove then clears the marker.
+   */
+  stepsAuto?: string | null;
 }
 
 function guard(): void {
@@ -109,7 +116,7 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
   const profile = { ...sampleProfile(current, today), ...(plan ? { stepsTarget: plan.stepsTarget } : {}) };
   const day = (n: number) => dateOfTrackingDay(profile.startDate, n);
   const at = nowIso();
-  const rec: SeedRecord = { rows: { weights: [], meals: [], dayOffs: [], sessions: [] }, profile: current };
+  const rec: SeedRecord = { rows: { weights: [], meals: [], dayOffs: [], sessions: [] }, profile: current, stepsAuto: stepsAutoSnapshot() };
 
   db.transaction((tx) => {
     for (let n = 1; n <= 28; n++) {
@@ -216,5 +223,6 @@ export function removeSampleWeeks(db: Db): void {
   if (rec.rows.steps) Storage.removeItemSync(DEV_STEPS_KEY);
   // Queued while the sample was here (never sent): the sample's, not the owner's
   clearProfilePatch();
+  restoreStepsAutoMarks(rec.stepsAuto ?? null);
   if (rec.profile) setProfile(rec.profile);
 }

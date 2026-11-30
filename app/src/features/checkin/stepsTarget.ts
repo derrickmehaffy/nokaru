@@ -130,6 +130,15 @@ export function canTryAutoSteps(weekOf: string): boolean {
   return !tried.has(weekOf) && !readMarks().includes(weekOf);
 }
 
+/**
+ * Whether this week's automatic change was queued on this device (the stored marker only, not this
+ * run's in-flight try). With no change waiting or recorded for the week, a marked week's change
+ * was refused or dropped: nothing was applied, so the sheet says nothing about it.
+ */
+export function autoStepsMarked(weekOf: string): boolean {
+  return readMarks().includes(weekOf);
+}
+
 /** This week's automatic steps change was queued: never again for this week. */
 export function markAutoSteps(weekOf: string): void {
   tried.add(weekOf);
@@ -154,6 +163,26 @@ export function forgetAutoStepsTry(weekOf: string): void {
 /** Forgets this run's memory only (tests: an app restart). */
 export function resetStepsTries(): void {
   tried.clear();
+}
+
+/** The stored marker as it is (the dev sample keeps it to restore on Remove). */
+export function stepsAutoSnapshot(): string | null {
+  try {
+    return Storage.getItemSync(STEPS_AUTO_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Puts back a snapshot (null: none was stored) and forgets this run's tries. */
+export function restoreStepsAutoMarks(raw: string | null): void {
+  tried.clear();
+  try {
+    if (raw === null) Storage.removeItemSync(STEPS_AUTO_KEY);
+    else Storage.setItemSync(STEPS_AUTO_KEY, raw);
+  } catch (e) {
+    console.warn('checkin: could not restore the steps marker', e);
+  }
 }
 
 /** Forgets the marker too: an account wipe (auth/accountDeviceState.ts). */
