@@ -8,9 +8,13 @@
  *   on the right.
  *
  * It reads the shared week model (model.ts, the banner's too) and writes the answers through
- * complete.ts: every answer is a local row plus an op (offline). An accepted target change goes
- * through the profile first (profileChange.ts, PM ruling) and is recorded only once it is saved.
- * Later (the close button) records nothing; Done completes the week.
+ * complete.ts: every answer is a local row plus an op (offline). An accepted target change (and the
+ * fast +200's Undo) is queued as the offline profile patch with its answer (profileSync.ts) and the
+ * answer is recorded only once the server has the profile (PM ruling: nothing recorded until
+ * saved). Online that is at once; otherwise the card shows the pending state: the choice with
+ * `checkin.savePending`, no buttons, until a sync sends it. A refused change (400) shows
+ * `checkin.saveFailed` and the offer is open again. Later (the close button) records nothing;
+ * Done completes the week (an answer still pending is recorded on the row when it is sent).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -29,11 +33,12 @@ import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
 import { Buttons, CardButton } from './cards/ui';
-import { finishCheckIn, recordIfThen, recordOffer, recordRemove, recordSkip, recordUndo, weekAnswers, type OfferedAdjustment } from './complete';
+import { finishCheckIn, offerAnswer, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
 import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
-import { writeProfileChange } from './profileChange';
+import { queueProfileChange } from './profileSync';
+import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer';
 
@@ -75,60 +80,51 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     offered?.key === 'offer.slow' && (response === 'accepted' || response === 'declined') ? { response, option: offered.option } : null;
   const fastMsg = decision.messages.find((m) => m.key === 'safety.fast');
 
-  /** Profile first; the answer only once it is saved (PM ruling). */
+  // Answers waiting for the profile patch (this week's), and the last refused one
+  const waiting = useProfilePatch((st) => st.record?.checkIns);
+  const rejected = useProfilePatch((st) => st.rejected?.checkIns);
+  const pendingOf = (card: 'fast' | 'offer') => [...(waiting ?? [])].reverse().find((c) => c.weekOf === week.weekOf && c.card === card) ?? null;
+  const pendingFast = pendingOf('fast');
+  const pendingOffer = pendingOf('offer');
+  const refused = (card: 'fast' | 'offer') => (rejected ?? []).some((c) => c.weekOf === week.weekOf && c.card === card);
+
+  /** The profile change and its answer go together; the answer is recorded once the change is saved (PM ruling). */
   // One save at a time: a double tap must not send two changes (state updates too late for that)
   const inFlight = useRef(false);
-  const change = async (which: 'fast' | 'offer', run: () => Promise<boolean>, record: () => void) => {
+  const change = async (which: 'fast' | 'offer', patch: ProfilePatch, answer: PendingCheckIn) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
-    let ok = false;
+    let outcome: Awaited<ReturnType<typeof queueProfileChange>> = 'failed';
     try {
-      ok = await run();
+      outcome = await queueProfileChange(db, patch, answer);
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
-    if (!ok) {
-      setFailed(which);
-      return;
-    }
-    setFailed(null);
-    record();
+    setFailed(outcome === 'failed' || outcome === 'invalid' ? which : null);
   };
 
   const acceptFast = () => {
     if (!fastMsg || !('offer' in fastMsg)) return;
     const adj: OfferedAdjustment = { key: 'safety.fast', from: profile.calorieTarget ?? null, newTarget: fastMsg.offer.newTarget };
-    void change(
-      'fast',
-      () => writeProfileChange({ calorieTarget: adj.newTarget }),
-      () => recordOffer(db, week, adj, 'accepted'),
-    );
+    void change('fast', { calorieTarget: adj.newTarget }, offerAnswer(week, adj, 'accepted'));
   };
   const undoFast = () => {
     if (!fastAccepted) return;
-    void change(
-      'fast',
-      () => writeProfileChange({ calorieTarget: fastAccepted.from }),
-      () => recordUndo(db, week),
-    );
+    void change('fast', { calorieTarget: fastAccepted.from }, undoAnswer(week));
   };
   const acceptOffer = (o: OfferOption) => {
     if (!decision.offer) return;
     const adj: OfferedAdjustment = { key: 'offer.slow', option: o, options: decision.offer.options };
     if (o.kind === 'decreaseKcal') {
-      void change(
-        'offer',
-        () => writeProfileChange({ calorieTarget: o.newTarget }),
-        () => recordOffer(db, week, adj, 'accepted'),
-      );
+      void change('offer', { calorieTarget: o.newTarget }, offerAnswer(week, adj, 'accepted'));
     } else {
       const from = profile.stepsTarget ?? 0;
       void change(
         'offer',
-        () => writeProfileChange({ stepsTarget: o.newStepsTarget }),
-        () => recordOffer(db, week, adj, 'accepted', { action: 'offer', from, to: o.newStepsTarget, undone: false }),
+        { stepsTarget: o.newStepsTarget },
+        offerAnswer(week, adj, 'accepted', { action: 'offer', from, to: o.newStepsTarget, undone: false }),
       );
     }
   };
@@ -186,7 +182,8 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         key="fast"
         messages={decision.messages}
         accepted={fastAccepted ? fastAccepted.newTarget : null}
-        error={failed === 'fast'}
+        pending={pendingFast !== null}
+        error={failed === 'fast' || refused('fast')}
         busy={busy}
         onAccept={acceptFast}
         onNotNow={() => dismiss('fast')}
@@ -211,16 +208,24 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)
-  const shownOffer = slowAnswered && offered?.key === 'offer.slow' ? { key: 'offer.slow' as const, options: offered.options } : decision.offer;
+  // A pending Accept renders from what was offered too: the local target has changed already
+  const pendingOffered = (pendingOffer?.answer.adjustmentOffered ?? null) as OfferedAdjustment | null;
+  const shownOffer =
+    slowAnswered && offered?.key === 'offer.slow'
+      ? { key: 'offer.slow' as const, options: offered.options }
+      : pendingOffered?.key === 'offer.slow'
+        ? { key: 'offer.slow' as const, options: pendingOffered.options }
+        : decision.offer;
   const offer =
-    shownOffer && (slowAnswered || !dismissed.has('offer')) ? (
+    shownOffer && (slowAnswered || pendingOffered || !dismissed.has('offer')) ? (
       <OfferCard
         key="offer"
         offer={shownOffer}
         floor={CHECKIN_CONSTANTS.calorieFloor[profile.formulaBasis ?? profile.sex ?? 'male']}
         medicationMode={week.medicationMode}
         answered={slowAnswered}
-        error={failed === 'offer'}
+        pending={pendingOffered?.key === 'offer.slow' ? pendingOffered.option : null}
+        error={failed === 'offer' || refused('offer')}
         busy={busy}
         onAccept={acceptOffer}
         onDecline={declineOffer}
