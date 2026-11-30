@@ -189,6 +189,7 @@ describe('Claude access', () => {
     expect(relativeWhen('2026-11-30T11:55:00.000Z', NOW)).toBe('5 min ago');
     expect(relativeWhen('2026-11-29T11:00:00.000Z', NOW)).toBe('yesterday');
     expect(relativeWhen('2026-11-27T11:00:00.000Z', NOW)).toBe('3 days ago');
-    expect(relativeWhen('2026-11-01T11:00:00.000Z', NOW)).toBe('Nov 1');
+    // 05:00Z is Nov 1 in UTC, Auckland (+13) and New York (-4)
+    expect(relativeWhen('2026-11-01T05:00:00.000Z', NOW)).toBe('Nov 1');
   });
 });

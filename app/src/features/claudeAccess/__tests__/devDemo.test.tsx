@@ -98,6 +98,11 @@ describe('release builds (__DEV__ false)', () => {
     const api = fs.readFileSync(require.resolve('../api'), 'utf8');
     expect(api).not.toMatch(/import [^;]*['"]\.\/devDemo['"]/);
     expect(api).toMatch(/__DEV__\s*\?[\s\S]{0,120}require\('\.\/devDemo'\)/);
+    // The fake imports no storage, database, outbox or network code at all
+    const demoSrc = fs.readFileSync(require.resolve('../devDemo'), 'utf8');
+    const imports = demoSrc.split('\n').filter((l) => /^\s*import\b|require\(/.test(l));
+    expect(imports.join('\n')).not.toMatch(/@\/data|kv-store|expo-sqlite|outbox|apiFetch|@\/api/);
+    expect(demoSrc).not.toMatch(/\b(enqueue|apiFetch|Storage)\(/);
     const screenSrc = fs.readFileSync(require.resolve('../ClaudeAccessScreen'), 'utf8');
     expect(screenSrc).not.toMatch(/devDemo|DevClaudeRows/);
     const devScreen = fs.readFileSync(require.resolve('@/features/settings/DeveloperScreen'), 'utf8');
