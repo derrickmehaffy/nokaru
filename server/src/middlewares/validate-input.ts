@@ -17,6 +17,9 @@ const INPUTS: Record<string, z.ZodObject> = {
 };
 
 const MEAL = 'api::meal-entry.meal-entry';
+const SAVED = 'api::saved-meal.saved-meal';
+/** The types whose totals are their items' sums unless the client sends its own (an update). */
+const ITEM_TOTALS = new Set([MEAL, SAVED]);
 
 /** Sums of a meal's items: calories are whole numbers, protein to 0.1 g. */
 export const totalsOf = (items: Array<{ calories: number; proteinG: number }>) => ({
@@ -62,9 +65,9 @@ export default (config: { uid: string }, _ctx: { strapi: Core.Strapi }) => {
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
-      // A meal edited by hand: items sent without totals → the totals are the items' sums.
-      // Totals the user sends are kept as their edit.
-      if (config.uid === MEAL && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
+      // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
+      // sums. Totals the user sends are kept as their edit.
+      if (ITEM_TOTALS.has(config.uid) && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
         Object.assign(kept, totalsOf(kept.items as Array<{ calories: number; proteinG: number }>));
       }
       body.data = kept;
