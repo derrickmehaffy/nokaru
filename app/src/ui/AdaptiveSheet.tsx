@@ -20,13 +20,18 @@
  * - Stacked sheets: a sheet is hidden while a modal sheet opened after it is open, so only the top
  *   one is reachable.
  * - `inner: 'pane'` at 600 dp and up is not modal: the pane sits beside the list, it doesn't
- *   cover it, so the list stays reachable. The same sheet on the cover (a bottom sheet) is modal.
+ *   cover it, so the list stays reachable. What it does cover in its pane (the content a
+ *   `SheetPane` wraps in `SheetPaneContent`) is hidden while it's open. The same sheet on the cover
+ *   (a bottom sheet) is modal.
+ * - Android Back closes the top sheet only (`useBackCloses`, also used by the settings Sheet).
  * - Whatever the screen draws itself (a toast, say) is behind the host: hidden from accessibility
  *   and under the scrim while a sheet is open. Toasts use `useAnnounceUnderSheet` so a toast that
  *   appears then is still spoken, with a note when its action (Undo, Change) waits for the sheet.
  * - Opt-out: `modal={false}` renders the sheet in place, as before the host, and hides nothing.
  *   No caller needs it today.
  * - Without a SheetRoot (a screen rendered alone in a test), the sheet renders in place.
+ * - A sheet inside a native Modal (its own window) needs a SheetRoot inside that Modal, or the app's
+ *   host would draw it in the main window, under the Modal (GymPicker).
  * - The host only places what the sheet built, so the sheet's own hooks (Android Back, focus,
  *   theme, insets, and later a keyboard lift on the panel) still run where the sheet is. The
  *   content loses only context provided by its screen; today's sheets use only root providers.
@@ -59,6 +64,7 @@ import {
   View,
   useWindowDimensions,
   type HostInstance,
+  type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -208,6 +214,74 @@ function measureGaps(
   });
 }
 
+/**
+ * Android Back closes the sheet, and only it: registered while `active`, it takes Back and calls the
+ * latest `onBack`. BackHandler asks the newest handler first, so with sheets stacked one Back closes
+ * the one opened last (the top one), and with no sheet open Back reaches navigation as before.
+ * Used by AdaptiveSheet and the settings Sheet; a native Modal gets Back through onRequestClose.
+ */
+export function useBackCloses(active: boolean, onBack: () => void) {
+  const latest = useRef(onBack);
+  useEffect(() => {
+    latest.current = onBack;
+  }, [onBack]);
+  useEffect(() => {
+    if (!active) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      latest.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [active]);
+}
+
+/** The pane sheets open in one pane (`SheetPane`): its own content hides behind them. */
+const PaneContext = createContext<{ register(): () => void } | null>(null);
+const PaneCoveredContext = createContext(false);
+
+/**
+ * The scope of a pane: the container an `inner: 'pane'` sheet opens over (e.g. the gym detail in
+ * the right pane). A pane sheet is not modal (the list beside it stays reachable), but the content
+ * it covers, wrapped in `SheetPaneContent`, is hidden from screen readers while it's open.
+ */
+export function SheetPane({ children }: { children: ReactNode }) {
+  const [count, setCount] = useState(0);
+  const api = useMemo(
+    () => ({
+      register() {
+        setCount((n) => n + 1);
+        let done = false;
+        return () => {
+          if (done) return;
+          done = true;
+          setCount((n) => n - 1);
+        };
+      },
+    }),
+    [],
+  );
+  return (
+    <PaneContext.Provider value={api}>
+      <PaneCoveredContext.Provider value={count > 0}>{children}</PaneCoveredContext.Provider>
+    </PaneContext.Provider>
+  );
+}
+
+/** What a pane sheet covers: hidden from screen readers while one is open in this pane. */
+export function SheetPaneContent({ children, style, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
+  const covered = useContext(PaneCoveredContext);
+  return (
+    <View
+      testID={testID}
+      style={style}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={covered}
+    >
+      {children}
+    </View>
+  );
+}
+
 function focusOn(target: HostInstance | null | undefined) {
   if (target) AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
 }
@@ -248,20 +322,8 @@ export function AdaptiveSheet({
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  // Android Back closes the sheet (and keeps the screen under it), like its own Back and
-  // scrim. Registered only while open; the latest onClose is used.
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  }, [onClose]);
-  useEffect(() => {
-    if (!open) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      close.current();
-      return true;
-    });
-    return () => sub.remove();
-  }, [open]);
+  // Android Back closes the sheet (and keeps the screen under it), like its own Back and scrim.
+  useBackCloses(open, onClose);
   // Drawn by the root host (modal by default); in place with the opt-out or without a host.
   const root = useContext(RootContext);
   const hosted = root !== null && modal;
@@ -302,6 +364,13 @@ export function AdaptiveSheet({
     };
   }, [open, root]);
   const mode: Mode = width >= WIDE_MIN_DP ? inner : cover;
+  // In pane mode the content it covers in its pane hides from screen readers (not the list beside).
+  const pane = useContext(PaneContext);
+  const inPane = open && mode === 'pane';
+  useLayoutEffect(() => {
+    if (!inPane || !pane) return;
+    return pane.register();
+  }, [inPane, pane]);
   // Every render while open, the host draws the latest element: one place, so state is kept.
   const element = open ? renderSheet() : null;
   useLayoutEffect(() => {
