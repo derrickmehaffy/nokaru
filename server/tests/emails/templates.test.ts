@@ -138,10 +138,25 @@ describe.each(EMAILS.map((e) => [e.name, e] as const))('%s', (_name, e) => {
     expect(html).toMatch(/<div style="display:none;[^"]*">[^<]+<\/div>/);
   });
 
-  it('greets by name only in sign-up and access emails, never in a code or a notice', () => {
-    const named = ['verify-email', 'welcome', 'approved', 'reset-password', 'change-email-confirm'];
+  it('greets by name only once the address is verified (welcome, approved), never in a code or a notice', () => {
+    const named = ['welcome', 'approved'];
     expect(names(e).includes('user.name')).toBe(named.includes(e.name));
     if (e.content.kind !== 'account') expect(e.content.intro[0]).toBe('Hi,');
+    // Can reach an address nobody has verified: no name, which the sign-up's author typed
+    if (['verify-email', 'reset-password', 'change-email-confirm'].includes(e.name)) expect(e.content.intro[0]).toBe('Hi there,');
+  });
+
+  it('puts no code in the subject (lock screens show it)', () => {
+    for (const { name, secret } of declared(e)) if (secret) expect(e.subject).not.toContain(`{{ ${name} }}`);
+    expect(e.subject).not.toMatch(/\{\{\s*otp\s*\}\}/);
+  });
+
+  it('escapes the authored copy too: every fixed line appears in the HTML with &, < and > escaped', () => {
+    const c = e.content;
+    const fixed = [c.heading, c.preheader, ...c.intro, ...(c.outro ?? []), ...c.footer, c.action?.label, c.action?.fallback]
+      .filter((t): t is string => typeof t === 'string');
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    for (const line of fixed) expect(html).toContain(esc(line));
   });
 
   if (e.content.kind === 'notice') {
@@ -227,4 +242,11 @@ describe('colours', () => {
       expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
     }
   });
+});
+
+it('escapes authored copy that looks like markup: it is shown as text, never parsed', () => {
+  const hostile = '<b onclick=x>Bold</b> & <script>alert(1)</script>';
+  const html = emailHtml({ preheader: hostile, heading: hostile, intro: [hostile], footer: [hostile], kind: 'notice' });
+  expect(html).not.toMatch(/<b onclick|<script/i);
+  expect(html).toContain('&lt;b onclick=x&gt;Bold&lt;/b&gt; &amp; &lt;script&gt;alert(1)&lt;/script&gt;');
 });

@@ -3,16 +3,19 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
   Alert,
   type GestureResponderEvent,
   Keyboard,
+  type LayoutChangeEvent,
   Modal,
+  PixelRatio,
   Pressable,
   ScrollView,
   Text,
   TextInput,
+  type TextStyle,
   Vibration,
   View,
   useWindowDimensions,
@@ -31,8 +34,8 @@ import { useNetwork } from '@/state/network';
 import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, displayXL, headline, hero, label, title } from '@/theme/type';
-import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
+import { AdaptiveSheet, SheetBackground, SheetHost } from '@/ui/AdaptiveSheet';
 import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
@@ -43,13 +46,14 @@ import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
-import { cardioFor, cardioLine, finisherCard, warmupSetsLine } from './cardio';
+import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   changeGym,
   clearDraft,
   createDraft,
+  currentSlot,
   doLater,
   hasLoggedSet,
   doneSetCount,
@@ -58,6 +62,7 @@ import {
   possibleSlots,
   MAX_WEIGHT,
   nextLabelAfter,
+  nextSlotAfter,
   restNextLabel,
   parseWeight,
   PLANNED_MINUTES,
@@ -69,6 +74,7 @@ import {
   toSessionInput,
   type CardioTimer,
   type GymDraft,
+  type RestState,
   type SlotDraft,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
@@ -106,6 +112,8 @@ import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
 const TICK_MS = 250;
+/** The longest wait before the screen checks its timers again. */
+const MAX_WAIT_MS = 30_000;
 
 /**
  * The device's local calendar date. Track 1 may swap this for
@@ -172,7 +180,11 @@ function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
   return null;
 }
 
-/** Re-render every TICK_MS while something is counting down. `bump` resyncs at once. */
+/**
+ * Re-render every TICK_MS while something is counting down. `bump` resyncs at once. Only the
+ * pieces that show time use it (the rest bar, a running warm-up or finisher), so the tick
+ * never re-renders the gym day's list.
+ */
 function useNow(active: boolean): [number, () => void] {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -259,6 +271,27 @@ function GymDay({
   const largeText = fontScale > 1.3;
   const wide = width >= 600;
   const insets = useSafeAreaInsets();
+  // The rest bar is docked at the bottom, over the list (QA: a bar above the list pushed every row
+  // down under the finger when a rest started, and a tap meant for the next set unticked the last
+  // one). The list keeps room for it under its last item at all times, rested or not, so neither
+  // the rows nor the scroll's end move when a rest starts or ends. The room only ever grows: the
+  // dock's measured height replaces the estimate when it's taller, and is never given back.
+  // At 600 dp and up the dock is the right pane's footer: the rest bar (while resting) over Finish
+  // and save, which is always there (QA: a long card left Finish 11 dp above the gesture bar). Each
+  // layout keeps its own measure, so a fold doesn't carry the footer's room into the one column.
+  const [dockMeasured, setDockMeasured] = useState({ column: 0, pane: 0 });
+  const dockKey = wide ? 'pane' : 'column';
+  const dockRoom = Math.max(
+    wide ? paneFooterEstimate(fontScale, insets.bottom) : restDockEstimate(fontScale, insets.bottom),
+    dockMeasured[dockKey],
+  );
+  const onDockLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const h = Math.ceil(e.nativeEvent.layout.height);
+      setDockMeasured((m) => (h > m[dockKey] ? { ...m, [dockKey]: h } : m));
+    },
+    [dockKey],
+  );
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   // The session has its gym now: a "This session" pick is consumed (after render, since the
@@ -329,6 +362,12 @@ function GymDay({
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const [lockedHint, setLockedHint] = useState(false);
   const locked = hasLoggedSet(draft);
+  // The first set fixes the gym (gym density G). On a visit that opened before it, the chip keeps
+  // its place in the list, read-only, until the screen is next opened: taking it out under the
+  // finger moved every row up as the first rest started (task GD4). A visit that opens with a set
+  // already logged names the gym in the header, as before.
+  const [chipStays] = useState(() => !locked);
+  const chipInList = !locked || chipStays;
   // gymEdits: a Remove in the swap sheet edits the gym mid-visit, so the row is re-read.
   const [gymEdits, bumpGymEdits] = useState(0);
   const gym = useMemo(
@@ -356,24 +395,27 @@ function GymDay({
     if (r.host === 'session' && r.added === null) r.clear();
   }, [focused]);
 
-  const counting =
-    draft.rest !== null || draft.warmup.endAt !== null || draft.finisher.endAt !== null;
-  const [now, bumpNow] = useNow(counting && !saved);
+  // Timers end here (vibrate, end the rest, credit cardio minutes) on a timeout at the earliest
+  // end, not on a tick. `recheck` runs the check again (the app came back to the foreground).
+  const [wake, recheck] = useReducer((n: number) => n + 1, 0);
+
+  // Gym density A: which exercise is expanded. `pick` is the user's own row tap, or the card a set
+  // was just ticked on (it stays open through its rest); otherwise the derived current one.
+  const [pick, setPick] = useState<SlotId | null>(null);
 
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
   // AppState handling live in useRestAlerts; the screen only reports rest changes.
-  const alerts = useRestAlerts(() => draftRef.current.rest, bumpNow);
+  const alerts = useRestAlerts(() => draftRef.current.rest, recheck);
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
     (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }) => {
       const rest = newRest(Date.now(), nextLabel, undefined, after);
-      bumpNow();
       update((d) => ({ ...d, rest }));
       restStarted(rest);
     },
-    [update, bumpNow, restStarted],
+    [update, restStarted],
   );
 
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
@@ -390,36 +432,49 @@ function GymDay({
   }, [draft, update, changedRest]);
 
   const endRest = useCallback(() => {
-    if (!draftRef.current.rest) return;
+    const r = draftRef.current.rest;
+    if (!r) return;
     restEnded();
     update((d) => ({ ...d, rest: null }));
+    // The list advances now, never on the tick: from the card the rest started on to what the
+    // bar named next (that card again while it has a set to do). A row tapped meanwhile stays.
+    const from = r.afterSlot;
+    if (from) setPick((p) => (p === from ? nextSlotAfter(draftRef.current, from, r.afterIndex) : p));
   }, [update, restEnded]);
 
   const addRest = () => {
     const r = draftRef.current.rest;
     if (!r) return;
     const extended = extendRest(r, Date.now(), 30);
-    bumpNow();
     update((d) => ({ ...d, rest: extended }));
     alerts.changed(extended);
   };
 
-  // Timer ends: vibrate, clear the notification, credit cardio minutes.
+  // Timer ends: vibrate, clear the notification, credit cardio minutes. Checked now, and again at
+  // the earliest end still to come (capped, so a long countdown is re-checked now and then).
+  const restEnd = draft.rest?.endAt ?? null;
+  const warmupEnd = draft.warmup.endAt;
+  const finisherEnd = draft.finisher.endAt;
   useEffect(() => {
     if (saved) return;
+    const n = Date.now();
     const d = draftRef.current;
-    if (d.rest && remainingMs(d.rest.endAt, now) === 0) {
+    if (d.rest && remainingMs(d.rest.endAt, n) === 0) {
       Vibration.vibrate(END_VIBRATION);
       endRest();
     }
     for (const kind of ['warmup', 'finisher'] as const) {
       const timer = d[kind];
-      if (timer.endAt !== null && remainingMs(timer.endAt, now) === 0) {
+      if (timer.endAt !== null && remainingMs(timer.endAt, n) === 0) {
         Vibration.vibrate(END_VIBRATION);
         update((x) => ({ ...x, [kind]: { endAt: null, startedAt: null, doneMinutes: PLANNED_MINUTES[kind] } }));
       }
     }
-  }, [now, saved, endRest, update]);
+    const ends = [restEnd, warmupEnd, finisherEnd].filter((e): e is number => e !== null && e > n);
+    if (ends.length === 0) return;
+    const id = setTimeout(recheck, Math.min(MAX_WAIT_MS, Math.min(...ends) - n));
+    return () => clearTimeout(id);
+  }, [saved, restEnd, warmupEnd, finisherEnd, wake, endRest, update]);
 
   // --- sets ----------------------------------------------------------------
   const week = weekOf(draft.sequenceNo).planWeek;
@@ -436,6 +491,8 @@ function GymDay({
       sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
     }));
     if (nowDone) {
+      // This card stays open through the rest (no yank); the list advances when the rest ends.
+      setPick(e.slot);
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
       startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
@@ -445,7 +502,6 @@ function GymDay({
   // --- cardio cards --------------------------------------------------------
   const startCardio = (kind: 'warmup' | 'finisher') => {
     const n = Date.now();
-    bumpNow();
     update((d) => ({
       ...d,
       [kind]: { endAt: n + PLANNED_MINUTES[kind] * 60_000, startedAt: n, doneMinutes: null },
@@ -571,6 +627,11 @@ function GymDay({
   };
   const swapLater = (slot: SlotId) => {
     closeSwap();
+    laterAndMove(slot);
+  };
+  // Do later moves the slot behind the others, so it isn't the one open any more.
+  const laterAndMove = (slot: SlotId) => {
+    setPick((p) => (p === slot ? null : p));
     update((d) => doLater(d, slot));
   };
 
@@ -583,9 +644,11 @@ function GymDay({
   };
   const moreLater = (slot: SlotId) => {
     closeMore();
-    update((d) => doLater(d, slot));
+    laterAndMove(slot);
   };
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
+  // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
+  const moreButton = useRef<ComponentRef<typeof View>>(null);
 
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
@@ -612,6 +675,11 @@ function GymDay({
     );
   }
 
+  // Gym density A: the user's pick while it's still done this session, else the current exercise.
+  const order = slotOrder(draft);
+  const open = possibleSlots(draft);
+  const expanded = pick !== null && open.includes(pick) ? pick : currentSlot(draft);
+
   const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
   const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
@@ -636,223 +704,330 @@ function GymDay({
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
       : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) });
 
-  return (
-    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-      <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 8 }, column]}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
-            {headerText}
+  // The session's gym: in the scrolling content, so large text never grows the fixed header. Once a
+  // set is logged the gym is fixed; from the next visit it's named in the header instead (gym
+  // density G; see chipStays).
+  const gymSection =
+    !chipInList && !largeText && !lockedHint ? null : (
+      <View style={{ gap: 8 }}>
+        {!chipInList && largeText ? gymLine(headerGym) : null}
+        {!chipInList ? null : (
+          <GymChip
+            text={gymChipText}
+            locked={locked}
+            hint={copy['session.gym.locked']}
+            onAnchor={setAnchor}
+            onPress={tapChip}
+            onLongPress={tapChip}
+          />
+        )}
+        {lockedHint ? (
+          <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
+            {copy['session.gym.locked']}
           </Text>
-          {locked && !largeText ? (
-            gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
-          ) : (
-            <Muted testID="gym-header-sub">{headerSub}</Muted>
-          )}
-        </View>
-        <StopSignsIconButton />
-      </View>
-      {draft.rest ? (
-        <RestPanel
-          remaining={remainingMs(draft.rest.endAt, now)}
-          total={draft.rest.durationMs}
-          next={draft.rest.nextLabel}
-          onAdd={addRest}
-          onSkip={endRest}
-        />
-      ) : null}
-      <ScrollView
-        testID="gym-day-list"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}
-      >
-        {/* The session's gym: in the scrolling content, so large text never grows the fixed header. */}
-        {/* Once a set is logged the gym is fixed and named in the header instead (gym density G). */}
-        <View style={{ gap: 8 }}>
-          {locked && largeText ? gymLine(headerGym) : null}
-          {locked ? null : (
-            <GymChip
-              text={gymChipText}
-              locked={locked}
-              hint={copy['session.gym.locked']}
-              onAnchor={setAnchor}
-              onPress={tapChip}
-              onLongPress={tapChip}
-            />
-          )}
-          {lockedHint ? (
-            <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
-              {copy['session.gym.locked']}
-            </Text>
-          ) : null}
-        </View>
-        <StopSignsRow />
-
-        <CardioCard
-          testID="warmup-card"
-          title={copy['warmup.title']}
-          lines={warmupLines}
-          timer={draft.warmup}
-          planned={PLANNED_MINUTES.warmup}
-          now={now}
-          onStart={() => startCardio('warmup')}
-          onStop={() => stopCardio('warmup')}
-          onDone={() => markCardioDone('warmup')}
-        />
-
-        <View
-          style={
-            wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 16 } : { gap: 16 }
-          }
-        >
-          {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). A slot not
-              possible here (or skipped for this session) is one collapsed row, not a machine card. */}
-          {slotOrder(draft).map((slot) => SLOT_EXERCISES.findIndex((x) => x.slot === slot)).map((exIdx) => {
-            const e = SLOT_EXERCISES[exIdx];
-            return !possibleSlots(draft).includes(e.slot) ? (
-              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
-                <SkippedSlotRow
-                  slot={e.slot}
-                  machine={e.name}
-                  onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
-                />
-              </View>
-            ) : (
-              <View key={e.id} style={wide ? { width: '48%', flexGrow: 1 } : undefined}>
-                <MachineCard
-                  index={exIdx}
-                  week={week}
-                  draft={draft.exercises[e.slot]}
-                  setupSeen={seenSetup.has(draft.exercises[e.slot].exercise ?? e.id)}
-                  last={last[draft.exercises[e.slot].exercise ?? e.id]}
-                  atGym={otherGymWords(db, lastAt[draft.exercises[e.slot].exercise ?? e.id])}
-                  onWeightText={(text) => patchExercise(e.slot, (x) => ({ ...x, weightText: text }))}
-                  onStepWeight={(dir) =>
-                    patchExercise(e.slot, (x) => {
-                      const cur = parseWeight(x.weightText);
-                      const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
-                      return { ...x, weightText: formatWeight(nextW) };
-                    })
-                  }
-                  onOpenMore={(anchor) => setMoreFor({ slot: e.slot, anchor })}
-                  onStepReps={(setIdx, dir) =>
-                    patchExercise(e.slot, (x) => ({
-                      ...x,
-                      sets: x.sets.map((s, i) =>
-                        i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
-                      ),
-                    }))
-                  }
-                  onToggle={(setIdx) => toggleSet(exIdx, setIdx)}
-                  onAddSet={() =>
-                    patchExercise(e.slot, (x) => {
-                      const working = x.sets.filter((s) => !s.warmup);
-                      return {
-                        ...x,
-                        sets: [
-                          ...x.sets,
-                          { setIndex: working.length + 1, warmup: false, reps: e.repRange[0], done: false },
-                        ],
-                      };
-                    })
-                  }
-                />
-              </View>
-            );
-          })}
-        </View>
-
-        <CardioCard
-          testID="finisher-card"
-          title={finisherCard(cardio.finisher).title}
-          lines={finisherCard(cardio.finisher).lines}
-          timer={draft.finisher}
-          planned={PLANNED_MINUTES.finisher}
-          now={now}
-          onStart={() => startCardio('finisher')}
-          onStop={() => stopCardio('finisher')}
-          onDone={() => markCardioDone('finisher')}
-        />
-
-        <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
-        <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
-        {needsRecheck(readiness, localToday()) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
-        <Pressable
-          testID="readiness-open"
-          accessibilityRole="button"
-          onPress={() => setReadinessOpen(true)}
-          style={{ minHeight: 56, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: 12 }}
-        >
-          <Text style={[label, { color: t.muted, textDecorationLine: 'underline' }]}>{copy['ready.redo']}</Text>
-        </Pressable>
-      </ScrollView>
-
-      <StopSignsSheet
-        open={firstStops}
-        onClose={() => {
-          markStopSignsSeen();
-          setFirstStops(false);
-        }}
-      />
-      {alerts.sheet}
-      <AdaptiveSheet
-        open={moreFor !== null}
-        onClose={closeMore}
-        cover="bottom"
-        inner="anchored"
-        anchor={moreFor?.anchor}
-        title={moreName}
-        testID={`more-menu-${moreFor?.slot ?? 'none'}`}
-      >
-        {moreFor ? (
-          <View style={{ gap: 8 }}>
-            <MenuItem
-              testID={`swap-open-${moreFor.slot}`}
-              icon="swap_horiz"
-              text={copy['lift.more.swap']}
-              hint={copy['lift.more.swap.a11y.hint']}
-              onPress={() => moreSwap(moreFor.slot)}
-            />
-            <MenuItem
-              testID={`more-later-${moreFor.slot}`}
-              icon="schedule"
-              text={copy['lift.more.later']}
-              hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
-              onPress={() => moreLater(moreFor.slot)}
-            />
-            <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
-          </View>
         ) : null}
-      </AdaptiveSheet>
-      {swapFor ? (
-        <SwapSheet
-          key={swapFor}
-          slot={swapFor}
-          draft={draft}
-          gymName={gym ? gym.name : null}
-          onClose={closeSwap}
-          onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
-          onRemove={(family) => swapRemove(swapFor, family)}
-          onAddGym={(family) => swapAddGym(swapFor, family)}
-          onSkip={() => swapSkip(swapFor)}
-          onLater={() => swapLater(swapFor)}
-        />
-      ) : null}
-      <GymsToastView />
-      <GymPicker
-        open={pickerOpen}
-        ask={returned ?? picker.ask}
-        onClose={closePicker}
-        gyms={pickerGyms}
-        selected={draft.gymClientId}
-        today={draft.localDate}
-        anchor={anchor}
-        onPick={pickGym}
-        onAdd={addGym}
-      />
-      <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
-        <ReadinessFlow onDone={() => setReadinessOpen(false)} />
-      </Modal>
+      </View>
+    );
+
+  const warmupRow = (
+    <CardioRow
+      testID="warmup-card"
+      text={cardioRow('warmup', cardio.warmup, PLANNED_MINUTES.warmup, draft.warmup.doneMinutes)}
+      lines={warmupLines}
+      timer={draft.warmup}
+      planned={PLANNED_MINUTES.warmup}
+      onStart={() => startCardio('warmup')}
+      onStop={() => stopCardio('warmup')}
+      onDone={() => markCardioDone('warmup')}
+    />
+  );
+  const finisherRow = (
+    <CardioRow
+      testID="finisher-card"
+      text={cardioRow('finisher', cardio.finisher, PLANNED_MINUTES.finisher, draft.finisher.doneMinutes)}
+      lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
+      timer={draft.finisher}
+      planned={PLANNED_MINUTES.finisher}
+      onStart={() => startCardio('finisher')}
+      onStop={() => stopCardio('finisher')}
+      onDone={() => markCardioDone('finisher')}
+    />
+  );
+  // Out of the list's flow: absolutely placed at the bottom of the screen, above the navigation
+  // bar's inset, over the end of the list.
+  const dockStyle = {
+    position: 'absolute' as const,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: DOCK_PAD,
+    paddingBottom: DOCK_PAD + insets.bottom,
+    backgroundColor: t.gymBg,
+  };
+  const finishButton = (
+    <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
+  );
+  const restDock = draft.rest ? (
+    <View testID="rest-dock" onLayout={onDockLayout} style={dockStyle}>
+      <View style={column}>
+        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} />
+      </View>
     </View>
+  ) : null;
+  // The right pane's footer (600 dp and up): the rest bar while resting, over Finish and save.
+  const paneFooter = (
+    <View testID="gym-pane-footer" onLayout={onDockLayout} style={[dockStyle, { gap: 8 }]}>
+      {draft.rest ? <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane /> : null}
+      {finishButton}
+    </View>
+  );
+  const finishBlock = (
+    <>
+      {wide ? null : finishButton}
+      <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
+      {needsRecheck(readiness, localToday()) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
+      <Pressable
+        testID="readiness-open"
+        accessibilityRole="button"
+        onPress={() => setReadinessOpen(true)}
+        style={{ minHeight: 56, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: 12 }}
+      >
+        <Text style={[label, { color: t.muted, textDecorationLine: 'underline' }]}>{copy['ready.redo']}</Text>
+      </Pressable>
+    </>
+  );
+  // A slot not possible here (or skipped for this session): its own collapsed row, dimmed (never red).
+  const skippedRow = (exIdx: number) => {
+    const e = SLOT_EXERCISES[exIdx];
+    if (open.includes(e.slot)) return null;
+    return (
+      <SkippedSlotRow
+        key={e.id}
+        slot={e.slot}
+        machine={e.name}
+        onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
+      />
+    );
+  };
+  // An exercise as one row; at 600 dp and up `selected` says whether the right pane shows it.
+  const exerciseRow = (exIdx: number, selected?: boolean) => {
+    const e = SLOT_EXERCISES[exIdx];
+    return (
+      <ExerciseRow
+        key={e.id}
+        index={exIdx}
+        week={week}
+        draft={draft.exercises[e.slot]}
+        later={movedLater(order, e.slot)}
+        selected={selected}
+        onOpen={() => setPick(e.slot)}
+      />
+    );
+  };
+
+  // The open exercise's card (the one expanded in the list, or the right pane at 600 dp and up).
+  const cardIdx = expanded ? SLOT_EXERCISES.findIndex((x) => x.slot === expanded) : -1;
+  const cardEx = cardIdx >= 0 ? SLOT_EXERCISES[cardIdx] : null;
+  const cardVariant = cardEx ? (draft.exercises[cardEx.slot].exercise ?? cardEx.id) : null;
+  const card =
+    cardEx && cardVariant ? (
+      <MachineCard
+        key={cardEx.id}
+        testID={wide ? `pane-machine-${cardEx.id}` : undefined}
+        index={cardIdx}
+        week={week}
+        draft={draft.exercises[cardEx.slot]}
+        setupSeen={seenSetup.has(cardVariant)}
+        last={last[cardVariant]}
+        atGym={otherGymWords(db, lastAt[cardVariant])}
+        onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
+        onStepWeight={(dir) =>
+          patchExercise(cardEx.slot, (x) => {
+            const cur = parseWeight(x.weightText);
+            const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
+            return { ...x, weightText: formatWeight(nextW) };
+          })
+        }
+        onOpenMore={(anchor) => setMoreFor({ slot: cardEx.slot, anchor })}
+        moreRef={moreButton}
+        onStepReps={(setIdx, dir) =>
+          patchExercise(cardEx.slot, (x) => ({
+            ...x,
+            sets: x.sets.map((s, i) =>
+              i === setIdx ? { ...s, reps: Math.max(0, Math.min(50, s.reps + dir)) } : s,
+            ),
+          }))
+        }
+        onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
+        onAddSet={() =>
+          patchExercise(cardEx.slot, (x) => {
+            const working = x.sets.filter((s) => !s.warmup);
+            return {
+              ...x,
+              sets: [
+                ...x.sets,
+                { setIndex: working.length + 1, warmup: false, reps: cardEx.repRange[0], done: false },
+              ],
+            };
+          })
+        }
+      />
+    ) : null;
+
+  return (
+    <SheetHost>
+      <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+        {/* Behind the sheets: hidden from screen readers while one is open (they aren't native modals). */}
+        <SheetBackground testID="gym-day-background" style={{ flex: 1 }}>
+          {/* Two panes use the whole width; one column stays centred. */}
+          <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 8 }, wide ? null : column]}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
+                {headerText}
+              </Text>
+              {locked && !chipInList && !largeText ? (
+                gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
+              ) : (
+                <Muted testID="gym-header-sub">{headerSub}</Muted>
+              )}
+            </View>
+            <StopSignsIconButton />
+          </View>
+          {/* Gym density H: at 600 dp and up, two panes. The list of rows on the left (a tap selects
+              one), the selected exercise on the right under the rest bar, then Finish and save. Each
+              pane scrolls on its own. The cover keeps one column. */}
+          {wide ? (
+            <View testID="gym-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: 16 }}>
+              <ScrollView
+                testID="gym-day-list"
+                keyboardShouldPersistTaps="handled"
+                style={{ width: LIST_PANE_DP, flexGrow: 0, flexShrink: 0 }}
+                contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
+              >
+                {gymSection}
+                <StopSignsRow />
+                {warmupRow}
+                {order.map((slot) => {
+                  const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                  return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
+                })}
+                {finisherRow}
+              </ScrollView>
+              <View testID="gym-pane" style={{ flex: 1 }}>
+                {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
+                    (the rest bar and Finish and save) under the last item at all times, so a rest
+                    never moves the card and nothing hides under the footer. */}
+                <ScrollView
+                  key={expanded ?? 'none'}
+                  testID="gym-pane-scroll"
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
+                >
+                  {card}
+                  {finishBlock}
+                </ScrollView>
+                {paneFooter}
+              </View>
+            </View>
+          ) : (
+            <View testID="gym-column" style={{ flex: 1 }}>
+              {/* Every card and row is a direct child of the content container, so
+                  maintainVisibleContentPosition keeps what's on screen in place when a card above it
+                  collapses (the list advancing after a rest never yanks it). */}
+              <ScrollView
+                testID="gym-day-list"
+                keyboardShouldPersistTaps="handled"
+                maintainVisibleContentPosition={MAINTAIN_POSITION}
+                contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: dockRoom + 48 }, column]}
+              >
+                {gymSection}
+                <StopSignsRow />
+                {warmupRow}
+                {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
+                    exercise is expanded (gym density A); the others are one row each. A slot not possible
+                    here (or skipped for this session) is its own collapsed row. */}
+                {order.map((slot) => {
+                  const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                  return skippedRow(exIdx) ?? (slot === expanded ? card : exerciseRow(exIdx));
+                })}
+                {finisherRow}
+                {finishBlock}
+              </ScrollView>
+              {restDock}
+            </View>
+          )}
+        </SheetBackground>
+
+        <StopSignsSheet
+          open={firstStops}
+          onClose={() => {
+            markStopSignsSeen();
+            setFirstStops(false);
+          }}
+        />
+        {alerts.sheet}
+        <AdaptiveSheet
+          open={moreFor !== null}
+          onClose={closeMore}
+          cover="bottom"
+          inner="anchored"
+          anchor={moreFor?.anchor}
+          title={moreName}
+          testID={`more-menu-${moreFor?.slot ?? 'none'}`}
+          returnFocusRef={moreButton}
+        >
+          {moreFor ? (
+            <View style={{ gap: 8 }}>
+              <MenuItem
+                testID={`swap-open-${moreFor.slot}`}
+                icon="swap_horiz"
+                text={copy['lift.more.swap']}
+                hint={copy['lift.more.swap.a11y.hint']}
+                onPress={() => moreSwap(moreFor.slot)}
+              />
+              <MenuItem
+                testID={`more-later-${moreFor.slot}`}
+                icon="schedule"
+                text={copy['lift.more.later']}
+                hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
+                onPress={() => moreLater(moreFor.slot)}
+              />
+              <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
+            </View>
+          ) : null}
+        </AdaptiveSheet>
+        {swapFor ? (
+          <SwapSheet
+            key={swapFor}
+            slot={swapFor}
+            draft={draft}
+            gymName={gym ? gym.name : null}
+            onClose={closeSwap}
+            onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
+            onRemove={(family) => swapRemove(swapFor, family)}
+            onAddGym={(family) => swapAddGym(swapFor, family)}
+            onSkip={() => swapSkip(swapFor)}
+            onLater={() => swapLater(swapFor)}
+            returnFocusRef={moreButton}
+          />
+        ) : null}
+        <GymsToastView />
+        <GymPicker
+          open={pickerOpen}
+          ask={returned ?? picker.ask}
+          onClose={closePicker}
+          gyms={pickerGyms}
+          selected={draft.gymClientId}
+          today={draft.localDate}
+          anchor={anchor}
+          onPick={pickGym}
+          onAdd={addGym}
+        />
+        <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
+          <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+        </Modal>
+      </View>
+    </SheetHost>
   );
 }
 
@@ -905,125 +1080,323 @@ function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
   return show ? <Muted testID="summary-will-sync">{copy['summary.saved.offline']}</Muted> : null;
 }
 
-function RestPanel({
-  remaining,
-  total,
-  next,
-  onAdd,
-  onSkip,
-}: {
-  remaining: number;
-  total: number;
-  next: string;
-  onAdd: () => void;
-  onSkip: () => void;
+/** Kept stable across renders: the list keeps the first visible card in place when one above it changes size. */
+const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
+
+/** The two-pane gym day (gym density H): the list pane's width and the gap to the exercise pane. */
+export const LIST_PANE_DP = 300;
+const PANE_GAP = 16;
+/** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
+const PANE_BOTTOM = 24;
+/** The rest dock's padding above and below the bar (the bottom inset is added under it). */
+const DOCK_PAD = 8;
+
+/**
+ * Room the list keeps under its last item for the rest dock, before the dock has been measured:
+ * the bar's border and padding, the 88 pt time (capped at 1.6×), the buttons under it and, at
+ * large text, the words under the time too; then the dock's own padding and the bottom inset.
+ * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
+ */
+/** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
+export function paneFooterEstimate(fontScale: number, bottomInset: number): number {
+  return restDockEstimate(fontScale, bottomInset) + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
+}
+
+export function restDockEstimate(fontScale: number, bottomInset: number): number {
+  const large = fontScale > 1.3;
+  const time = 96 * Math.min(fontScale, 1.6);
+  const buttons = Math.max(GYM_TARGET, 24 * fontScale * (large ? 2 : 1) + 16);
+  const words = large ? 8 + 40 * fontScale * 1.5 : 0;
+  return Math.ceil(2 + 16 + time + 8 + buttons + words + 2 * DOCK_PAD + bottomInset);
+}
+
+/** m:ss left of a countdown, ticking on its own (the screen around it doesn't re-render). */
+function Countdown({ testID, endAt, style, accessibilityLabel }: {
+  testID: string;
+  endAt: number;
+  style: TextStyle[];
+  accessibilityLabel?: (left: string) => string;
 }) {
+  const [now, bump] = useNow(true);
+  // A new end (+30 s, a new rest) shows at once, not on the next tick.
+  useEffect(() => bump(), [endAt, bump]);
+  const left = formatClock(remainingMs(endAt, now));
+  return (
+    <Text testID={testID} maxFontSizeMultiplier={1.6} style={style} accessibilityLabel={accessibilityLabel?.(left)}>
+      {left}
+    </Text>
+  );
+}
+
+/**
+ * The compact rest bar (gym density D): the Display-XL countdown on the left, "Rest", "of 1:30 ·
+ * Next: X" and +30 s / Skip (hold) beside it. It wraps (the buttons go under the time on the
+ * 360 dp cover, and at large text), never clips.
+ */
+function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onAdd: () => void; onSkip: () => void; inPane?: boolean }) {
   const { t } = useTheme();
+  const total = formatClock(rest.durationMs);
+  const next = fmt('rest.bar.next', { exercise: rest.nextLabel });
   return (
     <View
       testID="rest-panel"
       accessibilityLiveRegion="polite"
       style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: 12,
+        rowGap: 8,
         backgroundColor: t.surfaceHi,
         borderColor: t.accentSoft,
         borderWidth: 1,
         borderRadius: radii.lg,
-        margin: 12,
-        padding: 16,
-        gap: 8,
-        alignItems: 'center',
+        // Docked at the bottom: in the right pane (two panes) it lines up with the card above it.
+        marginHorizontal: inPane ? 0 : 16,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
       }}
     >
-      <Text style={[label, { color: t.accent }]}>{copy['rest.title'].toUpperCase()}</Text>
-      <Text
+      <Countdown
         testID="rest-remaining"
-        maxFontSizeMultiplier={1.6}
+        endAt={rest.endAt}
         style={[displayXL, { color: t.text }]}
-        accessibilityLabel={`${copy['rest.title']} ${formatClock(remaining)}`}
-      >
-        {formatClock(remaining)}
-      </Text>
-      <Muted>{`of ${formatClock(total)} · ${fmt('rest.notif.next', { exercise: next })}`}</Muted>
-      <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
-        <GymButton testID="rest-add" label={copy['rest.add']} onPress={onAdd} style={{ flex: 1 }} />
+        accessibilityLabel={(left) => fmt('rest.bar.a11y', { 'm:ss': left, total, exercise: rest.nextLabel })}
+      />
+      {/* At least 96 dp of words per unit of font scale: at large text they go under the time
+          instead of breaking the exercise's name mid-word. (PixelRatio, not the window hook, so
+          the tick doesn't subscribe the bar to window changes.) */}
+      <View testID="rest-meta" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 96 * PixelRatio.getFontScale(), gap: 2 }}>
+        <Text style={[label, { color: t.accent }]}>{copy['rest.bar.title'].toUpperCase()}</Text>
+        <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
+      </View>
+      {/* A set basis: the bar wraps by it, so the buttons sit beside the time where about 240 dp is
+          left (the inner screen) and go under it otherwise (the cover, large text). Measured by
+          content they took the whole width and always wrapped. Their words wrap inside them. */}
+      <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}>
+        <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
         <GymButton
           testID="rest-skip"
-          label={copy['rest.skip']}
+          label={copy['rest.bar.skip']}
+          accessibilityLabel={copy['rest.bar.skip.a11y']}
           onLongPress={onSkip}
-          style={{ flex: 1 }}
+          style={{ flexGrow: 1 }}
         />
       </View>
     </View>
   );
 }
 
-function CardioCard({
+/**
+ * The warm-up or finisher as one row (gym density F): "Warm-up · 5 min easy bike" with Start
+ * and Mark done; a tap on the words shows the explanation. Running, it shows the countdown and
+ * Stop; done, "Warm-up · done 5 min" with a check (an icon and words, never colour alone).
+ */
+function CardioRow({
   testID,
-  title: heading,
+  text,
   lines,
   timer,
   planned,
-  now,
   onStart,
   onStop,
   onDone,
 }: {
   testID: string;
-  title: string;
+  text: string;
   lines: string[];
   timer: CardioTimer;
   planned: number;
-  now: number;
   onStart: () => void;
   onStop: () => void;
   onDone: () => void;
 }) {
   const { t } = useTheme();
+  const [open, setOpen] = useState(false);
   const running = timer.endAt !== null;
   const done = timer.doneMinutes !== null;
   return (
-    <Card testID={testID} active={running}>
-      <Text accessibilityRole="header" style={[title, { color: t.text }]}>
-        {heading}
-      </Text>
-      {lines.map((l) => (
-        <Text key={l} style={[body, { color: t.muted }]}>
-          {l}
-        </Text>
-      ))}
-      {running ? (
-        <Text
-          testID={`${testID}-remaining`}
-          maxFontSizeMultiplier={1.6}
-          style={[hero, { color: t.text, textAlign: 'center' }]}
+    <View
+      testID={testID}
+      style={{
+        backgroundColor: running ? t.surfaceHi : t.surface,
+        borderRadius: radii.lg,
+        borderWidth: running ? 1 : 0,
+        borderColor: t.accentSoft,
+        paddingLeft: 16,
+        paddingRight: 4,
+        paddingVertical: 4,
+      }}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <Pressable
+          testID={`${testID}-toggle`}
+          accessibilityRole="button"
+          accessibilityLabel={text}
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((o) => !o)}
+          // Never narrower than 140 dp per unit of font scale: the countdown, Stop and Mark done wrap
+          // under the words instead of squeezing them until a word breaks ("Warm-up" did, while running
+          // on the cover, and at 200% in the 300 dp list pane). PixelRatio, not the window hook, as in
+          // the rest bar.
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 140,
+            minWidth: 140 * PixelRatio.getFontScale(),
+            minHeight: GYM_TARGET,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+          }}
         >
-          {formatClock(remainingMs(timer.endAt, now))}
-        </Text>
+          {done ? <Icon name="check_circle" filled color={t.accent} /> : null}
+          <Text style={[body, { fontFamily: fonts.body600, color: t.text, flexShrink: 1 }]}>{text}</Text>
+          <Icon name={open ? 'expand_less' : 'expand_more'} size={22} color={t.muted} />
+        </Pressable>
+        {running ? (
+          <Countdown testID={`${testID}-remaining`} endAt={timer.endAt!} style={[headline, { color: t.text }]} />
+        ) : null}
+        {done ? null : running ? (
+          <GymButton testID={`${testID}-stop`} label={copy['cardio.stop']} onPress={onStop} />
+        ) : (
+          <GymButton
+            testID={`${testID}-start`}
+            iconOnly
+            icon="play_arrow"
+            label={fmt('cardio.start', { 'm:ss': formatClock(planned * 60_000) })}
+            onPress={onStart}
+          />
+        )}
+        {done ? null : (
+          <GymButton testID={`${testID}-done`} iconOnly icon="check" label={copy['cardio.markDone']} onPress={onDone} />
+        )}
+      </View>
+      {open ? (
+        <View testID={`${testID}-lines`} style={{ gap: 8, paddingBottom: 12, paddingRight: 12 }}>
+          {lines.map((l) => (
+            <Text key={l} style={[body, { color: t.muted }]}>
+              {l}
+            </Text>
+          ))}
+        </View>
       ) : null}
-      {done ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Icon name="check_circle" filled color={t.accent} />
-          <Text style={[title, { color: t.text }]}>
-            {fmt('cardio.doneLabel', { min: timer.doneMinutes ?? 0 })}
-          </Text>
-        </View>
-      ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {running ? (
-            <GymButton testID={`${testID}-stop`} label={copy['cardio.stop']} onPress={onStop} style={{ flexGrow: 1 }} />
-          ) : (
-            <GymButton
-              testID={`${testID}-start`}
-              primary
-              label={fmt('cardio.start', { 'm:ss': formatClock(planned * 60_000) })}
-              onPress={onStart}
-              style={{ flexGrow: 1 }}
-            />
-          )}
-          <GymButton testID={`${testID}-done`} label={copy['cardio.markDone']} onPress={onDone} style={{ flexGrow: 1 }} />
-        </View>
-      )}
-    </Card>
+    </View>
+  );
+}
+
+/**
+ * Whether Do later moved `slot` behind the others: a slot that comes later in the program sits
+ * before it in the day's order. (Nothing moved: program order, so never.)
+ */
+function movedLater(order: SlotId[], slot: SlotId): boolean {
+  const program = (s: SlotId) => SLOT_EXERCISES.findIndex((x) => x.slot === s);
+  const at = order.indexOf(slot);
+  return order.slice(0, at).some((s) => program(s) > program(slot));
+}
+
+/** The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band, or none typed. */
+function rowWeight(x: SlotDraft, variantId: string): string | null {
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
+  const n = parseWeight(x.weightText);
+  const w = `${formatWeight(n)} ${x.unit}`;
+  // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
+  if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
+  return w;
+}
+
+/**
+ * An exercise that isn't the open one (gym density A): one ~64 dp row, "Leg press · 2 of 2 ·
+ * 90 lb". Done shows a check icon and the words; a row not started yet shows its weight on the
+ * right. A tap opens it.
+ */
+function ExerciseRow({
+  index,
+  week,
+  draft: x,
+  later,
+  selected,
+  onOpen,
+}: {
+  index: number;
+  week: number;
+  draft: SlotDraft;
+  /** Moved by Do later and not started: "{machine} · later". */
+  later: boolean;
+  /**
+   * Two panes (gym density H): whether the right pane shows this exercise. Undefined in one column,
+   * where a tap expands the row in place.
+   */
+  selected?: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useTheme();
+  const e = SLOT_EXERCISES[index];
+  const variantId = x.exercise ?? e.id;
+  const swap = x.exercise && x.exercise !== e.id ? (exerciseInfo(x.exercise) ?? undefined) : undefined;
+  const name = swap ? swap.name : e.name;
+  const { requiredSets } = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
+  const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+  const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
+  const weight = rowWeight(x, variantId);
+  const sets = state === 'done' ? Math.max(requiredSets, doneN) : requiredSets;
+  // The selected row beside its card (two panes) says which set is up: "Leg press · set 1 of 2".
+  const current = selected === true && state !== 'done';
+  const text = current
+    ? fmt('lift.row.current', { machine: name, n: Math.min(doneN + 1, sets), sets })
+    : state === 'next'
+      ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
+      : state === 'later'
+        ? fmt('lift.row.later', { machine: name })
+        : weight
+          ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
+          : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
+  // The screen reader hears the status without the name twice: "Leg press, 2 of 2 · 90 lb. Tap to open."
+  const status = text.slice(name.length + ' · '.length);
+  const trailing = state === 'next' || state === 'later' ? weight : null;
+  // One column: a chevron that expands the row in place. Two panes: the selected row is outlined and
+  // points at its pane (an outline and an arrow, not colour alone); the others have no arrow.
+  const twoPane = selected !== undefined;
+  const chevron = twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
+  const icon = { done: 'check_circle', partial: 'timelapse', later: 'schedule', next: 'radio_button_unchecked' }[state];
+  return (
+    <View testID={`machine-${e.id}`}>
+      <Pressable
+        testID={`row-${e.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={fmt('lift.row.a11y', {
+          machine: swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name,
+          status,
+        })}
+        accessibilityState={twoPane ? { selected } : { expanded: false }}
+        onPress={onOpen}
+        style={({ pressed }) => ({
+          minHeight: 64,
+          borderWidth: twoPane ? 2 : 0,
+          borderColor: selected ? t.accent : 'transparent',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingLeft: 16,
+          paddingRight: 12,
+          paddingVertical: 8,
+          borderRadius: radii.lg,
+          backgroundColor: selected ? t.surfaceHi : t.surface,
+          opacity: pressed ? 0.8 : 1,
+        })}
+      >
+        <Icon name={icon} filled={state === 'done'} color={state === 'done' ? t.accent : t.muted} />
+        <Text testID={`row-text-${e.id}`} style={[body, { fontFamily: fonts.body600, color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
+          {text}
+        </Text>
+        {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
+        {chevron ? (
+          <Icon testID={`row-chevron-${e.id}`} name={chevron} size={22} color={selected ? t.accent : t.muted} />
+        ) : null}
+      </Pressable>
+    </View>
   );
 }
 
@@ -1089,7 +1462,11 @@ function MachineCard({
   onToggle,
   onAddSet,
   onOpenMore,
+  moreRef,
+  testID,
 }: {
+  /** Default `machine-<id>`; the right pane's card is `pane-machine-<id>` (its row keeps `machine-<id>`). */
+  testID?: string;
   index: number;
   week: number;
   draft: SlotDraft;
@@ -1102,6 +1479,8 @@ function MachineCard({
   onStepWeight: (dir: 1 | -1) => void;
   /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
   onOpenMore: (anchor?: Anchor) => void;
+  /** The ⋯ button, for the screen reader's focus to come back to. */
+  moreRef?: RefObject<ComponentRef<typeof View> | null>;
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
@@ -1131,26 +1510,38 @@ function MachineCard({
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
   const stacked = useWindowDimensions().fontScale > 1.3;
   const name = swap ? swap.name : e.name;
+  // Controls are named for the exercise shown; the header also says which machine was planned
+  // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
+  const instead = fmt('lift.swap.instead', { machine: e.name });
+  const title = (
+    <Text
+      testID={`name-${e.id}`}
+      accessibilityRole="header"
+      // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
+      accessibilityLabel={swap ? `${name}, ${instead}` : name}
+      maxFontSizeMultiplier={1.6}
+      style={[headline, { color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
+    >
+      {name}
+    </Text>
+  );
   // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
   const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
 
   return (
-    <Card testID={`machine-${e.id}`}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Card testID={testID ?? `machine-${e.id}`}>
+      <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ExerciseImage
           testID={`image-${e.id}`}
           imageId={swap ? swap.imageId : e.imageId}
           name={name}
         />
-        <Text
-          testID={`name-${e.id}`}
-          accessibilityRole="header"
-          style={[headline, { color: t.text, flex: 1 }]}
-        >
-          {name}
-        </Text>
+        {/* The title shrinks and wraps at words; ⋯ keeps its 56 dp column. At large text the title
+            takes its own line under them, so a long word ("Bodyweight") never breaks mid-word. */}
+        {stacked ? <View style={{ flexGrow: 1 }} /> : title}
         <Pressable
+          ref={moreRef}
           testID={`more-${e.id}`}
           accessibilityRole="button"
           accessibilityLabel={fmt('lift.more.a11y', { machine: name })}
@@ -1160,6 +1551,7 @@ function MachineCard({
             height: GYM_TARGET,
             minWidth: GYM_TARGET,
             minHeight: GYM_TARGET,
+            flexShrink: 0,
             borderRadius: radii.full,
             alignItems: 'center',
             justifyContent: 'center',
@@ -1170,7 +1562,8 @@ function MachineCard({
           <Icon name="more_horiz" color={t.text} />
         </Pressable>
       </View>
-      {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
+      {stacked ? title : null}
+      {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       <Muted>{target}</Muted>
       {last ? (
         <Muted testID={`last-${e.id}`}>
@@ -1225,8 +1618,8 @@ function MachineCard({
         </Text>
         <Stepper
           compact
-          minusLabel={`${e.name} weight down`}
-          plusLabel={`${e.name} weight up`}
+          minusLabel={`${name} weight down`}
+          plusLabel={`${name} weight up`}
           onMinus={() => onStepWeight(-1)}
           onPlus={() => onStepWeight(1)}
         >
@@ -1249,7 +1642,7 @@ function MachineCard({
                 testID={`weight-${e.id}`}
                 onFocus={() => setEditingWeight(true)}
                 onBlur={() => setEditingWeight(false)}
-                accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+                accessibilityLabel={`${name} weight in ${draft.unit}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
@@ -1331,7 +1724,7 @@ function MachineCard({
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
               label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-              accessibilityLabel={`${e.name} ${setName}`}
+              accessibilityLabel={`${name} ${setName}`}
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />

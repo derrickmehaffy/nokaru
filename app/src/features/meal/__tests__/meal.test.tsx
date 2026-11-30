@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -471,5 +472,43 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: /^Protein shake/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
     await waitFor(() => expect(screen).toHavePathname(`/meal/${other}`));
+  });
+});
+
+describe('Meal at large font and with TalkBack (accessibility sweep)', () => {
+  it('column heads scale with the cells (to 1.3) and wrap instead of staying at 1×', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    for (const head of ['kcal', 'protein g']) {
+      const text = screen.getByText(head);
+      expect(text).toHaveProp('maxFontSizeMultiplier', 1.3);
+      expect(text.props.numberOfLines).toBeUndefined();
+    }
+  });
+
+  it('the total is one stop with its units; the item inputs are 48 dp; sections are headers', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    expect(screen.getByLabelText('Total 620 kcal, 32 g protein')).toBeOnTheScreen();
+    for (const input of [screen.getByLabelText('Item 1 name'), screen.getByLabelText('Turkey sandwich, portion')]) {
+      expect(StyleSheet.flatten(input.props.style).minHeight).toBeGreaterThanOrEqual(48);
+    }
+    for (const name of ['What you ate', 'Estimate']) expect(screen.getByRole('header', { name })).toBeOnTheScreen();
+  });
+
+  it('without items the total cells stay separate, labelled inputs', async () => {
+    const id = await seedMeal({ calories: null, description: 'Casserole' });
+    await openMeal(id);
+    expect(screen.getByTestId('total-row')).toHaveProp('accessible', false);
+    expect(screen.getByLabelText('Calories')).toBeOnTheScreen();
+  });
+
+  it('Restaurant portion is a switch and draws one; Save as quick-log is a checkbox and draws one', async () => {
+    const id = await seedMeal({ calories: null, description: 'Burrito' });
+    await openMeal(id);
+    const sw = screen.getByRole('switch', { name: /^Restaurant portion/ });
+    expect(within(sw).getByText('toggle_off', { includeHiddenElements: true })).toBeTruthy();
+    const box = screen.getByRole('checkbox', { name: /^Save as quick-log/ });
+    expect(within(box).getByText('check_box_outline_blank', { includeHiddenElements: true })).toBeTruthy();
   });
 });

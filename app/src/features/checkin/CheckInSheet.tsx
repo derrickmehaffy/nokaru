@@ -325,8 +325,15 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const header = (
     <View style={styles.header}>
       <View style={styles.flex}>
-        <Text style={[sectionLabel, { color: t.accent }]}>{cfmt('checkin.title', { n: week.weekNo })}</Text>
-        <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
+        {/* One header stop for TalkBack: "Week 3, Nov 23–29" */}
+        <Text importantForAccessibility="no" accessibilityElementsHidden style={[sectionLabel, { color: t.accent }]}>
+          {cfmt('checkin.title', { n: week.weekNo })}
+        </Text>
+        <Text
+          accessibilityRole="header"
+          accessibilityLabel={`${cfmt('checkin.title', { n: week.weekNo })}, ${weekRange(week)}`}
+          style={[headline, { color: t.text }]}
+        >
           {weekRange(week)}
         </Text>
       </View>

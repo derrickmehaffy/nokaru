@@ -46,10 +46,12 @@ export function NoticeBanner() {
   return <NoticeCard notice={notice} onDismiss={() => dismissNotice(notice.id)} />;
 }
 
-export function NoticeCard({ notice, onDismiss, muted = false }: { notice: Notice; onDismiss?: () => void; muted?: boolean }) {
+export function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss?: () => void }) {
   const { t } = useTheme();
   return (
-    <View testID={`notice-${notice.id}`} style={[styles.card, { backgroundColor: t.surface, opacity: muted ? 0.7 : 1 }]}>
+    // A dismissed notice is marked in words ("Dismissed", under the card), not faded: 0.7 opacity took
+    // its text under 4.5:1 (WCAG 1.4.3)
+    <View testID={`notice-${notice.id}`} style={[styles.card, { backgroundColor: t.surface }]}>
       <View style={styles.head}>
         <Icon name={NOTICE_ICON[notice.kind]} color={t.accent} />
         <Text accessibilityRole="header" style={[body, styles.title, { color: t.text }]} maxFontSizeMultiplier={1.6}>
@@ -99,7 +101,7 @@ export function NoticesList() {
     <View testID="notices-list" style={{ gap: 8 }}>
       {list.map((n) => (
         <View key={n.id} style={{ gap: 4 }}>
-          <NoticeCard notice={n} muted={dismissed.has(n.id)} />
+          <NoticeCard notice={n} />
           {dismissed.has(n.id) ? (
             <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{noticesCopy['section.dismissed']}</Text>
           ) : null}

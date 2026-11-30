@@ -133,7 +133,8 @@ working at once (`get-session` → `null`).
    ```
 
    **200** `{ "success": true }`, also for an address with no account (no enumeration). The email
-   holds a **6-digit** code, valid **10 minutes**.
+   holds a **6-digit** code, valid **10 minutes**. **No code is sent to an address with no
+   account,** and a code never creates one (SEC-057): sign-up is the form only.
 2. `POST /api/auth/sign-in/email-otp`
 
    ```json
@@ -141,7 +142,8 @@ working at once (`get-session` → `null`).
    ```
 
    - **200** `{ "token": "<stored form>", "user": User }`, header **`set-auth-token`**.
-   - **400** `INVALID_OTP`; an expired code and too many attempts have their own codes
+   - **400** `INVALID_OTP`, also for any code with an address that has no account; an expired code
+     and too many attempts have their own codes
      (`OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`).
 
 ### Forgot / reset password
@@ -298,8 +300,8 @@ A link opened in a browser instead of the app still works, but the app's session
 
 All are email-plugin templates the owner can edit in the admin, per locale:
 - **`nokaru.change-email-approve`**, to the **current** address at step 1 of a change of email:
-  "Approve changing your Nokaru email address", with the new address **masked** (`s•••@example.com`)
-  and the approval link. The confirmation to the new address is still the plugin's `change-email`,
+  "Approve changing your Nokaru email address", with the new address **masked** (`s***@example.com`,
+  the same mask as the "email changed" notice) and the approval link. The confirmation to the new address is still the plugin's `change-email`,
   and the notice to the old address after the change is still `email-changed`.
 - **`nokaru.two-factor-enabled`**: two-factor is on. It says other devices were signed out and
   connected apps disconnected.

@@ -16,7 +16,7 @@ import {
   perQuarterHour,
   settings,
 } from '../../src/auth/email-send-limits';
-import { emailCount } from '../helpers/mailbox';
+import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
 
@@ -216,10 +216,14 @@ describe('the daily ceiling, at the real send (SEC-053)', () => {
       const sentA = emailCount(a.email);
       const first = await reset(a.email);
       expect(first.status).toBe(200);
+      // The email goes out after the commit, so it can land after the answer: wait for it
+      await latestEmail(a.email, { after: sentA });
       expect(emailCount(a.email)).toBe(sentA + 1);
       const sentB = emailCount(b.email);
       const over = await reset(b.email);
       expect({ status: over.status, body: over.body }).toEqual({ status: first.status, body: first.body });
+      // Give a would-be send the same time, then check nothing arrived
+      await new Promise((r) => setTimeout(r, 500));
       expect(emailCount(b.email)).toBe(sentB);
       await reset(b.email);
       const alerts = warn.mock.calls.filter(([m]) => String(m).includes('daily ceiling'));

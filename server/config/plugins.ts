@@ -58,7 +58,9 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
         // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
         plugins: [
-          emailOTP({ otpLength: 6, expiresIn: 600 }),
+          // disableSignUp (SEC-057): a code is never a way to create an account. An unknown address
+          // gets the same 200 and no email; signing in with any code for it is INVALID_OTP
+          emailOTP({ otpLength: 6, expiresIn: 600, disableSignUp: true }),
           sessionPrivacy(),
           accountSecurity(),
           emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),

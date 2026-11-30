@@ -326,7 +326,9 @@ describe('the check-in sheet: order and safety', () => {
     const order = ['card-safety-fast', 'card-hero', 'card-stats', 'card-ifthen'].map(at);
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(screen.getByText('Week 4')).toBeOnTheScreen();
+    // Shown, and read once with the dates as the sheet's header (accessibility sweep)
+    expect(screen.getByText('Week 4', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: /^Week 4, / })).toBeOnTheScreen();
   });
 
   it('a slow week orders hero and stats, if-then, then the offer', async () => {
@@ -462,7 +464,7 @@ describe('hero and stats', () => {
     seedWeeks({ kgPerWeek: 0.5, weeks: 2, start: '2026-11-16' });
     await openSheet();
     expect(screen.getByText(checkinCopy['checkin.rate.tooEarly'])).toBeOnTheScreen();
-    expect(screen.getByText('Week 2')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: /^Week 2, / })).toBeOnTheScreen();
   });
 
   it('with too few weigh-ins, checkin.rate.notEnough', async () => {
@@ -565,6 +567,10 @@ describe('the adaptive offer', () => {
     expect(screen.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
     expect(screen.getByText('Add 3,000 steps a day (target 9,000)')).toBeOnTheScreen();
     expect(screen.getByText(checkinCopy['offer.slow.steps.note'])).toBeOnTheScreen();
+    // TalkBack reads the note with the option (accessibility sweep)
+    expect(
+      screen.getByRole('radio', { name: `Add 3,000 steps a day (target 9,000). ${checkinCopy['offer.slow.steps.note']}` }),
+    ).toBeOnTheScreen();
   });
 
   it('an offer clamped to the floor reads offer.slow.kcal.floor', async () => {

@@ -3,10 +3,11 @@
  * own template, with the new address masked; two-factor on and off and new backup codes are
  * notified to the user's own address, on success only.
  */
-import { base32Decode, hotp } from '../../src/auth/account-security';
 import { maskEmail } from '../../src/emails/account-emails';
+import { maskEmail as pluginMask } from '../../src/plugins/end-users/server/src/utils/mask-email';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { as, createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
 
 beforeAll(async () => {
@@ -16,24 +17,29 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
-const code = (totpURI: string, offset = 0) =>
-  hotp(base32Decode(new URL(totpURI).searchParams.get('secret')!), Math.floor(Date.now() / 30_000) + offset);
+const code = totpCode;
 
 const enrol = async () => {
   const user = await createUser({ role: 'Member' });
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   const before = emailCount(user.email);
-  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
   return { ...user, token: confirm.headers['set-auth-token'] as string, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[], before };
 };
 
 describe('maskEmail', () => {
   it('keeps the first character and the domain', () => {
-    expect(maskEmail('sam.sample@example.test')).toBe('s•••@example.test');
-    expect(maskEmail('x@y.z')).toBe('x•••@y.z');
-    expect(maskEmail('not-an-address')).toBe('•••');
-    expect(maskEmail('@example.test')).toBe('•••');
+    expect(maskEmail('sam.sample@example.test')).toBe('s***@example.test');
+    expect(maskEmail('x@y.z')).toBe('x***@y.z');
+    expect(maskEmail('not-an-address')).toBe('n***');
+    expect(maskEmail('@example.test')).toBe('@***');
+  });
+
+  it('is the end-users plugin’s own mask, so both change-of-address emails show the address alike', () => {
+    for (const a of ['sam.sample@example.test', 'x@y.z', 'not-an-address', '@example.test', 'a+b@googlemail.com']) {
+      expect(maskEmail(a)).toBe(pluginMask(a));
+    }
   });
 });
 
@@ -71,7 +77,7 @@ describe('two-factor notices', () => {
     const user = await enrol();
     await latestEmail(user.email, { after: user.before });
     const afterEnrol = emailCount(user.email);
-    const refused = await request().post('/api/auth/two-factor/generate-backup-codes').set(as(user.token)).send({ password: TEST_PASSWORD, code: '000000' === code(user.totpURI, 1) ? '111111' : '000000' });
+    const refused = await request().post('/api/auth/two-factor/generate-backup-codes').set(as(user.token)).send({ password: TEST_PASSWORD, code: '000000' === await code(user.totpURI, 1) ? '111111' : '000000' });
     expect(refused.status).toBe(403);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(emailCount(user.email)).toBe(afterEnrol);
@@ -84,7 +90,7 @@ describe('two-factor notices', () => {
     const user = await enrol();
     await latestEmail(user.email, { after: user.before });
     const afterEnrol = emailCount(user.email);
-    expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: code(user.totpURI, 1) })).status).toBe(200);
+    expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: await code(user.totpURI, 1) })).status).toBe(200);
     const notice = await latestEmail(user.email, { after: afterEnrol });
     expect(notice.subject).toBe('Two-factor authentication was turned off');
     expect(notice.text).toMatch(/change your password/);
@@ -107,7 +113,7 @@ describe('no user-controlled name in security emails (SEC-049)', () => {
 
     const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
     let count = emailCount(user.email);
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
     const token = confirm.headers['set-auth-token'] as string;
     const on = await latestEmail(user.email, { after: count });
     expect(bait(on)).toBe(false);
@@ -117,7 +123,7 @@ describe('no user-controlled name in security emails (SEC-049)', () => {
     expect(bait(await latestEmail(user.email, { after: count }))).toBe(false);
 
     count = emailCount(user.email);
-    await request().post('/api/auth/two-factor/disable').set(as(token)).send({ password: TEST_PASSWORD, code: code(enable.body.totpURI, 1) });
+    await request().post('/api/auth/two-factor/disable').set(as(token)).send({ password: TEST_PASSWORD, code: await code(enable.body.totpURI, 1) });
     const off = await latestEmail(user.email, { after: count });
     expect(off.subject).toBe('Two-factor authentication was turned off');
     expect(bait(off)).toBe(false);

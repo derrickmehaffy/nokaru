@@ -18,6 +18,13 @@ import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY, setupSeen } from '../setupSeen';
 
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
+
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
   deactivateKeepAwake: jest.fn(async () => undefined),
@@ -97,25 +104,32 @@ const discardOnConfirm = () =>
 describe('B. setup behind "How to set up"', () => {
   it('the setup is open the first time an exercise is shown on this device', async () => {
     await openDay();
+    await expand('leg-press');
     const toggle = screen.getByTestId('howto-leg-press');
     expect(within(toggle).getByText(copy['lift.howTo.expanded'])).toBeOnTheScreen();
     expect(toggle.props.accessibilityLabel).toBe(copy['lift.howTo.expanded']);
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: true });
     expect(toggle.props.accessibilityHint).toBe(fmt('lift.howTo.a11y.hint', { machine: 'Leg press' }));
+    await expand('leg-press');
     const setup = screen.getByTestId('setup-leg-press');
     expect(within(setup).getByText(copy['lift.firstTime'])).toBeOnTheScreen();
+    await expand('leg-press');
     expect(within(setup).getByTestId('warmup-note-leg-press')).toBeOnTheScreen();
     // It closes and opens again on a tap.
     await fireEvent.press(toggle);
     expect(screen.queryByTestId('setup-leg-press')).toBeNull();
+    await expand('leg-press');
     expect(within(screen.getByTestId('howto-leg-press')).getByText(copy['lift.howTo.collapsed'])).toBeOnTheScreen();
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    await expand('leg-press');
     expect(screen.getByTestId('setup-leg-press')).toBeOnTheScreen();
   });
 
   it('after a saved session the setup is collapsed, and a tap shows it', async () => {
     finishOnConfirm();
     const view = await openDay();
+    await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await fireEvent.press(screen.getByTestId('finish-save'));
     expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
@@ -128,10 +142,12 @@ describe('B. setup behind "How to set up"', () => {
     await openDay();
     expect(screen.queryByTestId('setup-leg-press')).toBeNull();
     expect(screen.queryByText(copy['lift.firstTime'])).toBeNull();
+    await expand('leg-press');
     const toggle = screen.getByTestId('howto-leg-press');
     expect(within(toggle).getByText(copy['lift.howTo.collapsed'])).toBeOnTheScreen();
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
     await fireEvent.press(toggle);
+    await expand('leg-press');
     expect(screen.getByTestId('setup-leg-press')).toBeOnTheScreen();
   });
 
@@ -142,6 +158,7 @@ describe('B. setup behind "How to set up"', () => {
     expect(setupSeen().size).toBe(0);
     await view.unmount();
     await openDay();
+    await expand('leg-press');
     expect(screen.getByTestId('setup-leg-press')).toBeOnTheScreen();
   });
 
@@ -149,6 +166,7 @@ describe('B. setup behind "How to set up"', () => {
     markSetupSeen(['leg-press']);
     await openDay();
     expect(screen.queryByTestId('setup-leg-press')).toBeNull();
+    await expand('chest-press');
     expect(screen.getByTestId('setup-chest-press')).toBeOnTheScreen();
   });
 
@@ -207,6 +225,7 @@ describe('C. one compact row per set, and the weight in one row', () => {
   it.each(SIZES)('at %s every set (warm-up, working, optional) is one row that wraps, never clips', async (_name, size, fontScale) => {
     setDims({ ...size, fontScale });
     await openDay();
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     const rows = screen.getAllByTestId(/^set-leg-press-\d+$/);
     expect(rows).toHaveLength(3);
@@ -234,7 +253,9 @@ describe('C. one compact row per set, and the weight in one row', () => {
       const label = within(row).getByTestId(`set-label-leg-press-${i}`);
       expect(flat(label).width === '100%').toBe(fontScale > 1.3);
     }
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await expand('leg-press');
     const ticked = screen.getByTestId('toggle-leg-press-1');
     expect(ticked.props.accessibilityState).toMatchObject({ checked: true });
     expect(within(ticked).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
@@ -243,12 +264,15 @@ describe('C. one compact row per set, and the weight in one row', () => {
   it.each(SIZES)('at %s the weight is one row with its label inline', async (_name, size, fontScale) => {
     setDims({ ...size, fontScale });
     await openDay();
+    await expand('chest-press');
     const row = screen.getByTestId('weight-row-chest-press');
     expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expectNoClipping(row);
     expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }))).toBeOnTheScreen();
+    await expand('chest-press');
     expect(within(row).getByTestId('weight-chest-press')).toBeOnTheScreen();
     for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir}`));
+    await expand('chest-press');
     const input = within(row).getByTestId('weight-chest-press');
     expect(input.props.maxFontSizeMultiplier).toBe(1.6);
     expect(flat(input).minHeight).toBeGreaterThanOrEqual(56);
@@ -267,26 +291,33 @@ describe('the weight lets a drag scroll the list', () => {
       return { remove: jest.fn() } as never;
     });
     await openDay();
+    await expand('chest-press');
     const input = screen.getByTestId('weight-chest-press');
     // Not editing: the View around the field takes no touches for it (an Android text field keeps
     // a drag that starts on it, and only a native view group honours pointerEvents), so the touch
     // lands on its tap target, a Pressable that hands a drag to the ScrollView.
+    await expand('chest-press');
     const field = screen.getByTestId('weight-field-chest-press');
     expect(input.parent).toBe(field);
     expect(field.props.pointerEvents).toBe('none');
+    await expand('chest-press');
     const tap = screen.getByTestId('weight-tap-chest-press');
     between(field, tap); // the field sits inside its tap target
     expect(tap.props.onResponderTerminationRequest?.()).toBe(true);
     expect(tap.props.onStartShouldSetResponder?.()).toBe(true);
-    // The list itself still scrolls from there (the ScrollView is the tap target's ancestor).
-    const list = screen.getByTestId('gym-day-list');
+    // The list itself still scrolls from there (the ScrollView is the tap target's ancestor). On the
+    // inner screen the card is in the right pane, which scrolls on its own (gym density H).
+    const list = screen.getByTestId(size === INNER ? 'gym-pane-scroll' : 'gym-day-list');
     between(tap, list);
     await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 400 } } });
     // A tap makes it the field (focused, takes touches) and leaving it hands touches back.
+    await expand('chest-press');
     const fieldEvents = () => screen.getByTestId('weight-field-chest-press').props.pointerEvents;
     await fireEvent.press(tap);
     expect(fieldEvents()).toBe('auto');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.autoFocus).toBe(true);
+    await expand('chest-press');
     await fireEvent(screen.getByTestId('weight-chest-press'), 'blur');
     expect(fieldEvents()).toBe('none');
     // Back closes the keyboard but leaves an Android field focused: touches go back to the list too.
@@ -298,13 +329,16 @@ describe('the weight lets a drag scroll the list', () => {
     });
     expect(fieldEvents()).toBe('none');
     // Typing still edits the weight, as before.
+    await expand('chest-press');
     await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '42.5');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('42.5');
   });
 });
 
 describe('E. Swap and Do later in the card ⋯ menu', () => {
   const openMore = async (slot: string) => {
+    await expand(slot);
     await fireEvent.press(screen.getByTestId(`more-${slot}`));
     return screen.getByTestId(`more-menu-${slot}-panel`);
   };
@@ -317,6 +351,7 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
     await openDay();
     // The old underlined link is gone; the ⋯ button has a name and a 56 dp target.
     expect(screen.queryByText(copy['lift.swap'])).toBeNull();
+    await expand('chest-press');
     const more = screen.getByTestId('more-chest-press');
     expect(more.props.accessibilityLabel).toBe(fmt('lift.more.a11y', { machine: 'Chest press' }));
     expectTarget(more);
@@ -355,6 +390,7 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
 
   it('a logged set still locks the swap: the menu opens the sheet with Wait and Do later only', async () => {
     await openDay();
+    await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     const menu = await openMore('chest-press');
     await fireEvent.press(within(menu).getByTestId('swap-open-chest-press'));
@@ -363,16 +399,31 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
 });
 
 describe('G. the gym folds into the header once a set is logged', () => {
-  it.each(SIZES)('at %s: the chip until the first set, then "· At {gym}" in the header; a tap there says why it is set', async (_name, size, fontScale) => {
+  it.each(SIZES)('at %s: the chip until the first set; it stays put, read-only, for that visit, then "· At {gym}" in the header; a tap says why it is set', async (_name, size, fontScale) => {
     setDims({ ...size, fontScale });
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
-    await openDay();
+    const view = await openDay();
     const sub = fmt('gym.header.sub', { min: 50, n: 6, liftWord: 'lifts' });
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
     expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
     expect(screen.queryByTestId('gym-header-gym')).toBeNull();
 
+    await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    // Task GD4: the first set doesn't take the chip out from under the finger (that moved every row
+    // up as the rest started). It stays where it was, read-only (no chevron; a tap says why).
+    const chip = screen.getByTestId('gym-chip');
+    expect(chip.props.accessibilityHint).toBe(copy['session.gym.locked']);
+    expect(within(chip).queryByText('expand_more', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
+    expect(screen.queryByTestId('gym-header-gym')).toBeNull();
+    await fireEvent.press(chip);
+    expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    await act(async () => view.unmount());
+
+    // The next visit opens with a set logged: the gym is named in the header (or tops the list at large text).
+    await openDay();
     expect(screen.queryByTestId('gym-chip')).toBeNull();
     const at = screen.getByTestId('gym-header-gym');
     if (fontScale > 1.3) {
@@ -387,14 +438,16 @@ describe('G. the gym folds into the header once a set is logged', () => {
     expect(at.props.accessibilityHint).toBe(copy['session.gym.locked']);
     expectNoClipping(at);
     expect(screen.queryByTestId('gym-locked-hint')).toBeNull();
-    await fireEvent.press(at);
+    await fireEvent.press(screen.getByTestId('gym-header-gym'));
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     // The stop-signs line stays, word for word.
     expect(within(screen.getByTestId('stop-signs-row')).getByText(copy['stop.summary'])).toBeOnTheScreen();
     // Unticking the only set unlocks the gym again: the chip comes back.
+    await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
   });
 });
+

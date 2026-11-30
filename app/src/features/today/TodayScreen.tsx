@@ -294,7 +294,14 @@ export function TodayScreen() {
   );
 
   return (
-    <View testID="today" style={{ flex: 1, backgroundColor: t.bg }}>
+    <View
+      testID="today"
+      // While another screen covers Today (the check-in sheet is a transparent modal route over it),
+      // TalkBack can't reach Today underneath: accessibilityViewIsModal is iOS-only
+      importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!focused}
+      style={{ flex: 1, backgroundColor: t.bg }}
+    >
       <ScreenHeader
         title="Today"
         eyebrow={dateLabel(now(), tz)}
