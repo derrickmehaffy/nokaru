@@ -126,7 +126,9 @@ export function useKeepAboveKeyboard(lifted: number) {
     );
   }, []);
 
+  const up = useRef(lifted > 0);
   useEffect(() => {
+    up.current = lifted > 0;
     const s = settle.current;
     s.until = lifted > 0 ? Date.now() + KEYBOARD_SETTLE_MS : 0;
     check();
@@ -135,6 +137,16 @@ export function useKeepAboveKeyboard(lifted: number) {
       s.timer = null;
     };
   }, [lifted, check]);
+
+  /**
+   * Focus moved to another field while the keyboard stays up (no new keyboard event): check
+   * again, for the same moment. Pass it to the fields' onFocus. Does nothing without a keyboard.
+   */
+  const recheck = useCallback(() => {
+    if (!up.current) return;
+    settle.current.until = Date.now() + KEYBOARD_SETTLE_MS;
+    check();
+  }, [check]);
 
   const [root] = useState<Group>(() => ({ id: 'root', parent: null }));
   const host = useMemo<Host>(
@@ -188,7 +200,7 @@ export function useKeepAboveKeyboard(lifted: number) {
       finger.current = false;
     },
   };
-  return { scrollProps, host };
+  return { scrollProps, host, recheck };
 }
 
 export function KeyboardHost({ host, children }: { host: ReturnType<typeof useKeepAboveKeyboard>['host']; children: ReactNode }) {

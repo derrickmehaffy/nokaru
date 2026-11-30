@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { AuthError } from '@/auth/client';
@@ -30,6 +30,7 @@ export function ChangePasswordScreen() {
   const router = useRouter();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const nextRef = useRef<TextInputInstance>(null);
   const [currentError, setCurrentError] = useState<string | null>(null);
   const [nextError, setNextError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,10 +93,14 @@ export function ChangePasswordScreen() {
         autoComplete="current-password"
         textContentType="password"
         returnKeyType="next"
+        // Next moves to the new password with the keyboard still up
+        submitBehavior="submit"
+        onSubmitEditing={() => nextRef.current?.focus()}
         error={currentError}
       />
       <View style={{ gap: 6 }}>
         <Field
+          ref={nextRef}
           testID="password-new"
           label={securityCopy['password.new.label']}
           password
