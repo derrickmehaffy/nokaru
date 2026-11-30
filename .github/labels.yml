@@ -54,6 +54,9 @@
 - name: blocked
   color: e11d21
   description: Waiting on another PR, a decision or an outside change.
+- name: accessibility
+  color: 7057ff
+  description: A barrier for people using assistive technology, large text or other access needs.
 - name: needs-owner
   color: fef2c0
   description: Needs a decision or an action from the owner.

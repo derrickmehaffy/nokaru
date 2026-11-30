@@ -49,7 +49,7 @@ node .github/scripts/labels-sync.mjs --apply --repo derrickmehaffy/nokaru
 It runs `gh label create <name> --color … --description … --force` for each one, which creates
 or updates it. It never deletes a label, so remove an old one by hand (`gh label delete`).
 
-Besides the release labels there are `security`, `blocked` and `needs-owner`, set by hand.
+Besides the release labels there are `security`, `blocked`, `accessibility` and `needs-owner`, set by hand.
 
 ## Milestones
 

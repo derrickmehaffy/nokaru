@@ -12,7 +12,7 @@ describe('labels.yml', () => {
   const names = labels.map((l) => l.name);
 
   it('defines every label the workflows and the release pipeline use', () => {
-    for (const n of [...SEMVER_LABELS, 'changelog:skip', 'security', 'release', 'blocked', 'needs-owner']) {
+    for (const n of [...SEMVER_LABELS, 'changelog:skip', 'security', 'release', 'blocked', 'accessibility', 'needs-owner']) {
       assert.ok(names.includes(n), n);
     }
   });
