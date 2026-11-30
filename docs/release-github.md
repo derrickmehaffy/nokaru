@@ -72,9 +72,11 @@ publishes.
    - Nothing else is committed to a release branch: the `release branches` ruleset
      ([repo-rulesets.md](repo-rulesets.md)) allows only Actions and admins to update it.
 5. **QA** reviews the release PR and posts **`QA: APPROVED <sha>`**, naming the branch's current
-   head (7 or more hex characters) on that first line. Any later push, whether notes or a
-   cherry-pick, is a new head and needs a new approval naming it. Only verdicts from the repository
-   owner, members or collaborators count: the repository is public, so anyone can comment.
+   head (7 or more hex characters) in its first two lines. Any later push, whether notes or a
+   cherry-pick, is a new head and needs a new approval naming it.
+   - Only verdicts from the repository owner, members or collaborators count. The repository is
+     public, so anyone can comment.
+   - **An edited verdict is ignored.** Post a new comment instead of editing one.
 6. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z
@@ -89,8 +91,9 @@ publishes.
 
    Then it builds **that commit**.
 7. **The owner approves the signing:** the unsigned build runs first. Then Actions › the
-   release-publish run › Review deployments ›
-   `release`.
+   release-publish run › Review deployments › `release`. **Before approving, check the sha** in the
+   `check` job's last line, "Publishing vX.Y.Z from release/vX.Y.Z at <sha>". It must be the head QA
+   approved, the one in its `QA: APPROVED <sha>`.
 8. **The GitHub Release `vX.Y.Z` appears**, tagged on the release commit, with `nokaru-X.Y.Z.apk`
    and `nokaru-X.Y.Z.apk.sha256`. Its body is the version's `CHANGELOG.md` section verbatim, plus a
    footer on checking the APK. The milestone `vX.Y.Z` is closed. Carry on with the checklist from
@@ -232,7 +235,9 @@ key signed the file, and the build already runs it.
   app can't stand in);
 - there isn't exactly one open release PR, or its latest `QA:` verdict (from the owner, a member or
   a collaborator) isn't `QA: APPROVED`, or doesn't name that commit;
-- the release branch has moved since the check (checked again just before tagging);
+- **just before tagging, all of the above again** (the build waits for the owner's approval, so a
+  QA rejection, a new push to the branch or a red check in the meantime stops it), and the branch
+  head must still be the commit that was built;
 - the build's version differs from the one checked.
 
 **release-apk refuses when:**

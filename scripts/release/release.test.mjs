@@ -244,6 +244,26 @@ describe('publish gates', () => {
     assert.equal(gate(green, [...approved, qa('Looks fine to me', { createdAt: '2026-11-30T15:00:00Z' })]), ''); // not a verdict
   });
 
+  it('the sha may be on the first or second line of the verdict, not further down', () => {
+    assert.equal(gate(green, [qa(`QA: APPROVED\nHead ${SHA.slice(0, 9)}, all checks good.`)]), '');
+    assert.match(gate(green, [qa(`QA: APPROVED\n\nHead ${SHA.slice(0, 9)}`)]), /doesn't name this commit/);
+  });
+
+  it('an edited verdict is ignored, whatever it says now (what was reviewed is what was posted)', () => {
+    const edited = (body, extra = {}) => qa(body, { updatedAt: '2026-11-30T18:00:00Z', ...extra });
+    assert.match(gate(green, [edited(`QA: APPROVED ${SHA.slice(0, 7)}`)]), /no QA verdict/);
+    // An earlier, unedited rejection stands when a later approval was edited in
+    const rejectedThenEdited = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), edited(`QA: APPROVED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })];
+    assert.match(gate(green, rejectedThenEdited), /not QA: APPROVED/);
+    // Unedited: updatedAt equal to createdAt is fine
+    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { updatedAt: '2026-11-30T12:00:00Z' })]), '');
+  });
+
+  it('a backdated commit cannot borrow an old approval: the approval names a sha, not a time', () => {
+    const old = [qa('QA: APPROVED 0123456', { createdAt: '2099-01-01T00:00:00Z' })]; // newer than any commit date
+    assert.match(gate(green, old), /doesn't name this commit/);
+  });
+
   it('only owners, members and collaborators give verdicts (the repository is public)', () => {
     assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE' })]), /no QA verdict/);
     assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'CONTRIBUTOR' })]), /no QA verdict/);
@@ -251,6 +271,9 @@ describe('publish gates', () => {
     const mixed = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE', createdAt: '2026-11-30T16:00:00Z' })];
     assert.match(gate(green, mixed), /not QA: APPROVED/);
     assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'COLLABORATOR' })]), '');
+    // A stranger's rejection doesn't block a member's approval either
+    const strangerRejects = [qa(`QA: APPROVED ${SHA.slice(0, 7)}`), qa(`QA: REJECTED ${SHA.slice(0, 7)}`, { association: 'NONE', createdAt: '2026-11-30T17:00:00Z' })];
+    assert.equal(gate(green, strangerRejects), '');
   });
 });
 

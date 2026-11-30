@@ -161,7 +161,7 @@ const gatesData = (repo, branch, sha) => {
   const prs = JSON.parse(run('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--base', 'main', '--state', 'open', '--json', 'number']));
   if (prs.length !== 1) return { checkRuns, comments: [], pr: null, prProblem: `Expected one open PR from ${branch} into main, found ${prs.length}.` };
   const pr = prs[0].number;
-  const comments = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {body, createdAt: .created_at, association: .author_association}]']).replace(/\]\s*\[/g, ','));
+  const comments = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {body, createdAt: .created_at, updatedAt: .updated_at, association: .author_association}]']).replace(/\]\s*\[/g, ','));
   return { checkRuns, comments, pr };
 };
 
