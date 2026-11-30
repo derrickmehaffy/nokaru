@@ -58,7 +58,14 @@ export function HeroCard({
   return (
     <Card testID="card-hero" tone="surfaceHi" style={{ borderWidth: 1, borderColor: t.accentSoft }}>
       {change !== null ? (
-        <Text accessible={false} maxFontSizeMultiplier={HERO_MAX_SCALE} style={[display, { color: t.accent }]}>
+        // Shown only: the hero line below says it in words. accessible={false} doesn't hide a Text on Android
+        <Text
+          accessible={false}
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+          maxFontSizeMultiplier={HERO_MAX_SCALE}
+          style={[display, { color: t.accent }]}
+        >
           {signedWeight(change, units)}
         </Text>
       ) : null}
