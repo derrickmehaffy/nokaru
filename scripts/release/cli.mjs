@@ -6,7 +6,8 @@
  *       [--repo owner/name] [--pr-data file.json | --offline]
  *     Reads the PRs squash-merged since the last release (titles and labels through `gh`, which
  *     needs GH_TOKEN), sets app/app.config.ts version and the derived versionCode, and adds the
- *     draft section to CHANGELOG.md. Writes the section to $RUNNER_TEMP/release-notes.md.
+ *     draft section to CHANGELOG.md. Writes the section to $RUNNER_TEMP/release-notes.md, and
+ *     outputs the merged PR numbers (`prs`) for the milestone.
  *     --offline uses the commit subjects only (no labels); --pr-data reads {"<N>": {title, labels}}.
  *   node scripts/release/cli.mjs check-publish --mode push|dispatch [--subject "<head subject>"]
  *     Decides whether HEAD is a release to publish, and refuses an inconsistent one.
@@ -132,7 +133,9 @@ function prepare() {
     `${current.version} (${current.versionCode}) → ${next.version} (${next.versionCode}); bump ${next.bump} (the PRs ask for ${next.auto}); ` +
       `${included} of ${items.length} commits in the notes, since ${tag ?? base ?? 'the first commit'}`,
   );
-  output({ version: next.version, version_code: next.versionCode, bump: next.bump, notes_file: notesFile });
+  // Every PR merged since the last release (skipped ones too) goes on the release's milestone
+  const prs = [...new Set(items.map((i) => i.pr).filter((n) => n !== null))].sort((a, b) => a - b);
+  output({ version: next.version, version_code: next.versionCode, bump: next.bump, notes_file: notesFile, prs: prs.join(' ') });
 }
 
 function checkPublish() {

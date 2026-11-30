@@ -40,6 +40,7 @@ jobs:
     permissions:
       contents: write # push the release branch
       pull-requests: write # read the merged PRs' labels; open the release PR
+      issues: write # the milestone vX.Y.Z: create it and put the PRs on it
       actions: write # start the required checks on the release branch
     steps:
       - name: Only main
@@ -105,8 +106,34 @@ jobs:
             echo
             cat "$NOTES"
           } > "$body"
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$body"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$body")
+          echo "$url"
+          {
+            echo "branch=$branch"
+            echo "number=${url##*/}"
+          } >> "$GITHUB_OUTPUT"
+
+      # docs/release-labels.md: the milestone vX.Y.Z holds every PR merged since the last tag, and
+      # the release PR. release-publish closes it.
+      - name: Milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          PRS: ${{ steps.prepare.outputs.prs }}
+          RELEASE_PR: ${{ steps.pr.outputs.number }}
+        run: |
+          title="v$VERSION"
+          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --paginate --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -z "$number" ]; then
+            number=$(gh api "repos/$GITHUB_REPOSITORY/milestones" -f title="$title" -f description="Release $title" --jq .number)
+          fi
+          read -r -a prs <<< "$PRS"
+          for pr in "${prs[@]}" "$RELEASE_PR"; do
+            [[ "$pr" =~ ^[0-9]+$ ]] || continue
+            # An issue number in a subject's (#N) is fine too: milestones belong to issues and PRs alike
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$pr" -F milestone="$number" --silent || echo "::warning::Could not put #$pr on $title."
+          done
+          echo "Milestone $title (#$number): ${#prs[@]} merged PRs and the release PR #$RELEASE_PR"
 
       # A PR opened with GITHUB_TOKEN starts no pull_request runs: start the required checks
       # (app-checks, server-checks) on the release branch's head commit

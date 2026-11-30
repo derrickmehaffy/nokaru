@@ -33,8 +33,9 @@ publishes.
   | `EXPO_PUBLIC_SERVER_URL` | variable | must be `https://api.nokaru.app` (the guard enforces it) |
   | `NOKARU_SIGNER_SHA256` | variable | the certificate SHA-256 (colons and case don't matter) |
 
-- **The PM, once:** create the labels with `scripts/release/create-labels.sh`, which needs a `gh`
-  login that can manage labels. It's safe to run again.
+- **Labels:** the release reads the labels defined in `.github/labels.yml`. `pr-labels` sets them
+  from each PR's Conventional Commits title, and the PM syncs the definitions
+  ([`release-labels.md`](release-labels.md)).
 
 ## Cutting a release (the PM)
 
@@ -46,6 +47,8 @@ publishes.
    To force a bump, use `-f bump=patch|minor|major`. For an exact version, add `-f version=1.4.0`;
    it must be a higher `MAJOR.MINOR.PATCH`. If only docs, ci, chore or `changelog:skip` PRs came in,
    the run stops with "Nothing to release".
+   The run also puts every PR merged since the last tag, and the release PR, on the milestone
+   `vX.Y.Z`, creating it if needed.
 2. **The PR `release: vX.Y.Z` appears,** opened by `github-actions[bot]`.
    - It sets `version` and the derived `android.versionCode`, and adds the draft `CHANGELOG.md`
      section.
@@ -59,7 +62,8 @@ publishes.
 5. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
    `release`.
 6. **The GitHub Release `vX.Y.Z` appears** with `nokaru-X.Y.Z.apk` and `nokaru-X.Y.Z.apk.sha256`.
-   Its body is the version's `CHANGELOG.md` section, verbatim. Then carry on with the checklist from
+   Its body is the version's `CHANGELOG.md` section, verbatim, and the milestone `vX.Y.Z` is
+   closed. Then carry on with the checklist from
    section 4; the owner installs the APK.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the
@@ -81,27 +85,32 @@ until we decide to add them.
 | **MAJOR** | a breaking change to user data, sync or the API contract |
 | **MINOR** | a new user-visible feature |
 | **PATCH** | fixes, performance and security fixes, copy |
-| no release | only docs, ci, chore (or `changelog:skip`) since the last release |
+| no release | only docs, test, ci, chore, build, refactor (or `changelog:skip`) since the last release |
+
+PR titles are Conventional Commits, `type(scope)!: subject` (CONTRIBUTING.md). `pr-labels` turns
+each title into labels ([`release-labels.md`](release-labels.md)), and a label set by hand wins.
 
 **Each merged PR is classified by its labels first, then by its title:**
 - **Labels:**
   - `semver:major|minor|patch` sets the bump; with several, the highest wins.
-  - `changelog:skip` leaves the PR out of the notes and the bump.
-  - `changelog:breaking|added|changed|fixed|security|removed` picks the notes section.
-- **Title, without a semver label.** The type is the word before the first colon, with an optional
-  `(scope)`, case-insensitive. A colon after a space doesn't count, so `DELETE /api/me: …` has no
-  type.
-  - `!` before the colon (`app!:`), or `BREAKING` anywhere → major;
-  - `feat`, `app`, `server` → minor;
-  - `docs`, `ci`, `chore`, `release` → left out;
-  - anything else (`fix`, `perf`, `shared`, `copy`, no prefix…) → patch.
-- **Section, without a section label:**
+  - `changelog:skip` and `release` (the release PR) leave the PR out of the notes and the bump.
+  - `security` puts it under Security.
+- **Title, without a semver label.** The same rules as pr-labels; the fallback is for PRs merged
+  before the labels existed, or forks. The type is the word before the first colon, with an
+  optional `(scope)`, case-insensitive. A colon after a space doesn't count, so `DELETE /api/me: …`
+  has no type.
+  - `!` before the colon → major. A `BREAKING CHANGE:` footer in the PR body is only seen through
+    its `semver:major` label;
+  - `feat` → minor, and so are the older `app:` and `server:` subjects already on main;
+  - `docs`, `test`, `ci`, `chore`, `build`, `refactor`, `release` → left out;
+  - anything else (`fix`, `perf`, `revert`, older prefixes, no prefix) → patch.
+- **Section:**
   - major → Breaking;
-  - `SEC-n` or "security" in the title, or a `security` type or scope → Security;
-  - `remove` or `revert` → Removed;
+  - the `security` label, `SEC-n` or "security" in the title → Security;
+  - `revert` → Removed;
   - minor → Added;
-  - `fix` or `perf` → Fixed;
-  - else → Changed.
+  - `fix` → Fixed;
+  - else (`perf`…) → Changed.
 
 The release takes the **highest** bump of the included PRs. The `bump` and `version` inputs can
 override it, but never turn "nothing to release" into a release.
@@ -182,10 +191,10 @@ The GitHub Release body is the version's section **verbatim**, so what's merged 
 
   | Job | Permissions | Why |
   |---|---|---|
-  | release-prepare | `contents: write`, `pull-requests: write`, `actions: write` | push the branch, read labels and open the PR, start the checks |
+  | release-prepare | `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` | push the branch, read labels and open the PR, the milestone, start the checks |
   | publish `check` | `contents: read` | |
   | build | `contents: read` | plus the signing secrets, after approval |
-  | publish `release` | `contents: write` | the tag and the Release; it holds no signing secret |
+  | publish `release` | `contents: write`, `issues: write` | the tag, the Release and closing the milestone; it holds no signing secret |
 
   Only people with write access can start a `workflow_dispatch`.
 - **The keystore** is decoded under `umask 077` into `$RUNNER_TEMP`. It is deleted in an

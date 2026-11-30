@@ -70,9 +70,11 @@ jobs:
     needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The only job that can write: it creates the tag and the Release. It holds no signing secret.
+    # The only job that can write: it creates the tag and the Release, and closes the milestone. It
+    # holds no signing secret.
     permissions:
       contents: write
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,3 +114,16 @@ jobs:
           # --target creates the tag on this commit
           gh release create "$TAG" "$RUNNER_TEMP/out/$APK" "$RUNNER_TEMP/out/$APK.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nokaru $VERSION" --notes-file "$notes"
+
+      - name: Close the milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --paginate --jq ".[] | select(.title == \"$TAG\") | .number" | head -1)
+          if [ -z "$number" ]; then
+            echo "::warning::No milestone $TAG to close."
+            exit 0
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/milestones/$number" -f state=closed --silent
+          echo "Closed milestone $TAG (#$number)."

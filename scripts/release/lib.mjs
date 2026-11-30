@@ -12,12 +12,19 @@ const BUMPS = ['patch', 'minor', 'major'];
 /** Keep a Changelog sections, in the order they appear in a release. */
 export const SECTIONS = ['Breaking', 'Added', 'Changed', 'Fixed', 'Security', 'Removed'];
 
-/** Title types that are never released (unless a semver: label says otherwise). */
-export const SKIP_TYPES = ['docs', 'ci', 'chore', 'release'];
-/** Title types that are a new user-visible feature when no label says otherwise. */
+/**
+ * Conventional Commits types (CONTRIBUTING.md, .github/scripts/pr-title.mjs) that stay out of the
+ * notes and the bump when no label says otherwise: the same list pr-labels marks changelog:skip,
+ * plus `release` (the release PR itself).
+ */
+export const SKIP_TYPES = ['docs', 'test', 'ci', 'chore', 'build', 'refactor', 'release'];
+/**
+ * Types that are a new user-visible feature when no label says otherwise: `feat`, and for the
+ * history on main before Conventional Commits, the old scope-as-type `app:` and `server:`.
+ */
 export const MINOR_TYPES = ['feat', 'app', 'server'];
-const FIX_TYPES = ['fix', 'perf', 'hotfix'];
-const REMOVE_TYPES = ['remove', 'removed', 'revert'];
+const FIX_TYPES = ['fix'];
+const REMOVE_TYPES = ['revert'];
 
 /**
  * `[major, minor, patch]` for a strict release version: SemVer 2.0.0, and for now no prerelease and
@@ -75,23 +82,24 @@ export const parseTitle = (raw) => {
     pr: pr ? Number(pr[1]) : null,
     type: m ? m[1].toLowerCase() : null,
     scope: m && m[2] ? m[2].toLowerCase() : null,
-    breaking: Boolean(m && m[3]) || /\bBREAKING\b/.test(s),
+    breaking: Boolean(m && m[3]),
   };
 };
 
-const isSecurity = (p) =>
-  p.type === 'security' || p.type === 'sec' || p.scope === 'security' || /\bSEC-\d+/i.test(p.title) || /\bsecurity\b/i.test(p.title);
+const isSecurity = (p, names) => names.includes('security') || /\bSEC-\d+/i.test(p.title) || /\bsecurity\b/i.test(p.title);
 
 const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
- * One merged PR's place in the release. `labels` win over the title:
- * - `changelog:skip` leaves it out; `semver:major|minor|patch` sets its bump; `changelog:<section>`
- *   (breaking, added, changed, fixed, security, removed) sets its section.
- * - Without a semver label: docs, ci, chore and release titles are left out; `!` or BREAKING is
- *   major; feat, app and server are minor; anything else is patch.
- * - Without a section label: major → Breaking; security (SEC-n, "security") → Security; remove or
- *   revert → Removed; minor → Added; fix or perf → Fixed; else Changed.
+ * One merged PR's place in the release. Labels (set by pr-labels from the title, or by hand) win
+ * over the title:
+ * - `changelog:skip` or `release` leaves it out; `semver:major|minor|patch` sets its bump (the
+ *   highest, if several); `security` puts it under Security.
+ * - Without a semver label, the title (Conventional Commits; older subjects too): SKIP_TYPES are
+ *   left out; `!` before the colon is major; feat (and the old app:, server:) is minor; anything
+ *   else (fix, perf, revert, old prefixes, none) is patch.
+ * - Section: major → Breaking; the `security` label, SEC-n or "security" in the title → Security;
+ *   revert → Removed; minor → Added; fix → Fixed; else (perf…) Changed.
  * Security entries never say more than "Security hardening".
  */
 export const classify = ({ title, labels = [], pr = null }) => {
@@ -99,21 +107,17 @@ export const classify = ({ title, labels = [], pr = null }) => {
   const number = pr ?? p.pr;
   const names = labels.map((l) => String(typeof l === 'string' ? l : l.name).toLowerCase());
   const semver = BUMPS.filter((b) => names.includes(`semver:${b}`)).pop() ?? null;
-  const sectionLabel = SECTIONS.find((s) => names.includes(`changelog:${s.toLowerCase()}`)) ?? null;
-
-  const skip = names.includes('changelog:skip') || (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
+  const skip = names.includes('changelog:skip') || names.includes('release') || (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
   let bump = semver;
   if (bump === null) bump = p.breaking ? 'major' : MINOR_TYPES.includes(p.type) ? 'minor' : 'patch';
 
-  let section = sectionLabel;
-  if (section === null) {
-    if (bump === 'major') section = 'Breaking';
-    else if (isSecurity(p)) section = 'Security';
-    else if (REMOVE_TYPES.includes(p.type)) section = 'Removed';
-    else if (bump === 'minor') section = 'Added';
-    else if (FIX_TYPES.includes(p.type)) section = 'Fixed';
-    else section = 'Changed';
-  }
+  let section;
+  if (bump === 'major') section = 'Breaking';
+  else if (isSecurity(p, names)) section = 'Security';
+  else if (REMOVE_TYPES.includes(p.type)) section = 'Removed';
+  else if (bump === 'minor') section = 'Added';
+  else if (FIX_TYPES.includes(p.type)) section = 'Fixed';
+  else section = 'Changed';
   const text = section === 'Security' ? 'Security hardening' : capitalize(p.text);
   return { title: p.title, pr: number, skip, bump, section, text };
 };
@@ -129,7 +133,7 @@ export const releaseBump = (items) =>
  */
 export const nextRelease = ({ current, currentCode, bump = 'auto', override, items }) => {
   const auto = releaseBump(items);
-  if (auto === null) throw new Error('Nothing to release: only docs, ci, chore or changelog:skip changes since the last release.');
+  if (auto === null) throw new Error('Nothing to release: only docs, test, ci, chore, build, refactor or changelog:skip changes since the last release.');
   let version;
   let chosen;
   if (override) {

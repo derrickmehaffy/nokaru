@@ -107,11 +107,12 @@ describe('classify', () => {
       [REAL.shared, 'patch', 'Changed'],
       [REAL.plain, 'patch', 'Changed'],
       [REAL.noType, 'patch', 'Changed'],
-      ['perf(app): faster Today (#7)', 'patch', 'Fixed'],
+      ['perf(app): faster Today (#7)', 'patch', 'Changed'],
       ['copy: friendlier empty states (#8)', 'patch', 'Changed'],
       ['revert: the old picker (#9)', 'patch', 'Removed'],
       ['app!: a new sync format (#10)', 'major', 'Breaking'],
-      ['server: BREAKING the sync cursor changes (#11)', 'major', 'Breaking'],
+      ['feat(server)!: the sync cursor changes (#11)', 'major', 'Breaking'],
+      ['fix(app): BREAKING is only a word here (#12)', 'patch', 'Fixed'], // the label or ! marks a breaking change
     ];
     for (const [title, bump, section] of cases) {
       const r = c(title);
@@ -121,8 +122,10 @@ describe('classify', () => {
     }
   });
 
-  it('docs, ci, chore and release are skipped', () => {
-    for (const t of [REAL.docs, REAL.chore, REAL.ci, REAL.release]) assert.equal(c(t).skip, true, t);
+  it('docs, test, ci, chore, build, refactor and release are skipped (as pr-labels marks them)', () => {
+    for (const t of [REAL.docs, REAL.chore, REAL.ci, REAL.release, 'test(app): more cases (#1)', 'build(deps): bump expo (#2)', 'refactor(server): split a file (#3)']) {
+      assert.equal(c(t).skip, true, t);
+    }
   });
 
   it('labels win over the title', () => {
@@ -133,7 +136,8 @@ describe('classify', () => {
     assert.equal(c(REAL.app, ['semver:major']).section, 'Breaking');
     assert.equal(c(REAL.app, ['changelog:skip']).skip, true);
     assert.equal(c(REAL.docs, ['semver:patch']).skip, false); // a label brings a docs title back in
-    assert.equal(c(REAL.app, ['changelog:fixed']).section, 'Fixed');
+    assert.equal(c(REAL.app, ['release']).skip, true); // the release PR's own label
+    assert.equal(c('refactor(app): a big one (#5)', ['semver:minor']).skip, false);
     assert.equal(c(REAL.app, [{ name: 'Semver:Major' }]).bump, 'major'); // gh label objects, any case
     assert.equal(c(REAL.fixApp, ['semver:patch', 'semver:major']).bump, 'major'); // the highest label
   });
@@ -145,7 +149,8 @@ describe('classify', () => {
       assert.equal(r.text, 'Security hardening', t);
     }
     assert.equal(c(REAL.secApp).bump, 'minor'); // app: is still a minor bump
-    assert.equal(c(REAL.fixApp, ['changelog:security']).text, 'Security hardening');
+    assert.equal(c(REAL.fixApp, ['security']).section, 'Security'); // the security label
+    assert.equal(c(REAL.fixApp, ['security']).text, 'Security hardening');
   });
 
   it('the draft text drops the prefix and the (#N), and starts with a capital', () => {
@@ -299,6 +304,7 @@ describe('cli (on a scratch git repo)', () => {
     r.commit('docs: words (#4)');
     const out = r.node('prepare', '--offline');
     assert.match(out, /version=1\.1\.1/);
+    assert.match(out, /prs=3 4\n/); // every merged PR in the range goes on the milestone, skipped ones too
     assert.match(out, /version_code=10101/);
     assert.deepEqual(readAppConfig(r.read('app/app.config.ts')), { version: '1.1.1', versionCode: 10101 });
     const log = r.read('CHANGELOG.md');
@@ -328,7 +334,7 @@ describe('cli (on a scratch git repo)', () => {
     assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: no commits/);
     r.commit('docs: only docs (#2)');
     r.commit('ci: and ci (#3)');
-    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: only docs, ci, chore/);
+    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: only docs/);
     r.run('tag', 'v1.4.0');
     r.commit('fix: later (#4)');
     assert.throws(() => r.node('prepare', '--offline'), /lower than the latest tag v1\.4\.0/);
