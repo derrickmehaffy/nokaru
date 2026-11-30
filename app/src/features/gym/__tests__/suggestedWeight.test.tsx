@@ -175,8 +175,55 @@ describe('the weight field starts at the suggestion', () => {
     train(sets('leg-press', 41, [12, 12], 'kg'));
     await openDay();
     expect(weightOf('leg-press')).toBe('42.5');
-    // 41 to 42.5 is a step of 1.5 on the grid.
-    expect(line('leg-press')).toEqual({ shown: 'Up 1.5 kg from last time: 12 on every set', said: 'Up 1.5 kilograms from last time: 12 on every set' });
+    // 41 to 42.5 is not the normal step: the line names today's weight (PM: never "Up 1.5 kg").
+    expect(line('leg-press')).toEqual({ shown: 'Up to 42.5 kg: 12 on every set', said: 'Up to 42.5 kilograms: 12 on every set' });
+  });
+
+  // PM rule: the normal step (5 lb, 2.5 kg, or one help step) says the change; a snap to the grid
+  // that makes it a different amount names today's weight instead.
+  it.each<[string, WeightUnit, number, string, string, string]>([
+    ['up, lb, the normal step', 'lb', 100, '105', 'Up 5 lb from last time: 12 on every set', 'Up 5 pounds from last time: 12 on every set'],
+    ['up, lb, snapped', 'lb', 102, '105', 'Up to 105 lb: 12 on every set', 'Up to 105 pounds: 12 on every set'],
+    ['up, kg, the normal step', 'kg', 40, '42.5', 'Up 2.5 kg from last time: 12 on every set', 'Up 2.5 kilograms from last time: 12 on every set'],
+    ['up, kg, snapped', 'kg', 41, '42.5', 'Up to 42.5 kg: 12 on every set', 'Up to 42.5 kilograms: 12 on every set'],
+  ])('%s', async (_name, unit, from, field, shown, said) => {
+    train(sets('leg-press', from, [12, 12], unit));
+    await openDay();
+    expect(weightOf('leg-press')).toBe(field);
+    expect(line('leg-press')).toEqual({ shown, said });
+  });
+
+  it.each<WeightUnit>(['lb', 'kg'])('at the 2000 %s cap: the field keeps 2000, and the line never claims a change', async (unit) => {
+    train(sets('leg-press', 2000, [12, 12], unit));
+    await openDay();
+    expect(weightOf('leg-press')).toBe('2000');
+    expect(line('leg-press')).toEqual({ shown: copy['hint.holdWeight'], said: copy['hint.holdWeight'] });
+    expect(screen.queryByText(/^Up /)).toBeNull();
+  });
+
+  it.each<[string, WeightUnit, number, string, string, string]>([
+    ['less help, lb, the normal step', 'lb', 30, '25', '5 lb less help: 12 on every set', '5 pounds less help: 12 on every set'],
+    ['less help, lb, snapped', 'lb', 32, '30', 'Help down to 30 lb: 12 on every set', 'Help down to 30 pounds: 12 on every set'],
+    ['less help, kg, the normal step', 'kg', 20, '17.5', '2.5 kg less help: 12 on every set', '2.5 kilograms less help: 12 on every set'],
+    ['less help, kg, snapped', 'kg', 21, '20', 'Help down to 20 kg: 12 on every set', 'Help down to 20 kilograms: 12 on every set'],
+  ])('%s', async (_name, unit, from, field, shown, said) => {
+    train([{ exerciseId: 'lat-pulldown', swapId: 'assisted-pullup', setIndex: 1, warmup: false, weight: from, unit, reps: 12, done: true }]);
+    await openDay();
+    await fireEvent.press(screen.getByTestId('row-lat-pulldown'));
+    expect(weightOf('lat-pulldown')).toBe(field);
+    expect(line('lat-pulldown')).toEqual({ shown, said });
+  });
+
+  it.each<[WeightUnit, number, number, string, string]>([
+    ['lb', 85, 90, 'Down to 85 lb: under 8 reps after the last increase', 'Down to 85 pounds: under 8 reps after the last increase'],
+    ['lb', 87, 92, 'Down to 85 lb: under 8 reps after the last increase', 'Down to 85 pounds: under 8 reps after the last increase'],
+    ['kg', 40, 42.5, 'Down to 40 kg: under 8 reps after the last increase', 'Down to 40 kilograms: under 8 reps after the last increase'],
+    ['kg', 41, 43.5, 'Down to 40 kg: under 8 reps after the last increase', 'Down to 40 kilograms: under 8 reps after the last increase'],
+  ])('back-off, %s, from %s: always names today\'s weight', async (unit, earlier, top, shown, said) => {
+    train(sets('leg-press', earlier, [12, 12], unit));
+    train(sets('leg-press', top, [7, 6], unit));
+    await openDay();
+    expect(line('leg-press')).toEqual({ shown, said });
   });
 
   it.each<ReadinessTier>(['caution', 'hold'])('a %s readiness result: last time\'s weight, and the hint says why', async (tier) => {

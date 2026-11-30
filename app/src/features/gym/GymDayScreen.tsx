@@ -1686,10 +1686,16 @@ function MachineCard({
     if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
     // The field started at this suggestion: say why today's number is what it is.
     if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
-      const step = weight(Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100, hint.unit);
+      const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
+      const step = weight(change, hint.unit);
       const today = weight(hint.nextWeight, hint.unit);
-      if (hint.type === 'addWeight') return fmt('lift.today.addWeight', { step });
-      if (hint.type === 'reduceAssist') return fmt('lift.today.reduceAssist', { step });
+      // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
+      // today's weight instead (PM: never "Up 1.5 kg").
+      const normal = hint.unit === last.unit && change === weightStep(hint.unit);
+      // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
+      if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
+      if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
+      if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
       return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
     }
     const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
