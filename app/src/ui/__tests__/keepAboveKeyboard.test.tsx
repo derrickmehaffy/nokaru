@@ -7,7 +7,7 @@
  * boxes. Layouts are fired by hand; scrollTo is the preset's ScrollView mock. Insets: top 24,
  * bottom 48. Cover 360 × 840, inner 752 × 835.
  */
-import { DeviceEventEmitter, Keyboard, ScrollView } from 'react-native';
+import { DeviceEventEmitter, Keyboard, ScrollView, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -168,6 +168,28 @@ describe.each([
     await fireEvent.scroll(screen.getByTestId('auth-scroll'), { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
     jest.advanceTimersByTime(KEYBOARD_SETTLE_IDLE_MS);
     expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('never scrolls the focused field off the top: when both do not fit, the field wins', async () => {
+    // Large text, a short window: Sign in would need 96, but the code field's input is at 60.
+    const proto = ScrollView.prototype as unknown as { getInnerViewRef?: () => unknown };
+    const inner = {};
+    proto.getInnerViewRef = jest.fn(() => inner);
+    const measureLayout = jest.fn((rel: unknown, ok: (x: number, y: number) => void) => {
+      expect(rel).toBe(inner);
+      ok(0, 60);
+    });
+    jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({ measureLayout } as never);
+    try {
+      await open(<TwoStepSignIn />);
+      await place(size.height - 80);
+      await keyboardShow();
+      await layout('auth-scroll', 0, 412);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith({ y: 52, animated: true }); // 8 dp under the window's top
+    } finally {
+      delete proto.getInnerViewRef;
+    }
   });
 
   it('a finger on the list: nothing is scrolled', async () => {

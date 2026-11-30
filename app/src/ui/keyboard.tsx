@@ -12,11 +12,13 @@
  * and every View between the scroll content and the button is a `KeyboardGroup`, so the button's
  * y in the content is the sum of the onLayout y's (no async measure, as in GD5). It is checked
  * only for a moment after the keyboard opens (Android's focus scroll can land after ours), never
- * with a finger on the list and never without a keyboard.
+ * with a finger on the list and never without a keyboard. It never scrolls the focused field off
+ * the top: when both don't fit, the field wins.
  */
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Keyboard,
+  TextInput,
   View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -106,8 +108,22 @@ export function useKeepAboveKeyboard(lifted: number) {
     const g = geom.current;
     if (!t || g.height <= 0 || finger.current || Date.now() >= settle.current.until) return;
     // The window already ends at the keyboard's top (the screen is lifted), so nothing covers it.
-    const dy = revealBy(contentY(t.group, groupYs.current) + t.y, t.height, { offset: g.offset, height: g.height, cover: 0 }, KEYBOARD_GAP);
-    if (dy > 0) scroll.current?.scrollTo({ y: g.offset + dy, animated: true });
+    const want = revealBy(contentY(t.group, groupYs.current) + t.y, t.height, { offset: g.offset, height: g.height, cover: 0 }, KEYBOARD_GAP);
+    if (want <= 0) return;
+    const go = (cap: number) => {
+      const dy = Math.min(want, cap);
+      if (dy > 0) scroll.current?.scrollTo({ y: g.offset + dy, animated: true });
+    };
+    // Never so far that the field being typed in goes off the top: when both don't fit (large
+    // text, a short window), the field wins. Fabric measures synchronously.
+    const field = TextInput.State.currentlyFocusedInput();
+    const content = scroll.current?.getInnerViewRef();
+    if (!field || !content) return go(Infinity);
+    field.measureLayout(
+      content,
+      (_x, y) => go(Math.floor(y - g.offset - KEYBOARD_GAP)),
+      () => go(Infinity),
+    );
   }, []);
 
   useEffect(() => {
