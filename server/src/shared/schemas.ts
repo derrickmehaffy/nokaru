@@ -35,6 +35,16 @@ export const TimeZone = z.string().refine((tz) => {
   }
 }, 'Unknown timezone');
 
+/**
+ * An IANA zone name (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, that this
+ * runtime knows. Unlike {@link TimeZone}, a bare offset (`+05:00`, which Intl also accepts) is refused.
+ */
+export const IanaTimeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/, 'Not an IANA timezone name')
+  .pipe(TimeZone);
+
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
 const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
@@ -270,6 +280,11 @@ export const DailyStepsInput = z.object({
   localDate: LocalDate,
   steps: z.int().min(0).max(100_000),
   source: z.enum(['health_connect', 'manual']),
+  /**
+   * The phone's IANA zone when the day was counted, so a later reader knows what "that day" meant
+   * (additive; optional, stored as sent, and older apps leave it out).
+   */
+  timeZone: Nullable(IanaTimeZone),
 });
 export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 
