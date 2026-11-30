@@ -1,18 +1,25 @@
 #!/usr/bin/env node
 /**
  * The release workflows' git, gh and file steps (the rules are pure functions in lib.mjs).
+ * docs/release-github.md describes the flow: cut a release branch, review it, publish its exact
+ * head, merge it back into main.
  *
  *   node scripts/release/cli.mjs prepare [--bump auto|patch|minor|major] [--version X.Y.Z]
  *       [--repo owner/name] [--pr-data file.json | --offline]
- *     Reads the PRs squash-merged since the last release (titles and labels through `gh`, which
- *     needs GH_TOKEN), sets app/app.config.ts version and the derived versionCode, and adds the
- *     draft section to CHANGELOG.md. Writes the section to $RUNNER_TEMP/release-notes.md, and
- *     outputs the merged PR numbers (`prs`) for the milestone.
- *     --offline uses the commit subjects only (no labels); --pr-data reads {"<N>": {title, labels}}.
- *   node scripts/release/cli.mjs check-publish --mode push|dispatch [--subject "<head subject>"]
- *     Decides whether HEAD is a release to publish, and refuses an inconsistent one.
- *   node scripts/release/cli.mjs notes --version X.Y.Z
- *     Prints that version's CHANGELOG section (the GitHub Release body).
+ *     On main: reads the PRs squash-merged since the last release tag (titles, labels and
+ *     milestones through `gh`, which needs GH_TOKEN), sets app/app.config.ts version and the
+ *     derived versionCode, and adds the draft CHANGELOG.md section. The workflow then commits
+ *     that to release/vX.Y.Z. Writes the section to $RUNNER_TEMP/release-notes.md and outputs
+ *     the PR numbers for the milestone. --offline: commit subjects only; --pr-data:
+ *     {"<N>": {title, labels, milestone}}.
+ *   node scripts/release/cli.mjs check-publish --version X.Y.Z [--branch <ref>] [--repo owner/name]
+ *       [--gates-data file.json]
+ *     Resolves the release branch (default origin/release/vX.Y.Z) to its exact sha and refuses
+ *     anything inconsistent there, then checks the GitHub gates (required checks from GitHub
+ *     Actions green on the sha; the release PR's latest QA verdict, from an owner, member or
+ *     collaborator, is "QA: APPROVED <sha>" for that sha). --gates-data: {checkRuns, comments}.
+ *   node scripts/release/cli.mjs notes --version X.Y.Z [--ref <sha>]
+ *     Prints that version's CHANGELOG section (the GitHub Release body), from <ref> if given.
  *
  * Run from the repository root with full history and tags (actions/checkout fetch-depth: 0).
  */
@@ -24,13 +31,15 @@ import {
   classify,
   compareLink,
   compareVersions,
+  isReleaseTag,
   isReleaseVersion,
   latestTag,
   nextRelease,
   notesFor,
   parseTitle,
   readAppConfig,
-  releaseSubjectVersion,
+  releaseBranch,
+  releaseGates,
   renderSection,
   updateChangelog,
   versionCodeFor,
@@ -40,7 +49,7 @@ import {
 const APP_CONFIG = 'app/app.config.ts';
 const CHANGELOG = 'CHANGELOG.md';
 
-const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' }).trim();
+const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const git = (...args) => run('git', args);
 const gitOk = (...args) => {
   try {
@@ -73,22 +82,22 @@ const configAt = (ref) => readAppConfig(git('show', `${ref}:${APP_CONFIG}`));
 const releaseTags = () => git('tag', '--list', 'v*').split('\n').filter(Boolean);
 const repoName = () => arg('repo') || process.env.GITHUB_REPOSITORY || fail('--repo owner/name (or GITHUB_REPOSITORY) is needed');
 
-/** Each squash commit since `base` as { title, labels, pr }, from the PR when there is one. */
+/** Each squash commit since `base` as { title, labels, milestone, pr }, from the PR when there is one. */
 const mergedPrs = (subjects, repo) => {
   const data = arg('pr-data') ? JSON.parse(fs.readFileSync(arg('pr-data'), 'utf8')) : null;
   return subjects.map((subject) => {
     const { pr } = parseTitle(subject);
-    if (pr === null || flag('offline')) return { title: subject, labels: [], pr };
-    if (data) return { title: data[pr]?.title ?? subject, labels: data[pr]?.labels ?? [], pr };
+    if (pr === null || flag('offline')) return { title: subject, labels: [], milestone: null, pr };
+    if (data) return { title: data[pr]?.title ?? subject, labels: data[pr]?.labels ?? [], milestone: data[pr]?.milestone ?? null, pr };
     let view;
     try {
-      view = JSON.parse(run('gh', ['pr', 'view', String(pr), '--repo', repo, '--json', 'title,labels,state']));
+      view = JSON.parse(run('gh', ['pr', 'view', String(pr), '--repo', repo, '--json', 'title,labels,state,milestone']));
     } catch {
       view = null;
     }
     // The (#N) may name an issue or an unmerged PR: then the subject stands, with no labels
-    if (!view || view.state !== 'MERGED') return { title: subject, labels: [], pr };
-    return { title: view.title, labels: view.labels.map((l) => l.name), pr };
+    if (!view || view.state !== 'MERGED') return { title: subject, labels: [], milestone: null, pr };
+    return { title: view.title, labels: view.labels.map((l) => l.name), milestone: view.milestone?.title ?? null, pr };
   });
 };
 
@@ -103,9 +112,16 @@ function prepare() {
   const src = fs.readFileSync(APP_CONFIG, 'utf8');
   const current = readAppConfig(src);
   if (!isReleaseVersion(current.version)) fail(`app.config version ${current.version} is not MAJOR.MINOR.PATCH.`);
-  if (tag && compareVersions(current.version, tag.slice(1)) < 0) fail(`app.config version ${current.version} is lower than the latest tag ${tag}.`);
+  if (tag && compareVersions(current.version, tag.slice(1)) < 0) {
+    fail(`app.config version ${current.version} is lower than the latest tag ${tag}: merge release/${tag} back into main first.`);
+  }
 
-  const items = mergedPrs(subjects, repo).map(classify);
+  // A PR already on a released milestone shipped in that release (a fix cherry-picked into it):
+  // it isn't new here, even though its main commit is after the tag
+  const all = mergedPrs(subjects, repo);
+  const shipped = all.filter((p) => p.milestone && isReleaseTag(p.milestone) && tagExists(p.milestone));
+  if (shipped.length) console.log(`Already released, left out: ${shipped.map((p) => `#${p.pr} (${p.milestone})`).join(', ')}`);
+  const items = all.filter((p) => !shipped.includes(p)).map(classify);
   let next;
   try {
     next = nextRelease({
@@ -133,56 +149,70 @@ function prepare() {
     `${current.version} (${current.versionCode}) → ${next.version} (${next.versionCode}); bump ${next.bump} (the PRs ask for ${next.auto}); ` +
       `${included} of ${items.length} commits in the notes, since ${tag ?? base ?? 'the first commit'}`,
   );
-  // Every PR merged since the last release (skipped ones too) goes on the release's milestone
+  // Every PR in the range (skipped ones too) goes on the release's milestone
   const prs = [...new Set(items.map((i) => i.pr).filter((n) => n !== null))].sort((a, b) => a - b);
-  output({ version: next.version, version_code: next.versionCode, bump: next.bump, notes_file: notesFile, prs: prs.join(' ') });
+  output({ version: next.version, version_code: next.versionCode, bump: next.bump, notes_file: notesFile, branch: releaseBranch(next.version), prs: prs.join(' ') });
 }
 
+/** The required checks on `sha` and the release PR's comments, from GitHub (or --gates-data). */
+const gatesData = (repo, branch, sha) => {
+  if (arg('gates-data')) return JSON.parse(fs.readFileSync(arg('gates-data'), 'utf8'));
+  const checkRuns = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '[.check_runs[] | {name, status, conclusion, startedAt: .started_at, app: .app.slug}]']).replace(/\]\s*\[/g, ','));
+  const prs = JSON.parse(run('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--base', 'main', '--state', 'open', '--json', 'number']));
+  if (prs.length !== 1) return { checkRuns, comments: [], pr: null, prProblem: `Expected one open PR from ${branch} into main, found ${prs.length}.` };
+  const pr = prs[0].number;
+  const comments = JSON.parse(run('gh', ['api', '--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {body, createdAt: .created_at, association: .author_association}]']).replace(/\]\s*\[/g, ','));
+  return { checkRuns, comments, pr };
+};
+
 function checkPublish() {
-  const mode = arg('mode');
-  if (mode !== 'push' && mode !== 'dispatch') fail('--mode must be push or dispatch');
-  const head = configAt('HEAD');
+  const version = arg('version');
+  if (!isReleaseVersion(version ?? '')) fail(`--version must be MAJOR.MINOR.PATCH (SemVer, no prerelease), not ${version}.`);
+  const branch = releaseBranch(version);
+  const ref = arg('branch') || `origin/${branch}`;
+  if (!gitOk('rev-parse', '--verify', '--quiet', `${ref}^{commit}`)) fail(`There is no ${branch} branch: run release-prepare.`);
+  // The exact commit to build, sign and tag: the release branch's head right now
+  const sha = git('rev-parse', `${ref}^{commit}`);
+  const tag = `v${version}`;
 
-  if (mode === 'push') {
-    const subjectVersion = releaseSubjectVersion(arg('subject') ?? '');
-    if (subjectVersion === null) {
-      console.log('HEAD is not a release commit: nothing to publish.');
-      return output({ release: 'false' });
-    }
-    if (subjectVersion !== head.version) fail(`The commit says v${subjectVersion} but app.config version is ${head.version}.`);
-    if (gitOk('rev-parse', '--verify', '--quiet', 'HEAD^') && configAt('HEAD^').version === head.version) {
-      fail(`app.config version did not change in this commit (still ${head.version}).`);
-    }
-  }
-
-  if (!isReleaseVersion(head.version)) fail(`app.config version ${head.version} is not MAJOR.MINOR.PATCH (SemVer, no prerelease).`);
+  const at = configAt(sha);
+  if (at.version !== version) fail(`app.config on ${branch} (${sha.slice(0, 7)}) is ${at.version}, not ${version}.`);
   let expectedCode;
   try {
-    expectedCode = versionCodeFor(head.version);
+    expectedCode = versionCodeFor(version);
   } catch (e) {
     fail(e.message);
   }
-  if (head.versionCode !== expectedCode) fail(`versionCode is ${head.versionCode}; ${head.version} needs ${expectedCode} (MAJOR*10000 + MINOR*100 + PATCH).`);
-
-  const tag = `v${head.version}`;
-  if (tagExists(tag)) fail(`Tag ${tag} already exists: this version is released. Prepare a new one.`);
+  if (at.versionCode !== expectedCode) fail(`versionCode on ${branch} is ${at.versionCode}; ${version} needs ${expectedCode} (MAJOR*10000 + MINOR*100 + PATCH).`);
+  if (tagExists(tag)) fail(`Tag ${tag} already exists: this version is released.`);
   const last = latestTag(releaseTags());
   if (last) {
+    if (compareVersions(version, last.slice(1)) <= 0) fail(`Version ${version} is not higher than the latest tag ${last}.`);
     const previous = configAt(last);
-    if (compareVersions(head.version, last.slice(1)) <= 0) fail(`Version ${head.version} is not higher than the latest tag ${last}.`);
-    if (head.versionCode <= previous.versionCode) fail(`versionCode ${head.versionCode} is not higher than ${last}'s ${previous.versionCode}.`);
+    if (at.versionCode <= previous.versionCode) fail(`versionCode ${at.versionCode} is not higher than ${last}'s ${previous.versionCode}.`);
   }
-  const notes = fs.existsSync(CHANGELOG) ? notesFor(fs.readFileSync(CHANGELOG, 'utf8'), head.version) : null;
-  if (!notes) fail(`${CHANGELOG} has no [${head.version}] section with notes: run release-prepare.`);
-  console.log(`Publishing ${tag} (versionCode ${head.versionCode})${last ? `; latest tag ${last}` : '; the first tag'}`);
-  output({ release: 'true', version: head.version, version_code: head.versionCode, tag });
+  const changelog = gitOk('cat-file', '-e', `${sha}:${CHANGELOG}`) ? git('show', `${sha}:${CHANGELOG}`) : '';
+  if (!notesFor(changelog, version)) fail(`${CHANGELOG} on ${branch} has no [${version}] section with notes.`);
+
+  const repo = repoName();
+  const gates = gatesData(repo, branch, sha);
+  const problems = [
+    ...(gates.prProblem ? [gates.prProblem] : []),
+    ...releaseGates({ checkRuns: gates.checkRuns, comments: gates.comments, sha }),
+  ];
+  if (problems.length) fail(`Not ready to publish ${tag} (${sha.slice(0, 7)}):\n - ${problems.join('\n - ')}`);
+
+  console.log(`Publishing ${tag} from ${branch} at ${sha} (versionCode ${at.versionCode})${last ? `; latest tag ${last}` : '; the first tag'}`);
+  output({ version, version_code: at.versionCode, tag, sha, branch, pr: gates.pr ?? '' });
 }
 
 function notes() {
   const version = arg('version');
-  const text = fs.existsSync(CHANGELOG) ? notesFor(fs.readFileSync(CHANGELOG, 'utf8'), version) : null;
-  if (!text) fail(`${CHANGELOG} has no [${version}] section.`);
-  process.stdout.write(`${text}\n`);
+  const ref = arg('ref');
+  const text = ref ? (gitOk('cat-file', '-e', `${ref}:${CHANGELOG}`) ? git('show', `${ref}:${CHANGELOG}`) : '') : fs.existsSync(CHANGELOG) ? fs.readFileSync(CHANGELOG, 'utf8') : '';
+  const section = notesFor(text, version);
+  if (!section) fail(`${CHANGELOG} has no [${version}] section.`);
+  process.stdout.write(`${section}\n`);
 }
 
 const commands = { prepare, 'check-publish': checkPublish, notes };

@@ -24,6 +24,8 @@ export const SKIP_TYPES = ['docs', 'test', 'ci', 'chore', 'build', 'refactor', '
  */
 export const MINOR_TYPES = ['feat', 'app', 'server'];
 const FIX_TYPES = ['fix'];
+/** A merge commit's subject (a release branch merged back into main, or a branch merge). */
+const MERGE_COMMIT = /^Merge (pull request #\d+|branch |remote-tracking branch )/;
 const REMOVE_TYPES = ['revert'];
 
 /**
@@ -119,7 +121,11 @@ export const classify = ({ title, labels = [], pr = null }) => {
   const number = pr ?? p.pr;
   const names = labels.map((l) => String(typeof l === 'string' ? l : l.name).toLowerCase());
   const semver = BUMPS.filter((b) => names.includes(`semver:${b}`)).pop() ?? null;
-  const skip = names.includes('changelog:skip') || names.includes('release') || (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
+  const skip =
+    names.includes('changelog:skip') ||
+    names.includes('release') ||
+    MERGE_COMMIT.test(p.title) || // the merge-back of a release branch, or any other merge commit
+    (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
   let bump = semver;
   if (bump === null) bump = p.breaking ? 'major' : MINOR_TYPES.includes(p.type) ? 'minor' : 'patch';
 
@@ -246,10 +252,51 @@ export const writeAppConfig = (src, { version, versionCode }) => {
   return src.replace(VERSION_LINE, `$1${version}$3`).replace(CODE_LINE, `$1${versionCode}$3`);
 };
 
-/** The version in a release squash subject `release: vX.Y.Z` or `release: vX.Y.Z (#N)`, or null. */
-export const releaseSubjectVersion = (subject) => {
-  const m = /^release: v(\S+?)(?: \(#\d+\))?$/.exec(String(subject).split('\n')[0].trim());
-  return m && isReleaseVersion(m[1]) ? m[1] : null;
+/** The release branch for a version: `release/vX.Y.Z`. */
+export const releaseBranch = (version) => {
+  parseVersion(version);
+  return `release/v${version}`;
+};
+
+/** The checks branch protection requires on main; a release sha must have both green. */
+export const REQUIRED_CHECKS = ['app-checks', 'server-checks'];
+
+/** Comment authors whose `QA:` verdicts count (the repository is public: anyone can comment). */
+export const QA_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+/**
+ * The GitHub-side gates before publishing a release sha, as a list of problems (empty = go):
+ * - every required check's latest run **from GitHub Actions** (`app: github-actions`) on that sha
+ *   completed with success; a check run of the same name from another app doesn't count;
+ * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`, from an
+ *   owner, member or collaborator) is `QA: APPROVED` and **names the sha** (its first 7 or more
+ *   hex characters) on that first line, so an approval of another head never counts.
+ * `checkRuns`: [{ name, status, conclusion, startedAt, app }];
+ * `comments`: [{ body, createdAt, association }].
+ */
+export const releaseGates = ({ checkRuns = [], comments = [], sha, required = REQUIRED_CHECKS }) => {
+  const problems = [];
+  for (const name of required) {
+    const runs = checkRuns
+      .filter((r) => r.name === name && r.app === 'github-actions')
+      .sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+    const latest = runs.pop();
+    if (!latest) problems.push(`${name} has not run on this commit (from GitHub Actions).`);
+    else if (latest.status !== 'completed') problems.push(`${name} is still ${latest.status}.`);
+    else if (latest.conclusion !== 'success') problems.push(`${name} is ${latest.conclusion}.`);
+  }
+  const verdicts = comments
+    .filter((c) => QA_ASSOCIATIONS.includes(c.association) && /^QA:/.test(String(c.body).trimStart()))
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const verdict = verdicts.pop();
+  if (!verdict) problems.push('The release PR has no QA verdict.');
+  else {
+    const first = String(verdict.body).trimStart().split('\n')[0].trim();
+    const named = (first.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some((h) => String(sha ?? '').startsWith(h));
+    if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
+    else if (!named) problems.push(`The QA approval doesn't name this commit: it needs "QA: APPROVED ${String(sha ?? '').slice(0, 7)}" for the current head.`);
+  }
+  return problems;
 };
 
 /** The highest release tag (`vX.Y.Z`, strict SemVer) in a list, or null. */
