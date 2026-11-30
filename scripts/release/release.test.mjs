@@ -326,6 +326,22 @@ describe('cli (on a scratch git repo)', () => {
     assert.doesNotMatch(log, /First thing|Words|Version 1\.1\.0/);
   });
 
+  it('the first pipeline release after the hand-made v1.1.0 (tag at versionCode 2): prepare, then publish', () => {
+    const r = repo();
+    r.commit('app: version 1.1.0 (versionCode 2) for the phase 2 test APK (#92)', { 'app/app.config.ts': r.config('1.1.0', 2) });
+    r.run('tag', 'v1.1.0'); // lightweight, as on main
+    r.commit('feat(server): optional IANA timeZone on daily steps (#90)');
+    r.commit('ci(release): release workflows (#93)');
+    const out = r.node('prepare', '--offline');
+    assert.match(out, /version=1\.2\.0\nversion_code=10200/); // the new scheme starts above 2
+    const log = r.read('CHANGELOG.md');
+    assert.match(log, /## \[1\.2\.0\] - .*\n\n### Added\n\n- Optional IANA timeZone on daily steps \(#90\)\n/);
+    assert.match(log, /\[1\.2\.0\]: https:\/\/github\.com\/o\/r\/compare\/v1\.1\.0\.\.\.v1\.2\.0\n$/);
+    r.run('add', '-A');
+    r.run('commit', '-q', '-m', 'release: v1.2.0 (#98)');
+    assert.match(r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#98)'), /release=true\nversion=1\.2\.0\nversion_code=10200\ntag=v1\.2\.0/);
+  });
+
   it('prepare: labels from --pr-data decide the bump and can skip a PR', () => {
     const r = repo();
     r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
