@@ -10,6 +10,7 @@
  */
 import { exerciseLoad, SLOTS } from '@nokaru/shared';
 
+import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
@@ -158,7 +159,8 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
         warmup: s.warmup,
       }));
       const working = rows.filter((r) => !r.warmup);
-      const done = working.filter((r) => r.done).length;
+      // The one count (setCount.ts), as Move's recent sessions and the saved card
+      const done = doneWorkingSets(mine);
       items.push({
         kind: 'exercise',
         slot,

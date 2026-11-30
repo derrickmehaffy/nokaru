@@ -16,6 +16,7 @@ import {
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
+import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
@@ -378,7 +379,7 @@ export function setsLeft(draft: GymDraft): number {
 /** Done working sets (warm-up sets and skipped slots don't count). */
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
-  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && !s.warmup).length;
+  for (const slot of possibleSlots(draft)) n += doneWorkingSets(draft.exercises[slot].sets);
   return n;
 }
 
