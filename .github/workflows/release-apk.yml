@@ -105,7 +105,7 @@ jobs:
         run: |
           # Only existing files count (scripts/release/env-files.sh, tested in release-tools)
           bash ../scripts/release/env-files.sh .
-          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE; do
+          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE NOKARU_QA; do
             if [ -n "${!flag+x}" ]; then
               echo "::error::$flag is set: it is a dev-only flag."
               exit 1
@@ -161,6 +161,15 @@ jobs:
 
       - name: Prebuild
         run: npx expo prebuild -p android --clean --no-install
+
+      # The qa build type (app/plugins/withQaBuildType.js) exists only in a local qa (NOKARU_QA)
+      # prebuild: a release prebuild must not have it
+      - name: No qa build type
+        run: |
+          if grep -q 'nokaru: qa build type' android/app/build.gradle; then
+            echo "::error::The release prebuild has the qa build type: NOKARU_QA must not be set."
+            exit 1
+          fi
 
       # Prebuild writes app/android/gradle/wrapper/gradle-wrapper.jar: check it is a genuine Gradle
       # release before anything runs it

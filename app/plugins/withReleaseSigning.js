@@ -43,8 +43,11 @@ const releaseSigningConfig = `
 const failFast = `
 ${MARKER}: fail release builds when the signing properties are missing.
 gradle.taskGraph.whenReady { graph ->
+    // The app's own tasks only: a qa build (withQaBuildType.js) builds the libraries' release
+    // variants, and is debug-signed
     def releaseTask = graph.allTasks.find { t ->
         def n = t.name
+        if (t.project != project) return false
         (n.startsWith('assemble') || n.startsWith('bundle') || n.startsWith('package')) && n.endsWith('Release')
     }
     if (releaseTask != null && !${signLater}) {

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds the qa APK (app/plugins/withQaBuildType.js): minified like a release, debug-signed,
+# app.nokaru.qa, talking to a LOCAL server. For the signed-in smoke flows (smoke.sh --apk).
+# Never a release: it is refused under CI, and never uploaded or attached anywhere.
+#
+#   app/scripts/build-qa.sh        → app/android/app/build/outputs/apk/qa/app-qa.apk
+#
+# It prebuilds app/android for qa (--clean): run a dev-client prebuild again before building the
+# dev client.
+#
+# Environment:
+#   QA_SERVER_URL   the server as the emulator sees it (default http://10.0.2.2:1337). Only
+#                   localhost, 127.0.0.1 or 10.0.2.2: the build refuses anything else.
+#   QA_GRADLE_HOME  the Gradle user home for this build (default ~/.gradle-nokaru-qa). Not
+#                   ~/.gradle: a qa build refuses to run where the upload key's NOKARU_UPLOAD_*
+#                   properties are, and ~/.gradle/gradle.properties is where they live. Its
+#                   downloads (caches, wrapper, jdks) are shared with ~/.gradle by symlink.
+#   QA_ARCHS        ABIs to build (default all; x86_64 for the emulator is much faster).
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+app="$(cd "$here/.." && pwd)"
+server="${QA_SERVER_URL:-http://10.0.2.2:1337}"
+gradle_home="${QA_GRADLE_HOME:-$HOME/.gradle-nokaru-qa}"
+
+fail() {
+  echo "build-qa: $1" >&2
+  exit 1
+}
+
+[ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
+[ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
+
+# A Gradle user home without the upload key: no gradle.properties that names it
+mkdir -p "$gradle_home"
+if [ -f "$gradle_home/gradle.properties" ] && grep -q 'NOKARU_UPLOAD_' "$gradle_home/gradle.properties"; then
+  fail "$gradle_home/gradle.properties names NOKARU_UPLOAD_*: a qa build never has the upload key at hand"
+fi
+for d in caches wrapper jdks; do
+  if [ ! -e "$gradle_home/$d" ] && [ -d "$HOME/.gradle/$d" ]; then ln -s "$HOME/.gradle/$d" "$gradle_home/$d"; fi
+done
+
+# The dev flags stay out of both steps (the build refuses them too); the http opt-in reaches only
+# the JS bundle, so the app accepts its local http server.
+dev_flags=(-u NOKARU_ALLOW_DEV_HTTP -u EXPO_PUBLIC_ALLOW_DEV_HTTP -u NOKARU_DEV_CLIENT -u NOKARU_HC_DEV_WRITE)
+
+echo "build-qa: prebuild (qa, $server)"
+(cd "$app" && env "${dev_flags[@]}" NOKARU_QA=1 EXPO_PUBLIC_SERVER_URL="$server" \
+  npx expo prebuild -p android --clean --no-install)
+
+echo "build-qa: assembleQa (Gradle user home $gradle_home)"
+archs=()
+[ -z "${QA_ARCHS:-}" ] || archs=("-PreactNativeArchitectures=$QA_ARCHS")
+# Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
+# bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
+(cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \
+  EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 \
+  ./gradlew assembleQa --no-daemon --no-configuration-cache "${archs[@]+"${archs[@]}"}")
+
+apk="$app/android/app/build/outputs/apk/qa/app-qa.apk"
+[ -s "$apk" ] || fail "no APK at $apk"
+echo "build-qa: $apk (checked: see app/plugins/withQaBuildType.js)"
