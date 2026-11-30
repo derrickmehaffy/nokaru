@@ -19,6 +19,7 @@ import { withSyncStopped } from '../data/sync';
 import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
+import { clearReminders } from '../features/reminders/notify';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -239,12 +240,16 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
 }
 
 /**
- * Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept.
+ * Forget the local session (token, role, cached /api/me) and cancel this account's reminders.
+ * Outbox ops and `auth.userId` are kept.
  * Any in-flight sync is cancelled and awaited first: a flush started under this account
  * must not keep sending its ops (or writing acks) once the session is gone.
  */
 export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
   newGeneration();
+  // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
+  // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
+  clearReminders();
   useSession.getState().setRole(null);
   await withSyncStopped(async () => {
     await deleteToken();

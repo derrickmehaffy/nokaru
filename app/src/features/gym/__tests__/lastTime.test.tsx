@@ -23,6 +23,13 @@ import { GymDayScreen, hintFor } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
+
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
   deactivateKeepAwake: jest.fn(async () => undefined),
@@ -90,6 +97,7 @@ describe('lastWeights at a gym', () => {
     expect(lastLine()).toHaveTextContent('Last time: 100 lb × 12/12');
     const hint = hintFor(at.here!);
     expect(hint.type).not.toBe('firstTime');
+    await expand('leg-press');
     expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(
       fmt(hint.copyKey, { nextWeight: 'nextWeight' in hint ? `${hint.nextWeight} ${hint.unit}` : '' }),
     );
@@ -126,7 +134,10 @@ describe('lastWeights at a gym', () => {
     gym('Downtown', true);
     await openDay();
     expect(screen.queryByTestId('last-leg-press')).toBeNull();
-    expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(6);
+    // Only the open card shows its setup (gym density A); each card says it when opened.
+    expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);
+    await expand('shoulder-press');
+    expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);
   });
 
   it('the weight prefill follows the same here-then-elsewhere rule', async () => {
@@ -137,7 +148,9 @@ describe('lastWeights at a gym', () => {
     train(b, [{ exerciseId: 'chest-press', setIndex: 1, warmup: false, weight: 45, unit: 'lb', reps: 10, done: true }]);
     await openDay();
     // Here: Downtown's 100, not Hotel's newer 60. Elsewhere: Hotel's chest press.
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('100');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('45');
   });
 
@@ -223,6 +236,7 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
   it('a weight the user typed is kept across a gym change', async () => {
     const { c } = twoGyms('a');
     await openDay();
+    await expand('leg-press');
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '110');
     await fireEvent.press(screen.getByTestId('gym-chip'));
     await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));

@@ -94,6 +94,24 @@ const DevStepsRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/health/DevStepsRows') as typeof import('@/features/health/DevStepsRows')).DevStepsRows
   : null;
 
+/** The app-update prompt switch (min version): __DEV__ only and required lazily, like the check-in seed. */
+const DevUpdateRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/appConfig/DevUpdateRows') as typeof import('@/features/appConfig/DevUpdateRows')).DevUpdateRows
+  : null;
+
+/** A sample server notice (notices PR 1): __DEV__ only and required lazily, like the check-in seed. */
+const DevNoticeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/notices/DevNoticeRows') as typeof import('@/features/notices/DevNoticeRows')).DevNoticeRows
+  : null;
+
+/** The Claude access demo (connected apps): __DEV__ only and required lazily, like the check-in seed. */
+const DevClaudeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/claudeAccess/DevClaudeRows') as typeof import('@/features/claudeAccess/DevClaudeRows')).DevClaudeRows
+  : null;
+
 export function DeveloperScreen() {
   const { t } = useTheme();
   const router = useRouter();
@@ -329,6 +347,24 @@ export function DeveloperScreen() {
       {DevStepsRows ? (
         <Section title="Health Connect">
           <DevStepsRows />
+        </Section>
+      ) : null}
+
+      {DevUpdateRows ? (
+        <Section title="App update">
+          <DevUpdateRows />
+        </Section>
+      ) : null}
+
+      {DevNoticeRows ? (
+        <Section title="Notices">
+          <DevNoticeRows />
+        </Section>
+      ) : null}
+
+      {DevClaudeRows ? (
+        <Section title="Claude access">
+          <DevClaudeRows />
         </Section>
       ) : null}
 

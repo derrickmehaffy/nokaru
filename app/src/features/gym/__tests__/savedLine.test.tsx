@@ -25,6 +25,13 @@ import { GymDayScreen } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
+
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
@@ -92,6 +99,7 @@ async function finishASession() {
     </SafeAreaProvider>,
   );
   const clientId = loadDraft()!.clientId;
+  await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('finish-save'));
   expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();

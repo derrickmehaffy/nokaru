@@ -53,7 +53,7 @@ export function FailedOpsSheet({ db, visible, onClose }: { db: Db; visible: bool
   const ops = useLive(() => (visible ? listFailedOps(db) : []), [db, visible], ['outbox']);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
       <View style={[styles.sheet, { backgroundColor: t.surface }]}>
         <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
           {"Couldn't sync"}
@@ -71,10 +71,21 @@ export function FailedOpsSheet({ db, visible, onClose }: { db: Db; visible: bool
               <Text style={[caption, { color: t.muted }]}>{reason(o.issues, o.lastError)}</Text>
               <View style={styles.actions}>
                 <View style={{ flex: 1 }}>
-                  <Button title="Retry" variant="secondary" onPress={() => retryFailedOp(db, o.id)} />
+                  {/* Named, so several rows don't all read "Retry" */}
+                  <Button
+                    title="Retry"
+                    accessibilityLabel={`Retry ${describe(db, o.entity, o.clientId)}`}
+                    variant="secondary"
+                    onPress={() => retryFailedOp(db, o.id)}
+                  />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Button title="Discard" variant="plain" onPress={() => discardFailedOp(db, o.id)} />
+                  <Button
+                    title="Discard"
+                    accessibilityLabel={`Discard ${describe(db, o.entity, o.clientId)}`}
+                    variant="plain"
+                    onPress={() => discardFailedOp(db, o.id)}
+                  />
                 </View>
               </View>
             </View>

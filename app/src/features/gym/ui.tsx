@@ -24,6 +24,8 @@ export function GymButton({
   accessibilityState,
   style,
   disabled,
+  iconOnly,
+  iconFilled,
 }: {
   label: string;
   onPress?: () => void;
@@ -35,6 +37,9 @@ export function GymButton({
   accessibilityState?: { checked?: boolean; disabled?: boolean };
   style?: ViewStyle;
   disabled?: boolean;
+  /** Show only the icon (a square 56 dp target); `label` is still what screen readers hear. */
+  iconOnly?: boolean;
+  iconFilled?: boolean;
 }) {
   const { t } = useTheme();
   const fg = primary ? t.onAccent : t.text;
@@ -53,7 +58,7 @@ export function GymButton({
           minHeight: primary ? 64 : GYM_TARGET,
           minWidth: GYM_TARGET,
           borderRadius: radii.md,
-          paddingHorizontal: 16,
+          paddingHorizontal: iconOnly ? 0 : 16,
           paddingVertical: 8,
           flexDirection: 'row',
           alignItems: 'center',
@@ -65,8 +70,8 @@ export function GymButton({
         style,
       ]}
     >
-      {icon ? <Icon name={icon} size={22} color={fg} /> : null}
-      <Text style={[title, { color: fg, textAlign: 'center', flexShrink: 1 }]}>{text}</Text>
+      {icon ? <Icon name={icon} filled={iconFilled} size={iconOnly ? 26 : 22} color={fg} /> : null}
+      {iconOnly ? null : <Text style={[title, { color: fg, textAlign: 'center', flexShrink: 1 }]}>{text}</Text>}
     </Pressable>
   );
 }
@@ -95,24 +100,30 @@ export function SectionLabel({ children }: { children: string }) {
   return <Text style={[sectionLabel, { color: t.muted }]}>{children}</Text>;
 }
 
-/** − value + stepper. The middle is whatever the caller renders (Text or TextInput). */
+/**
+ * − value + stepper. The middle is whatever the caller renders (Text or TextInput).
+ * `compact` sizes it to its content (for a row that also holds a label and a button) instead of
+ * stretching across the width; the buttons stay 56 dp either way.
+ */
 export function Stepper({
   onMinus,
   onPlus,
   minusLabel,
   plusLabel,
   children,
+  compact,
 }: {
   onMinus: () => void;
   onPlus: () => void;
   minusLabel: string;
   plusLabel: string;
   children: ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 4 : 8 }}>
       <GymButton label="−" accessibilityLabel={minusLabel} onPress={onMinus} />
-      <View style={{ flex: 1, alignItems: 'center' }}>{children}</View>
+      <View style={compact ? { minWidth: 40, alignItems: 'center' } : { flex: 1, alignItems: 'center' }}>{children}</View>
       <GymButton label="+" accessibilityLabel={plusLabel} onPress={onPlus} />
     </View>
   );

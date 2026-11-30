@@ -2,13 +2,13 @@
  * Layout primitives (task D1): the 600 dp breakpoint, the split pane and the adaptive
  * sheet (spec §15; phase 2 brief §5).
  */
-import { useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet, SheetBackground, SheetHost } from '@/ui/AdaptiveSheet';
 import { useIsWide, WIDE_MIN_DP } from '@/ui/layout';
 import { SplitPane } from '@/ui/SplitPane';
 
@@ -202,5 +202,139 @@ describe('AdaptiveSheet', () => {
       </SafeAreaProvider>,
     );
     expect(screen.queryByTestId('s-panel')).toBeNull();
+  });
+});
+
+describe('AdaptiveSheet is modal for screen readers', () => {
+  // A screen with a button behind its sheet: SheetHost scopes the sheets, SheetBackground hides.
+  function Screen({ initial = false }: { initial?: boolean }) {
+    const [open, setOpen] = useState(initial);
+    return (
+      <SheetHost>
+        <View style={{ flex: 1 }}>
+          <SheetBackground testID="bg" style={{ flex: 1 }}>
+            <Pressable testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
+          </SheetBackground>
+          <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="side" title="Choose" testID="s">
+            <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
+          </AdaptiveSheet>
+        </View>
+      </SheetHost>
+    );
+  }
+  const bg = () => screen.getByTestId('bg', { includeHiddenElements: true });
+
+  it.each([
+    ['bottom sheet at 360', 360],
+    ['side sheet at 752', 752],
+  ])('the %s hides what is behind it while open, and only then', async (_name, width) => {
+    setDims({ width });
+    await wrap(<Screen />);
+    expect(bg().props.importantForAccessibility).toBe('auto');
+    expect(bg().props.accessibilityElementsHidden).toBe(false);
+    expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Options' }));
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(bg().props.accessibilityElementsHidden).toBe(true);
+    // A screen reader reaches the sheet, not the screen behind it.
+    expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Choose' })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(bg().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+  });
+
+  it('the background stays hidden across a fold while the sheet is open, and after an unmount it shows again', async () => {
+    await wrap(<Screen initial />);
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    await act(async () => setDims({ width: 752 }));
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    await act(async () => setDims({ width: 360 }));
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  it('two sheets: the background shows again only when both have closed', async () => {
+    function Two() {
+      const [a, setA] = useState(true);
+      const [b, setB] = useState(true);
+      return (
+        <SheetHost>
+          <SheetBackground testID="bg" style={{ flex: 1 }}>
+            <Text>Behind</Text>
+          </SheetBackground>
+          <AdaptiveSheet open={a} onClose={() => setA(false)} cover="bottom" inner="side" title="A" testID="a">
+            <Pressable accessibilityRole="button" accessibilityLabel="Close A" onPress={() => setA(false)} />
+          </AdaptiveSheet>
+          {b ? (
+            <AdaptiveSheet open onClose={() => setB(false)} cover="bottom" inner="side" title="B" testID="b">
+              <Pressable accessibilityRole="button" accessibilityLabel="Close B" onPress={() => setB(false)} />
+            </AdaptiveSheet>
+          ) : null}
+        </SheetHost>
+      );
+    }
+    await wrap(<Two />);
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    // B unmounts (rather than closing): it still lets go of the background.
+    await fireEvent.press(screen.getByRole('button', { name: 'Close B' }));
+    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    await fireEvent.press(screen.getByRole('button', { name: 'Close A' }));
+    expect(bg().props.importantForAccessibility).toBe('auto');
+  });
+
+  it('without a SheetHost a sheet still opens and closes (nothing is hidden)', async () => {
+    await wrap(
+      <View style={{ flex: 1 }}>
+        <SheetBackground testID="bg">
+          <Text>Behind</Text>
+        </SheetBackground>
+        <AdaptiveSheet open onClose={() => undefined} cover="bottom" inner="side" title="Lone" testID="s">
+          <Text>Inside</Text>
+        </AdaptiveSheet>
+      </View>,
+    );
+    expect(bg().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByText('Inside')).toBeOnTheScreen();
+  });
+
+  it('focus moves to the title on open and back to the opener on close', async () => {
+    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
+    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    function WithReturn() {
+      const [open, setOpen] = useState(false);
+      const opener = React.useRef<React.ComponentRef<typeof View>>(null);
+      return (
+        <SheetHost>
+          <SheetBackground style={{ flex: 1 }}>
+            <Pressable ref={opener} testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
+          </SheetBackground>
+          <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="side" title="Choose" testID="s" returnFocusRef={opener}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
+          </AdaptiveSheet>
+        </SheetHost>
+      );
+    }
+    try {
+      await wrap(<WithReturn />);
+      const opener = screen.getByTestId('opener');
+      await fireEvent.press(opener);
+      await wait();
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(focus.mock.calls[0][1]).toBe('focus');
+      // The ref's target, named by its testID (a failing toBe would print the whole instance).
+      const target = (n: number) => (focus.mock.calls[n][0] as unknown as { props?: { testID?: string } }).props?.testID;
+      expect(target(0)).toBe('s-title');
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+      await wait();
+      expect(focus).toHaveBeenCalledTimes(2);
+      expect(focus.mock.calls[1][1]).toBe('focus');
+      expect(target(1)).toBe('opener');
+    } finally {
+      focus.mockRestore();
+    }
   });
 });

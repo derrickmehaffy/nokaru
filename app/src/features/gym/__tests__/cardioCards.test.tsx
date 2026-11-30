@@ -5,7 +5,7 @@
  * change (v1 from the phase 1 APK, v2 from main) still load mid-workout with their timers.
  */
 import { AppState, Vibration, type AppStateStatus } from 'react-native';
-import { act, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PRESETS, SLOTS } from '@nokaru/shared';
@@ -84,6 +84,9 @@ async function openGymDay() {
   await act(async () => {
     await Promise.resolve();
   });
+  // The warm-up and finisher are collapsed rows (gym density F): a tap on each shows its explanation.
+  await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
+  await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
 }
 
 /** All the words in a card, joined. */
@@ -103,7 +106,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     expect(warm).toContain('5 min brisk walk, marching or seated marching.');
     expect(warm).toContain('Then one easy practice set before bodyweight box squat.');
     expect(fin).toContain(
-      'Finisher · 10:00 | Brisk walk, marching or seated marching | Easy: you could chat in full sentences, or breathe comfortably | Moderate: you can talk, but not sing',
+      'Finisher · 10 min brisk walk, marching or seated marching | Easy: you could chat in full sentences, or breathe comfortably | Moderate: you can talk, but not sing',
     );
     expect(warm).not.toMatch(MACHINE_WORDS);
     expect(fin).not.toMatch(MACHINE_WORDS);
@@ -114,7 +117,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy treadmill.');
     expect(cardWords('warmup-card')).toContain('before goblet squat to a bench and one-arm dumbbell row.');
-    expect(cardWords('finisher-card')).toContain('Finisher · easy treadmill · 10:00');
+    expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy treadmill');
     expect(cardWords('finisher-card')).not.toMatch(/bike|elliptical/i);
   });
 
@@ -123,7 +126,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy bike.');
     expect(cardWords('warmup-card')).toContain('before leg press and seated row.');
-    expect(cardWords('finisher-card')).toContain('Finisher · easy bike · 10:00');
+    expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
   });
 
   it('the snapshot decides: editing the gym mid-session leaves the cards alone', async () => {
@@ -133,7 +136,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     updateGym(db, g.clientId, { preset: 'bodyweight', equipment: PRESETS.bodyweight as EquipmentProfileValue });
     await screen.unmount();
     await openGymDay();
-    expect(cardWords('finisher-card')).toContain('Finisher · easy bike · 10:00');
+    expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
     expect(loadDraft()!.equipment).toEqual(PRESETS['big-box']);
   });
 });
@@ -163,9 +166,9 @@ describe('older drafts still load mid-workout with their timers', () => {
     // The gym changed since: the draft's snapshot still decides.
     updateGym(db, g.clientId, { equipment: PRESETS['big-box'] as EquipmentProfileValue });
     await openGymDay();
-    expect(within(screen.getByTestId('warmup-card')).getByText('Done · 5 min')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up · done 5 min')).toBeOnTheScreen();
     expect(screen.getByTestId('finisher-card-remaining').props.children).toBe('4:00');
-    expect(cardWords('finisher-card')).toContain('Finisher · easy treadmill · 10:00');
+    expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy treadmill');
     expect(loadDraft()).toMatchObject({ clientId: stored.clientId, finisher: stored.finisher, warmup: stored.warmup });
   });
 
@@ -174,9 +177,9 @@ describe('older drafts still load mid-workout with their timers', () => {
     // A bodyweight default gym now exists; the v1 draft is still the phase 1 plan's big-box.
     createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
     await openGymDay();
-    expect(within(screen.getByTestId('warmup-card')).getByText('Done · 5 min')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up · done 5 min')).toBeOnTheScreen();
     expect(cardWords('warmup-card')).toContain('5 min easy bike.');
-    expect(cardWords('finisher-card')).toContain('Finisher · easy bike · 10:00');
+    expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
     expect(loadDraft()).toMatchObject({ clientId: V1_DRAFT.clientId, warmup: V1_DRAFT.warmup, finisher: V1_DRAFT.finisher });
   });
 });

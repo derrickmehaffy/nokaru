@@ -21,7 +21,7 @@ import type { RevealTarget } from './targets';
  * Connect, gym plan, reminders) arrive in later phases, and the counter
  * grows with them.
  */
-export const SETUP_STEPS = 2;
+export const SETUP_STEPS = 3;
 
 /** Hero numbers stop growing here (constraints: maxFontSizeMultiplier 1.6). */
 export const HERO_MAX_SCALE = 1.6;
@@ -106,17 +106,17 @@ export function SetupScreen({
   );
 }
 
-/** The five-bar progress strip and "Step N of M". */
-export function StepProgress({ step }: { step: number }) {
+/** The progress strip and "Step N of M" ("· optional" on a step that can be skipped). */
+export function StepProgress({ step, optional = false }: { step: number; optional?: boolean }) {
   const { t } = useTheme();
   return (
-    <View style={{ gap: 12 }} accessible accessibilityLabel={`Step ${step} of ${SETUP_STEPS}`}>
+    <View style={{ gap: 12 }} accessible accessibilityLabel={`Step ${step} of ${SETUP_STEPS}${optional ? ', optional' : ''}`}>
       <View style={{ flexDirection: 'row', gap: 6 }}>
         {Array.from({ length: SETUP_STEPS }, (_, i) => (
           <View key={i} style={[styles.bar, { backgroundColor: i < step ? t.accent : t.track }]} />
         ))}
       </View>
-      <Text style={[sectionLabel, { color: t.muted }]}>{`Step ${step} of ${SETUP_STEPS}`}</Text>
+      <Text style={[sectionLabel, { color: t.muted }]}>{`Step ${step} of ${SETUP_STEPS}${optional ? ' · optional' : ''}`}</Text>
     </View>
   );
 }
@@ -279,6 +279,9 @@ export function NumberInput({ size = 20, style, ...props }: TextInputProps & { s
           paddingHorizontal: 0,
           minHeight: 48,
           fontVariant: ['tabular-nums'],
+          // The tile is borderless, so an underline marks the field (3:1, WCAG 1.4.11)
+          borderBottomWidth: 1,
+          borderBottomColor: t.inputBorder,
         },
         style,
       ]}

@@ -6,9 +6,10 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base32Decode, hotp } from '../../src/auth/account-security';
+import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { latestEmail, emailCount } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { as, createUser, TEST_PASSWORD } from '../helpers/users';
 
 const HOST = 'localhost:1337';
@@ -87,8 +88,7 @@ it('turning on two-step sign-in disconnects every app', async () => {
   expect(await mcpStatus(tokens.access_token)).not.toBe(401);
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
-  const secret = base32Decode(new URL(enable.body.totpURI).searchParams.get('secret')!);
-  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: hotp(secret, Math.floor(Date.now() / 30_000) - 1) });
+  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await totpCode(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
   await expectDisconnected(user.documentId, tokens);
 });
@@ -110,4 +110,63 @@ it('resetting the password by email disconnects every app', async () => {
   const reset = await request().post('/api/auth/reset-password').send({ token: new URL(link).pathname.split('/').pop(), newPassword: 'reset-horse-battery-3' });
   expect(reset.status).toBe(200);
   await expectDisconnected(user.documentId, tokens);
+});
+
+/**
+ * Security's pre-deploy probes B and F: a token written straight into the store (no OAuth flow),
+ * called with tools/list, then two-step enrolment or a reset through the emailed link.
+ */
+describe('security probes B and F (a token issued directly)', () => {
+  const MCP = `${BASE}/mcp`;
+  const issue = async (userId: number) => {
+    const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').create({ data: { user: userId, clientId: CLIENT_ID, clientHost: 'claude.ai', scope: 'nokaru.read' } });
+    const raw = randomBytes(32).toString('base64url');
+    await getStrapi().db.query('plugin::end-users-mcp.mcp-token').create({
+      data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: grant.id, clientId: CLIENT_ID, resource: RESOURCE, scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
+    });
+    return { raw, grantId: grant.id as number };
+  };
+  const listTools = (token: string) =>
+    post(MCP)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json, text/event-stream')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }));
+  const member = async () => {
+    const made = await createUser({ role: 'Member' });
+    const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
+    await getStrapi().plugin('end-users-mcp').service('sharing').turnOn(made.documentId);
+    return { ...made, id: row.id as number };
+  };
+  const revokedAt = async (grantId: number) => (await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { id: grantId } }))?.revokedAt;
+
+  beforeAll(() => {
+    getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  });
+
+  it('B: turning on two-step sign-in revokes the grant', async () => {
+    const u = await member();
+    const { raw, grantId } = await issue(u.id);
+    expect((await listTools(raw)).status).toBe(200);
+    const enable = await request().post('/api/auth/two-factor/enable').set(as(u.token)).send({ password: TEST_PASSWORD });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(u.token)).send({ code: await totpCode(enable.body.totpURI) });
+    expect(confirm.status).toBe(200);
+    expect((await listTools(raw)).status).toBe(401);
+    expect(await revokedAt(grantId)).toBeTruthy();
+  });
+
+  it('F: a reset through the emailed link revokes the grant', async () => {
+    const u = await member();
+    const { raw, grantId } = await issue(u.id);
+    expect((await listTools(raw)).status).toBe(200);
+    const before = emailCount(u.email);
+    await request().post('/api/auth/request-password-reset').send({ email: u.email, redirectTo: '/' });
+    const mail = await latestEmail(u.email, { after: before });
+    const token = /reset-password\/([A-Za-z0-9_-]+)/.exec(mail.text)?.[1] ?? /[?&]token=([A-Za-z0-9_-]+)/.exec(mail.text)?.[1];
+    expect(token).toBeTruthy();
+    const reset = await request().post('/api/auth/reset-password').send({ token, newPassword: 'reset-horse-battery-9' });
+    expect(reset.status).toBe(200);
+    expect((await listTools(raw)).status).toBe(401);
+    expect(await revokedAt(grantId)).toBeTruthy();
+  });
 });

@@ -27,6 +27,19 @@ Postgres). Owner: Server session; changes go through the PM. Schemas are in `@no
   - `{}` changes nothing and answers the profile.
   - A profile that isn't set up yet → **409** `profile_not_set_up`: use `PUT` first.
 
+## `stepsChangedWeekOf` (server-set, read-only)
+
+`Profile.stepsChangedWeekOf` is the **Monday (`YYYY-MM-DD`, a check-in `weekOf`) of the week the
+steps target last changed from one value to another**, in the profile's time zone, or `null`
+before the first such change.
+- The server sets it on any `PUT` or `PATCH` that changes an existing `stepsTarget` to a different
+  value.
+- The first target set at setup isn't a change, and neither is resending the same value.
+- **Read-only:** `PATCH` refuses it (400, an unknown key), and `PUT` ignores it.
+- **For the app:** before applying an **automatic** steps change for check-in week `W`, re-read the
+  profile. If `stepsChangedWeekOf === W`, another device already applied this week's change: don't
+  apply it again. Then send it with `PATCH { stepsTarget }`.
+
 ## `formulaBasis` (was `sex`)
 
 `formulaBasis` is `male`, `female` or `average`. It's **the basis of the calorie formula, not an

@@ -1,0 +1,121 @@
+/**
+ * GET /api/app-config (docs/contracts/notices.md): public, the same for everyone, cached 5
+ * minutes. Today it carries `minVersionCode`: a build below it shows a calm "Update available"
+ * prompt with a link to the latest GitHub Release. Never forced: the app keeps working offline.
+ */
+import * as Application from 'expo-application';
+import Storage from 'expo-sqlite/kv-store';
+import { z } from 'zod';
+import { create } from 'zustand';
+
+import { apiFetch } from '@/api/client';
+import { now } from '@/data/clock';
+
+/** Where "Get the update" goes: a constant, never a URL from the server. */
+export const LATEST_RELEASE_URL = 'https://github.com/derrickmehaffy/nokaru/releases/latest';
+/** "Not now" hides the prompt for a day; then it comes back. */
+export const SNOOZE_MS = 24 * 60 * 60_000;
+
+/** At most one read per this long (on start and resume). */
+export const REFETCH_MS = 15 * 60_000;
+
+export const APP_CONFIG_KEY = 'appConfig.cache';
+export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
+
+/** Unknown keys are ignored (the contract may add some). */
+const AppConfigSchema = z.object({ minVersionCode: z.number().int().nonnegative().nullable() }).passthrough();
+
+interface AppConfigState {
+  minVersionCode: number | null;
+  fetchedAt: number | null;
+  snoozedAt: number | null;
+}
+
+function load(): AppConfigState {
+  try {
+    const raw = Storage.getItemSync(APP_CONFIG_KEY);
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; fetchedAt?: unknown }) : {};
+    const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
+    return {
+      minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
+      fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
+      snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
+    };
+  } catch {
+    return { minVersionCode: null, fetchedAt: null, snoozedAt: null };
+  }
+}
+
+export const useAppConfig = create<AppConfigState>()(() => load());
+
+const shouldFetch = (last: number | null, at: number) => last == null || at - last >= REFETCH_MS || at < last;
+
+/** The installed build's versionCode (Android's integer build number), or null when unknown. */
+export function versionCodeOf(nativeBuildVersion: string | null | undefined): number | null {
+  const n = Number(nativeBuildVersion);
+  return nativeBuildVersion && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export function installedVersionCode(): number | null {
+  return versionCodeOf(Application.nativeBuildVersion);
+}
+
+/** A build below the server's minimum. An unknown build or no minimum never prompts. */
+export function needsUpdate(installed: number | null, minVersionCode: number | null): boolean {
+  return installed != null && minVersionCode != null && installed < minVersionCode;
+}
+
+/** Whether to show the prompt now: needed, and not snoozed in the last day. */
+export function showUpdatePrompt(
+  installed: number | null,
+  s: Pick<AppConfigState, 'minVersionCode' | 'snoozedAt'>,
+  at: number,
+): boolean {
+  if (!needsUpdate(installed, s.minVersionCode)) return false;
+  return s.snoozedAt == null || at - s.snoozedAt >= SNOOZE_MS || at < s.snoozedAt;
+}
+
+let inFlight: Promise<void> | null = null;
+
+/** Reads /api/app-config when due (no token: it's public). A failure keeps the cached value. */
+export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> {
+  if (inFlight) return inFlight;
+  const t = now();
+  if (!opts.force && !shouldFetch(useAppConfig.getState().fetchedAt, t)) return Promise.resolve();
+  inFlight = (async () => {
+    try {
+      const body = await apiFetch('/api/app-config', { schema: AppConfigSchema, auth: false, handleAuthErrors: false });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, fetchedAt: t });
+      try {
+        Storage.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: body.minVersionCode, fetchedAt: t }));
+      } catch {
+        // cache only
+      }
+    } catch {
+      // offline or not deployed yet: keep what we have
+    }
+  })().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+export function snoozeUpdatePrompt(at: number): void {
+  useAppConfig.setState({ snoozedAt: at });
+  try {
+    Storage.setItemSync(UPDATE_SNOOZE_KEY, String(at));
+  } catch {
+    // only this run
+  }
+}
+
+/** Tests: forget everything. */
+export function resetAppConfig(): void {
+  try {
+    Storage.removeItemSync(APP_CONFIG_KEY);
+    Storage.removeItemSync(UPDATE_SNOOZE_KEY);
+  } catch {
+    // ignore
+  }
+  useAppConfig.setState({ minVersionCode: null, fetchedAt: null, snoozedAt: null });
+}

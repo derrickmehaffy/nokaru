@@ -527,6 +527,12 @@ export const Profile = ProfileFields.extend({
   medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
   updatedAt: IsoDateTime,
+  /**
+   * The Monday (`weekOf`) of the week the steps target last changed from one value to another; the
+   * server sets it, and the app reads it so two devices don't apply the same automatic steps change
+   * twice. `null` until a first change; optional so older fixtures still compile.
+   */
+  stepsChangedWeekOf: LocalDate.nullable().optional(),
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
   sex: FormulaBasisSchema.optional(),
   /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */

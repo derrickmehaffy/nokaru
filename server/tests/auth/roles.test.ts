@@ -19,7 +19,7 @@ it('createUser can approve a user to Member (replacing Pending)', async () => {
   expect(await rolesOf(documentId)).toEqual(['Member']);
 });
 
-it('Pending has no Content API permissions beyond GET /api/me, deleting their own account, their own sessions, and the public recipe reads', async () => {
+it('Pending has no Content API permissions beyond GET /api/me, deleting their own account, their own sessions, the notices, and the public recipe reads', async () => {
   const pending = await getStrapi().db.query('plugin::end-users.role').findOne({
     where: { name: 'Pending' },
     populate: ['permissions'],
@@ -31,6 +31,7 @@ it('Pending has no Content API permissions beyond GET /api/me, deleting their ow
       'api::me.sessions.list',
       'api::me.sessions.revoke',
       'api::me.sessions.revokeOthers',
+      'api::notice.notice.list',
       'api::recipe.recipe.find',
       'api::recipe.recipe.findOne',
     ].sort()

@@ -133,7 +133,8 @@ working at once (`get-session` → `null`).
    ```
 
    **200** `{ "success": true }`, also for an address with no account (no enumeration). The email
-   holds a **6-digit** code, valid **10 minutes**.
+   holds a **6-digit** code, valid **10 minutes**. **No code is sent to an address with no
+   account,** and a code never creates one (SEC-057): sign-up is the form only.
 2. `POST /api/auth/sign-in/email-otp`
 
    ```json
@@ -141,7 +142,8 @@ working at once (`get-session` → `null`).
    ```
 
    - **200** `{ "token": "<stored form>", "user": User }`, header **`set-auth-token`**.
-   - **400** `INVALID_OTP`; an expired code and too many attempts have their own codes
+   - **400** `INVALID_OTP`, also for any code with an address that has no account; an expired code
+     and too many attempts have their own codes
      (`OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`).
 
 ### Forgot / reset password
@@ -257,7 +259,7 @@ says otherwise.
 | Flow | Calls and answers |
 |---|---|
 | Enrol | `POST two-factor/enable { password }` → `{ totpURI, backupCodes }` (10 codes; show them once). `method: "otp"` → 400 `TOTP_ONLY`. Then `POST two-factor/verify-totp { code }` confirms it: the answer carries a **new `set-auth-token`**, so switch to it. **The old token, and every other session, stop working** (SEC-042). |
-| Sign-in | `POST sign-in/email` → `200 { twoFactorRedirect: true, twoFactorMethods }`, **no token**, and a `Set-Cookie: strapi.two_factor=…` (10 minutes). Then `POST two-factor/verify-totp { code }` or `POST two-factor/verify-backup-code { code }` **with `Cookie: strapi.two_factor=<value>` and `Origin: <the server's own origin>`**: the token is in `set-auth-token`. Without the Origin: 403 `MISSING_OR_NULL_ORIGIN`. Keep the cookie in memory only, and ignore the `strapi.session_token` cookie this answer also sets. A wrong code → 401; after 10 wrong codes the second factor is locked for 15 minutes (429). A backup code works once. |
+| Sign-in | `POST sign-in/email` → `200 { twoFactorRedirect: true, twoFactorMethods: ["totp"] }` (TOTP only: an emailed code is never offered), **no token**, and a `Set-Cookie: strapi.two_factor=…` (10 minutes). Then `POST two-factor/verify-totp { code }` or `POST two-factor/verify-backup-code { code }` **with `Cookie: strapi.two_factor=<value>` and `Origin: <the server's own origin>`**: the token is in `set-auth-token`. Without the Origin: 403 `MISSING_OR_NULL_ORIGIN`. Keep the cookie in memory only, and ignore the `strapi.session_token` cookie this answer also sets. A wrong code → 401; after 10 wrong codes the second factor is locked for 15 minutes (429). A backup code works once. |
 | No trusted devices | `trustDevice` on any `verify-*` → 400 `TRUST_DEVICE_NOT_SUPPORTED`. |
 | New backup codes | `POST two-factor/generate-backup-codes { password, code }` → `{ backupCodes }`; the old codes stop working. |
 | Turn off | `POST two-factor/disable { password, code }` → 200, and a **new `set-auth-token`: switch to it**. Turning two-factor off rotates the session, so the old token answers 401 at once. `code` is a current authenticator code or an unused backup code. A missing, empty or non-string `code` → 400 `CODE_REQUIRED`; a wrong one → 403 `INVALID_CODE` (it counts towards the lockout); locked → 429 `ACCOUNT_TEMPORARILY_LOCKED`. |
@@ -279,7 +281,8 @@ says otherwise.
 | A 2FA user whose session didn't pass the second factor | 403 `TWO_FACTOR_REQUIRED` (the 2FA-required gate, SEC-041b): sign in again with the code |
 | Too many | 429: Better Auth limits `/change-password` to 3 per 10 seconds per address |
 
-No email is sent for a password change; the user is the one who just typed the current password.
+After a successful change (and after a password reset by email), the user's address gets
+**"Your password was changed"** (`nokaru.password-changed`, below).
 
 ### Change email
 
@@ -293,7 +296,58 @@ The app tells the three kinds of `verify-email` link apart by the token's payloa
 (`change-email-confirmation`, `change-email-verification`, or none for sign-up), for display only.
 A link opened in a browser instead of the app still works, but the app's session then ends.
 
+### Emails (P4-3)
+
+All are email-plugin templates the owner can edit in the admin, per locale:
+- **`nokaru.change-email-approve`**, to the **current** address at step 1 of a change of email:
+  "Approve changing your Nokaru email address", with the new address **masked** (`s***@example.com`,
+  the same mask as the "email changed" notice) and the approval link. The confirmation to the new address is still the plugin's `change-email`,
+  and the notice to the old address after the change is still `email-changed`.
+- **`nokaru.two-factor-enabled`**: two-factor is on. It says other devices were signed out and
+  connected apps disconnected.
+- **`nokaru.two-factor-disabled`**: two-factor was turned off.
+- **`nokaru.backup-codes-regenerated`**: new backup codes; the old ones stop working.
+- **`nokaru.password-changed`**: the password was changed or reset; other devices were signed out
+  and connected apps disconnected. It contains **no link**: "If this wasn't you, reset your
+  password" points to the app's own "Forgot password".
+
+None of these carries the user's name; they greet "Hi," (SEC-049). The name is set by whoever holds
+the account, so it can't be trusted next to a security message.
+
+Each is sent only when the change succeeded. A sending failure is logged and never undoes the
+change.
+
 ### Limits
+
+- **Emails to one address:** **3 per address per 15 minutes and 30 per address per day, for each
+  purpose**, whoever asks and from wherever → 429 `TOO_MANY_REQUESTS`. The purposes:
+  - **reset**, one budget shared by `request-password-reset`, `email-otp/request-password-reset`,
+    `forget-password/email-otp` and `email-otp/send-verification-otp` with
+    `type: "forget-password"` (or any `type` it doesn't know);
+  - **verify**: `sign-up/email`, `send-verification-email`, and the code send with
+    `type: "email-verification"`;
+  - **sign-in**: the code send with `type: "sign-in"`;
+  - **change of email**, counted on the new address.
+
+  An address over 254 characters is refused with 400 `INVALID_EMAIL`, so nothing is ever sent
+  uncounted. One without exactly one `@` gets the endpoint's own 400. The address is trimmed
+  and lower-cased; plus-addressing counts as a different address here.
+- **Emails to one inbox:** **30 links per day** (reset, verify, change of email) and, separately,
+  **30 sign-in codes per day**, so a flood of resets can't keep anyone from signing in. For this
+  count only, a `+suffix` is dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so
+  `sam+a@x` and `sam@x` share it.
+- **All of them together:** a daily ceiling on the emails **actually sent** to a typed address
+  (verification, reset, change of email, sign-in code, magic link; `EMAIL_SEND_DAILY_CEILING`, 500
+  by default). Two-step codes, the "email changed" notice and the welcome are never dropped. Past
+  it, an email is dropped and the server logs a warning (no address in it); **the API answer
+  doesn't change**. Calls for an address with no
+  account send nothing, so they don't count toward it.
+- The 429 is the same whether or not the address has an account. The app shows "Too many
+  requests: try again later" and never suggests whether the address exists.
+- **The trade-off:** someone who knows an address can use up its budget for the day, and its owner
+  then waits (at most a day) for a reset or a code. That is the price of bounding what one inbox
+  receives. The Users & Permissions send routes (`forgot-password`, `send-email-confirmation`,
+  `local/register`) stay off.
 
 - Change email, enable, disable and new backup codes: **5 per hour per user, for each endpoint
   separately** (the budget is keyed by endpoint and user: using up change-email doesn't block
