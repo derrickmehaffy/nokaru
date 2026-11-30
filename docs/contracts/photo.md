@@ -170,3 +170,95 @@ Server-owned fields sent by a client are ignored, not refused.
   content manager, and so from the MCP tools it derives.
 - **Lifecycle:** a tombstone (`deletedAt`) or a delete removes the thumbnail and sets
   `hasPhoto: false`.
+
+## Camera logging, step 2 (post-release)
+
+Status: **draft, not agreed**. Sources: the photo session's plan, §4, §5, §7 and §8, S1–S3. Every
+change is additive. Nothing else in the answers above changes:
+- label prefill uses the existing `mode=label` answer;
+- only the 512 px meal thumbnail is kept;
+- scale readings stay app-side;
+- offline saves use `POST /api/meal-entries/photo`, with the existing 409 on `clientId` as the
+  idempotency;
+- HEIC is converted on the device.
+
+### S1. A per-user monthly AI cap
+
+- **`AI_USER_MONTHLY_BUDGET_USD`**, default **3**. It is a cap on one user's spend this UTC month,
+  over **every** AI call on the ledger: typed meals, photos, previews, labels, scales and
+  re-estimates.
+- **Where it's checked:** in `reserve()`, under the same per-owner lock, with one more SUM of
+  `cost_usd` on `month` filtered by owner. The order is the daily limit, then this cap, then the
+  all-users budget.
+- **A refusal is `user_budget`**, the same as `budget`:
+  - **429** on `estimate/photo` and `estimate/scale`;
+  - on a save or a re-estimate, the entry keeps what was sent, with `estimateStatus: "failed"` and
+    `estimateError: "user_budget"`.
+- **`EstimateError` gains `user_budget`.** *Compatibility, to confirm:* 1.2.x parses
+  `estimateError` with a strict enum, so an entry carrying the new value would fail to parse there.
+  The options are:
+  - accept this (1.3.0 replaces 1.2.x, and a 1.2.x device rarely reaches $3);
+  - store `budget` instead and keep `user_budget` only in the 429 body.
+- **Account deletion** removes the user's `meal-photo` rows (the SEC-016 cascade). A test pins it.
+
+### S2. Meal-photo calibration and a range
+
+- **`AI_PHOTO_MEAL_FACTOR`**, default **1.20**, between 1 and 2.
+- **Where it applies:** to the items of a **meal** photo estimate, on a preview (`estimate/photo`,
+  meal kind) and on a save (`meal-entries/photo`, `mode=meal`), including an offline save that
+  estimates on sync.
+- **Where it never applies:** to labels, scales, typed food, a correction or restaurant
+  re-estimate (those run the text estimator), or fixed rows.
+- **How it's applied:** item calories are multiplied and rounded half up. *Decision to confirm:*
+  protein is left unchanged, because the bias was measured on kcal only, and step 1 has no protein
+  error yet. The totals stay the sums of the items.
+- **When it's skipped:** when the `note` states an amount, meaning it contains a digit or a number
+  word (`one` to `twelve`, `half`, `a dozen`). *Decision to confirm:* this rule is simple and
+  errs towards skipping. The alternative is the shared `parsePortion` run on the note.
+- **What the meal `PhotoEstimate` gains:**
+  - `adjustment`: the factor applied, or `1` when skipped;
+  - `rawCalories`: the total before the factor;
+  - `range: { low, high }`: the adjusted total × [0.8, 1.25], or × [0.7, 1.4] when `confidence`
+    is `low`, rounded to whole kcal. The range is for display only; the logged value stays the
+    point estimate.
+- **What a saved meal entry gains:** **`estimateAdjustment`**, server-owned, a number, or null when
+  none applied (every non-photo entry and every row from before). The review shows "Photo
+  estimates run low · +20 % added" while it is above 1.
+  - A hand edit of the items or totals sets it to null, and so does a later correction or
+    restaurant re-estimate. The numbers are no longer the adjusted ones.
+- **"Remove the +20 %":** the app sends the raw item numbers as a hand edit, which sets
+  `estimateAdjustment: null`.
+
+### S3. A fake estimator for local runs and e2e
+
+- **`AI_FAKE=1`** replaces both estimators (text and photo) at bootstrap. The server **refuses to
+  start** with it when `NODE_ENV=production`, and logs a warning in every other environment.
+- **Photo answers** are keyed by the **SHA-256 of the uploaded bytes**, from a fixture file
+  (`server/tests/fixtures/fake-estimator/answers.json`, `{ "<sha256>": PhotoEstimate }`) covering
+  a meal, a label, a scale and an unknown. An image with no entry answers `kind: "unknown"`.
+- **Text answers:** one fixed answer for any description.
+- **The ledger still runs**, so the limits and caps stay testable: each fake call reserves and
+  settles a row at **zero cost**.
+
+### Tests (server)
+
+1. **S1:**
+   - the cap refuses with 429 `user_budget` on a preview and with `failed`/`user_budget` on a save;
+   - another user is unaffected;
+   - the daily limit and the all-users budget still refuse first, in order;
+   - concurrent calls can't pass the cap (Postgres-meaningful);
+   - account deletion leaves no `meal-photo` row.
+2. **S2:**
+   - the factor applies per item on meal previews and saves, and never on labels, scales, typed
+     food or re-estimates;
+   - a note with an amount skips it;
+   - `adjustment`, `rawCalories` and `range` are right, including the low-confidence range;
+   - `estimateAdjustment` is stored, then cleared by a hand edit and by a re-estimate;
+   - the environment variable is bounded, and an invalid value falls back to 1.20 with a warning.
+3. **S3:**
+   - startup is refused under production;
+   - every fixture hash gets its answer, and an unknown one gets `kind: "unknown"`;
+   - ledger rows are written at zero cost;
+   - no network client is constructed.
+
+All of them use the fake client; no test makes a paid call.
