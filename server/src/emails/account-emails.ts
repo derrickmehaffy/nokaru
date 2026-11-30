@@ -104,11 +104,15 @@ export const registerAccountEmails = (strapi: Core.Strapi) => {
   }
 };
 
-/** `n•••@example.com`: enough to recognise an address, not enough to read it off a screen. */
+/**
+ * `n***@example.com`: enough to recognise an address, not enough to read it off a screen. The same
+ * as the end-users plugin's own mask (`utils/mask-email.ts`, used for the "email changed" notice), so
+ * both change-of-address emails show the new address alike (tested against it).
+ */
 export const maskEmail = (email: string): string => {
   const at = email.lastIndexOf('@');
-  if (at < 1) return '•••';
-  return `${email[0]}•••${email.slice(at)}`;
+  if (at < 1) return `${email.slice(0, 1)}***`;
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
 };
 
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
