@@ -133,6 +133,20 @@ const decryptSecret = async (key: unknown, data: string): Promise<string | Uint8
 
 const twoFactorRow = (userId: string) => strapi().db.query(TWO_FACTOR_UID).findOne({ where: { userId } }) as Promise<TwoFactorRow | null>;
 
+/** Whole seconds until `lockedUntil`, at least 1; null when it isn't locked. */
+export const secondsLeft = (lockedUntil: string | Date | null | undefined, now = Date.now()): number | null => {
+  if (!lockedUntil) return null;
+  const ms = new Date(lockedUntil).getTime() - now;
+  return Number.isFinite(ms) && ms > 0 ? Math.max(1, Math.ceil(ms / 1000)) : null;
+};
+
+/**
+ * The two-step lockout's answer, with `retryAfter` (seconds) so the app shows the real wait rather
+ * than always 15 minutes (PM). Otherwise the same body: Better Auth's code, and the message given.
+ */
+const lockedAnswer = (message: string, retryAfter: number) =>
+  new APIError('TOO_MANY_REQUESTS', { code: 'ACCOUNT_TEMPORARILY_LOCKED', message, retryAfter });
+
 /** One wrong code: counts towards the row's lockout, as Better Auth's own verification does. */
 const countFailure = async (row: TwoFactorRow) => {
   const failures = (row.failedVerificationCount ?? 0) + 1;
@@ -159,9 +173,8 @@ const spendCode = async (ctx: HookContext, userId: string, code: unknown) => {
   const row = await twoFactorRow(userId);
   // No second factor to check: Better Auth's own endpoint answers
   if (!row?.secret) return;
-  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
-    throw refuse('TOO_MANY_REQUESTS', 'ACCOUNT_TEMPORARILY_LOCKED', 'Too many wrong codes: try again later.');
-  }
+  const wait = secondsLeft(row.lockedUntil);
+  if (wait !== null) throw lockedAnswer('Too many wrong codes: try again later.', wait);
   const key = ctx.context.secretConfig;
   const trimmed = code.trim();
 
@@ -321,6 +334,15 @@ const signedInUserId = async (ctx: HookContext): Promise<string | null> => {
   return session?.userId ?? null;
 };
 
+/** The user a sign-in challenge is for: the signed two_factor cookie, read as Better Auth reads it. */
+const challengedUserId = async (ctx: HookContext): Promise<string | null> => {
+  const cookie = ctx.context.createAuthCookie('two_factor');
+  const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+  if (!identifier) return null;
+  const verification = await ctx.context.internalAdapter.findVerificationValue(identifier);
+  return verification?.value ?? null;
+};
+
 export const accountSecurity = (): BetterAuthPlugin => ({
   id: 'nokaru-account-security',
 
@@ -394,6 +416,19 @@ export const accountSecurity = (): BetterAuthPlugin => ({
       },
     ],
     after: [
+      {
+        // The sign-in's second step (and enrolment's confirmation): Better Auth's own lockout answer
+        // says nothing of the wait, so it's answered again with retryAfter (PM)
+        matcher: (c) => VERIFY_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned;
+          if (!(returned instanceof APIError) || (returned.body as { code?: unknown } | undefined)?.code !== 'ACCOUNT_TEMPORARILY_LOCKED') return;
+          const userId = (await signedInUserId(ctx)) ?? (await challengedUserId(ctx));
+          const wait = userId ? secondsLeft((await twoFactorRow(userId))?.lockedUntil) : null;
+          if (wait === null) return;
+          throw lockedAnswer(returned.body?.message ?? returned.message, wait);
+        }),
+      },
       {
         // SEC-056 follow-up: the password step of a two-step sign-in offers the authenticator only.
         // Better Auth lists "otp" (an emailed code) whenever a sender is configured, and those
