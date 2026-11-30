@@ -191,4 +191,51 @@ describe('actions', () => {
       audit.record = original;
     }
   });
+
+  describe('SEC-058: the row starts as started and is settled', () => {
+    const svc = () => getStrapi().plugin('nokaru-admin').service('accounts');
+    const audit = () => getStrapi().plugin('nokaru-admin').service('audit');
+    const security = () => getStrapi().plugin('end-users').service('user-security');
+
+    it('a done action settles its row to ok', async () => {
+      const user = await createUser({ role: 'Member' });
+      await svc().act(1, user.documentId, 'unlock');
+      expect((await auditFor(user.documentId)).map((r: { result: string }) => r.result)).toEqual(['ok']);
+    });
+
+    it('the action throws and the settle write fails too: the row stays started, and the action’s own error surfaces', async () => {
+      const user = await createUser({ role: 'Member' });
+      const original = security().unlock;
+      const settle = audit().settle;
+      security().unlock = async () => {
+        throw new Error('engine down');
+      };
+      audit().settle = async () => {
+        throw new Error('audit down too');
+      };
+      try {
+        await expect(svc().act(1, user.documentId, 'unlock')).rejects.toThrow('engine down');
+      } finally {
+        security().unlock = original;
+        audit().settle = settle;
+      }
+      expect((await auditFor(user.documentId)).map((r: { result: string }) => r.result)).toEqual(['started']);
+    });
+
+    it('the action is done but the settle write fails: still a success, and the row honestly stays started', async () => {
+      const user = await createUser({ role: 'Member' });
+      const settle = audit().settle;
+      audit().settle = async () => {
+        throw new Error('audit down');
+      };
+      try {
+        const out = await svc().act(1, user.documentId, 'sign-out');
+        expect(out.result).toBe('ok');
+      } finally {
+        audit().settle = settle;
+      }
+      expect((await request().get('/api/me').set(as(user.token))).status).toBe(401);
+      expect((await auditFor(user.documentId)).map((r: { result: string }) => r.result)).toEqual(['started']);
+    });
+  });
 });
