@@ -7,56 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.2.0] - 2026-11-30
 
-### Added
+A big gym-day cleanup, your history and progress, and a lot of accessibility work. It installs over 1.1.0 and keeps your data.
 
-- Two-pane gym day on the inner screen (#148)
-- Gym day accordion with a compact rest bar (#143)
-- Email send hooks and template variables (#128)
-- Nokaru admin menu and sign-ups page (N2) (#135)
-- Redesigned transactional email templates (#119)
-- Opt-in evening and monday reminders (#114)
-- Progress chart, milestone staircase and goal date (#108)
-- Settings screen for Claude access (#126)
-- Notices and app-config endpoints (#137)
-- StepsChangedWeekOf, the week the steps target last changed (#111)
-- Ask to update when the server needs a newer app (#124)
-- Nokaru admin plugin with audited sign-up approval (N1) (#132)
-- Compact gym set rows and setup behind a tap (#130)
-- Change-email approval email and two-factor notices (P4-3) (#109)
-- Server notices as in-app banners (#122)
-- Android app shortcuts (#118)
-- Connector for Claude with OAuth, read tools and consent (#60)
-- History of past days with backfill (#106)
-- Steps target at check-in, calorie clamp and health copy (#104)
-- One live row per owner per day-off date, weight id, week (#84)
-- List and sign out sessions from Settings (P4-2) (#107)
-- Partial profile updates via PATCH /api/me/profile (#110)
-- Two-factor policy, email-code block, account limits (#105)
-- Offer more steps only when the ramp holds (A33) (#103)
-- Mark a day off from today (#101)
-- Offline profile patch for check-in offers (#95)
-- Optional IANA timeZone on daily steps (#90)
+### Added
+- History of past days: look back day by day and add anything you forgot to log (#106)
+- Progress: a weight trend chart, a milestone staircase that remembers your best so far, and a rough goal date (#108)
+- Mark a day off straight from Today (#101)
+- Optional reminders: an evening nudge if nothing is logged, and a Monday check-in reminder. Off until you turn them on (#114, #150)
+- App shortcuts: long-press the Nokaru icon to jump straight in (#118, #133)
+- Settings › Claude access: see and disconnect apps you've connected, and control what they can see (#126)
+- Notices from the server appear as a calm banner on Today and in About › Notices (#122)
+- If the server needs a newer app, you'll see a gentle "Update available". It's never forced (#124)
+- The weekly check-in can suggest a steps target change, only when you've been hitting your current one, and offers work offline (#95, #103, #104)
+
+### Changed
+- Gym day is much shorter: compact set rows, setup details behind a tap, one exercise open at a time, and a slim rest bar that keeps the big countdown. On the inner screen it's two panes with Finish always in view (#130, #143, #148)
+- The calorie target is kept inside safe limits, with clearer health wording (#104)
+- Large text and TalkBack work better across the app: nothing cut off at 200% text, clearer input edges, sheets that keep TalkBack focus, and better spoken labels (#141, #144, #145, #146, #147, #149, #152, #155)
+- Sign-in, verification and account emails have a new, clearer design (#119, #128)
 
 ### Fixed
+- Starting or ending a rest no longer moves the list under your finger (#158)
+- TalkBack names the machine you're actually using after a swap (#143)
+- Two phones saving the same day off, weight or check-in no longer create duplicates (#84)
+- The steps card no longer claims a target change that wasn't applied (#139)
+- Reminders are cleared whenever you're signed out (#150)
 
-- Keep the gym list still when a rest starts or ends (#158)
-- Check-in and health at large font and TalkBack (#155)
-- No sign-up through emailed sign-in codes (#154)
-- Progress at TalkBack: header and field error (#152)
-- Licences and about at large font and TalkBack (#147)
-- Setup and sign-in at large font and TalkBack (#149)
-- History at large font and TalkBack (#146)
-- Meal at large font and TalkBack (#144)
-- Today at large font and TalkBack (#145)
-- Clear reminders on every sign-out (#150)
-- Shared controls at large font and TalkBack (#141)
-- Allow subjects that start with an acronym (#99)
-- Offer only totp at sign-in; fix background fetch wording (#138)
-- No steps card claim for a change that wasn't applied (#139)
-- Limit email sends per target address (#116)
-- Darker app shortcut icons (#133)
-- Refuse emailed two-factor codes (#125)
-- Release-apk env-file guard checks files exist (#115)
-- Stop storing session IPs; purge expired sessions (#102)
+### Security
+- Sign-in only offers authenticator-app two-step codes, never emailed ones (#105, #125, #138)
+- Limits on how many account emails can be sent to one address, and per day (#116)
+- Emailed sign-in codes can't create new accounts (#154)
+- The server no longer stores session IP addresses, and expired sessions are removed (#102)
+
+**Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
+**Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
 [1.2.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.1.0...v1.2.0
