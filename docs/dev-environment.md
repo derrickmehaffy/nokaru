@@ -83,7 +83,8 @@ run locally).
    - So during the build I can check my own UI work against the mockups and
      send you screenshots as screens land.
 5. **Server side:**
-   - the Strapi admin at `http://localhost:1337/admin`;
+   - the Strapi admin at `http://localhost:1337/admin` (it never opens a browser by itself; a
+     local admin is seeded with `SEED_DEV_ADMIN=true`, see `server/README.md`);
    - the API on the LAN at `http://10.0.0.100:1337` for the phone;
    - the MCP Inspector for the Claude tools in phase 5.
 
