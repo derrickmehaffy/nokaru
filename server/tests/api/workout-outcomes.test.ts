@@ -1,4 +1,7 @@
 /** Workout slot outcomes and "something hurt" (docs/contracts/gym.md, v1.3.0, additive). */
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { SESSION_FIELDS, sessionSummary } from '../../src/mcp-tools/workouts';
 import { MAX_SLOTS, WorkoutSession } from '../../src/shared/schemas';
 import { TYPES } from '../helpers/fixtures';
@@ -129,6 +132,17 @@ describe('6. the note never appears in logs or in a 400 body', () => {
 });
 
 describe('not on the Claude connector (until the owner decides on M7)', () => {
+  it('no connector tool or reader names either field (every session read uses SESSION_FIELDS)', () => {
+    const dir = path.join(__dirname, '..', '..', 'src', 'mcp-tools');
+    const sources = [...fs.readdirSync(dir).map((f) => path.join(dir, f)), path.join(__dirname, '..', '..', 'src', 'lib', 'owned.ts')];
+    for (const file of sources) {
+      const text = fs.readFileSync(file, 'utf8').replace(/\/\*\*[\s\S]*?\*\//g, '');
+      expect({ file, hits: text.match(/\bslots\b|somethingHurt/g) ?? [] }).toEqual({ file, hits: [] });
+    }
+    // No inline session field list left: nutrition's today summary reuses SESSION_FIELDS
+    expect(fs.readFileSync(path.join(dir, 'nutrition.ts'), 'utf8')).toMatch(/fields: SESSION_FIELDS/);
+  });
+
   it('the connector reads neither field, and its summary drops them', () => {
     expect(SESSION_FIELDS).not.toContain('slots');
     expect(SESSION_FIELDS).not.toContain('somethingHurt');
