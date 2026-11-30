@@ -393,6 +393,113 @@ that PR.
   Better Auth `deleteUser` when enabled) and asserts that the hook fired once, inside the
   transaction.
 
+(EU-018 and EU-019 are reserved by the MCP work, server PRs #49 and #50.)
+
+## EU-020: `list-sessions` hides the token that `revoke-session` needs
+
+- **Upstream location:** `engine/better-auth/plugins/second-factor.ts` (strips `token` from the
+  `/list-sessions` answer); Better Auth's `/revoke-session` takes `{ token }`.
+- **Observed:** the plugin removes each session's token from the list, which is right, but Better
+  Auth can only revoke a single session by its token. So a Bearer client can list sessions but can't
+  sign one out. The list also returns `ipAddress`.
+- **Expected:** a revoke by session id for the signed-in user (the engine already has
+  `revokeSession(userId, sessionId)`), exposed on the auth API. And no `ipAddress` in the list, or
+  an option to leave it out.
+- **Nokaru workaround:** host routes under `/api/me/sessions` on the engine service (P4-2).
+- **Acceptance test:** list, then revoke one session by id with a Bearer token; that token gets 401
+  next.
+
+## EU-021: The two-factor sign-in challenge is a cookie only
+
+- **Upstream location:** Better Auth's `two-factor` plugin (`verify-two-factor.mjs`), as installed by
+  `create-engine.ts`.
+- **Observed:** after a password sign-in, the challenge is the signed `strapi.two_factor` cookie, and
+  `verify-*` reads only that. A Bearer-only client (a phone app) has to replay it as a `Cookie`
+  header, and then the origin check applies, so it also has to send `Origin` with the server's own
+  origin. The success answer also sets a `strapi.session_token` cookie the client must ignore.
+- **Expected:** the challenge as a header or in the body (as `bearer` does for sessions), for
+  example a `set-two-factor-challenge` header and a `challenge` body field on `verify-*`.
+- **Nokaru workaround:** the app replays the cookie with `Origin: <server origin>`
+  (docs/contracts/auth-endpoints.md, Phase 4).
+- **Acceptance test:** complete a 2FA sign-in with no cookies at all.
+
+## EU-022: The two-factor options are fixed, and `disable` needs no code
+
+- **Upstream location:** `create-engine.ts` (`twoFactor(twoFactorOptions(strapi))`),
+  `plugins/strapi-email.ts` (`twoFactorOptions`).
+- **Observed:** a project can't set the backup code count or length, the TOTP period,
+  `allowPasswordless` or the lockout, only the issuer (from `appName`). `two-factor/disable` and
+  `generate-backup-codes` take the password only, so a stolen session plus the password turn 2FA
+  off without the second factor.
+- **Expected:** these options from the plugin config, and a "require a code to disable or
+  regenerate" option (on by default).
+- **Nokaru workaround:** a project Better Auth plugin (`server/src/auth/account-security.ts`) that
+  requires `code` on both. It claims the TOTP step as `totp-replay` does, spends a backup code by
+  compare-and-swap, and counts wrong codes towards the lockout.
+- **Acceptance test:** `disable` with the password and no code is refused.
+
+## EU-023: One `change-email` template serves two different mails
+
+- **Upstream location:** `emails/templates.ts` (`change-email`), `plugins/strapi-email.ts` (sends it
+  for both the approval and the confirmation).
+- **Observed:** the approval mail to the **current** address and the confirmation mail to the **new**
+  one use the same template, whose default text ("Confirm your new email address") is wrong for the
+  approval.
+- **Expected:** two templates, for example `change-email-approve` (to the current address, with the
+  new one masked) and `change-email` (to the new one).
+- **Nokaru workaround:** a host sender for `sendChangeEmailConfirmation` with its own template
+  (P4-3).
+- **Acceptance test:** the two mails have different subjects and texts.
+
+## EU-024: `list-sessions` answers 403 for most of a session's life
+
+- **Upstream location:** Better Auth's `/list-sessions` (`freshSessionMiddleware`); the plugin's
+  default `freshAge` of 1 day with 7-day sessions.
+- **Observed:** after a day, listing your own sessions answers 403 `SESSION_NOT_FRESH`. Listing isn't
+  sensitive enough for that. Also, the README says a user changing their own email "keeps their
+  sessions", while `legacy-revoke` ends every other one (the code is right; the README isn't).
+- **Expected:** `list-sessions` without the freshness check (revoking can keep it), and the README
+  fixed.
+- **Nokaru workaround:** host routes `/api/me/sessions` (P4-2).
+- **Acceptance test:** a 2-day-old session lists its sessions.
+
+## EU-025: Backup codes are stored encrypted, not hashed
+
+- **Upstream location:** Better Auth's two-factor default `storeBackupCodes: "encrypted"`.
+- **Observed:** the backup codes are encrypted with the server secret, so anyone with a database copy
+  and the secret can read them all. A backup code only needs to be checked, never read back.
+- **Expected:** hashed backup codes (a per-code hash, compared on use).
+- **Nokaru workaround:** none: the secret is kept out of the database and the logs. Noted for the
+  security review.
+- **Acceptance test:** the stored value can't be turned back into the codes with the secret.
+
+## EU-026: An email-code sign-in skips the second factor
+
+- **Upstream location:** `emailOTP` sign-in (`/sign-in/email-otp`, also magic links and providers);
+  the strategy only enforces 2FA for roles that require it.
+- **Observed:** a user who turned two-factor on gets a full, working session from an emailed code,
+  with no second factor (`twoFactorVerified: false`). An attacker with the mailbox skips the
+  authenticator.
+- **Expected:** when the user has two-factor on, every sign-in method either asks for the second
+  factor or is refused. At least, the strategy refuses a session that skipped it, for any user with
+  two-factor on, not only for roles that require it.
+- **Nokaru workaround:** `server/src/auth/account-security.ts` refuses the email-code sign-in of a
+  2FA user (403 `PASSWORD_SIGN_IN_REQUIRED`, deleting the new session), and
+  `server/src/middlewares/two-factor-required.ts` refuses any session that skipped it.
+- **Acceptance test:** an email-code sign-in for a 2FA user gives no usable session.
+
+## EU-027: No option to keep the IP out of session records
+
+- **Upstream location:** Better Auth's session `ipAddress`, filled on every session create.
+- **Observed:** each session stores the client IP, kept until the session is deleted. Better Auth
+  deletes an expired session only when it is presented again, so an abandoned session's IP stays
+  for good. Rate limiting reads the request's address, not the session's.
+- **Expected:** an option not to store it (or to store a truncated form), and a scheduled purge of
+  expired sessions.
+- **Nokaru workaround:** a `databaseHooks.session` hook in the project plugin nulls `ipAddress`, and
+  a daily cron deletes expired sessions (`server/src/lib/session-purge.ts`).
+- **Acceptance test:** no session row has an IP after a sign-in.
+
 ---
 
 ## Local patches

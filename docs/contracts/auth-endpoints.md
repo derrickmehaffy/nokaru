@@ -228,7 +228,41 @@ Statements that are true of the server today:
 Don't promise backups are purged at once. That depends on the hosting provider's backup policy,
 which isn't documented here.
 
-## Not in phase 1
+## Phase 4: account security (server P4-1)
 
-Two-factor, passkeys, magic links, change email and the sessions list exist in the plugin but are
-not wired into the app until phase 4.
+Passkeys and magic links are still not used. The session list and revoke routes come in P4-2.
+Everything below uses Bearer, as above, unless it says otherwise.
+
+### Two-factor (an authenticator app only)
+
+| Flow | Calls and answers |
+|---|---|
+| Enrol | `POST two-factor/enable { password }` → `{ totpURI, backupCodes }` (10 codes; show them once). `method: "otp"` → 400 `TOTP_ONLY`. Then `POST two-factor/verify-totp { code }` confirms it: the answer carries a **new `set-auth-token`**, so switch to it. **The old token, and every other session, stop working** (SEC-042). |
+| Sign-in | `POST sign-in/email` → `200 { twoFactorRedirect: true, twoFactorMethods }`, **no token**, and a `Set-Cookie: strapi.two_factor=…` (10 minutes). Then `POST two-factor/verify-totp { code }` or `POST two-factor/verify-backup-code { code }` **with `Cookie: strapi.two_factor=<value>` and `Origin: <the server's own origin>`**: the token is in `set-auth-token`. Without the Origin: 403 `MISSING_OR_NULL_ORIGIN`. Keep the cookie in memory only, and ignore the `strapi.session_token` cookie this answer also sets. A wrong code → 401; after 10 wrong codes the second factor is locked for 15 minutes (429). A backup code works once. |
+| No trusted devices | `trustDevice` on any `verify-*` → 400 `TRUST_DEVICE_NOT_SUPPORTED`. |
+| New backup codes | `POST two-factor/generate-backup-codes { password, code }` → `{ backupCodes }`; the old codes stop working. |
+| Turn off | `POST two-factor/disable { password, code }` → 200. `code` is a current authenticator code or an unused backup code. A missing, empty or non-string `code` → 400 `CODE_REQUIRED`; a wrong one → 403 `INVALID_CODE` (it counts towards the lockout); locked → 429 `ACCOUNT_TEMPORARILY_LOCKED`. |
+| Email-code sign-in | Refused for a user with two-factor on, after a valid code: 403 `PASSWORD_SIGN_IN_REQUIRED` (SEC-041). The app then shows the password sign-in. |
+| A session that skipped it | Any `/api` call from a session of a 2FA user that didn't pass the second factor → 403 `TWO_FACTOR_REQUIRED` (`{ code }` under `/api/auth`, `error.details.code` elsewhere). Sign-out and `get-session` still work. The app signs out and signs in again. |
+
+### Change email
+
+| Step | Call | Answer |
+|---|---|---|
+| 1. Ask | `POST change-email { newEmail }` | `200 { status: true }`, the same whether or not the address is free (no enumeration). 403 `TWO_FACTOR_REQUIRED` for a 2FA user from a session that didn't pass it. Mails the **current** address. |
+| 2. Approve | The App Link `…/api/auth/verify-email?token=…` → `GET verify-email?token=…` **with Bearer** | `200 { status: true }`. Mails the **new** address. |
+| 3. Confirm | The same, with the second link | `200 { status: true, user }`. The email is changed and verified, **every other session ends** (this one stays), and the old address gets a notice. |
+
+The app tells the three kinds of `verify-email` link apart by the token's payload `requestType`
+(`change-email-confirmation`, `change-email-verification`, or none for sign-up), for display only.
+A link opened in a browser instead of the app still works, but the app's session then ends.
+
+### Limits
+
+- Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.
+- The sign-in `verify-totp` and `verify-backup-code`: 10 per 15 minutes per address, plus the lockout.
+
+### Sessions keep no IP
+
+A session stores no IP address (`ipAddress` is always null), and expired sessions are deleted
+daily.
