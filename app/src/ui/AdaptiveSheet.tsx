@@ -109,7 +109,7 @@ export function useCoveredBySheet(): boolean {
 
 /** What a toast says while a sheet hides it: its words, and that its action waits for the sheet. */
 export function toastUnderSheet(message: string, action?: string | null): string {
-  // App copy, pending PM confirmation: "{message}. {action} available after closing"
+  // App copy, PM-approved: "{message}. {action} available after closing"
   return action ? `${message}. ${action} available after closing` : message;
 }
 

@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GymsToastView } from '@/features/gyms/GymsList';
 import { noticeDefaultMoved, useGymsNotice } from '@/features/gyms/notice';
 import { Toast as SettingsToast } from '@/features/settings/ui';
-import { UndoToast, type Toast } from '@/features/today/UndoToast';
+import { SCREEN_READER_UNDO_MS, UNDO_MS, UndoToast, useUndoToast, type Toast } from '@/features/today/UndoToast';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { AdaptiveSheet, SheetRoot, toastUnderSheet } from '@/ui/AdaptiveSheet';
 
@@ -103,5 +103,101 @@ describe('a toast while a sheet is open', () => {
     await act(async () => noticeDefaultMoved({ name: 'Downtown' }));
     expect(announce).toHaveBeenCalledWith('Downtown is now your default. Change available after closing');
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+});
+
+describe("the Undo toast's time while a sheet covers it", () => {
+  const onExpire = jest.fn();
+  const onUndo = jest.fn();
+  function UndoScreen({ initialOpen = false }: { initialOpen?: boolean }) {
+    const { toast, show, undo } = useUndoToast();
+    const [open, setOpen] = useState(initialOpen);
+    return (
+      <View style={{ flex: 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={() => show('Meal deleted', onUndo, onExpire)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Open sheet" onPress={() => setOpen(true)} />
+        <UndoToast toast={toast} onUndo={undo} />
+        <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="side" title="Options" testID="s">
+          <Pressable accessibilityRole="button" accessibilityLabel="Delete from sheet" onPress={() => show('Meal deleted', onUndo, onExpire)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
+        </AdaptiveSheet>
+      </View>
+    );
+  }
+  const advance = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  async function mount(reader: boolean, initialOpen = false) {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(reader);
+    jest.spyOn(AccessibilityInfo, 'getRecommendedTimeoutMillis').mockResolvedValue(UNDO_MS);
+    await wrap(<UndoScreen initialOpen={initialOpen} />);
+    // The screen reader and the timeout are read asynchronously at mount.
+    await act(async () => undefined);
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    onExpire.mockReset();
+    onUndo.mockReset();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('screen reader on: the time stands still while a sheet is open, then Undo stays for at least 15 s after it closes', async () => {
+    await mount(true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+    await advance(2000);
+    await fireEvent.press(screen.getByRole('button', { name: 'Open sheet' }));
+    // A long-open sheet: far past the toast's own 15 s.
+    await advance(60_000);
+    expect(onExpire).not.toHaveBeenCalled();
+    expect(screen.getByText('Meal deleted', hidden)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    // 13 s were left; it runs again with max(13 s, 15 s).
+    await advance(SCREEN_READER_UNDO_MS - 100);
+    expect(onExpire).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onExpire).not.toHaveBeenCalled();
+  });
+
+  it('screen reader on: a toast shown while a sheet is already open starts held, and ends 15 s after the sheet closes', async () => {
+    await mount(true, true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete from sheet' }));
+    await advance(120_000);
+    expect(onExpire).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    await advance(SCREEN_READER_UNDO_MS - 1);
+    expect(onExpire).not.toHaveBeenCalled();
+    await advance(1);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Meal deleted', hidden)).toBeNull();
+  });
+
+  it('screen reader on, no sheet: the time runs normally (15 s)', async () => {
+    await mount(true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+    await advance(SCREEN_READER_UNDO_MS - 1);
+    expect(onExpire).not.toHaveBeenCalled();
+    await advance(1);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('no screen reader: the time runs as before, sheet or not (5 s)', async () => {
+    await mount(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+    await advance(UNDO_MS);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    // Under an open sheet too: nothing is held.
+    await fireEvent.press(screen.getByRole('button', { name: 'Open sheet' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete from sheet' }));
+    await advance(UNDO_MS - 1);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(onExpire).toHaveBeenCalledTimes(2);
   });
 });

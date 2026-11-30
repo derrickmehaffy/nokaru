@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
-import { useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
+import { useAnnounceUnderSheet, useCoveredBySheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 
 /** How long an Undo stays on screen. */
@@ -37,14 +37,43 @@ interface ActiveToast extends Toast {
   onExpire?: () => void;
 }
 
+/** Whether a screen reader (TalkBack) is on, kept current. */
+function useScreenReaderOn(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(AccessibilityInfo.isScreenReaderEnabled())
+      .then((v) => {
+        if (live) setOn(v === true);
+      })
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', (v: boolean) => setOn(v));
+    return () => {
+      live = false;
+      sub?.remove();
+    };
+  }, []);
+  return on;
+}
+
 /**
  * One toast at a time, for UNDO_MS. A new toast, the timeout or unmounting ends the
  * current one and runs its onExpire; Undo ends it and runs onUndo instead.
+ *
+ * With a screen reader on, a modal sheet over the screen hides the toast (its words are announced
+ * with "Undo available after closing", ui/AdaptiveSheet), so its time stands still while the sheet
+ * is open: a toast shown under a sheet starts held, and when the sheet closes it runs again with at
+ * least SCREEN_READER_UNDO_MS left. With no screen reader its time runs as usual (the toast stays
+ * in sight under the scrim, as before): holding it would only keep a deferred delete waiting.
  */
 export function useUndoToast() {
   const [toast, setToast] = useState<ActiveToast | null>(null);
   const current = useRef<ActiveToast | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When the running timer ends (epoch ms), or null while none runs. */
+  const deadline = useRef<number | null>(null);
+  /** The time left while held under a sheet, or null when not held. */
+  const held = useRef<number | null>(null);
   const nextId = useRef(1);
   // Long enough to reach with TalkBack: Android's "Time to take action" setting, and never under
   // SCREEN_READER_UNDO_MS while a screen reader is on (WCAG 2.2.1)
@@ -58,16 +87,38 @@ export function useUndoToast() {
       alive = false;
     };
   }, []);
+  const reader = useScreenReaderOn();
+  const covered = useCoveredBySheet();
+  const holding = reader && covered;
+  const holdingNow = useRef(holding);
 
-  const end = useCallback((expire: boolean) => {
+  const stopTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const cur = current.current;
-    current.current = null;
-    setToast(null);
-    if (expire) cur?.onExpire?.();
-    return cur;
+    deadline.current = null;
   }, []);
+
+  const end = useCallback(
+    (expire: boolean) => {
+      stopTimer();
+      held.current = null;
+      const cur = current.current;
+      current.current = null;
+      setToast(null);
+      if (expire) cur?.onExpire?.();
+      return cur;
+    },
+    [stopTimer],
+  );
+
+  const run = useCallback(
+    (ms: number) => {
+      stopTimer();
+      deadline.current = Date.now() + ms;
+      timer.current = setTimeout(() => end(true), ms);
+    },
+    [end, stopTimer],
+  );
 
   const show = useCallback(
     (message: string, onUndo: () => void, onExpire?: () => void) => {
@@ -75,10 +126,26 @@ export function useUndoToast() {
       const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
       current.current = next;
       setToast(next);
-      timer.current = setTimeout(() => end(true), timeout.current);
+      // Shown under an open sheet with a screen reader on: held until the sheet closes.
+      if (holdingNow.current) held.current = timeout.current;
+      else run(timeout.current);
     },
-    [end],
+    [end, run],
   );
+
+  // A sheet opens or closes (or the screen reader goes on or off) while a toast shows.
+  useEffect(() => {
+    holdingNow.current = holding;
+    if (!current.current) return;
+    if (holding && held.current === null && deadline.current !== null) {
+      held.current = Math.max(0, deadline.current - Date.now());
+      stopTimer();
+    } else if (!holding && held.current !== null) {
+      const left = held.current;
+      held.current = null;
+      run(Math.max(left, SCREEN_READER_UNDO_MS));
+    }
+  }, [holding, run, stopTimer]);
 
   const undo = useCallback(() => end(false)?.onUndo(), [end]);
 
