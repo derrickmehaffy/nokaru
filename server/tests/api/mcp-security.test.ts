@@ -9,7 +9,7 @@ import { TEST_PASSWORD, createUser } from '../helpers/users';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
-const BASE = '/api/end-users-mcp';
+const BASE = '/api/fitness';
 const RESOURCE = `${ORIGIN}${BASE}/mcp`;
 const CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';

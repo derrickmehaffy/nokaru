@@ -10,14 +10,14 @@ afterAll(async () => {
 });
 
 const ROUTES: Array<[string, string]> = [
-  ['post', '/api/end-users-mcp/mcp'],
-  ['get', '/api/end-users-mcp/authorize'],
-  ['post', '/api/end-users-mcp/token'],
-  ['post', '/api/end-users-mcp/register'],
+  ['post', '/api/fitness/mcp'],
+  ['get', '/api/fitness/authorize'],
+  ['post', '/api/fitness/token'],
+  ['post', '/api/fitness/register'],
   ['get', '/.well-known/oauth-authorization-server'],
-  ['get', '/.well-known/oauth-protected-resource/api/end-users-mcp/mcp'],
-  ['get', '//API/End-Users-MCP/mcp'],
-  ['get', '/api/end-users-mcp%2Fmcp'],
+  ['get', '/.well-known/oauth-protected-resource/api/fitness/mcp'],
+  ['get', '//API/Fitness/mcp'],
+  ['get', '/api/fitness%2Fmcp'],
 ];
 
 const call = (method: string, path: string) => (method === 'post' ? request().post(path).send({}) : request().get(path));
@@ -72,8 +72,8 @@ it('outside production, an empty PUBLIC_URL is fine (local development and tests
 });
 
 it('matches the connector paths only', () => {
-  expect(isConnectorPath('/api/end-users-mcp/mcp')).toBe(true);
+  expect(isConnectorPath('/api/fitness/mcp')).toBe(true);
   expect(isConnectorPath('/api/me')).toBe(false);
   expect(isConnectorPath('/.well-known/assetlinks.json')).toBe(false);
-  expect(isConnectorPath('/api/end-users-mcp%E0%A4%A')).toBe(true);
+  expect(isConnectorPath('/api/fitness%E0%A4%A')).toBe(true);
 });

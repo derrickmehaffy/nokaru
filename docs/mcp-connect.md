@@ -10,7 +10,7 @@ steps and targets) so you can ask it about your progress. **It can't change anyt
 2. Name it `Nokaru` and paste the server URL:
 
    ```
-   https://api.nokaru.app/api/end-users-mcp/mcp
+   https://api.nokaru.app/api/fitness/mcp
    ```
 
 3. Choose **Connect**. A Nokaru page opens in your browser.

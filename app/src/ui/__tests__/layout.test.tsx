@@ -386,7 +386,10 @@ describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () 
   });
 
   it('focus moves to the title on open and back to the opener on close', async () => {
-    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
+    // The sheet moves focus from a timer: fire it deterministically, never a real sleep (it flaked
+    // on a loaded CI runner when 150 ms of real time wasn't enough).
+    jest.useFakeTimers();
+    const wait = () => act(() => jest.runOnlyPendingTimers());
     const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
     function WithReturn() {
       const [open, setOpen] = useState(false);
@@ -417,11 +420,15 @@ describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () 
       expect(target(1)).toBe('opener');
     } finally {
       focus.mockRestore();
+      jest.useRealTimers();
     }
   });
 
   it('no opener: closing moves no focus and nothing breaks', async () => {
-    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
+    // The sheet moves focus from a timer: fire it deterministically, never a real sleep (it flaked
+    // on a loaded CI runner when 150 ms of real time wasn't enough).
+    jest.useFakeTimers();
+    const wait = () => act(() => jest.runOnlyPendingTimers());
     const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
     try {
       await rooted(<Screen />);
@@ -433,6 +440,7 @@ describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () 
       expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
     } finally {
       focus.mockRestore();
+      jest.useRealTimers();
     }
   });
 });

@@ -8,7 +8,7 @@ import { listOwned } from '../../src/lib/owned';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const HOST = 'localhost:1337';
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const RESOURCE = `http://${HOST}${MCP}`;
 const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 
@@ -92,7 +92,7 @@ describe('audience and token misuse', () => {
   });
 
   it('a token minted for another resource gets 401', async () => {
-    const raw = await issue(alice.id, { resource: 'https://other.example.test/api/end-users-mcp/mcp' });
+    const raw = await issue(alice.id, { resource: 'https://other.example.test/api/fitness/mcp' });
     expect((await modernCall(raw, 'test_weights')).status).toBe(401);
   });
 

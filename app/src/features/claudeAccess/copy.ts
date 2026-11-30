@@ -15,6 +15,8 @@ export const claudeCopy = {
   'app.health': 'Includes Health Connect data',
   'app.disconnect': 'Disconnect',
   'app.disconnect.spoken': 'Disconnect {name}',
+  // App copy, PM-approved: the server says the connector is off (app-config connectorUrl: null)
+  'connector.off': "The Claude connector isn't available on this server yet",
   'all.disconnect': 'Disconnect all',
   'empty.title': 'No apps connected',
   'empty.body': 'To connect Claude, add Nokaru as a custom connector in Claude’s settings, with this address:',
@@ -38,7 +40,7 @@ export const cfmt = (key: keyof typeof claudeCopy, vars: Record<string, string>)
 /** The connector guide: a constant (docs/mcp-connect.md on GitHub), never server data. */
 export const CONNECT_GUIDE_URL = 'https://github.com/derrickmehaffy/nokaru/blob/main/docs/mcp-connect.md';
 /** The MCP endpoint's path on the user's own server. */
-export const MCP_PATH = '/api/end-users-mcp/mcp';
+export const MCP_PATH = '/api/fitness/mcp';
 
 /** "Nov 28" */
 export function shortDay(iso: string): string {

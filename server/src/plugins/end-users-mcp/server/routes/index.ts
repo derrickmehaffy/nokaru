@@ -19,12 +19,16 @@ const gate = bearerGate(pluginConfig, (raw, resource) => strapi.plugin('end-user
 const protectedRoute = { auth: false as const, middlewares: [guard, mcpBodyRoute(), gate] };
 
 /**
- * Content API routes under /api/end-users-mcp. They carry no Strapi auth: the plugin checks its own
- * tokens. Every route runs the Host/Origin guard first; the MCP endpoint then the bearer gate.
+ * Content API routes under /api/fitness (the owner's choice: the connector's URL is
+ * https://api.nokaru.app/api/fitness/mcp), not the plugin's default /api/end-users-mcp, which no
+ * longer exists. Keep `prefix` in step with PLUGIN_PATH (config.ts). They carry no Strapi auth: the
+ * plugin checks its own tokens. Every route runs the Host/Origin guard first; the MCP endpoint then
+ * the bearer gate.
  */
 export default {
   'content-api': {
     type: 'content-api',
+    prefix: '/fitness',
     routes: [
       { method: 'POST', path: '/mcp', handler: 'mcp.post', config: protectedRoute },
       { method: 'GET', path: '/mcp', handler: 'mcp.notAllowed', config: open },
