@@ -20,7 +20,7 @@ import { gymsCopy } from '@/features/gyms/copy';
 import { checkinCopy } from '@/features/checkin/copy';
 import { targetSummary } from './appInfo';
 import { RestAlertsRow } from './RestAlertsRow';
-import { outboxCounts, unsyncedPhrase } from './serverSwitch';
+import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
@@ -94,7 +94,7 @@ export function SettingsHome() {
     pendingPatch && field in pendingPatch ? checkinCopy['checkin.savePending'] : usual;
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
-  const askSignOut = () => setConfirm({ unsynced: db ? outboxCounts(db).total : 0 });
+  const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });
   const doSignOut = async () => {
     setBusy(true);
     try {

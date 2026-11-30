@@ -30,8 +30,9 @@
  *   A change queued while the refused PUT was on the wire is kept (what it changed, and its
  *   answers); only the sent answers count as rejected.
  *
- * Cleared on sign-out and with every account wipe (auth/client.ts, auth/accountGuard.ts,
- * features/settings/serverSwitch.ts); kept across a 401, like the outbox.
+ * Kept across sign-out and a 401, like the outbox (PM ruling, deviating from plan L5), and counted
+ * as one unsynced entry; cleared with every account wipe (auth/accountGuard.ts discard,
+ * features/settings/serverSwitch.ts).
  */
 import { Profile, ProfileInput, type ProfileInput as ProfileInputT } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
@@ -141,6 +142,14 @@ export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: Pending
   const current = useProfile.getState().profile;
   if (current) setProfile(current);
   return seq;
+}
+
+/**
+ * 1 while a patch (or an answer kept for it) waits to be sent, else 0: it counts as one unsynced
+ * entry wherever the outbox is counted (sign-out, the account guard, the server switch).
+ */
+export function pendingPatchCount(): 0 | 1 {
+  return readRecord() ? 1 : 0;
 }
 
 /** Forgets the pending patch and its answers (sign-out, account wipe, dev sample removal). */

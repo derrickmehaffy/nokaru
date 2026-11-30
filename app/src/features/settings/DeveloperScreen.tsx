@@ -22,8 +22,8 @@ import {
   devHttpAllowed,
   formatVersion,
   isHttp,
-  outboxCounts,
   outboxStatusQuery,
+  unsyncedCounts,
   SERVER_PRESETS,
   switchServer,
   testConnection,
@@ -161,7 +161,8 @@ export function DeveloperScreen() {
     } finally {
       setBusy(null);
     }
-    const after = outboxCounts(db);
+    // A profile patch still waiting counts too (the switch refuses it the same way)
+    const after = unsyncedCounts(db);
     if (after.total === 0) {
       await doSwitch(false);
     } else {

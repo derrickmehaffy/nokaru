@@ -476,9 +476,8 @@ describe('review fixes', () => {
   });
 });
 
-describe('clearing', () => {
-  it('signing out clears profile.pendingPatch', async () => {
-    queueProfilePatch({ calorieTarget: 1680 });
+describe('clearing and sign-out (PM ruling on L5: kept like the outbox)', () => {
+  async function signOutOffline() {
     const realFetch = globalThis.fetch;
     globalThis.fetch = jest.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
     try {
@@ -486,22 +485,49 @@ describe('clearing', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  }
+
+  it('(a) sign-out keeps the patch; the same account signs in again, it flushes and its waiting answer records', async () => {
+    useNetwork.setState({ online: false });
+    await queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api);
+    await signOutOffline();
+    expect(stored()).not.toBeNull();
+    expect(useProfilePatch.getState().record?.checkIns).toEqual([ACCEPT]);
+    // The same account signs in: the guard passes and sync runs again
+    useNetwork.setState({ online: true });
+    await expect(createAccountGuard(db).check('user-1')).resolves.toEqual({ ok: true });
+    useSession.setState({ role: 'Member', expired: false });
+    await syncAll(db, server.api);
+    expect(server.profile?.calorieTarget).toBe(1680);
+    expect(findCheckIn(db, MONDAY)?.adjustmentResponse).toBe('accepted');
+    expect(stored()).toBeNull();
+  });
+
+  it('(b) a different account: the patch counts as one unsynced entry, and discarding clears it', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    const guard = createAccountGuard(db);
+    await expect(guard.check('user-2')).resolves.toEqual({ ok: false, reason: 'otherAccount', pending: 1 });
+    expect(stored()).not.toBeNull();
+    await guard.discard('user-2');
     expect(stored()).toBeNull();
     expect(useProfilePatch.getState().record).toBeNull();
   });
 
-  it('the server-switch wipe clears profile.pendingPatch', async () => {
+  it('(b) with outbox ops too, the patch adds one to the count', async () => {
     queueProfilePatch({ calorieTarget: 1680 });
-    const res = await switchServer(db, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn: async () => undefined });
+    await enqueue(db, { entity: 'day_offs', clientId: '00000000-0000-4000-8000-000000000003', op: 'create', payload: { localDate: '2026-11-29', note: null } });
+    await expect(createAccountGuard(db).check('user-2')).resolves.toEqual({ ok: false, reason: 'otherAccount', pending: 2 });
+  });
+
+  it('(c) the server switch is refused while a patch is pending; Discard and switch clears it', async () => {
+    queueProfilePatch({ calorieTarget: 1680 });
+    const refused = await switchServer(db, 'http://10.0.2.2:1337', { allowHttp: true, signOutFn: async () => undefined });
+    expect(refused).toEqual({ ok: false, reason: 'outbox', counts: { pending: 1, failed: 0, total: 1 } });
+    expect(stored()).not.toBeNull();
+    const res = await switchServer(db, 'http://10.0.2.2:1337', { allowHttp: true, discard: true, signOutFn: async () => undefined });
     expect(res.ok).toBe(true);
     expect(stored()).toBeNull();
     expect(useProfilePatch.getState().record).toBeNull();
-  });
-
-  it("another account's wipe clears profile.pendingPatch", async () => {
-    queueProfilePatch({ calorieTarget: 1680 });
-    await expect(createAccountGuard(db).check('user-2')).resolves.toEqual({ ok: true });
-    expect(stored()).toBeNull();
   });
 
   it('a 401 (the session expiring) keeps it: the same account signs in again and it is sent', async () => {

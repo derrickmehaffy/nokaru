@@ -14,7 +14,7 @@ import { hasLocalData, wipeTables } from '../data/localTables';
 import { outbox } from '../data/schema';
 import { resetSyncRuntime, withSyncStopped } from '../data/sync';
 import { clearGymAccountState } from '../features/gym/accountState';
-import { clearProfilePatch } from '../state/profilePatch';
+import { clearProfilePatch, pendingPatchCount } from '../state/profilePatch';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
@@ -68,8 +68,9 @@ async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Prom
   });
 }
 
+/** Unsynced entries: the outbox ops, plus one for a pending profile patch (PM ruling on L5). */
 function pendingOps(db: Db): number {
-  return db.select({ n: count() }).from(outbox).get()?.n ?? 0;
+  return (db.select({ n: count() }).from(outbox).get()?.n ?? 0) + pendingPatchCount();
 }
 
 export function createAccountGuard(db: Db): AccountGuard {

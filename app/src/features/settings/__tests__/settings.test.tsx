@@ -30,7 +30,7 @@ import { buildCommit } from '@/features/settings/appInfo';
 import { DEV_OPTIONS_KEY, tapToast, useDevOptions } from '@/state/devOptions';
 import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/serverUrl';
 import { setProfile, useProfile } from '@/state/profile';
-import { clearProfilePatch, queueProfilePatch } from '@/state/profilePatch';
+import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
 import { checkinCopy } from '@/features/checkin/copy';
 import { useSettings } from '@/state/settings';
@@ -508,6 +508,20 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     expect(screen.getByText('160 g')).toBeOnTheScreen();
     expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(1);
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
+  });
+
+  it('the sign-out confirm counts a pending change as an unsynced entry, and sign-out keeps it (PM ruling on L5)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ calorieTarget: 1700 });
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).not.toBeNull();
   });
 
   it('a pending change to neither target (steps) adds no note (review 4)', async () => {
