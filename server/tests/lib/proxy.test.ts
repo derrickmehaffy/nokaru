@@ -31,13 +31,13 @@ describe('enforceProxyHops (the hop count holds at boot, whatever a config overr
   };
 
   it('trust on and the count as configured: unchanged, nothing logged', () => {
-    const app = { proxy: true, maxIpsCount: 1 };
+    const app = { proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 1 };
     expect(run(app, undefined)).not.toHaveBeenCalled();
     expect(app.maxIpsCount).toBe(1);
   });
 
   it('trust on with no count (a { koa: true } override that dropped it): set to PROXY_MAX_IPS, logged as an error', () => {
-    const app = { proxy: true, maxIpsCount: 0 };
+    const app = { proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 0 };
     const error = run(app, '2');
     expect(app.maxIpsCount).toBe(2);
     expect(error).toHaveBeenCalledTimes(1);
@@ -46,28 +46,44 @@ describe('enforceProxyHops (the hop count holds at boot, whatever a config overr
   });
 
   it('unset PROXY_MAX_IPS falls back to 1', () => {
-    const app = { proxy: true, maxIpsCount: 0 };
+    const app = { proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 0 };
     run(app, undefined);
     expect(app.maxIpsCount).toBe(1);
   });
 
   it('a different count than configured is put back, and logged', () => {
-    const app = { proxy: true, maxIpsCount: 5 };
+    const app = { proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 5 };
     const error = run(app, '1');
     expect(app.maxIpsCount).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
   });
 
   it('"off" but trust forced on by an override: 1, never every entry', () => {
-    const app = { proxy: true, maxIpsCount: 0 };
+    const app = { proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 0 };
     const error = run(app, 'off');
     expect(app.maxIpsCount).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
   });
 
+  it('another client-IP header (one a client could send itself) is put back to X-Forwarded-For, logged', () => {
+    const app = { proxy: true, proxyIpHeader: 'X-Real-IP', maxIpsCount: 1 };
+    const error = run(app, undefined);
+    expect(app.proxyIpHeader).toBe('X-Forwarded-For');
+    expect(app.maxIpsCount).toBe(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toMatch(/X-Real-IP/);
+  });
+
+  it('both header and count wrong: both fixed, one error each', () => {
+    const app = { proxy: true, proxyIpHeader: '', maxIpsCount: 0 };
+    const error = run(app, '2');
+    expect(app).toEqual({ proxy: true, proxyIpHeader: 'X-Forwarded-For', maxIpsCount: 2 });
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
   it('trust off: nothing to enforce, nothing logged', () => {
-    const app = { proxy: false, maxIpsCount: 0 };
+    const app = { proxy: false, proxyIpHeader: 'X-Real-IP', maxIpsCount: 0 };
     expect(run(app, 'off')).not.toHaveBeenCalled();
-    expect(app.maxIpsCount).toBe(0);
+    expect(app).toEqual({ proxy: false, proxyIpHeader: 'X-Real-IP', maxIpsCount: 0 });
   });
 });

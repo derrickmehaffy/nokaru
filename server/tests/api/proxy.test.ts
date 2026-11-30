@@ -32,6 +32,12 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
+/** What Strapi's own Koa app reads as the client address for these request headers. */
+const requestWith = (headers: Record<string, string>, peer = '10.0.0.9') => {
+  const req = { headers, socket: { remoteAddress: peer }, url: '/', method: 'GET' } as unknown as IncomingMessage;
+  return getStrapi().server.app.createContext(req, {} as ServerResponse).request;
+};
+
 /** What Strapi's own Koa app reads as the client address for this X-Forwarded-For. */
 const clientIp = (xff: string, peer = '10.0.0.9') => {
   const app = getStrapi().server.app;
@@ -57,8 +63,8 @@ describe('PROXY_MAX_IPS=2 (this experimental core honours the Strapi 5 proxy opt
 
 describe('a config override that drops the hop count (as a bare { koa: true } would)', () => {
   it('is spoofable on its own, and enforceProxyHops puts the count back, logged', () => {
-    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number };
-    const before = app.maxIpsCount;
+    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number; proxyIpHeader: string };
+    const before = { maxIpsCount: app.maxIpsCount, proxyIpHeader: app.proxyIpHeader };
     try {
       app.maxIpsCount = 0;
       // What the bug would be: Koa trusts every entry, so the client's own leftmost one wins
@@ -69,7 +75,25 @@ describe('a config override that drops the hop count (as a bare { koa: true } wo
       expect(error).toHaveBeenCalledTimes(1);
       expect(clientIp('198.51.100.66, 203.0.113.7, 192.0.2.1').ip).toBe('203.0.113.7');
     } finally {
-      app.maxIpsCount = before;
+      Object.assign(app, before);
+    }
+  });
+
+  it('a header the client can send is not trusted: the header is put back to X-Forwarded-For', () => {
+    const app = getStrapi().server.app as unknown as { proxy: boolean; maxIpsCount: number; proxyIpHeader: string };
+    const before = { maxIpsCount: app.maxIpsCount, proxyIpHeader: app.proxyIpHeader };
+    const viaHeader = (headers: Record<string, string>) => requestWith(headers).ip;
+    try {
+      app.proxyIpHeader = 'X-Client-IP';
+      // What the bug would be: the client's own header decides its IP
+      expect(viaHeader({ 'x-client-ip': '198.51.100.66', 'x-forwarded-for': '203.0.113.7, 192.0.2.1' })).toBe('198.51.100.66');
+      const error = jest.fn();
+      enforceProxyHops(app, process.env.PROXY_MAX_IPS, { error });
+      expect(app.proxyIpHeader).toBe('X-Forwarded-For');
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(viaHeader({ 'x-client-ip': '198.51.100.66', 'x-forwarded-for': '203.0.113.7, 192.0.2.1' })).toBe('203.0.113.7');
+    } finally {
+      Object.assign(app, before);
     }
   });
 });
