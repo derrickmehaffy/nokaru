@@ -505,48 +505,6 @@ that PR.
 
 ---
 
-## EU-018: No supported way for a plugin page to read the signed-in end user
-
-- **Upstream location:** `server/src/engine/types.ts` (`AuthEngine.getSession`, `callNative`) and
-  `services/engine.ts` (`service('engine').get()`).
-- **Observed:** the Claude connector (`end-users-mcp`) serves its own OAuth authorize page on the
-  same origin. To know who is signing in, it signs the user in through
-  `engine.callNative('signInEmail', …)` (so the lockout and password policy apply), forwards the
-  engine's `Set-Cookie`, and reads the user back with `engine.getSession(new Headers({ cookie }))`.
-  Both are the engine's internal interface, not a documented plugin API: a change to the engine
-  (a cookie name, the `userId` it answers, a second factor step) would break the page silently.
-- **Expected:** a documented service, for example `service('session').fromRequest(ctx)` → the user
-  (documentId, roles) or null, and `service('session').signIn(ctx, { email, password })` that sets
-  the cookie and reports a second-factor step.
-- **Nokaru workaround:** `server/src/plugins/end-users-mcp/server/services/grants.ts`
-  (`currentUser`, `signIn`). Accounts with a second factor are told they can't connect apps yet.
-  **Delete once fixed:** switch to the documented service.
-- **Suggested fix:** expose and document the two calls; include the second-factor step.
-- **Acceptance test:** a plugin test that signs in through the service, reads the session back from
-  the cookie, and gets a second-factor answer for a user with TOTP.
-
----
-
-## EU-019: No owner-scoped query outside a Content API request
-
-- **Upstream location:** the "is the owner" permission condition (`services/condition.ts`) and how
-  it scopes `find`/`findOne` for Content API requests.
-- **Observed:** the Claude connector reads a user's data on behalf of a verified MCP token, outside
-  any Content API request, so the plugin's "is the owner" condition never runs. Every read has to
-  re-implement the owner filter by hand (`owner = user`), and a forgotten filter would leak another
-  user's data.
-- **Expected:** a documented helper that applies the same conditions as a Content API request for
-  a given end user, for example `service('permission').queryAs({ userDocumentId }, uid)` returning a
-  scoped `findMany`/`findOne`, or a way to run the Document Service with an end-users auth context.
-- **Nokaru workaround:** `server/src/lib/owned.ts` (`listOwned`, `getOwned`): the owner filter and
-  the tombstone filter fixed in one place, callers can't override them, and tests check that each
-  user sees only their own rows. **Delete once fixed:** use `queryAs`.
-- **Suggested fix:** expose the condition evaluation used by the Content API permission check.
-- **Acceptance test:** a plugin test where `queryAs(userA)` on an owner-scoped type returns only A's
-  entries and `findOne` of B's entry returns null.
-
----
-
 ## Local patches
 
 None. Nothing under `server/src/plugins/end-users/` differs from upstream `898ca17`, and
