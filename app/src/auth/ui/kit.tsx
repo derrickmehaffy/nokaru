@@ -4,7 +4,7 @@
  * Touch targets are ≥48 dp, heights are minimums so 200% font scale grows
  * them, and state always carries an icon or text as well as colour.
  */
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import {
   Image,
   Pressable,
@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -193,6 +194,8 @@ export function BackButton() {
 
 type FieldProps = Omit<TextInputProps, 'style'> & {
   label: string;
+  /** The input itself (React 19 passes ref as a prop), e.g. to move focus to it from the field above. */
+  ref?: Ref<TextInputInstance>;
   /** Adds the show/hide toggle and hides the text by default. */
   password?: boolean;
   /** Accent outline (the field that's being validated). */

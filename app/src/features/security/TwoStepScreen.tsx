@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import {
   confirmTwoStep,
@@ -16,7 +16,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { KeepAboveKeyboard } from '@/ui/keyboard';
+import { KEYBOARD_GAP, KeepAboveKeyboard, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { securityErrorMessage } from './api';
 import { copySensitive } from './clipboard';
 import { securityCopy } from './copy';
@@ -36,6 +36,11 @@ type Step =
   | { s: 'regenerate' };
 
 const APP_CODE = /^\d{6}$/;
+/**
+ * The turn-off confirm's scrolling part never gets shorter than this, however far the keyboard
+ * pushes the sheet up: about both fields at 1×, and most of the second at 200% (QA nit on #177).
+ */
+export const OFF_SCROLL_MIN = 180;
 
 /**
  * Settings › Security › Two-step sign-in (contract, Phase 4 › Two-factor), an authenticator app
@@ -49,6 +54,7 @@ const APP_CODE = /^\d{6}$/;
 export function TwoStepScreen() {
   const { t } = useTheme();
   const { height } = useWindowDimensions();
+  const codeRef = useRef<TextInputInstance>(null);
   const [step, setStep] = useState<Step>({ s: 'loading' });
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -132,8 +138,9 @@ export function TwoStepScreen() {
     </Text>
   ) : null;
 
-  const codeField = (labelText: string, appOnly: boolean, onSubmit: () => void) => (
+  const codeField = (labelText: string, appOnly: boolean, onSubmit: () => void, onFocus?: () => void) => (
     <Field
+      ref={codeRef}
       testID="two-step-settings-code"
       label={labelText}
       value={code}
@@ -145,10 +152,12 @@ export function TwoStepScreen() {
       textContentType={appOnly ? 'oneTimeCode' : 'none'}
       returnKeyType="go"
       onSubmitEditing={onSubmit}
+      onFocus={onFocus}
     />
   );
 
-  const passwordField = (onSubmit?: () => void) => (
+  /** Alone (the first step) it submits; above the code field, Next moves to the code, keyboard up. */
+  const passwordField = (onSubmit?: () => void, onFocus?: () => void) => (
     <Field
       testID="two-step-password"
       label={securityCopy['twoStep.password.label']}
@@ -158,7 +167,9 @@ export function TwoStepScreen() {
       autoComplete="current-password"
       textContentType="password"
       returnKeyType={onSubmit ? 'go' : 'next'}
-      onSubmitEditing={onSubmit}
+      submitBehavior={onSubmit ? undefined : 'submit'}
+      onSubmitEditing={onSubmit ?? (() => codeRef.current?.focus())}
+      onFocus={onFocus}
     />
   );
 
@@ -326,22 +337,34 @@ export function TwoStepScreen() {
   }
 
   const offReady = !!password && code.trim().length > 0;
+  // The confirm's code field is kept in its scroll window above the keyboard, with its border and
+  // a gap under it: while the password is typed (as far as the password allows: it wins), and
+  // when Next moves to the code (QA nits on #177).
+  const offCover = useKeyboardCover(confirmOff);
+  const offKeep = useKeepAboveKeyboard(offCover);
+  const offMax = Math.round(height * 0.55);
   const sheet = confirmOff ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirmOff(false))}>
       {/* Large text: the confirm's words and fields scroll, so the buttons stay on screen */}
       <ScrollView
+        {...offKeep.scrollProps}
         testID="two-step-off-scroll"
-        style={{ maxHeight: Math.round(height * 0.55) }}
-        contentContainerStyle={{ gap: 14 }}
+        style={{ maxHeight: offMax, minHeight: Math.min(OFF_SCROLL_MIN, offMax), flexShrink: 1 }}
+        // Room under the last field, so a scroll can show its bottom border and the gap
+        contentContainerStyle={{ gap: 14, paddingBottom: KEYBOARD_GAP + 4 }}
         keyboardShouldPersistTaps="handled"
       >
-        <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-          {securityCopy['twoStep.off.confirm.title']}
-        </Text>
-        <Text style={[body, { color: t.muted }]}>{securityCopy['twoStep.off.confirm.body']}</Text>
-        {passwordField()}
-        {codeField(securityCopy['twoStep.code.label'], false, () => offReady && void turnOff())}
-        {errorLine}
+        <KeyboardHost host={offKeep.host}>
+          <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
+            {securityCopy['twoStep.off.confirm.title']}
+          </Text>
+          <Text style={[body, { color: t.muted }]}>{securityCopy['twoStep.off.confirm.body']}</Text>
+          {passwordField(undefined, offKeep.recheck)}
+          <KeepAboveKeyboard testID="two-step-off-code-wrap" style={{ flexShrink: 0 }}>
+            {codeField(securityCopy['twoStep.code.label'], false, () => offReady && void turnOff(), offKeep.recheck)}
+          </KeepAboveKeyboard>
+          {errorLine}
+        </KeyboardHost>
       </ScrollView>
       <View style={{ gap: 8 }}>
         <Button title={securityCopy['twoStep.off.submit']} disabled={!offReady} busy={busy} onPress={() => void turnOff()} />
