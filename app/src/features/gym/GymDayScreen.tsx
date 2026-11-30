@@ -1072,7 +1072,9 @@ function CardioRow({
           accessibilityLabel={text}
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((o) => !o)}
-          style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, minHeight: GYM_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          // Never narrower than 140 dp: the countdown, Stop and Mark done wrap under the words instead
+          // of squeezing them until a word breaks ("Warm-up" did, while running on the cover).
+          style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 140, minHeight: GYM_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8 }}
         >
           {done ? <Icon name="check_circle" filled color={t.accent} /> : null}
           <Text style={[body, { fontFamily: fonts.body600, color: t.text, flexShrink: 1 }]}>{text}</Text>
