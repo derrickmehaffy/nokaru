@@ -23,6 +23,7 @@ Postgres). Owner: Server session; changes go through the PM. Schemas are in `@no
   - The calorie floor is checked against the stored profile merged with the patch. Changing
     `formulaBasis` can therefore be refused when the stored `calorieTarget` is under the new basis's
     floor: send both.
+  - `favoriteRecipes` holds at most 500 recipe ids, in `PUT` and `PATCH` alike (400 beyond).
   - `{}` changes nothing and answers the profile.
   - A profile that isn't set up yet → **409** `profile_not_set_up`: use `PUT` first.
 
