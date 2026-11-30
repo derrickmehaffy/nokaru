@@ -31,7 +31,10 @@ import {
   labelDraftFrom,
   labelPreview,
   MAX_SERVINGS,
+  needsRescaleConfirm,
   parseLabelDraft,
+  ratioText,
+  rescaleItem,
   servingsInput,
   type LabelDraft,
   clearStash,
@@ -208,6 +211,11 @@ function MealEditor({
   // "Use the label numbers": the sheet's draft while it is open (null = closed).
   const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
   const labelExact = isLabelExact(meal);
+  // Change an item's amount: the row as it was when its portion got focus, the line shown under
+  // each row about its numbers, and a large rescale waiting for a yes.
+  const [portionBase, setPortionBase] = useState<(ItemDraft & { i: number }) | null>(null);
+  const [rowNotes, setRowNotes] = useState<Record<number, string>>({});
+  const [pendingRescale, setPendingRescale] = useState<{ i: number; calories: string; proteinG: string; ratio: number; from: string } | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
   const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
   const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
@@ -226,6 +234,33 @@ function MealEditor({
   };
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
     change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+
+  const note = (i: number, text: string | null) =>
+    setRowNotes((n) => {
+      const next = { ...n };
+      if (text) next[i] = text;
+      else delete next[i];
+      return next;
+    });
+  const applyRescale = (r: { i: number; calories: string; proteinG: string; from: string }) => {
+    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG });
+    note(r.i, `Numbers follow the amount (was ${r.from})`);
+  };
+  /** A portion edit ended: rescale the row's numbers when the old and new amounts allow it. */
+  const endPortion = (i: number) => {
+    const before = portionBase?.i === i ? portionBase : null;
+    setPortionBase(null);
+    const now = draft.items[i];
+    if (!before || !now) return;
+    const r = rescaleItem(before, now.portion);
+    if (!r) return;
+    if (r.kind === 'mismatch') {
+      note(i, 'A different kind of amount · numbers not changed');
+      return;
+    }
+    if (needsRescaleConfirm(r.ratio)) setPendingRescale({ i, ...r });
+    else applyRescale({ i, ...r });
+  };
 
   const status = detailStatus(meal, { offline, reestimating });
   const total = draftTotals(draft);
@@ -394,8 +429,15 @@ function MealEditor({
                         placeholderTextColor={t.muted}
                         maxLength={200}
                         onChangeText={(v) => changeItem(i, { portion: v })}
+                        onFocus={() => setPortionBase({ ...it, i })}
+                        onBlur={() => endPortion(i)}
                         style={[styles.portionInput, { color: t.muted }]}
                       />
+                      {rowNotes[i] ? (
+                        <Text testID={`row-note-${i}`} accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
+                          {rowNotes[i]}
+                        </Text>
+                      ) : null}
                     </View>
                     <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v) })} integer />
                     <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v) })} />
@@ -504,6 +546,22 @@ function MealEditor({
             </Text>
             <Text style={[label, { color: t.muted }]}>{meal.notes}</Text>
           </View>
+        ) : null}
+
+        {pendingRescale ? (
+          <Confirm
+            message={`That's ${ratioText(pendingRescale.ratio)} the amount it was. Change the numbers to match?`}
+            confirm="Change numbers"
+            cancel="Keep numbers"
+            onConfirm={() => {
+              applyRescale(pendingRescale);
+              setPendingRescale(null);
+            }}
+            onCancel={() => {
+              note(pendingRescale.i, 'Numbers not changed');
+              setPendingRescale(null);
+            }}
+          />
         ) : null}
 
         {confirmRestaurant ? (
