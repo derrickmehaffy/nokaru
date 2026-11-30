@@ -99,7 +99,7 @@ it('a dev-client run talks to a local server only: smoke.sh checks it, and the a
   expect(sh).toContain('-e LOCAL_SERVER="$local_server"');
   // The check comes before Maestro runs
   expect(sh.indexOf('local_server=true')).toBeLessThan(sh.indexOf('"$maestro" --device'));
-  const pill = /when:\n\s+true: \$\{LOCAL_SERVER == 'true'\}\n\s+commands:\n\s+- assertVisible:\n\s+id: "dev-pill"\n\s+text: "Developer server \(localhost\|127\\\\\.0\\\\\.0\\\\\.1\|10\\\\\.0\\\\\.2\\\\\.2\)\(:\[0-9\]\+\)\?"/;
+  const pill = /when:\n\s+true: \$\{LOCAL_SERVER == 'true'\}\n\s+commands:\n.*\n\s+- assertNotVisible: "\.\*No server set\.\*"\n\s+- assertVisible:\n\s+id: "dev-pill"\n\s+text: "Developer server \(localhost\|127\\\\\.0\\\\\.0\\\\\.1\|10\\\\\.0\\\\\.2\\\\\.2\)\(:\[0-9\]\+\)\?"/;
   expect(read('e2e/smoke/common/launch.yaml')).toMatch(pill);
   const signIn = read('e2e/smoke/common/sign-in.yaml');
   expect(signIn).toMatch(pill);
