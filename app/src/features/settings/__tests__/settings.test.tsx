@@ -487,7 +487,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     useProfile.setState({ profile: null });
   });
 
-  it('Daily targets show the new value at once, with the pending note on each row', async () => {
+  it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
     await renderRouter(routes, { initialUrl: '/settings' });
@@ -495,7 +495,29 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     // The server's copy (computed 1,830) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
     expect(screen.queryByText('1,830')).toBeNull();
-    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(2);
+    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(1);
+    // Protein didn't change: its usual sub-line
+    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+  });
+
+  it('a pending protein target notes the Protein row only (review 4)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ proteinTargetG: 160 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.getByText('160 g')).toBeOnTheScreen();
+    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(1);
+    expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
+  });
+
+  it('a pending change to neither target (steps) adds no note (review 4)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ stepsTarget: 9000 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.queryByText(checkinCopy['checkin.savePending'])).toBeNull();
+    expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
+    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('offline with nothing pending: the cached targets, no note', async () => {
