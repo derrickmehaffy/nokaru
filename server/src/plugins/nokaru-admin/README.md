@@ -9,6 +9,7 @@ bundled by `strapi build` through `package.json` `exports['./strapi-admin']`.
 | Sign-ups (N1, N2) | `GET /signups`, `POST /signups/:id/approve\|reject`, `POST /signups/approve` | `signups.read`, `signups.approve` |
 | Stats (N3) | `GET /stats?range=` | `stats.read` |
 | Accounts (N4) | `POST /accounts/lookup`, `GET /accounts/:id/connected-apps`, `POST /accounts/:id/:action` | `accounts.read`, `accounts.manage` |
+| Notices (N5) | `GET\|POST /notices`, `PUT /notices/:id`, `POST /notices/:id/end`, `GET\|PUT /app-config` | `notices.manage` |
 
 **Every route** is admin API only, with `admin::isAuthenticatedAdmin` plus `admin::hasPermissions`
 on one of the plugin's actions. `tests/api/nokaru-admin-signups.test.ts` checks the route table and
@@ -28,7 +29,7 @@ Content Manager reports through its own events.
 Every audited operation **fails closed**: if its audit row can't be written, the operation doesn't
 happen. There are two ways to get that, and which one is used depends on how the operation writes:
 
-1. **In one transaction (sign-ups: approve, reject).** The decision, the change and the audit row
+1. **In one transaction (sign-ups: approve, reject; notices: create, update, end; the minimum app version).** The decision, the change and the audit row
    run in one `strapi.db.transaction`, so a failed audit write rolls the change back. This works
    because the change (the role update, the user delete with its cascade) goes through the Document
    Service, which joins the transaction.

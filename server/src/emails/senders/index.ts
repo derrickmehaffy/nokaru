@@ -13,9 +13,9 @@
  * | `end-users.email-changed`     | `nokaru.email-changed`        |
  * | `end-users.welcome`           | `nokaru.welcome`              |
  *
- * Each gets `appName` and, for a link or a code, `expiresIn` in minutes. The approval email to the
- * CURRENT address (`nokaru.change-email-approve`) and the security notices are sent by
- * `account-emails.ts` (#109); `nokaru.approved` by `approved.ts` here.
+ * Each gets `appName` and, for a link or a code, `expiresIn` in minutes. Every Nokaru template is
+ * registered here; the approval email to the CURRENT address (`nokaru.change-email-approve`) and the
+ * security notices are sent by `account-emails.ts`, `nokaru.approved` by `approved.ts`.
  */
 import type { Core } from '@strapi/strapi';
 
@@ -42,18 +42,6 @@ export const ROUTES: Record<string, { key: string; extra: (data: Data) => Data }
   'end-users.welcome': { key: 'nokaru.welcome', extra: () => ({}) },
 };
 
-/**
- * The templates `account-emails.ts` (#109) registers itself. Registering a key twice throws, so
- * they're left to it here; once both are in, it registers these definitions instead of its own.
- */
-const REGISTERED_ELSEWHERE = new Set([
-  'nokaru.change-email-approve',
-  'nokaru.two-factor-enabled',
-  'nokaru.two-factor-disabled',
-  'nokaru.backup-codes-regenerated',
-  'nokaru.password-changed',
-]);
-
 type Templates = {
   register(key: string, definition: { description: string; variables: unknown[]; defaults: { subject: string; html: string; text: string } }): void;
   sendTemplate(key: string, to: string, data: Data, opts?: { locale?: string }): Promise<unknown>;
@@ -65,7 +53,7 @@ const ROUTED = Symbol.for('nokaru.emails.routed');
 export const registerNokaruEmails = (strapi: Core.Strapi) => {
   const templates = templatesOf(strapi);
   for (const { key, ...definition } of nokaruEmailTemplates()) {
-    if (!REGISTERED_ELSEWHERE.has(key)) templates.register(key, definition);
+    templates.register(key, definition);
   }
 };
 

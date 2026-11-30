@@ -19,5 +19,8 @@ export const PageNav = () => (
     <NavLink to="/plugins/nokaru-admin/accounts" style={style}>
       <Typography textColor="primary600">Accounts</Typography>
     </NavLink>
+    <NavLink to="/plugins/nokaru-admin/notices" style={style}>
+      <Typography textColor="primary600">Notices</Typography>
+    </NavLink>
   </Flex>
 );

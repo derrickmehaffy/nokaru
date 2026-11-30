@@ -245,14 +245,14 @@ says otherwise.
 
 | Call | Answer |
 |---|---|
-| `GET /api/me/sessions` | `200 { data: [{ id, current, device, createdAt, lastActiveAt, expiresAt }] }`: live sessions only, most recently active first. `device` is plain text from the User-Agent, at most 80 characters (`"Nokaru 1.2.0 · Android 16 · SM-F966"`, `"Chrome on Linux"`, `"Nokaru app"`, `"Unknown device"`). No token and no IP. Works for a session of any age (Better Auth's own `list-sessions` answers 403 after a day). |
+| `GET /api/me/sessions` | `200 { data: [{ id, current, device, createdAt, lastActiveAt, expiresAt }] }`: live sessions only, most recently active first. `device` is a **fixed phrase**, never text from the User-Agent: `"the Nokaru app on Android 16 (SM-F966)"` (the model only when it's one `[A-Za-z0-9-]{1,16}` token, otherwise left out), `"the Nokaru app"`, `"Chrome on Linux"`, `"an unknown device"`. Shown as is. No token and no IP. Works for a session of any age (Better Auth's own `list-sessions` answers 403 after a day). |
 | `DELETE /api/me/sessions/:id` | `204`: that session is signed out at once. Another user's id, an unknown one or junk → **404** alike. Your own current id is signing out. |
 | `POST /api/me/sessions/revoke-others` | `200 { revoked: n }`: every other session ends, this one stays. Connected apps (Claude) are **not** sessions and stay connected; the app says so ("Connected apps like Claude stay connected; manage them in Connected apps"). |
 
 - At most 30 calls a minute per user → 429 `too_many_requests`.
 - Signed out → 403, as for `/api/me` (EU-016).
 - **The app sends `User-Agent: Nokaru/<version> (Android <release>; <model>)`** on every request,
-  so its sessions get a useful label. React Native's default `okhttp/…` shows as "Nokaru app".
+  so its sessions get a useful label. React Native's default `okhttp/…` shows as "the Nokaru app".
 
 ### Two-factor (an authenticator app only)
 

@@ -246,6 +246,7 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
       intro: [
         'Hi,',
         'On {{ changedAt }}, two-step sign-in was turned on from {{ device }}. From now on, signing in needs your password and a code from your authenticator app.',
+        'Your other devices were signed out, and connected apps like Claude were disconnected. Sign in again there, and reconnect apps you use.',
         "Keep your backup codes somewhere safe. They're the way back in if you lose your phone.",
       ],
       outro: [NOT_YOU],
