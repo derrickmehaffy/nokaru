@@ -56,7 +56,12 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       auth: defineAuth({
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
         // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
-        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy(), accountSecurity(), emailSendLimits()],
+        plugins: [
+          emailOTP({ otpLength: 6, expiresIn: 600 }),
+          sessionPrivacy(),
+          accountSecurity(),
+          emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
+        ],
       }),
     },
   },

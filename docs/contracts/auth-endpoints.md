@@ -283,11 +283,29 @@ A link opened in a browser instead of the app still works, but the app's session
 
 ### Limits
 
-- **Emails to one address** (password reset, verification resend, sign-in code, sign-up): **3 per
-  address per 15 minutes and 10 per address per day, for each endpoint**, whoever asks and from
-  wherever → 429 `TOO_MANY_REQUESTS`. The address is trimmed and lower-cased, and plus-addressing
-  counts as a different address. The 429 is the same whether or not the address has an account. The
-  app shows "Too many requests: try again later" and never suggests whether the address exists.
+- **Emails to one address:** **3 per address per 15 minutes and 30 per address per day, for each
+  purpose**, whoever asks and from wherever → 429 `TOO_MANY_REQUESTS`. The purposes:
+  - **reset**, one budget shared by `request-password-reset`, `email-otp/request-password-reset`,
+    `forget-password/email-otp` and `email-otp/send-verification-otp` with
+    `type: "forget-password"` (or any `type` it doesn't know);
+  - **verify**: `sign-up/email`, `send-verification-email`, and the code send with
+    `type: "email-verification"`;
+  - **sign-in**: the code send with `type: "sign-in"`;
+  - **change of email**, counted on the new address.
+
+  Only a plausible address is counted (at most 254 characters, one `@`). The address is trimmed
+  and lower-cased; plus-addressing counts as a different address here.
+- **Emails to one inbox:** **30 per day over every purpose.** For this count only, a `+suffix` is
+  dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so `sam+a@x` and `sam@x`
+  share it.
+- **All of them together:** a daily ceiling (`EMAIL_SEND_DAILY_CEILING`, 500 by default). Past it,
+  every send is refused with the same 429 and the server logs a warning (no address in it).
+- The 429 is the same whether or not the address has an account. The app shows "Too many
+  requests: try again later" and never suggests whether the address exists.
+- **The trade-off:** someone who knows an address can use up its budget for the day, and its owner
+  then waits (at most a day) for a reset or a code. That is the price of bounding what one inbox
+  receives. The Users & Permissions send routes (`forgot-password`, `send-email-confirmation`,
+  `local/register`) stay off.
 
 - Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.
 - The sign-in `verify-totp` and `verify-backup-code`: 10 per 15 minutes per address, plus the lockout.

@@ -1,6 +1,20 @@
-/** Per-address limits on the calls that send an email (src/auth/email-send-limits.ts). */
-import { normalizeAddress, perQuarterHour } from '../../src/auth/email-send-limits';
-import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+/** Limits on the calls that send an email (src/auth/email-send-limits.ts). */
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  countable,
+  EMAIL_SEND_PATHS,
+  everything,
+  mailboxOf,
+  normalizeAddress,
+  NOT_A_TYPED_ADDRESS,
+  perDay,
+  perMailbox,
+  perQuarterHour,
+  settings,
+} from '../../src/auth/email-send-limits';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
 
 beforeAll(async () => {
@@ -62,20 +76,21 @@ it('each endpoint has its own budget: used-up resets still allow a sign-in code'
   expect((await otp(user.email)).status).toBe(200);
 });
 
-it('10 per address per day, even spread out over the 15-minute windows', async () => {
-  const user = await createUser({ role: 'Member' });
-  const key = `/request-password-reset:${normalizeAddress(user.email)}`;
+it('30 per address per day, even spread out over the 15-minute windows', async () => {
+  // No account, so no sign-up has counted against the mailbox already
+  const email = newAddress();
+  const key = `reset:${normalizeAddress(email)}`;
   const seen: number[] = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 31; i++) {
     // A new 15-minute window every 3 calls, as if time passed
     if (i % 3 === 0) perQuarterHour.reset(key);
-    seen.push((await reset(user.email)).status);
+    seen.push((await reset(email)).status);
   }
-  expect(seen.slice(0, 10).every((s) => s === 200)).toBe(true);
-  expect(seen[10]).toBe(429);
+  expect(seen.slice(0, 30)).toEqual(Array(30).fill(200));
+  expect(seen[30]).toBe(429);
 });
 
-it('sign-up is limited per address too; the answer stays the constant body until then', async () => {
+it('sign-up counts as verify: limited per address, the constant body until then', async () => {
   const email = newAddress();
   const signUp = () => request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
   const results: Array<{ status: number; body: unknown }> = [];
@@ -90,4 +105,135 @@ it('sign-up is limited per address too; the answer stays the constant body until
 it('a missing or non-string address is left to the endpoint (its own 400)', async () => {
   expect((await request().post('/api/auth/request-password-reset').send({})).status).toBe(400);
   expect((await request().post('/api/auth/request-password-reset').send({ email: 42 })).status).toBe(400);
+});
+
+it('every reset route shares one budget: switching route never doubles the allowance', async () => {
+  const user = await createUser({ role: 'Member' });
+  expect((await reset(user.email)).status).toBe(200);
+  expect((await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'forget-password' })).status).toBe(200);
+  expect((await request().post('/api/auth/forget-password/email-otp').send({ email: user.email })).status).toBe(200);
+  // The fourth reset, by whichever route, is refused
+  expect((await request().post('/api/auth/email-otp/request-password-reset').send({ email: user.email })).status).toBe(429);
+  expect((await reset(user.email)).status).toBe(429);
+  // Other purposes keep their own budget
+  expect((await otp(user.email)).status).toBe(200);
+});
+
+it('an implausible address is not counted (no key is stored); the endpoint answers it', async () => {
+  const before = perDay.size();
+  for (const email of ['x'.repeat(300) + '@example.test', 'no-at-sign', 'a@b@c']) {
+    const res = await reset(email);
+    expect(res.status).not.toBe(429);
+  }
+  expect(perDay.size()).toBe(before);
+  expect(countable('sam@example.test')).toBe(true);
+  expect(countable(`${'x'.repeat(250)}@e.t`)).toBe(true); // 254 characters: the longest allowed
+  expect(countable(`${'x'.repeat(251)}@e.t`)).toBe(false);
+});
+
+describe('mailboxOf', () => {
+  it('drops a +suffix, and for Gmail the dots and the googlemail domain', () => {
+    expect(mailboxOf('Sam+News@Example.TEST')).toBe('sam@example.test');
+    expect(mailboxOf('sam.sample@example.test')).toBe('sam.sample@example.test');
+    expect(mailboxOf('S.a.m+x@gmail.com')).toBe('sam@gmail.com');
+    expect(mailboxOf('sam@googlemail.com')).toBe('sam@gmail.com');
+    expect(mailboxOf('+only@example.test')).toBe('+only@example.test');
+  });
+});
+
+it('sign-up and a verification resend share the verify budget', async () => {
+  const email = newAddress();
+  await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
+  await request().post('/api/auth/send-verification-email').send({ email });
+  await request().post('/api/auth/email-otp/send-verification-otp').send({ email, type: 'email-verification' });
+  expect((await request().post('/api/auth/send-verification-email').send({ email })).status).toBe(429);
+});
+
+it('an unknown code type counts as a reset', async () => {
+  const user = await createUser({ role: 'Member' });
+  await statuses(3, () => reset(user.email));
+  const res = await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'something-else' });
+  expect(res.status).toBe(429);
+});
+
+it('30 per mailbox per day, over plus variants and purposes', async () => {
+  const [local, domain] = newAddress().split('@');
+  const seen: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const variant = `${local}+v${i}@${domain}`;
+    seen.push(...(await statuses(3, () => reset(variant))));
+  }
+  expect(seen.every((s) => s === 200)).toBe(true);
+  expect(perMailbox.count(`${local}@${domain}`)).toBe(30);
+  // A fresh variant and another purpose: the inbox has had its 30 for the day
+  expect((await otp(`${local}+fresh@${domain}`)).status).toBe(429);
+});
+
+it('past the daily ceiling every send is refused, and a warning is logged once', async () => {
+  const warn = jest.spyOn(getStrapi().log, 'warn').mockImplementation(() => getStrapi().log);
+  const before = settings.dailyCeiling;
+  settings.dailyCeiling = everything.count('all') + 1;
+  settings.lastAlertAt = 0;
+  try {
+    expect((await reset(newAddress())).status).toBe(200);
+    expect((await reset(newAddress())).status).toBe(429);
+    expect((await otp(newAddress())).status).toBe(429);
+    const alerts = warn.mock.calls.filter(([m]) => String(m).includes('daily ceiling'));
+    expect(alerts).toHaveLength(1);
+    expect(String(alerts[0][0])).not.toMatch(/@/);
+  } finally {
+    settings.dailyCeiling = before;
+    warn.mockRestore();
+  }
+});
+
+it('the Users & Permissions send routes stay off', async () => {
+  const email = newAddress();
+  for (const route of ['/api/auth/forgot-password', '/api/auth/send-email-confirmation', '/api/auth/local/register']) {
+    const res = await request().post(route).send({ email, username: email, password: TEST_PASSWORD });
+    expect([404, 405]).toContain(res.status);
+  }
+});
+
+/**
+ * Every Better Auth endpoint (of the plugins installed) that mentions an email sender is either
+ * limited here or listed with the reason it emails no typed address. A Better Auth update that adds
+ * one fails this test until it's placed.
+ */
+describe('coverage of the endpoints that send email', () => {
+  const root = fs.realpathSync(path.join(__dirname, '../../node_modules/better-auth/dist'));
+  const installed = ['api/routes', 'plugins/email-otp', 'plugins/username', 'plugins/two-factor', 'plugins/admin', 'plugins/bearer'];
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (p.endsWith('.mjs')) files.push(p);
+    }
+  };
+  for (const dir of installed) walk(path.join(root, dir));
+  // Each endpoint's text runs from its createAuthEndpoint("...") to the next one
+  const senders = new Map<string, string[]>();
+  for (const file of files) {
+    for (const part of fs.readFileSync(file, 'utf8').split(/createAuthEndpoint\(\s*"/).slice(1)) {
+      const route = part.slice(0, part.indexOf('"'));
+      const found = [...new Set(part.match(/\bsend[A-Z]\w*/g) ?? [])];
+      if (found.length > 0) senders.set(route, found);
+    }
+  }
+
+  it('finds the known senders (the scan itself works)', () => {
+    expect(senders.has('/request-password-reset')).toBe(true);
+    expect(senders.has('/email-otp/send-verification-otp')).toBe(true);
+    expect(senders.has('/change-email')).toBe(true);
+  });
+
+  it('places every endpoint that mentions a sender', () => {
+    const unplaced = [...senders.keys()].filter((r) => !EMAIL_SEND_PATHS.includes(r) && !(r in NOT_A_TYPED_ADDRESS));
+    expect(unplaced).toEqual([]);
+  });
+
+  it('lists nothing that is not there', () => {
+    for (const r of [...EMAIL_SEND_PATHS, ...Object.keys(NOT_A_TYPED_ADDRESS)]) expect(senders.has(r)).toBe(true);
+  });
 });

@@ -8,7 +8,8 @@ export type RoleName = 'Pending' | 'Member';
 export const TEST_PASSWORD = 'correct-horse-battery-1';
 
 /** A fresh address on a reserved domain, for the fictional sample user. */
-export const newAddress = (): string => `sam.sample+${randomUUID().slice(0, 8)}@example.test`;
+// Each address is its own mailbox: the email limits count plus-variants of one inbox together
+export const newAddress = (): string => `sam.sample.${randomUUID().slice(0, 8)}@example.test`;
 
 export const roleDocumentId = async (name: RoleName): Promise<string> => {
   const role = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name } });
