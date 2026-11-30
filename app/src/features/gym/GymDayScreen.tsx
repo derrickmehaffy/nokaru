@@ -305,6 +305,10 @@ function GymDay({
   // The dock's height as last laid out, and whether the rest bar was in it.
   const dockNow = useRef<{ height: number; resting: boolean } | null>(null);
   const keyboardHeight = useRef(0);
+  // Android also scrolls a focused field when the keyboard opens (short of the keyboard: its own
+  // sum leaves out the navigation bar), and its scroll can land after ours. For a moment after the
+  // keyboard opens, the field is checked again once the list stops moving.
+  const keyboardSettle = useRef<{ until: number; timer: ReturnType<typeof setTimeout> | null }>({ until: 0, timer: null });
   const weightFocus = useRef<string | null>(null);
   // The ScrollView that holds the open card (the list on the cover, the right pane at 600 dp and
   // up). The pane is remounted per selection, so a new one starts at offset 0.
@@ -332,14 +336,24 @@ function GymDay({
   const revealWeight = useCallback(() => {
     const exId = weightFocus.current;
     if (!exId || keyboardHeight.current <= 0) return;
-    const cover = Math.max(keyboardHeight.current, dockNow.current?.height ?? 0);
+    // Android's keyboard height leaves out the navigation bar under it; the list runs under both
+    // (edge to edge, the window doesn't resize), so the bar's inset is added back.
+    const cover = Math.max(keyboardHeight.current + insets.bottom, dockNow.current?.height ?? 0);
     revealRow(exId, 'weight', cover, KEYBOARD_GAP);
-  }, [revealRow]);
+  }, [revealRow, insets.bottom]);
   const cardScrollProps = {
     ref: attachCardScroll,
     scrollEventThrottle: 16,
     onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       geom.current.offset = e.nativeEvent.contentOffset.y;
+      const k = keyboardSettle.current;
+      if (Date.now() < k.until && weightFocus.current && !fingerDown.current) {
+        if (k.timer) clearTimeout(k.timer);
+        k.timer = setTimeout(() => {
+          k.timer = null;
+          revealWeight();
+        }, KEYBOARD_SETTLE_IDLE_MS);
+      }
     },
     onLayout: (e: LayoutChangeEvent) => {
       geom.current.height = e.nativeEvent.layout.height;
@@ -376,14 +390,18 @@ function GymDay({
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', (e) => {
       keyboardHeight.current = e.endCoordinates.height;
+      keyboardSettle.current.until = Date.now() + KEYBOARD_SETTLE_MS;
       revealWeight();
     });
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
       keyboardHeight.current = 0;
+      keyboardSettle.current.until = 0;
     });
+    const k = keyboardSettle.current;
     return () => {
       shown.remove();
       hidden.remove();
+      if (k.timer) clearTimeout(k.timer);
     };
   }, [revealWeight]);
 
@@ -1219,6 +1237,9 @@ const PANE_BOTTOM = 24;
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
 const KEYBOARD_GAP = 8;
+/** How long after the keyboard opens the field is checked again when the list stops moving, and after how long still. */
+const KEYBOARD_SETTLE_MS = 1000;
+const KEYBOARD_SETTLE_IDLE_MS = 120;
 
 /**
  * Room the list keeps under its last item for the rest dock, before the dock has been measured:

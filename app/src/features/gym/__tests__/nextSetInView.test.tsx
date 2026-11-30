@@ -217,9 +217,9 @@ describe.each([
     act(async () => {
       DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height, screenX: 0, screenY: size.height - height, width: size.width } });
     });
-  async function focusWeight(weightRowY: number) {
+  async function focusWeight(weightRowY: number, cardY = 300) {
     await layout(listId, 0, 700);
-    await layout(cardId, 300, 520);
+    await layout(cardId, cardY, 520);
     await layout('weight-row-leg-press', weightRowY, 56);
     await fireEvent.press(screen.getByTestId('weight-tap-leg-press'));
     await fireEvent(screen.getByTestId('weight-leg-press'), 'focus');
@@ -229,12 +229,13 @@ describe.each([
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
     await openDay();
     if (wide) await layout(dockId, 0, 150); // the footer (Finish and save), under the keyboard
-    // The field at 550–606; the keyboard (300) leaves 0–400 of the window, less 8 dp of room.
+    // The field at 550–606. Android's keyboard height (300) leaves out the navigation bar under it
+    // (48): together they leave 0–352 of the window, less 8 dp of room.
     await focusWeight(250);
     expect(scrollTo).not.toHaveBeenCalled(); // the keyboard isn't up yet
     await keyboardShow(300);
     expect(scrollTo).toHaveBeenCalledTimes(1);
-    expect(scrollTo).toHaveBeenCalledWith({ y: 214, animated: true });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 262, animated: true });
   });
 
   it('above the rest bar too, when the bar is taller than the keyboard', async () => {
@@ -245,23 +246,56 @@ describe.each([
     scrollTo.mockClear();
     await focusWeight(250);
     await keyboardShow(300);
-    // 606 must end by 700 - 350 - 8 = 342.
+    // The bar (350) is taller than the keyboard and the navigation bar (348): 606 must end by 342.
     expect(scrollTo).toHaveBeenCalledWith({ y: 264, animated: true });
+  });
+
+  it("is checked again when Android's own scroll lands after ours, only just after the keyboard opens", async () => {
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+    await openDay();
+    if (wide) await layout(dockId, 0, 150);
+    await focusWeight(250);
+    await keyboardShow(300);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 262, animated: true });
+    // Android's scroll (short of the keyboard) replaces ours: the list stops at 190.
+    const list = screen.getByTestId(listId);
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 190 } } });
+    await act(async () => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 262, animated: true });
+    // Where it lands, the field is clear: nothing more.
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 262 } } });
+    await act(async () => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    // Later, the user's own scrolling while typing is left alone.
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    await act(async () => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
   });
 
   it('a field already clear of the keyboard stays put; focus with the keyboard up checks at once', async () => {
     await openDay();
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
-    await focusWeight(20); // 320–376, clear of 392
+    await focusWeight(20, 200); // 220–276, clear of 344
     await keyboardShow(300);
     expect(scrollTo).not.toHaveBeenCalled();
     // Blurred, the field is lower now, and focused again with the keyboard still up.
     await fireEvent(screen.getByTestId('weight-leg-press'), 'blur');
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    await layout(cardId, 300, 520);
     await layout('weight-row-leg-press', 250, 56);
     await fireEvent.press(screen.getByTestId('weight-tap-leg-press'));
     await fireEvent(screen.getByTestId('weight-leg-press'), 'focus');
-    expect(scrollTo).toHaveBeenCalledWith({ y: 214, animated: true });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 262, animated: true });
   });
 });
 
