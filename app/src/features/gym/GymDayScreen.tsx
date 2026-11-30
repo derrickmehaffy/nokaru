@@ -1007,9 +1007,10 @@ function RestBar({ rest, onAdd, onSkip }: { rest: RestState; onAdd: () => void; 
         <Text style={[label, { color: t.accent }]}>{copy['rest.bar.title'].toUpperCase()}</Text>
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
-      {/* One row, not a wrapping one: a wrapping row measures as the whole width, which pushed the
-          buttons under the time even where they fit beside it. Their words wrap inside them instead. */}
-      <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 8, flexGrow: 1 }}>
+      {/* A set basis: the bar wraps by it, so the buttons sit beside the time where about 240 dp is
+          left (the inner screen) and go under it otherwise (the cover, large text). Measured by
+          content they took the whole width and always wrapped. Their words wrap inside them. */}
+      <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}>
         <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
         <GymButton
           testID="rest-skip"
