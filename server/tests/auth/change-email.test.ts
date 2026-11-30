@@ -188,6 +188,70 @@ it('the approval link opened in a browser (no session) lands on the website\u201
   expect(app.body).toEqual({ status: true });
 });
 
+describe('the new address\u2019s link (step 3) works only in the app (PM)', () => {
+  /** A change approved through the app: the user, the new address, and the step-3 link as emailed. */
+  const approved = async () => {
+    const user = await createUser({ role: 'Member' });
+    const next = newAddress();
+    const oldBefore = emailCount(user.email);
+    await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
+    const approve = await linkIn(user.email, oldBefore);
+    expect((await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token))).status).toBe(200);
+    return { user, next, confirm: await linkIn(next, 0) };
+  };
+  const emailOf = async (documentId: string) => (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } })).email as string;
+
+  it('opened in a browser (no session): to the open-in-app page, nothing changed, no cookie', async () => {
+    const { user, confirm } = await approved();
+    expect(confirm.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_URL);
+    const sessionsBefore = await getStrapi().db.query('plugin::end-users.session').count({ where: { userId: user.documentId } });
+
+    const browser = await request().get(confirm.link.pathname + confirm.link.search);
+    expect(browser.status).toBe(302);
+    expect(browser.headers.location).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
+    expect(browser.headers['set-cookie']).toBeUndefined();
+    expect(browser.headers['set-auth-token']).toBeUndefined();
+    // As JSON too (no callback): the 401, and still nothing
+    const bare = await request().get(`/api/auth/verify-email?token=${confirm.token}`);
+    expect(bare.status).toBe(401);
+    expect(bare.body).toMatchObject({ code: 'SIGN_IN_REQUIRED' });
+    expect(bare.headers['set-cookie']).toBeUndefined();
+
+    expect(await emailOf(user.documentId)).toBe(user.email.toLowerCase());
+    expect(await getStrapi().db.query('plugin::end-users.session').count({ where: { userId: user.documentId } })).toBe(sessionsBefore);
+  });
+
+  it('another user\u2019s session: INVALID_USER, nothing changed or spent', async () => {
+    const { user, confirm } = await approved();
+    const stranger = await createUser({ role: 'Member' });
+    const wrong = await request().get(`/api/auth/verify-email?token=${confirm.token}`).set(as(stranger.token));
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toMatchObject({ code: 'INVALID_USER' });
+    expect(wrong.headers['set-cookie']).toBeUndefined();
+    expect(await emailOf(user.documentId)).toBe(user.email.toLowerCase());
+    expect(await emailOf(stranger.documentId)).toBe(stranger.email.toLowerCase());
+  });
+
+  it('the user through the app works after both refusals, once; a reuse is the expired link', async () => {
+    const { user, next, confirm } = await approved();
+    await request().get(confirm.link.pathname + confirm.link.search);
+    await request().get(`/api/auth/verify-email?token=${confirm.token}`).set(as((await createUser({ role: 'Member' })).token));
+
+    const app = await request().get(`/api/auth/verify-email?token=${confirm.token}`).set(as(user.token));
+    expect(app.status).toBe(200);
+    expect(app.body.status).toBe(true);
+    expect(await emailOf(user.documentId)).toBe(next.toLowerCase());
+
+    const again = await request().get(`/api/auth/verify-email?token=${confirm.token}`).set(as(user.token));
+    expect(again.status).toBe(401);
+    expect(again.body).toMatchObject({ code: 'TOKEN_EXPIRED' });
+    const browserAgain = await request().get(confirm.link.pathname + confirm.link.search);
+    expect(browserAgain.status).toBe(302);
+    expect(browserAgain.headers.location).toBe('https://nokaru.app/open-in-app/?error=TOKEN_EXPIRED');
+    expect(browserAgain.headers['set-cookie']).toBeUndefined();
+  });
+});
+
 it('an address that already has an account: the same answer, and no mail anywhere (no enumeration)', async () => {
   const user = await createUser({ role: 'Member' });
   const taken = await createUser({ role: 'Member' });
