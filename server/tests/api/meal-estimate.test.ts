@@ -178,6 +178,50 @@ it('restaurantPortion update re-estimates', async () => {
   expect(fake.calls).toHaveLength(1);
 });
 
+it('concurrent restaurantPortion updates of one entry re-estimate once: 1 call, 1 ledger row, every answer 200', async () => {
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  expect(await usageRows().count()).toBe(0);
+  const bigger = { ...burgerEstimate, items: [{ name: 'Restaurant cheeseburger', portion: '1 large', calories: 900, proteinG: 45 }] };
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: bigger });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+
+  const put = () => request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  const results = await Promise.all(Array.from({ length: 5 }, put));
+  expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+  expect(fake.calls).toHaveLength(1);
+  expect(await usageRows().count()).toBe(1);
+  for (const r of results) expect(r.body.data).toMatchObject({ restaurantPortion: true, calories: 900, proteinG: 45, estimateStatus: 'done' });
+
+  // A retry after it finished: still no second call
+  expect((await put()).status).toBe(200);
+  expect(fake.calls).toHaveLength(1);
+});
+
+it("another user's concurrent update of the entry never estimates it or waits forever", async () => {
+  const other = await createUser({ role: 'Member' });
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+  const path = `${MEALS}/${created.body.data.documentId}`;
+  const [mine, theirs] = await Promise.all([
+    request().put(path).set(as(member.token)).send({ data: { restaurantPortion: true } }),
+    request().put(path).set(as(other.token)).send({ data: { restaurantPortion: true } }),
+  ]);
+  expect(mine.status).toBe(200);
+  expect(theirs.status).toBe(404);
+  expect(fake.calls).toHaveLength(1);
+});
+
 it('an update that is not a restaurantPortion change does not re-estimate', async () => {
   const created = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
   useFake({ kind: 'ok', output: burgerEstimate });

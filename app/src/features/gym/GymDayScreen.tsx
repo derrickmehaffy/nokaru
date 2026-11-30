@@ -211,6 +211,8 @@ export interface GymDayScreenProps {
   db: Db;
   /** Called after the summary's Done, or after discarding. */
   onDone?: () => void;
+  /** After Finish saved the session: the host shows its review (SessionReview) instead of the summary. */
+  onSaved?: (clientId: string) => void;
   /** "Back" from the readiness check or the held screen; defaults to onDone. */
   onExit?: () => void;
   /**
@@ -245,12 +247,13 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment }: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
       <GymDay
         db={db}
         onDone={onDone}
+        onSaved={onSaved}
         keepAwake={keepAwake}
         focused={focused}
         onAddGym={onAddGym}
@@ -263,6 +266,7 @@ export function GymDayScreen({ db, onDone, onExit, keepAwake = true, focused = t
 function GymDay({
   db,
   onDone,
+  onSaved,
   keepAwake,
   focused,
   onAddGym,
@@ -270,6 +274,7 @@ function GymDay({
 }: {
   db: Db;
   onDone?: () => void;
+  onSaved?: (clientId: string) => void;
   keepAwake: boolean;
   focused: boolean;
   onAddGym?: () => void;
@@ -685,6 +690,8 @@ function GymDay({
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
       clientId: d.clientId,
     });
+    // Last, after all of the save's cleanup: the host may leave for the session's review
+    onSaved?.(d.clientId);
   };
 
   const finish = () => {

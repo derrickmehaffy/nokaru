@@ -204,6 +204,9 @@ export const SavedMealInput = z.object({
 });
 export type SavedMealInput = z.infer<typeof SavedMealInput>;
 
+/** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
+export const MAX_SAVED_MEALS = 200;
+
 export const SavedMeal = SavedMealInput.extend(Synced);
 export type SavedMeal = z.infer<typeof SavedMeal>;
 
