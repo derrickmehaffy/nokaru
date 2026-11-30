@@ -43,7 +43,8 @@ const enrolled = async () => {
 /** The sign-in as the app makes it: password, then the challenge cookie and its own server's Origin. */
 const challenge = async (email: string) => {
   const signIn = await request().post('/api/auth/sign-in/email').send({ email, password: TEST_PASSWORD });
-  expect(signIn.body).toMatchObject({ twoFactorRedirect: true });
+  // TOTP only (SEC-056): an emailed code is never offered
+  expect(signIn.body).toEqual({ twoFactorRedirect: true, twoFactorMethods: ['totp'] });
   const cookie = ([] as string[]).concat(signIn.headers['set-cookie'] ?? []).find((c) => c.startsWith('strapi.two_factor='))!.split(';')[0];
   return (path: string, body: object) => request().post(`/api/auth/two-factor/${path}`).set('Cookie', cookie).set('Origin', origin()).send(body);
 };
