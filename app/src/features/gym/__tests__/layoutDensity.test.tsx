@@ -10,6 +10,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
+import { createGym } from '@/features/gyms/data';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
@@ -341,5 +342,34 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
     const menu = await openMore('chest-press');
     await fireEvent.press(within(menu).getByTestId('swap-open-chest-press'));
     expect(screen.getByTestId('swap-logged')).toBeOnTheScreen();
+  });
+});
+
+describe('G. the gym folds into the header once a set is logged', () => {
+  it.each(SIZES)('at %s: the chip until the first set, then "· At {gym}" in the header; a tap there says why it is set', async (_name, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+    await openDay();
+    const sub = fmt('gym.header.sub', { min: 50, n: 6, liftWord: 'lifts' });
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
+    expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gym-header-gym')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    expect(screen.queryByTestId('gym-chip')).toBeNull();
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(`${sub} · At Downtown`, { exact: true });
+    const at = screen.getByTestId('gym-header-gym');
+    expect(at.props.accessibilityHint).toBe(copy['session.gym.locked']);
+    expectNoClipping(at);
+    expect(screen.queryByTestId('gym-locked-hint')).toBeNull();
+    await fireEvent.press(at);
+    expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    // The stop-signs line stays, word for word.
+    expect(within(screen.getByTestId('stop-signs-row')).getByText(copy['stop.summary'])).toBeOnTheScreen();
+    // Unticking the only set unlocks the gym again: the chip comes back.
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
   });
 });

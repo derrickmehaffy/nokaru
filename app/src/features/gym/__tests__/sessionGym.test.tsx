@@ -419,7 +419,7 @@ describe('the Move card', () => {
 });
 
 describe('the logger', () => {
-  it('the gym can change before the first set; after it the chip is read-only and long-press shows session.gym.locked', async () => {
+  it('the gym can change before the first set; after it the gym is named in the header, read-only, and long-press shows session.gym.locked', async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -432,10 +432,14 @@ describe('the logger', () => {
     expect(loadDraft()?.gymClientId).toBe(h.clientId);
 
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    await fireEvent(chip(), 'longPress');
+    // Gym density G: once a set is logged the chip folds into the header's sub-line.
+    expect(screen.queryByTestId('gym-chip')).toBeNull();
+    const headerGym = () => screen.getByTestId('gym-header-gym');
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(/· At Hotel$/);
+    await fireEvent(headerGym(), 'longPress');
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent("The gym is set once you've logged a set.");
-    await fireEvent.press(chip());
+    await fireEvent.press(headerGym());
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()?.gymClientId).toBe(h.clientId);
   });
