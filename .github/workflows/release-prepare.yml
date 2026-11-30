@@ -1,0 +1,122 @@
+name: release-prepare
+
+# Starts a release: works out the next version from the commits since the last v* tag, bumps
+# app/app.config.ts (version, android.versionCode + 1), prepends the notes to CHANGELOG.md, and
+# opens the PR "release: vX.Y.Z". Merging that PR (squash) starts release-publish.yml.
+# Run it with: gh workflow run release-prepare.yml -f bump=auto   (docs/release-github.md)
+#
+# The PR is pushed and opened with a GitHub App installation token (or a fine-grained PAT): a PR
+# opened with GITHUB_TOKEN would never start the required checks, so it could never merge. Only
+# this job can read that credential (the `release-bot` environment).
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'auto (from the commit subjects), patch, minor or major'
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      version:
+        description: 'Optional: this exact X.Y.Z instead (must be higher than the current one)'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-bot
+    permissions:
+      contents: read
+    steps:
+      - name: Only main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::release-prepare runs on main only."
+          exit 1
+
+      # Preferred: a GitHub App installation token, scoped to this repository and to contents and
+      # pull requests. Without RELEASE_APP_ID it falls back to the RELEASE_BOT_TOKEN secret.
+      - name: GitHub App token
+        id: app
+        if: vars.RELEASE_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: A token is configured
+        env:
+          HAS_TOKEN: ${{ steps.app.outputs.token != '' || secrets.RELEASE_BOT_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::Set up the release bot first: RELEASE_APP_ID + RELEASE_APP_PRIVATE_KEY, or RELEASE_BOT_TOKEN, in the release-bot environment (docs/release-github.md)."
+            exit 1
+          fi
+
+      # The bot token is kept for the push below; tags and full history for the version base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || secrets.RELEASE_BOT_TOKEN }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Bump the version and write the notes
+        id: prepare
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=(--bump "$BUMP")
+          if [ -n "$VERSION" ]; then args+=(--version "$VERSION"); fi
+          node scripts/release/cli.mjs prepare "${args[@]}"
+
+      - name: Open the release PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_BOT_TOKEN }}
+          BOT: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'nokaru-release' }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          CODE: ${{ steps.prepare.outputs.version_code }}
+          NOTES: ${{ steps.prepare.outputs.notes_file }}
+        run: |
+          branch="release/v$VERSION"
+          title="release: v$VERSION"
+          if [ -n "$(git ls-remote --heads origin "$branch")" ]; then
+            echo "::error::Branch $branch already exists: merge or close its PR, delete the branch, then run again."
+            exit 1
+          fi
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "release: v"' --json number,title --jq '[.[] | select(.title | startswith("release: v"))] | length')
+          if [ "$open" != 0 ]; then
+            echo "::error::A release PR is already open: merge or close it first."
+            exit 1
+          fi
+          git config user.name "$BOT"
+          git config user.email "$BOT@users.noreply.github.com"
+          git switch -c "$branch"
+          git add app/app.config.ts CHANGELOG.md
+          git commit -q -m "$title"
+          git push -q origin "$branch"
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Release **v$VERSION** (versionCode $CODE), opened by release-prepare."
+            echo
+            echo "Merge with **squash**, keeping the title \`$title\`: that starts release-publish, which builds the signed APK (after the owner approves the \`release\` environment), tags \`v$VERSION\` and publishes the GitHub Release. See docs/release-github.md."
+            echo
+            cat "$NOTES"
+          } > "$body"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$body"

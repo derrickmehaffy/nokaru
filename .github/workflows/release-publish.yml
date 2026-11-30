@@ -1,0 +1,115 @@
+name: release-publish
+
+# Publishes a release once its `release: vX.Y.Z` PR (from release-prepare) is squash-merged into
+# main: checks it, builds and verifies the signed APK (release-apk.yml, after the owner approves
+# the `release` environment), then creates the tag vX.Y.Z and the GitHub Release with the APK, its
+# sha256 and the CHANGELOG notes. The tag is created last, in the same run: a tag pushed with
+# GITHUB_TOKEN would not start another workflow, and a build that fails or isn't approved leaves no
+# tag behind, so the run can simply be re-run. workflow_dispatch (on main) retries a release whose
+# run failed. Nothing here runs on pull requests.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Every other push to main skips the whole run
+    if: "github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Only main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::release-publish runs on main only."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # Refuses a tag that exists, a version or versionCode that didn't rise past the latest tag, a
+      # subject that doesn't match app.config, or a missing CHANGELOG section (scripts/release)
+      - name: Is this a release, and a consistent one?
+        id: check
+        env:
+          MODE: ${{ github.event_name == 'workflow_dispatch' && 'dispatch' || 'push' }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: node scripts/release/cli.mjs check-publish --mode "$MODE" --subject "$SUBJECT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-apk.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that can write: it creates the tag and the Release. It holds no signing secret.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nokaru-apk
+          path: ${{ runner.temp }}/out
+
+      - name: Create the tag and the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          CODE: ${{ needs.check.outputs.version_code }}
+          APK: ${{ needs.build.outputs.apk }}
+          BUILT_VERSION: ${{ needs.build.outputs.version }}
+          BUILT_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          if [ "$BUILT_VERSION" != "$VERSION" ] || [ "$BUILT_CODE" != "$CODE" ]; then
+            echo "::error::The build made $BUILT_VERSION ($BUILT_CODE), not $VERSION ($CODE)."
+            exit 1
+          fi
+          # Checked again here: another run may have tagged it since the check job
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          node scripts/release/cli.mjs notes --version "$VERSION" > "$notes"
+          sha=$(cut -d' ' -f1 "$RUNNER_TEMP/out/$APK.sha256")
+          printf '\n---\nversionCode: %s\ncommit: %s\nsha256 (%s): %s\n' "$CODE" "$GITHUB_SHA" "$APK" "$sha" >> "$notes"
+          # --target creates the tag on this commit
+          gh release create "$TAG" "$RUNNER_TEMP/out/$APK" "$RUNNER_TEMP/out/$APK.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nokaru $VERSION" --notes-file "$notes"
