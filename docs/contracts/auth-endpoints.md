@@ -252,6 +252,23 @@ Everything below uses Bearer, as above, unless it says otherwise.
 | Email-code sign-in | Refused for a user with two-factor on, after a valid code: 403 `PASSWORD_SIGN_IN_REQUIRED` (SEC-041). The app then shows the password sign-in. |
 | A session that skipped it | Any `/api` call from a session of a 2FA user that didn't pass the second factor → 403 `TWO_FACTOR_REQUIRED` (`{ code }` under `/api/auth`, `error.details.code` elsewhere). Sign-out and `get-session` still work. The app signs out and signs in again. |
 
+### Change password
+
+`POST /api/auth/change-password` (Bearer) with `{ currentPassword, newPassword }`.
+(`tests/auth/change-password.test.ts`)
+
+| Result | Answer |
+|---|---|
+| Changed | `200 { token, user }`, and a **new token in `set-auth-token`: switch to it**. The old token answers 401 at once, **every other session ends** (whatever `revokeOtherSessions` says: the plugin always sets it), and **connected apps are disconnected** (the MCP grant revokers, P4-1). Sign-in then takes the new password. |
+| Wrong current password | 400 `INVALID_PASSWORD` |
+| New password too weak | 400 `PASSWORD_TOO_WEAK` (the plugin's policy, at least 8 characters; the message says what's missing) |
+| A field missing or not a string | 400 `VALIDATION_ERROR` |
+| Signed out | 401 `UNAUTHORIZED` |
+| A 2FA user whose session didn't pass the second factor | 403 `TWO_FACTOR_REQUIRED` (the 2FA-required gate, SEC-041b): sign in again with the code |
+| Too many | 429: Better Auth limits `/change-password` to 3 per 10 seconds per address |
+
+No email is sent for a password change; the user is the one who just typed the current password.
+
 ### Change email
 
 | Step | Call | Answer |
