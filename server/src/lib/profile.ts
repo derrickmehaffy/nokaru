@@ -16,6 +16,8 @@ export const PROFILE_FIELDS = [
   'timezone',
   'theme',
   'favoriteRecipes',
+  'medicationMode',
+  'medicationStartDate',
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId and updatedAt, nothing else. */
@@ -57,6 +59,8 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     favoriteRecipes: Array.isArray(row.favoriteRecipes) ? (row.favoriteRecipes as string[]) : [],
     // Read-only here: it changes through PUT /api/me/mcp-sharing (and the authorize page's opt-in)
     mcpSharing: row.mcpSharing === true,
+    medicationMode: row.medicationMode === true,
+    medicationStartDate: row.medicationStartDate ? day(row.medicationStartDate) : null,
     updatedAt: iso(row.updatedAt),
   };
 }

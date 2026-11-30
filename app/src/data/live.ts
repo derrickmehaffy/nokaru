@@ -30,7 +30,8 @@ const dispatch = (table: string) => {
   for (const l of [...listeners]) l(table);
 };
 
-function subscribe(listener: (table: string) => void): () => void {
+/** Every table change from the current feed (shared by useLive and the check-in week, checkin/model.ts). */
+export function subscribeTableChanges(listener: (table: string) => void): () => void {
   listeners.add(listener);
   detach ??= source(dispatch);
   return () => {
@@ -63,7 +64,7 @@ export function useLive<T>(run: () => T, deps: DependencyList, tables: readonly 
     let disposed = false;
     let scheduled = false;
     const watched = new Set(key.split(','));
-    const off = subscribe((table) => {
+    const off = subscribeTableChanges((table) => {
       if (scheduled || !watched.has(table)) return;
       scheduled = true;
       setTimeout(() => {

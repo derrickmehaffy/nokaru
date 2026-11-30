@@ -1,0 +1,678 @@
+/**
+ * G3: the gym chip, the picker and the trip on Move and in the logger; skipped slots
+ * (brief §3.1, §3.4, §5, §6.1–§6.2). End to end through the real routes.
+ */
+import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
+import { Stack, router } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import Storage from 'expo-sqlite/kv-store';
+import { eq } from 'drizzle-orm';
+import { PRESETS } from '@nokaru/shared';
+
+import TabsLayout from '@/app/(tabs)/_layout';
+import Move from '@/app/(tabs)/move';
+import Today from '@/app/(tabs)/index';
+import GymDayRoute from '@/app/gym/day';
+import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
+import GymDetailRoute from '@/app/settings/gyms/[clientId]';
+import GymsLayout from '@/app/settings/gyms/_layout';
+import AddGymRoute from '@/app/settings/gyms/add';
+import GymsIndex from '@/app/settings/gyms/index';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { listOps } from '@/data/outbox';
+import { syncState } from '@/data/schema';
+import { createGym, deleteGym, updateGym } from '@/features/gyms/data';
+import { gyms, type GymRow } from '@/features/gyms/schema';
+import { useGymChoice } from '@/state/gymChoice';
+import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { nextSequenceNo, saveSession } from '../data';
+import { DRAFT_KEY, loadDraft } from '../draft';
+import { TRIP_COPY } from '../MoveSummary';
+import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
+import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
+import { workoutSessions } from '../schema';
+
+jest.mock('@/auth/client', () => ({
+  getMe: jest.fn(() => Promise.reject(new Error('offline'))),
+  signOut: jest.fn(async () => undefined),
+}));
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ currencyCode: 'USD' }],
+  getCalendars: () => [{ firstWeekday: 1, uses24hourClock: false }],
+}));
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: jest.fn(async () => undefined),
+  deactivateKeepAwake: jest.fn(async () => undefined),
+}));
+let mockUuid = 0;
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.fn(() => `c0000000-0000-4000-8000-${String(++mockUuid).padStart(12, '0')}`),
+}));
+jest.mock('expo-notifications', () => ({
+  getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  setNotificationChannelAsync: jest.fn(async () => null),
+  scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+  setNotificationHandler: jest.fn(),
+  getExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  AndroidImportance: { HIGH: 4 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
+  SchedulableTriggerInputTypes: { DATE: 'date' },
+}));
+jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+let db: Db;
+let clockMs: number;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+
+const routes = {
+  _layout: Root,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/index': Today,
+  '(tabs)/move': Move,
+  'gym/day': GymDayRoute,
+  'settings/gyms/_layout': GymsLayout,
+  'settings/gyms/index': GymsIndex,
+  'settings/gyms/add': AddGymRoute,
+  'settings/gyms/[clientId]': GymDetailRoute,
+  'settings/gyms/[clientId]/equipment': GymEquipmentRoute,
+};
+
+// Sunday, Nov 29 2026, local noon: "today" is the 29th in every zone.
+const NOON = new Date(2026, 10, 29, 12).getTime();
+const DAY = { open: '06:00', close: '22:00' };
+const OPEN_6_TO_10 = { mon: [DAY], tue: [DAY], wed: [DAY], thu: [DAY], fri: [DAY], sat: [DAY], sun: [DAY] };
+
+beforeEach(() => {
+  mockUuid = 0;
+  setDims({ width: 360, height: 840, fontScale: 1 });
+  clockMs = NOON;
+  setClock(() => clockMs);
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T11:00:00.000Z' }).run();
+  for (const k of [DRAFT_KEY, TRIP_KEY]) Storage.removeItemSync(k);
+  Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
+  useGymChoice.getState().clear();
+  useGymPickerReturn.getState().clear();
+  resetReadinessCache();
+  setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+});
+
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+  Storage.removeItemSync(DRAFT_KEY);
+  Storage.removeItemSync(TRIP_KEY);
+  jest.restoreAllMocks();
+});
+
+const addGym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {}): GymRow => {
+  clockMs += 1000;
+  return createGym(db, { name, preset: 'big-box', isDefault: false, ...over });
+};
+const withHours = (g: GymRow) => updateGym(db, g.clientId, { hours: OPEN_6_TO_10 });
+
+const chip = () => screen.getByTestId('gym-chip');
+/** The chip's words (its icons render as ligature text in tests). */
+const chipText = () => screen.getByTestId('gym-chip-text');
+const picker = () => screen.getByTestId('gym-picker-panel');
+
+async function openMove() {
+  await renderRouter(routes, { initialUrl: '/move' });
+}
+async function startSession() {
+  await fireEvent.press(screen.getByTestId('move-start'));
+  expect(screen).toHavePathname('/gym/day');
+}
+
+describe('the Move card', () => {
+  it('shows "At {gym} · Open until 10 pm" for the default gym', async () => {
+    withHours(addGym('Downtown', { isDefault: true }));
+    await openMove();
+    expect(chipText()).toHaveTextContent('At Downtown · Open until 10 pm');
+  });
+
+  it('with zero gyms the chip reads "Add your gym" and Start still works', async () => {
+    await openMove();
+    expect(chipText()).toHaveTextContent('Add your gym');
+    await startSession();
+    expect(loadDraft()).toMatchObject({ gymClientId: null, equipment: PRESETS['big-box'] });
+  });
+
+  it('the picker lists the gyms default first, then + Add a gym and No gym set', async () => {
+    const a = addGym('Annex');
+    const d = addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel');
+    await openMove();
+    await fireEvent.press(chip());
+    const rows = within(picker()).getAllByTestId(/^gym-pick-/).map((r) => r.props.testID);
+    expect(rows).toEqual([`gym-pick-${d.clientId}`, `gym-pick-${a.clientId}`, `gym-pick-${h.clientId}`, 'gym-pick-add', 'gym-pick-none']);
+    expect(within(picker()).getByText('Where are you training today?')).toBeOnTheScreen();
+    expect(within(picker()).getByText('No gym set')).toBeOnTheScreen();
+    // The pre-selected gym is marked in words for screen readers, not by colour alone.
+    expect(within(picker()).getByTestId(`gym-pick-${d.clientId}`).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it('picking a non-default gym asks "Use {gym} for:" This session or Until {date}', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    expect(within(picker()).getByText('Use Hotel for:')).toBeOnTheScreen();
+    expect(within(picker()).getByRole('button', { name: 'Until Dec 6' })).toBeOnTheScreen();
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    expect(chipText()).toHaveTextContent('At Hotel');
+    expect(loadTrip()).toBeNull();
+    // The pick is the next session's gym only.
+    await startSession();
+    expect(loadDraft()).toMatchObject({ gymClientId: h.clientId, equipment: PRESETS.hotel });
+  });
+
+  it('Until sets a trip; the Move card shows "Using {gym} until {date} · End trip"; End trip clears it', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'Until Dec 6' }));
+    expect(loadTrip()).toEqual({ gymClientId: h.clientId, until: '2026-12-06' });
+    // Device storage only: nothing for the server.
+    expect(listOps(db).filter((o) => o.entity === 'gyms' && o.op === 'update')).toEqual([]);
+    expect(chipText()).toHaveTextContent('At Hotel');
+    expect(within(screen.getByTestId('gym-trip')).getByText('Using Hotel until Dec 6')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'End trip' }));
+    expect(loadTrip()).toBeNull();
+    expect(screen.queryByTestId('gym-trip')).toBeNull();
+    expect(chipText()).toHaveTextContent('At Downtown');
+  });
+
+  it('+ Add a gym from the picker returns to the picker with the new gym selected', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId('gym-pick-add'));
+    expect(screen).toHavePathname('/settings/gyms/add');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Hotel');
+    await fireEvent.press(screen.getByRole('radio', { name: /^Hotel gym,/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(screen).toHavePathname('/move');
+    const hotel = db.select().from(gyms).where(eq(gyms.name, 'Hotel')).get()!;
+    // Back in the picker, on the new gym: its trip question is open.
+    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: false, expanded: true });
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'Until Dec 6' }));
+    expect(loadTrip()).toEqual({ gymClientId: hotel.clientId, until: '2026-12-06' });
+    expect(chipText()).toHaveTextContent('At Hotel');
+  });
+
+  it('leaving Add a gym without saving drops the wait: a gym added later elsewhere opens no picker', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId('gym-pick-add'));
+    await act(async () => router.back());
+    expect(screen).toHavePathname('/move');
+    expect(useGymPickerReturn.getState().host).toBeNull();
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+  });
+
+  it('the asked-about gym is only expanded: the check and selected stay on the actual choice (review L4)', async () => {
+    const d = addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    const hotelRow = within(picker()).getByTestId(`gym-pick-${h.clientId}`);
+    const downtownRow = within(picker()).getByTestId(`gym-pick-${d.clientId}`);
+    expect(hotelRow.props.accessibilityState).toEqual({ selected: false, expanded: true });
+    expect(downtownRow.props.accessibilityState).toEqual({ selected: true, expanded: false });
+    const hidden = { includeHiddenElements: true };
+    expect(within(hotelRow).queryByText('check_circle', hidden)).toBeNull();
+    expect(within(hotelRow).getByText('radio_button_unchecked', hidden)).toBeTruthy();
+    expect(within(downtownRow).getByText('check_circle', hidden)).toBeTruthy();
+    // Tapping it again folds the question away.
+    await fireEvent.press(hotelRow);
+    expect(within(picker()).getByTestId(`gym-pick-${h.clientId}`).props.accessibilityState).toEqual({ selected: false, expanded: false });
+    expect(within(picker()).queryByTestId('gym-usefor')).toBeNull();
+  });
+
+  it('session.gym.trip is split once into a line and End trip; the visible text is unchanged (review L5)', async () => {
+    expect(TRIP_COPY).toEqual({ line: 'Using {gym} until {date}', action: 'End trip' });
+    expect(TRIP_COPY.line).toContain('{gym}');
+    expect(TRIP_COPY.line).toContain('{date}');
+    expect(TRIP_COPY.action.length).toBeGreaterThan(0);
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel · North', { preset: 'hotel' });
+    saveTrip({ gymClientId: h.clientId, until: '2026-12-06' });
+    await openMove();
+    const trip = screen.getByTestId('gym-trip');
+    expect(within(trip).getByText('Using Hotel · North until Dec 6')).toBeOnTheScreen();
+    expect(within(trip).getByRole('button', { name: 'End trip' })).toBeOnTheScreen();
+  });
+
+  it('across midnight the chip re-reads the new day on return to the app (review L3)', async () => {
+    const handlers: ((s: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, handler) => {
+      if (type === 'change') handlers.push(handler as (s: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    const o = addGym('Office', { preset: 'bodyweight' });
+    // Late on the 29th: a "This session" pick of the Office, and a trip to Hotel that ends today.
+    clockMs = new Date(2026, 10, 29, 23, 50).getTime();
+    useGymChoice.getState().set(o.clientId, '2026-11-29');
+    saveTrip({ gymClientId: h.clientId, until: '2026-11-29' });
+    await openMove();
+    expect(chipText()).toHaveTextContent('At Office');
+    expect(screen.getByTestId('gym-trip')).toBeOnTheScreen();
+    // The phone is put away and picked up after midnight: the pick and the trip were for yesterday.
+    clockMs = new Date(2026, 10, 30, 7, 0).getTime();
+    await act(async () => handlers.forEach((fn) => fn('active')));
+    expect(chipText()).toHaveTextContent('At Downtown');
+    expect(screen.queryByTestId('gym-trip')).toBeNull();
+    // And Start uses the same gym the chip shows.
+    await startSession();
+    expect(loadDraft()?.gymClientId).toBe(db.select().from(gyms).where(eq(gyms.name, 'Downtown')).get()!.clientId);
+  });
+
+  it('recent sessions show the gym name, "No gym set", or "A gym you removed" after the first gyms pull', async () => {
+    const d = addGym('Downtown', { isDefault: true });
+    const gone = addGym('Old place');
+    const session = (n: number, gymId: string | null) =>
+      saveSession(db, {
+        clientId: `b0000000-0000-4000-8000-00000000000${n}`,
+        localDate: `2026-11-2${n}`,
+        startedAt: `2026-11-2${n}T18:00:00.000Z`,
+        endedAt: `2026-11-2${n}T18:50:00.000Z`,
+        sequenceNo: n,
+        sets: [{ exerciseId: 'leg-press', setIndex: 1, warmup: false, weight: 90, unit: 'lb', reps: 10, done: true }],
+        cardio: [],
+        gymId,
+      });
+    session(1, gone.clientId);
+    session(2, null);
+    session(3, d.clientId);
+    deleteGym(db, gone.clientId);
+    await openMove();
+    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual([
+      'Downtown',
+      'No gym set',
+      'A gym you removed',
+    ]);
+  });
+
+  it("a session from another device whose gym isn't pulled yet reads \"No gym set\" until the gyms pull completes", async () => {
+    db.delete(syncState).run();
+    // A pulled session naming a gym documentId this device hasn't seen.
+    db.insert(workoutSessions)
+      .values({
+        clientId: 'b0000000-0000-4000-8000-000000000009',
+        documentId: 'doc-session',
+        localDate: '2026-11-28',
+        startedAt: '2026-11-28T18:00:00.000Z',
+        endedAt: '2026-11-28T18:50:00.000Z',
+        sequenceNo: 1,
+        planWeek: 1,
+        sets: [],
+        cardio: [],
+        gymId: 'doc-unpulled-gym',
+        updatedAt: '2026-11-28T18:50:00.000Z',
+      } as typeof workoutSessions.$inferInsert)
+      .run();
+    await openMove();
+    expect(screen.getByTestId('move-recent-gym')).toHaveTextContent('No gym set');
+    // The gyms pull completes (it brings the gym): the row names it.
+    const { notifySessionsChanged } = jest.requireActual<typeof import('../data')>('../data');
+    await act(async () => {
+      db.insert(gyms)
+        .values({ clientId: 'a1000000-0000-4000-8000-000000000077', documentId: 'doc-unpulled-gym', name: 'Their gym', equipment: {}, isDefault: false, updatedAt: '2026-11-28T10:00:00.000Z' } as typeof gyms.$inferInsert)
+        .run();
+      db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-11-29T11:00:00.000Z' }).run();
+      notifySessionsChanged();
+    });
+    expect(screen.getByTestId('move-recent-gym')).toHaveTextContent('Their gym');
+  });
+
+  it('cover: the picker is a bottom sheet; 752: an anchored menu with the trip choice inline', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    let panel = StyleSheet.flatten(picker().props.style);
+    expect(panel).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0 });
+    await fireEvent.press(screen.getByTestId('gym-picker-scrim', { includeHiddenElements: true }));
+
+    await act(async () => setDims({ width: 752, height: 835 }));
+    await fireEvent.press(chip());
+    panel = StyleSheet.flatten(picker().props.style);
+    expect(panel).toMatchObject({ position: 'absolute', width: 280 });
+    expect(panel.bottom).toBeUndefined();
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    // Inline, under the gym's own row, in the same menu.
+    const row = within(picker()).getByTestId(`gym-pick-${h.clientId}`);
+    expect(within(picker()).getByTestId('gym-usefor')).toBeOnTheScreen();
+    const items = within(picker()).getAllByTestId(/^gym-pick-|^gym-usefor$/).map((r) => r.props.testID);
+    expect(items.indexOf('gym-usefor')).toBe(items.indexOf(row.props.testID) + 1);
+  });
+
+  it('picker targets are 56 dp or more (gym mode)', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel');
+    await openMove();
+    expect(StyleSheet.flatten(chip().props.style).minHeight).toBeGreaterThanOrEqual(56);
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    for (const b of within(picker()).getAllByRole('button')) {
+      if (b.props.testID === 'gym-picker-scrim') continue;
+      const s = StyleSheet.flatten(b.props.style);
+      expect(typeof s.minHeight).toBe('number');
+      expect(s.minHeight as number).toBeGreaterThanOrEqual(56);
+    }
+  });
+});
+
+describe('the logger', () => {
+  it('the gym can change before the first set; after it the chip is read-only and long-press shows session.gym.locked', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await startSession();
+    expect(chipText()).toHaveTextContent('At Downtown');
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    expect(chipText()).toHaveTextContent('At Hotel');
+    expect(loadDraft()?.gymClientId).toBe(h.clientId);
+
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    await fireEvent(chip(), 'longPress');
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent("The gym is set once you've logged a set.");
+    await fireEvent.press(chip());
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    expect(loadDraft()?.gymClientId).toBe(h.clientId);
+  });
+
+  it('+ Add a gym from the logger\'s picker returns to it; Until moves this session there too', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openMove();
+    await startSession();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId('gym-pick-add'));
+    expect(screen).toHavePathname('/settings/gyms/add');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Hotel');
+    await fireEvent.press(screen.getByRole('radio', { name: /^Hotel gym,/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(screen).toHavePathname('/gym/day');
+    const hotel = db.select().from(gyms).where(eq(gyms.name, 'Hotel')).get()!;
+    expect(within(picker()).getByTestId(`gym-pick-${hotel.clientId}`).props.accessibilityState).toMatchObject({ selected: false, expanded: true });
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'Until Dec 6' }));
+    expect(loadTrip()).toEqual({ gymClientId: hotel.clientId, until: '2026-12-06' });
+    expect(loadDraft()).toMatchObject({ gymClientId: hotel.clientId, equipment: PRESETS.hotel });
+    expect(chipText()).toHaveTextContent('At Hotel');
+  });
+
+  it('changing the gym before the first set re-selects every slot from the new snapshot', async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await startSession();
+    expect(screen.getByTestId('name-chest-press')).toHaveTextContent('Chest press');
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    const d = loadDraft()!;
+    expect(d.equipment).toEqual(PRESETS.hotel);
+    expect(screen.getByTestId('name-chest-press')).toHaveTextContent('Dumbbell bench press');
+    expect(screen.getByTestId('name-leg-press')).toHaveTextContent('Goblet squat to a bench');
+    expect(Object.values(d.exercises).every((e) => e.exercise !== null && e.exercise !== undefined)).toBe(true);
+    expect(d.exercises['chest-press']).toMatchObject({ exercise: 'db-bench', status: 'swap' });
+  });
+
+  it('a skipped slot shows "{machine} · not possible here" with Change equipment', async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    await openMove();
+    await startSession();
+    const row = screen.getByTestId('skipped-seated-row');
+    expect(within(row).getByText('Seated row · not possible here')).toBeOnTheScreen();
+    expect(within(row).getByRole('button', { name: 'Change equipment' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('machine-seated-row')).toBeNull();
+  });
+
+  it('Change equipment opens the gym\'s equipment editor and the session keeps its snapshot', async () => {
+    const home = addGym('Home', { preset: 'bodyweight', isDefault: true });
+    await openMove();
+    await startSession();
+    await fireEvent.press(within(screen.getByTestId('skipped-seated-row')).getByRole('button', { name: 'Change equipment' }));
+    expect(screen).toHavePathname(`/settings/gyms/${home.clientId}/equipment`);
+    expect(await screen.findByTestId(`gym-equipment-${home.clientId}`)).toBeOnTheScreen();
+    // The gym gains a cable stack while the session is open: the session keeps its snapshot.
+    updateGym(db, home.clientId, { equipment: { ...PRESETS['big-box'] } });
+    await act(async () => router.back());
+    expect(screen).toHavePathname('/gym/day');
+    expect(loadDraft()?.equipment).toEqual(PRESETS.bodyweight);
+    expect(screen.getByTestId('skipped-seated-row')).toBeOnTheScreen();
+  });
+
+  it('the header counts possible lifts: a bodyweight gym shows 3 lifts', async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    await openMove();
+    await startSession();
+    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+  });
+
+  it('a big-box session still shows 6 lifts', async () => {
+    await openMove();
+    await startSession();
+    expect(screen.getByText('Full body · ~50 min · 6 lifts')).toBeOnTheScreen();
+  });
+
+  it('finish confirm counts sets in non-skipped slots only', async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openMove();
+    await startSession();
+    const d = loadDraft()!;
+    const expected = Object.values(d.exercises)
+      .filter((e) => e.exercise !== null)
+      .reduce((n, e) => n + e.sets.filter((s) => !s.warmup).length, 0);
+    expect(expected).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    expect(alert.mock.calls[0][0]).toBe(`${expected} sets left. Finish anyway?`);
+  });
+
+  it('the summary shows "1 lift not possible here" only when a slot was skipped, with no icon or colour', async () => {
+    // Big-box without the row machine, the cable stack and dumbbells: only the seated row is skipped.
+    const equipment = { ...PRESETS['big-box'] } as Record<string, unknown>;
+    for (const family of ['seated-row', 'cable', 'dumbbells']) delete equipment[family];
+    addGym('Studio', { equipment: equipment as GymRow['equipment'], preset: null, isDefault: true });
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+    await openMove();
+    await startSession();
+    const skipped = Object.values(loadDraft()!.exercises).filter((e) => e.exercise === null).length;
+    expect(skipped).toBe(1);
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    const line = screen.getByTestId('summary-skipped');
+    expect(line).toHaveTextContent('1 lift not possible here');
+    // A plain text line in the muted colour: no icon beside it.
+    expect(within(screen.getByTestId('gym-summary')).queryAllByText(/^[a-z_]+$/)).toEqual([]);
+  });
+
+  it('a session with nothing skipped shows no skipped line', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+    await openMove();
+    await startSession();
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
+    expect(screen.queryByTestId('summary-skipped')).toBeNull();
+  });
+
+  it("skipped slots don't move sequenceNo or planWeek", async () => {
+    addGym('Home', { preset: 'bodyweight', isDefault: true });
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+    await openMove();
+    await startSession();
+    expect(loadDraft()?.sequenceNo).toBe(1);
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    const [row] = db.select().from(workoutSessions).all();
+    // Session 1, week 1, exactly as in phase 1; the next session is 2.
+    expect(row).toMatchObject({ sequenceNo: 1, planWeek: 1 });
+    expect(row.sets.map((s) => s.exerciseId)).not.toContain('seated-row');
+    expect(nextSequenceNo(db)).toBe(2);
+  });
+
+  it('the logger renders without clipping at 360 dp and fontScale 2 with a skipped row', async () => {
+    setDims({ width: 360, fontScale: 2 });
+    addGym('The community recreation centre on the far side of town', { preset: 'bodyweight', isDefault: true });
+    await openMove();
+    await startSession();
+    const day = screen.getByTestId('gym-day');
+    for (const t of within(day).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+    expect(chipText()).toHaveTextContent('At The community recreation centre on the far side of town');
+    const row = screen.getByTestId('skipped-seated-row');
+    expect(StyleSheet.flatten(row.props.style).height).toBeUndefined();
+    for (const b of [chip(), within(row).getByRole('button', { name: 'Change equipment' })]) {
+      const s = StyleSheet.flatten(b.props.style);
+      expect(s.height).toBeUndefined();
+      expect(s.minHeight as number).toBeGreaterThanOrEqual(56);
+    }
+  });
+});
+
+describe('the Today card (PM carry-in, PR 11)', () => {
+  const card = () => screen.getByTestId('today-workout');
+  const todayChip = () => within(card()).getByTestId('today-gym-chip-text');
+  async function openToday() {
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(screen.getByTestId('today')).toBeOnTheScreen();
+  }
+
+  it('shows the next session and its gym, in the same words as the Move card', async () => {
+    withHours(addGym('Downtown', { isDefault: true }));
+    await openToday();
+    expect(within(card()).getByText('Next: Session 1 · Week 1 · Full body')).toBeOnTheScreen();
+    expect(todayChip()).toHaveTextContent('At Downtown · Open until 10 pm');
+    // Read-only here: the chip is not a button and has no chevron; the card opens Move.
+    expect(within(card()).queryByTestId('today-gym-chip')?.props.accessibilityRole).toBeUndefined();
+    expect(within(card()).queryByText('expand_more')).toBeNull();
+    await fireEvent.press(card());
+    expect(screen).toHavePathname('/move');
+    expect(chipText()).toHaveTextContent('At Downtown · Open until 10 pm');
+  });
+
+  it('follows a trip and a "This session" pick like the Move card, and "Add your gym" with none', async () => {
+    await openToday();
+    expect(todayChip()).toHaveTextContent('Add your gym');
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    const o = addGym('Office', { preset: 'bodyweight' });
+    saveTrip({ gymClientId: h.clientId, until: '2026-12-06' });
+    await act(async () => useGymChoice.getState().set(null, '2026-11-29'));
+    // "No gym set" for this session wins over the trip, as on Move.
+    expect(todayChip()).toHaveTextContent('No gym set');
+    await act(async () => useGymChoice.getState().clear());
+    expect(todayChip()).toHaveTextContent('At Hotel');
+    await act(async () => useGymChoice.getState().set(o.clientId, '2026-11-29'));
+    expect(todayChip()).toHaveTextContent('At Office');
+  });
+
+  it('uses the same date handling: across midnight it re-reads the new day on return to the app', async () => {
+    const handlers: ((s: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, handler) => {
+      if (type === 'change') handlers.push(handler as (s: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    clockMs = new Date(2026, 10, 29, 23, 50).getTime();
+    saveTrip({ gymClientId: h.clientId, until: '2026-11-29' });
+    await openToday();
+    expect(todayChip()).toHaveTextContent('At Hotel');
+    clockMs = new Date(2026, 10, 30, 7, 0).getTime();
+    await act(async () => handlers.forEach((fn) => fn('active')));
+    expect(todayChip()).toHaveTextContent('At Downtown');
+  });
+
+  it("while a session is open it reads Resume and that session's gym", async () => {
+    addGym('Downtown', { isDefault: true });
+    const h = addGym('Hotel', { preset: 'hotel' });
+    await openMove();
+    await fireEvent.press(chip());
+    await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    await startSession();
+    await act(async () => router.replace('/'));
+    expect(within(card()).getByText('Resume session 1')).toBeOnTheScreen();
+    expect(todayChip()).toHaveTextContent('At Hotel');
+  });
+
+  it('before the readiness check there is no chip, only the way in', async () => {
+    resetReadinessCache();
+    setReadiness(null);
+    addGym('Downtown', { isDefault: true });
+    await openToday();
+    expect(within(card()).getByText('Start with a quick readiness check')).toBeOnTheScreen();
+    expect(within(card()).queryByTestId('today-gym-chip')).toBeNull();
+  });
+
+  it('wraps without clipping at 360 dp and fontScale 2', async () => {
+    setDims({ width: 360, fontScale: 2 });
+    withHours(addGym('A gym with a rather long name', { isDefault: true }));
+    await openToday();
+    const style = StyleSheet.flatten(card().props.style);
+    expect(style.height).toBeUndefined();
+    expect(style.minHeight).toBeGreaterThanOrEqual(48);
+    for (const t of within(card()).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+  });
+});
+

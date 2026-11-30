@@ -131,3 +131,16 @@ describe('formulaBasis (the profile field that was `sex`)', () => {
     expect((await put(token, { ...withoutSex, formulaBasis: 'other' })).status).toBe(400);
   });
 });
+
+it('medication mode (S-CI3): defaults off, can be set with a start date, and a write without it keeps it', async () => {
+  const { token } = await createUser({ role: 'Member' });
+  const first = await request().put('/api/me/profile').set(as(token)).send(profileInput);
+  expect(first.body).toMatchObject({ medicationMode: false, medicationStartDate: null });
+  const on = await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, medicationMode: true, medicationStartDate: '2026-12-01' });
+  expect(on.status).toBe(200);
+  expect(on.body).toMatchObject({ medicationMode: true, medicationStartDate: '2026-12-01' });
+  const again = await request().put('/api/me/profile').set(as(token)).send(profileInput);
+  expect(again.body).toMatchObject({ medicationMode: true, medicationStartDate: '2026-12-01' });
+  const bad = await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, medicationStartDate: 'soon' });
+  expect(bad.status).toBe(400);
+});

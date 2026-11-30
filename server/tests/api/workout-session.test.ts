@@ -106,3 +106,76 @@ it("B's list never shows A's sessions", async () => {
   expect(list.status).toBe(200);
   expect(list.body.data.map((s: { documentId: string }) => s.documentId)).not.toContain(mine.body.data.documentId);
 });
+
+describe('gymId (phase 2 G4, additive)', () => {
+  it('a session can name the gym it was at; the answer carries it', async () => {
+    const g = await request()
+      .post('/api/gyms')
+      .set(as(A.token))
+      .send({ data: { clientId: uuid(), name: 'Downtown Gym' } });
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: g.body.data.documentId } });
+    expect(res.status).toBe(201);
+    expect(res.body.data.gymId).toBe(g.body.data.documentId);
+  });
+
+  it('is optional: a payload without it (an older app) is unchanged, and null is fine', async () => {
+    const without = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    expect(without.status).toBe(201);
+    expect(without.body.data.gymId ?? null).toBeNull();
+    const nulled = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: null } });
+    expect(nulled.status).toBe(201);
+  });
+
+  const newGym = async (token: string) =>
+    (await request().post('/api/gyms').set(as(token)).send({ data: { clientId: uuid(), name: 'A gym' } })).body.data.documentId as string;
+  const refused = (res: { status: number; body: { error?: { details?: { code?: string } } } }) => {
+    expect(res.status).toBe(400);
+    expect(res.body.error?.details?.code).toBe('gym_not_found');
+  };
+
+  it('another user’s gym, an unknown id, or a clientId-shaped string is 400 gym_not_found', async () => {
+    const bobsGym = await newGym(B.token);
+    for (const gymId of [bobsGym, 'not-synced-yet-123', uuid()]) {
+      refused(await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId } }));
+    }
+    const created = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    refused(await request().put(`${PATH}/${created.body.data.documentId}`).set(as(A.token)).send({ data: { gymId: bobsGym } }));
+  });
+
+  it('the user’s own gym after it was deleted is still accepted (an offline session must never be lost)', async () => {
+    const mine = await newGym(A.token);
+    await request().put(`/api/gyms/${mine}`).set(as(A.token)).send({ data: { deletedAt: new Date().toISOString() } });
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: mine } });
+    expect(res.status).toBe(201);
+  });
+
+  it('a PUT can set it to an own gym, clear it, and resend the value it already has even if that gym is gone', async () => {
+    const mine = await newGym(A.token);
+    const created = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: mine } });
+    const id = created.body.data.documentId as string;
+    // The gym purged for good (90-day tombstone purge): an edit that resends the same gymId still works
+    await getStrapi().db.query('api::gym.gym').delete({ where: { documentId: mine } });
+    const edit = await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: mine, notes: 'Felt good' } });
+    expect(edit.status).toBe(200);
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: null } })).body.data.gymId).toBeNull();
+    const other = await newGym(A.token);
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { gymId: other } })).body.data.gymId).toBe(other);
+  });
+
+  it('the phase 1 APK path (no gymId at all) is unaffected', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: gym.input() });
+    expect(res.status).toBe(201);
+    const id = res.body.data.documentId as string;
+    expect((await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { notes: 'Edited' } })).status).toBe(200);
+  });
+
+  it('over 64 characters is 400', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), gymId: 'x'.repeat(65) } });
+    expect(res.status).toBe(400);
+  });
+
+  it('planWeek is range-checked only, never against sequenceNo (two offline devices can disagree)', async () => {
+    const res = await request().post(PATH).set(as(A.token)).send({ data: { ...gym.input(), sequenceNo: 30, planWeek: 2 } });
+    expect(res.status).toBe(201);
+  });
+});

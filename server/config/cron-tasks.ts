@@ -1,11 +1,14 @@
 import type { Core } from '@strapi/strapi';
 
 import { purgeTombstones } from '../src/lib/account-data';
+import { purgeExpiredSessions } from '../src/lib/session-purge';
 
 /**
  * Daily jobs (config/server.ts `cron`). Times are UTC.
  * - purgeTombstones: rows tombstoned more than 90 days ago are deleted for good (SEC-016;
  *   docs/contracts/sync.md, "Tombstones are kept 90 days").
+ * - purgeExpiredSessions: expired sign-in sessions are deleted (SEC-046). Better Auth deletes one
+ *   only when it is presented again, so an abandoned one would stay for good.
  */
 export default {
   purgeTombstones: {
@@ -15,5 +18,12 @@ export default {
       strapi.log.info(`[cron] purged ${total} tombstones older than 90 days`);
     },
     options: { rule: '17 3 * * *', tz: 'UTC' },
+  },
+  purgeExpiredSessions: {
+    task: async ({ strapi }: { strapi: Core.Strapi }) => {
+      const count = await purgeExpiredSessions(strapi);
+      strapi.log.info(`[cron] purged ${count} expired sessions`);
+    },
+    options: { rule: '27 3 * * *', tz: 'UTC' },
   },
 };

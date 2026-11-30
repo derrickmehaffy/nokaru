@@ -114,6 +114,13 @@
     "mcpSharing": {
       "type": "boolean",
       "default": false
+    },
+    "medicationMode": {
+      "type": "boolean",
+      "default": false
+    },
+    "medicationStartDate": {
+      "type": "date"
     }
   }
 }

@@ -9,6 +9,7 @@ export interface IconProps {
   filled?: boolean;
   size?: number;
   color?: string;
+  testID?: string;
 }
 
 // The Filled package variant is a separate font file, so `filled` just picks
@@ -16,7 +17,7 @@ export interface IconProps {
 export const ICON_FAMILY = 'MaterialSymbolsRounded_400Regular';
 export const ICON_FAMILY_FILLED = 'MaterialSymbolsRounded_400Regular_Filled';
 
-export function Icon({ name, filled = false, size = 24, color }: IconProps) {
+export function Icon({ name, filled = false, size = 24, color, testID }: IconProps) {
   const { t } = useTheme();
   const style: TextStyle = {
     fontFamily: filled ? ICON_FAMILY_FILLED : ICON_FAMILY,
@@ -27,6 +28,7 @@ export function Icon({ name, filled = false, size = 24, color }: IconProps) {
   };
   return (
     <Text
+      testID={testID}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       allowFontScaling={false}

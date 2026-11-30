@@ -4,10 +4,16 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useSession } from '../../state/session';
 import { useSyncStatus } from '../../state/syncStatus';
 import type { Db } from '../db';
-import { syncAll } from '../sync';
+import { setBeforeFlush, syncAll } from '../sync';
+import { flushProfileChanges } from '../../features/checkin/profileSync';
 import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
 
-jest.mock('../sync', () => ({ syncAll: jest.fn(() => Promise.resolve({ sent: 0, remaining: 0 })) }));
+jest.mock('../sync', () => ({
+  syncAll: jest.fn(() => Promise.resolve({ sent: 0, remaining: 0 })),
+  setBeforeFlush: jest.fn(),
+}));
+// The profile step it registers (its own suite: features/checkin/__tests__/profilePatch.test.ts)
+jest.mock('../../features/checkin/profileSync', () => ({ flushProfileChanges: jest.fn() }));
 
 let mockEnqueued: (() => void) | null = null;
 jest.mock('../outbox', () => ({
@@ -51,6 +57,14 @@ afterEach(() => {
 });
 
 describe('useSyncTriggers', () => {
+  it('registers the pending profile patch as the step before every flush (follow-up 3)', () => {
+    expect(setBeforeFlush).toHaveBeenCalledTimes(1);
+    const step = (setBeforeFlush as jest.Mock).mock.calls[0][0] as (d: Db, a: unknown, o: object) => unknown;
+    const onForbidden = jest.fn();
+    void step(db, api, { onForbidden });
+    expect(flushProfileChanges).toHaveBeenCalledWith(db, api, onForbidden);
+  });
+
   it('syncs on foreground, on reconnect, after an enqueue and every 5 min while active', async () => {
     const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
     expect(mockSyncAll).not.toHaveBeenCalled(); // mounted in background
@@ -98,6 +112,50 @@ describe('useSyncTriggers', () => {
     await unmount();
     jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS * 2);
     expect(mockSyncAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads steps before the flush on foreground (and on mount when active), never on other triggers', async () => {
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const readSteps = jest.fn(() => {
+      order.push('readSteps');
+      return new Promise<void>((r) => (release = r));
+    });
+    mockSyncAll.mockImplementation(() => {
+      order.push('syncAll');
+      return Promise.resolve({ sent: 0, remaining: 0 });
+    });
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api, readSteps }));
+    expect(order).toEqual(['readSteps']); // the flush waits for the read
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['readSteps', 'syncAll']);
+    expect(mockSyncAll).toHaveBeenLastCalledWith(db, api, {});
+
+    // An enqueue, a reconnect or the interval: no Health Connect read
+    mockEnqueued?.();
+    jest.advanceTimersByTime(ENQUEUE_DEBOUNCE_MS);
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS);
+    expect(readSteps).toHaveBeenCalledTimes(1);
+
+    // Back to the foreground: read again first
+    appListener?.('background');
+    appListener?.('active');
+    expect(readSteps).toHaveBeenCalledTimes(2);
+    release();
+    await unmount();
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
+
+  it('nothing to read (not connected): the foreground flush runs at once', async () => {
+    const readSteps = jest.fn(() => null);
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api, readSteps }));
+    appListener?.('active');
+    expect(readSteps).toHaveBeenCalledTimes(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    await unmount();
   });
 
   it('syncs when the role becomes Member and when an expired session signs in again', async () => {
