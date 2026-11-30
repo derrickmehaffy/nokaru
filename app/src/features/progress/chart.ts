@@ -19,8 +19,11 @@ const shortDate = (date: string, withYear = false) =>
   new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(
     new Date(utc(date)),
   );
-/** From this many days the start date carries its year ("Nov 30, 2025"), so a year-long range can't read as today (QA on #108). */
-export const YEAR_SPAN_DAYS = 365;
+/**
+ * The start date carries its year when it isn't this year's ("Nov 30, 2025"), so a long range can't
+ * read as today (QA on #108). A year apart by date, not by a day count: 364 days can cross years.
+ */
+export const startNeedsYear = (start: string, today: string): boolean => start.slice(0, 4) !== today.slice(0, 4);
 
 /** kg → the user's units, 1 dp as shown. */
 export const toUnits = (kg: number, units: Units): number => Math.round((units === 'imperial' ? kgToLb(kg) : kg) * 10) / 10;
@@ -139,7 +142,7 @@ export function chartGeometry(input: ChartInput): ChartGeometry {
       ? { y: my, label: `Next ${milestoneU}`, labelX: X0 + 4, labelAnchor: 'start' }
       : { y: my, label: `Next ${milestoneU}`, labelX: x1, labelAnchor: 'end' };
   }
-  const startLabel = shortDate(first, span >= YEAR_SPAN_DAYS);
+  const startLabel = shortDate(first, startNeedsYear(first, today));
 
   const firstV = dotsU[0].v;
   const lastV = dotsU[dotsU.length - 1].v;

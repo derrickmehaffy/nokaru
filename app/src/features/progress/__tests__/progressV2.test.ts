@@ -73,13 +73,19 @@ describe('chartGeometry', () => {
     expect(chartGeometry({ ...base, nextMilestoneKg: null }).end).toMatchObject({ labelX: 280, labelAnchor: 'end' });
   });
 
-  it('a range of a year or more gives the start its year; a shorter one does not (QA on #108)', () => {
-    const year = series('2025-11-30', [242, 240]);
-    const g = chartGeometry({ ...base, weighIns: year, trend: emaTrend(year), today: '2026-11-30', nextMilestoneKg: null });
-    expect(g.startLabel).toBe('Nov 30, 2025');
-    expect(g.spoken).toContain('since Nov 30, 2025');
-    const short = series('2025-12-01', [242, 240]);
-    expect(chartGeometry({ ...base, weighIns: short, trend: emaTrend(short), today: '2026-11-30', nextMilestoneKg: null }).startLabel).toBe('Dec 1');
+  it('the start date carries its year when it is not this year (QA on #108)', () => {
+    const label = (from: string, today: string) => {
+      const w = series(from, [242, 240]);
+      return chartGeometry({ ...base, weighIns: w, trend: emaTrend(w), today, nextMilestoneKg: null });
+    };
+    // A full year, and QA's 364-day case, both cross into this year
+    expect(label('2025-11-30', '2026-11-30').startLabel).toBe('Nov 30, 2025');
+    expect(label('2025-11-30', '2026-11-29').startLabel).toBe('Nov 30, 2025');
+    expect(label('2025-11-30', '2026-11-29').spoken).toContain('since Nov 30, 2025');
+    // A short range across New Year still says which year
+    expect(label('2025-12-20', '2026-01-10').startLabel).toBe('Dec 20, 2025');
+    // Within this year: no year
+    expect(label('2026-01-05', '2026-11-30').startLabel).toBe('Jan 5');
   });
 
   it('range starts: 30 and 90 days ending today; All from the start date', () => {
