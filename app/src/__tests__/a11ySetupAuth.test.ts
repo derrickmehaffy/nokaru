@@ -17,3 +17,13 @@ it('the sign-up step circle has a minimum size, not a fixed one', () => {
   expect(src).toMatch(/stepNum: \{ minWidth: 32, minHeight: 32/);
   expect(src).not.toMatch(/stepNum: \{ width: 32, height: 32/);
 });
+
+it('the inner auth side panel scrolls, and its sections never shrink below their content (200%: the tagline overlapped the steps)', () => {
+  const kit = read('auth/ui/kit.tsx');
+  expect(kit).toMatch(/<ScrollView\s+testID="auth-aside"/);
+  expect(kit).toMatch(/asideContent: \{ flexGrow: 1/);
+  const aside = read('auth/ui/aside.tsx');
+  expect(aside).toMatch(/fill: \{ flexGrow: 1/);
+  expect(aside).toMatch(/center: \{ flexGrow: 1/);
+  expect(aside).not.toMatch(/(fill|center): \{ flex: 1/);
+});

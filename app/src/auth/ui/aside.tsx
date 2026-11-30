@@ -106,8 +106,10 @@ export function SignUpAside() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, gap: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // flexGrow, not flex: a section never shrinks below its content (at 200% the tagline overlapped
+  // the steps); the panel scrolls instead (kit.tsx)
+  fill: { flexGrow: 1, gap: 24 },
+  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   rings: { width: 208, height: 208, alignItems: 'center', justifyContent: 'center' },
   tagline: { fontFamily: fonts.numeral700, fontSize: 26, lineHeight: 30 },
   step: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: radii.md, borderWidth: 1, borderColor: 'transparent' },
