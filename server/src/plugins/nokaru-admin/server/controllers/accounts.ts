@@ -47,7 +47,7 @@ export default () => ({
   async connectedApps(ctx: Ctx) {
     const id = ctx.params.documentId ?? '';
     if (!DOCUMENT_ID.test(id)) return fail(ctx, 400, 'Invalid documentId');
-    const apps = await svc().connectedApps(id);
+    const apps = await svc().connectedApps(adminIdOf(ctx), id);
     if (!apps) return fail(ctx, 404, MESSAGES.not_found, 'not_found');
     ctx.body = { data: apps };
   },

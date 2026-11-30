@@ -5,6 +5,7 @@ export type AuditAction =
   | 'signup.approve'
   | 'signup.reject'
   | 'account.lookup'
+  | 'account.connected-apps'
   | 'account.sign-out'
   | 'account.disconnect-apps'
   | 'account.resend-verification'

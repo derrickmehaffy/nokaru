@@ -97,9 +97,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       return user ? summary(user) : null;
     },
 
-    /** The account's live connected apps: the client and when, never a token. */
-    async connectedApps(documentId: string) {
+    /**
+     * The account's live connected apps: the client and when, never a token. Audited like a lookup,
+     * before anything is returned, so a read whose row can't be written answers nothing.
+     */
+    async connectedApps(adminId: number, documentId: string) {
       const user = await load({ documentId });
+      await audit().record({ adminId, action: 'account.connected-apps', targetDocumentId: documentId, result: user ? 'ok' : 'not_found' });
       if (!user) return null;
       return (await strapi.plugin('end-users-mcp').service('grants').listForUser(user.id)) as unknown[];
     },

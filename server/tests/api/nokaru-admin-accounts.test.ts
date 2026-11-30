@@ -100,6 +100,8 @@ describe('actions', () => {
     const apps = await request().get(`/nokaru-admin/accounts/${user.documentId}/connected-apps`).set(admin());
     expect(apps.body.data).toHaveLength(1);
     expect(JSON.stringify(apps.body)).not.toMatch(/token/i);
+    // The read is audited too, by documentId
+    expect((await auditFor(user.documentId)).map((r: { action: string }) => r.action)).toContain('account.connected-apps');
     const res = await act(user.documentId, 'disconnect-apps');
     expect(res.status).toBe(200);
     expect(res.body.data.connectedApps).toBe(0);
@@ -159,5 +161,21 @@ describe('actions', () => {
       security.unlock = original;
     }
     expect((await auditFor(user.documentId)).map((r: { action: string; result: string }) => [r.action, r.result])).toEqual([['account.unlock', 'failed']]);
+  });
+
+  it('the connected-apps read answers nothing when its audit row can’t be written', async () => {
+    const user = await createUser({ role: 'Member' });
+    const audit = getStrapi().plugin('nokaru-admin').service('audit');
+    const original = audit.record;
+    audit.record = async () => {
+      throw new Error('audit down');
+    };
+    try {
+      const res = await request().get(`/nokaru-admin/accounts/${user.documentId}/connected-apps`).set(admin());
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(res.body.data ?? null).toBeNull();
+    } finally {
+      audit.record = original;
+    }
   });
 });
