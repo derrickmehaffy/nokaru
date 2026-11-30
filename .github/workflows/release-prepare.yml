@@ -1,24 +1,28 @@
 name: release-prepare
 
-# Starts a release: works out the next version from the commits since the last v* tag, bumps
-# app/app.config.ts (version, android.versionCode + 1), prepends the notes to CHANGELOG.md, and
-# opens the PR "release: vX.Y.Z". Merging that PR (squash) starts release-publish.yml.
-# Run it with: gh workflow run release-prepare.yml -f bump=auto   (docs/release-github.md)
+# Starts a release (docs/release-github.md). Run by the PM:
+#   gh workflow run release-prepare.yml -f bump=auto
+# It reads the PRs merged since the last v* tag (labels first, then title prefixes), picks the next
+# SemVer version, sets app/app.config.ts version and the derived versionCode, writes the draft
+# CHANGELOG.md section, and opens the PR "release: vX.Y.Z". Merging it (squash) starts
+# release-publish.yml.
 #
-# The PR is pushed and opened with a GitHub App installation token (or a fine-grained PAT): a PR
-# opened with GITHUB_TOKEN would never start the required checks, so it could never merge. Only
-# this job can read that credential (the `release-bot` environment).
+# Only GITHUB_TOKEN, no long-lived credential. A PR opened with GITHUB_TOKEN starts no
+# pull_request workflows, so the required checks are started here with workflow_dispatch (the one
+# event GITHUB_TOKEN may trigger). Their check runs attach to the branch's head commit, which is
+# the PR's head. Needs the repository setting "Allow GitHub Actions to create and approve pull
+# requests"; this workflow never approves anything.
 
 on:
   workflow_dispatch:
     inputs:
       bump:
-        description: 'auto (from the commit subjects), patch, minor or major'
+        description: 'auto (the highest bump of the merged PRs), patch, minor or major'
         type: choice
         options: [auto, patch, minor, major]
         default: auto
       version:
-        description: 'Optional: this exact X.Y.Z instead (must be higher than the current one)'
+        description: 'Optional: this exact MAJOR.MINOR.PATCH instead (must be higher than the current one)'
         type: string
         required: false
         default: ''
@@ -32,10 +36,11 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: release-bot
+    timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # push the release branch
+      pull-requests: write # read the merged PRs' labels; open the release PR
+      actions: write # start the required checks on the release branch
     steps:
       - name: Only main
         if: github.ref != 'refs/heads/main'
@@ -43,42 +48,19 @@ jobs:
           echo "::error::release-prepare runs on main only."
           exit 1
 
-      # Preferred: a GitHub App installation token, scoped to this repository and to contents and
-      # pull requests. Without RELEASE_APP_ID it falls back to the RELEASE_BOT_TOKEN secret.
-      - name: GitHub App token
-        id: app
-        if: vars.RELEASE_APP_ID != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
-
-      - name: A token is configured
-        env:
-          HAS_TOKEN: ${{ steps.app.outputs.token != '' || secrets.RELEASE_BOT_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" != true ]; then
-            echo "::error::Set up the release bot first: RELEASE_APP_ID + RELEASE_APP_PRIVATE_KEY, or RELEASE_BOT_TOKEN, in the release-bot environment (docs/release-github.md)."
-            exit 1
-          fi
-
-      # The bot token is kept for the push below; tags and full history for the version base
+      # Full history and tags for the version base; the token stays for the branch push below
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ steps.app.outputs.token || secrets.RELEASE_BOT_TOKEN }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
 
-      - name: Bump the version and write the notes
+      - name: Pick the version and write the draft notes
         id: prepare
         env:
+          GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
           VERSION: ${{ inputs.version }}
         run: |
@@ -87,9 +69,9 @@ jobs:
           node scripts/release/cli.mjs prepare "${args[@]}"
 
       - name: Open the release PR
+        id: pr
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_BOT_TOKEN }}
-          BOT: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || 'nokaru-release' }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.prepare.outputs.version }}
           CODE: ${{ steps.prepare.outputs.version_code }}
           NOTES: ${{ steps.prepare.outputs.notes_file }}
@@ -100,23 +82,38 @@ jobs:
             echo "::error::Branch $branch already exists: merge or close its PR, delete the branch, then run again."
             exit 1
           fi
-          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "release: v"' --json number,title --jq '[.[] | select(.title | startswith("release: v"))] | length')
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "release: v"' --json title --jq '[.[] | select(.title | startswith("release: v"))] | length')
           if [ "$open" != 0 ]; then
             echo "::error::A release PR is already open: merge or close it first."
             exit 1
           fi
-          git config user.name "$BOT"
-          git config user.email "$BOT@users.noreply.github.com"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"
           git add app/app.config.ts CHANGELOG.md
           git commit -q -m "$title"
           git push -q origin "$branch"
           body="$RUNNER_TEMP/pr-body.md"
           {
-            echo "Release **v$VERSION** (versionCode $CODE), opened by release-prepare."
+            echo "Release **v$VERSION** (versionCode $CODE), drafted by release-prepare."
             echo
-            echo "Merge with **squash**, keeping the title \`$title\`: that starts release-publish, which builds the signed APK (after the owner approves the \`release\` environment), tags \`v$VERSION\` and publishes the GitHub Release. See docs/release-github.md."
+            echo "- **PM:** rewrite the draft notes in \`CHANGELOG.md\` in plain user-facing words before QA (docs/release-github.md, \"Writing the notes\"). The GitHub Release body is that section verbatim."
+            echo "- **Merge with squash, keeping the title \`$title\`.** That starts release-publish: the signed build (after the owner approves the \`release\` environment), the tag \`v$VERSION\` and the GitHub Release."
+            echo "- The required checks were started on this branch by release-prepare. A push to this PR (the notes edit) runs them again as usual."
+            echo
+            echo "## Draft notes"
             echo
             cat "$NOTES"
           } > "$body"
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$body"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      # A PR opened with GITHUB_TOKEN starts no pull_request runs: start the required checks
+      # (app-checks, server-checks) on the release branch's head commit
+      - name: Start the required checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          gh workflow run android-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run server-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

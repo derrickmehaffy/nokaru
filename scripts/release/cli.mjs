@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
- * The release workflows' git and file steps (the rules are pure functions in lib.mjs).
+ * The release workflows' git, gh and file steps (the rules are pure functions in lib.mjs).
  *
  *   node scripts/release/cli.mjs prepare [--bump auto|patch|minor|major] [--version X.Y.Z]
- *     Bumps app/app.config.ts (version, versionCode + 1) and prepends CHANGELOG.md. Writes the
- *     notes to $RUNNER_TEMP/release-notes.md (or ./release-notes.md) and, in Actions, outputs.
+ *       [--repo owner/name] [--pr-data file.json | --offline]
+ *     Reads the PRs squash-merged since the last release (titles and labels through `gh`, which
+ *     needs GH_TOKEN), sets app/app.config.ts version and the derived versionCode, and adds the
+ *     draft section to CHANGELOG.md. Writes the section to $RUNNER_TEMP/release-notes.md.
+ *     --offline uses the commit subjects only (no labels); --pr-data reads {"<N>": {title, labels}}.
  *   node scripts/release/cli.mjs check-publish --mode push|dispatch [--subject "<head subject>"]
  *     Decides whether HEAD is a release to publish, and refuses an inconsistent one.
  *   node scripts/release/cli.mjs notes --version X.Y.Z
- *     Prints that version's CHANGELOG section.
+ *     Prints that version's CHANGELOG section (the GitHub Release body).
  *
  * Run from the repository root with full history and tags (actions/checkout fetch-depth: 0).
  */
@@ -17,21 +20,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  classify,
+  compareLink,
   compareVersions,
+  isReleaseVersion,
   latestTag,
-  nextVersion,
+  nextRelease,
   notesFor,
-  prependChangelog,
+  parseTitle,
   readAppConfig,
   releaseSubjectVersion,
-  renderNotes,
+  renderSection,
+  updateChangelog,
+  versionCodeFor,
   writeAppConfig,
 } from './lib.mjs';
 
 const APP_CONFIG = 'app/app.config.ts';
 const CHANGELOG = 'CHANGELOG.md';
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' }).trim();
+const git = (...args) => run('git', args);
 const gitOk = (...args) => {
   try {
     git(...args);
@@ -45,6 +54,7 @@ const arg = (name) => {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 ? process.argv[at + 1] : undefined;
 };
+const flag = (name) => process.argv.includes(`--${name}`);
 
 const output = (values) => {
   const lines = Object.entries(values).map(([k, v]) => `${k}=${v}`);
@@ -59,39 +69,70 @@ const fail = (message) => {
 
 const tagExists = (tag) => gitOk('rev-parse', '--verify', '--quiet', `refs/tags/${tag}`);
 const configAt = (ref) => readAppConfig(git('show', `${ref}:${APP_CONFIG}`));
+const releaseTags = () => git('tag', '--list', 'v*').split('\n').filter(Boolean);
+const repoName = () => arg('repo') || process.env.GITHUB_REPOSITORY || fail('--repo owner/name (or GITHUB_REPOSITORY) is needed');
+
+/** Each squash commit since `base` as { title, labels, pr }, from the PR when there is one. */
+const mergedPrs = (subjects, repo) => {
+  const data = arg('pr-data') ? JSON.parse(fs.readFileSync(arg('pr-data'), 'utf8')) : null;
+  return subjects.map((subject) => {
+    const { pr } = parseTitle(subject);
+    if (pr === null || flag('offline')) return { title: subject, labels: [], pr };
+    if (data) return { title: data[pr]?.title ?? subject, labels: data[pr]?.labels ?? [], pr };
+    let view;
+    try {
+      view = JSON.parse(run('gh', ['pr', 'view', String(pr), '--repo', repo, '--json', 'title,labels,state']));
+    } catch {
+      view = null;
+    }
+    // The (#N) may name an issue or an unmerged PR: then the subject stands, with no labels
+    if (!view || view.state !== 'MERGED') return { title: subject, labels: [], pr };
+    return { title: view.title, labels: view.labels.map((l) => l.name), pr };
+  });
+};
 
 function prepare() {
-  const tags = git('tag', '--list', 'v*').split('\n').filter(Boolean);
-  const tag = latestTag(tags);
+  const repo = repoName();
+  const tag = latestTag(releaseTags());
   // No release tag yet: start after the commit that last set the version (the last hand-made APK)
   const base = tag ?? (git('log', '-1', '--format=%H', '-G', "^[[:space:]]*version:[[:space:]]*'", '--', APP_CONFIG) || null);
-  const range = base ? `${base}..HEAD` : 'HEAD';
-  const subjects = git('log', '--first-parent', '--format=%s', range).split('\n').filter(Boolean);
-  if (!subjects.length) fail(`No commits since ${base}: nothing to release.`);
+  const subjects = git('log', '--first-parent', '--format=%s', base ? `${base}..HEAD` : 'HEAD').split('\n').filter(Boolean);
+  if (!subjects.length) fail(`Nothing to release: no commits since ${base}.`);
 
   const src = fs.readFileSync(APP_CONFIG, 'utf8');
   const current = readAppConfig(src);
+  if (!isReleaseVersion(current.version)) fail(`app.config version ${current.version} is not MAJOR.MINOR.PATCH.`);
   if (tag && compareVersions(current.version, tag.slice(1)) < 0) fail(`app.config version ${current.version} is lower than the latest tag ${tag}.`);
+
+  const items = mergedPrs(subjects, repo).map(classify);
   let next;
   try {
-    next = nextVersion({ current: current.version, bump: arg('bump') || 'auto', override: arg('version') || undefined, subjects });
+    next = nextRelease({
+      current: current.version,
+      currentCode: Math.max(current.versionCode, tag ? configAt(tag).versionCode : 0),
+      bump: arg('bump') || 'auto',
+      override: arg('version') || undefined,
+      items,
+    });
   } catch (e) {
     fail(e.message);
   }
   if (tagExists(`v${next.version}`)) fail(`Tag v${next.version} already exists.`);
-  const versionCode = current.versionCode + 1;
-
-  fs.writeFileSync(APP_CONFIG, writeAppConfig(src, { version: next.version, versionCode }));
-  const date = new Date().toISOString().slice(0, 10);
-  const section = renderNotes({ version: next.version, date, subjects });
   const existing = fs.existsSync(CHANGELOG) ? fs.readFileSync(CHANGELOG, 'utf8') : '';
-  if (notesFor(existing, next.version) !== null) fail(`${CHANGELOG} already has a v${next.version} section.`);
-  fs.writeFileSync(CHANGELOG, prependChangelog(existing, section));
+  if (notesFor(existing, next.version) !== null) fail(`${CHANGELOG} already has a [${next.version}] section.`);
+
+  fs.writeFileSync(APP_CONFIG, writeAppConfig(src, { version: next.version, versionCode: next.versionCode }));
+  const section = renderSection({ version: next.version, date: new Date().toISOString().slice(0, 10), items });
+  fs.writeFileSync(CHANGELOG, updateChangelog(existing, { section, link: compareLink({ repo, version: next.version, previousTag: tag }) }));
   const notesFile = path.join(process.env.RUNNER_TEMP || '.', 'release-notes.md');
   fs.writeFileSync(notesFile, section);
 
-  console.log(`${current.version} (${current.versionCode}) → ${next.version} (${versionCode}), bump ${next.bump}, ${subjects.length} commits since ${tag ?? base ?? 'the first commit'}`);
-  output({ version: next.version, version_code: versionCode, bump: next.bump, notes_file: notesFile });
+  const included = items.filter((i) => !i.skip).length;
+  console.log(
+    `${current.version} (${current.versionCode}) → ${next.version} (${next.versionCode}); bump ${next.bump} (the PRs ask for ${next.auto}); ` +
+      `${included} of ${items.length} commits in the notes, since ${tag ?? base ?? 'the first commit'}`,
+  );
+  output({ version: next.version, version_code: next.versionCode, bump: next.bump, notes_file: notesFile });
 }
 
 function checkPublish() {
@@ -111,24 +152,33 @@ function checkPublish() {
     }
   }
 
+  if (!isReleaseVersion(head.version)) fail(`app.config version ${head.version} is not MAJOR.MINOR.PATCH (SemVer, no prerelease).`);
+  let expectedCode;
+  try {
+    expectedCode = versionCodeFor(head.version);
+  } catch (e) {
+    fail(e.message);
+  }
+  if (head.versionCode !== expectedCode) fail(`versionCode is ${head.versionCode}; ${head.version} needs ${expectedCode} (MAJOR*10000 + MINOR*100 + PATCH).`);
+
   const tag = `v${head.version}`;
   if (tagExists(tag)) fail(`Tag ${tag} already exists: this version is released. Prepare a new one.`);
-  const last = latestTag(git('tag', '--list', 'v*').split('\n').filter(Boolean));
+  const last = latestTag(releaseTags());
   if (last) {
     const previous = configAt(last);
     if (compareVersions(head.version, last.slice(1)) <= 0) fail(`Version ${head.version} is not higher than the latest tag ${last}.`);
     if (head.versionCode <= previous.versionCode) fail(`versionCode ${head.versionCode} is not higher than ${last}'s ${previous.versionCode}.`);
   }
   const notes = fs.existsSync(CHANGELOG) ? notesFor(fs.readFileSync(CHANGELOG, 'utf8'), head.version) : null;
-  if (notes === null) fail(`${CHANGELOG} has no v${head.version} section: run release-prepare.`);
-  console.log(`Publishing ${tag} (versionCode ${head.versionCode})${last ? `; latest tag ${last}` : '; first tag'}`);
+  if (!notes) fail(`${CHANGELOG} has no [${head.version}] section with notes: run release-prepare.`);
+  console.log(`Publishing ${tag} (versionCode ${head.versionCode})${last ? `; latest tag ${last}` : '; the first tag'}`);
   output({ release: 'true', version: head.version, version_code: head.versionCode, tag });
 }
 
 function notes() {
   const version = arg('version');
   const text = fs.existsSync(CHANGELOG) ? notesFor(fs.readFileSync(CHANGELOG, 'utf8'), version) : null;
-  if (text === null) fail(`${CHANGELOG} has no v${version} section.`);
+  if (!text) fail(`${CHANGELOG} has no [${version}] section.`);
   process.stdout.write(`${text}\n`);
 }
 

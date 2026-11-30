@@ -3,7 +3,7 @@ name: release-publish
 # Publishes a release once its `release: vX.Y.Z` PR (from release-prepare) is squash-merged into
 # main: checks it, builds and verifies the signed APK (release-apk.yml, after the owner approves
 # the `release` environment), then creates the tag vX.Y.Z and the GitHub Release with the APK, its
-# sha256 and the CHANGELOG notes. The tag is created last, in the same run: a tag pushed with
+# sha256 and that version's CHANGELOG section as the body. The tag is created last, in the same run: a tag pushed with
 # GITHUB_TOKEN would not start another workflow, and a build that fails or isn't approved leaves no
 # tag behind, so the run can simply be re-run. workflow_dispatch (on main) retries a release whose
 # run failed. Nothing here runs on pull requests.
@@ -108,8 +108,7 @@ jobs:
           fi
           notes="$RUNNER_TEMP/notes.md"
           node scripts/release/cli.mjs notes --version "$VERSION" > "$notes"
-          sha=$(cut -d' ' -f1 "$RUNNER_TEMP/out/$APK.sha256")
-          printf '\n---\nversionCode: %s\ncommit: %s\nsha256 (%s): %s\n' "$CODE" "$GITHUB_SHA" "$APK" "$sha" >> "$notes"
+          # The Release body is the CHANGELOG section verbatim; the sha256 is its own asset
           # --target creates the tag on this commit
           gh release create "$TAG" "$RUNNER_TEMP/out/$APK" "$RUNNER_TEMP/out/$APK.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nokaru $VERSION" --notes-file "$notes"

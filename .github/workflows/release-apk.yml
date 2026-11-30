@@ -101,8 +101,9 @@ jobs:
           npx expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
           version=$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/expo-config.json")
           code=$(node -p "require(process.argv[1]).android?.versionCode ?? 1" "$RUNNER_TEMP/expo-config.json")
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::app.config version '$version' is not X.Y.Z."
+          # SemVer 2.0.0 core only: no leading zeros, no prerelease, no build metadata
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::app.config version '$version' is not MAJOR.MINOR.PATCH."
             exit 1
           fi
           if ! [[ "$code" =~ ^[1-9][0-9]*$ ]]; then
@@ -114,6 +115,14 @@ jobs:
           if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$version" ]; then
             echo "::error::app.config version $version is not the expected $EXPECTED."
             exit 1
+          fi
+          # A release's versionCode is derived: MAJOR*10000 + MINOR*100 + PATCH (scripts/release)
+          if [ -n "$EXPECTED" ]; then
+            IFS=. read -r major minor patch <<< "$version"
+            if (( minor >= 100 || patch >= 100 || code != major * 10000 + minor * 100 + patch )); then
+              echo "::error::versionCode $code is not the one derived from $version."
+              exit 1
+            fi
           fi
           # A manual rebuild of a tag: the tag must match app.config
           if [ "$EVENT" = workflow_dispatch ] && [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then

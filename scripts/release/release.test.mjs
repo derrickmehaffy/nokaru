@@ -8,18 +8,24 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
-  autoBump,
-  bumpVersion,
   classify,
+  compareLink,
+  isReleaseTag,
+  isReleaseVersion,
   latestTag,
-  nextVersion,
+  nextRelease,
   notesFor,
-  prependChangelog,
+  parseVersion,
   readAppConfig,
+  releaseBump,
   releaseSubjectVersion,
-  renderNotes,
+  renderSection,
+  updateChangelog,
+  versionCodeFor,
   writeAppConfig,
 } from './lib.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 // Real squash subjects from main
 const REAL = {
@@ -27,184 +33,228 @@ const REAL = {
   server: 'server: never auto-open the admin; dev-only admin seed (SEED_DEV_ADMIN) (#91)',
   serverCaps: 'Server: one Cache-Control policy for /api (public only for anonymous recipe reads) (#63)',
   featApp: 'feat(app): Health Connect native setup (steps read) and privacy rationale (#56)',
-  featServer: 'feat(server): /api/health reports the commit of the running build (#43)',
   fixApp: 'fix(app): natural-key clashes keep the lower documentId on every device (#83)',
-  fixServer: 'fix(server): a workout session\'s gymId must be one of the user\'s own gyms (#65)',
-  fixShared: 'fix(shared): inclineStep: always step back on hard or pain; 7-day gap; walks-only unlock (28 days + 6 walks) (#77)',
+  fixServer: "fix(server): a workout session's gymId must be one of the user's own gyms (#65)",
   shared: 'shared: rolling steps baseline (check-in vectors v1.1); progressionByLoad runner; check-in research-match (#81)',
   plain: 'Progression by load: assisted takes help off, bodyweight and band never get a weight (shared #74 + #75 + app) (#76)',
-  noColon: 'DELETE /api/me: self-delete with a fresh password check (stacked on #38) (#40)',
+  noType: 'DELETE /api/me: self-delete with a fresh password check (stacked on #38) (#40)',
+  sec: 'URGENT SEC-001: trust 1 proxy hop by default (spoofed X-Forwarded-For bypassed rate limits) + admin-only hop counter (#24)',
+  secApp: 'app: delete account; SEC-018/019 (blocked permissions, scheme-only navigation) (#51)',
   docs: 'docs(site): privacy profile line: the usual day is context only, not a target input (#48)',
   chore: 'chore(shared): the equipment generator names its in-repo source, and takes --src (#59)',
-  ci: 'ci: release-apk workflow (#93)',
+  ci: 'ci: release workflows (#93)',
   release: 'release: v1.2.0 (#94)',
 };
+const c = (title, labels = []) => classify({ title, labels });
 
-describe('classify', () => {
-  const cases = [
-    [REAL.app, 'minor', 'Features', false],
-    [REAL.featApp, 'minor', 'Features', false],
-    [REAL.server, 'minor', 'Server', false],
-    [REAL.serverCaps, 'minor', 'Server', false],
-    [REAL.featServer, 'minor', 'Server', false],
-    [REAL.fixApp, 'patch', 'Fixes', false],
-    [REAL.fixServer, 'patch', 'Server', false],
-    [REAL.fixShared, 'patch', 'Fixes', false],
-    [REAL.shared, 'patch', 'Other', false],
-    [REAL.plain, 'patch', 'Other', false],
-    [REAL.docs, 'patch', 'Other', true],
-    [REAL.chore, 'patch', 'Other', true],
-    [REAL.ci, 'patch', 'Other', true],
-    [REAL.release, 'patch', 'Other', true],
-  ];
-  for (const [subject, bump, group, excluded] of cases) {
-    it(`${subject.slice(0, 40)}… → ${bump}, ${group}${excluded ? ', excluded' : ''}`, () => {
-      const c = classify(subject);
-      assert.equal(c.bump, bump);
-      assert.equal(c.group, group);
-      assert.equal(c.excluded, excluded);
-    });
-  }
-
-  it('a colon later in the subject is not a type ("DELETE /api/me: …")', () => {
-    const c = classify(REAL.noColon);
-    assert.equal(c.type, null);
-    assert.equal(c.group, 'Other');
-    assert.equal(c.pr, 40);
+describe('SemVer', () => {
+  it('accepts MAJOR.MINOR.PATCH only', () => {
+    for (const v of ['0.0.0', '1.1.0', '10.20.30', '1.99.99']) assert.ok(isReleaseVersion(v), v);
+    for (const v of ['1.2', '1.2.3.4', '01.2.3', '1.02.3', '1.2.03', 'v1.2.3', ' 1.2.3', '1.2.3 ', '', 'a.b.c']) assert.ok(!isReleaseVersion(v), v);
   });
 
-  it('! before the colon, or BREAKING anywhere, is major', () => {
-    assert.equal(classify('app!: drop Android 7 support (#1)').bump, 'major');
-    assert.equal(classify('feat(server)!: remove /api/v0 (#2)').bump, 'major');
-    assert.equal(classify('server: BREAKING the sync cursor changes (#3)').bump, 'major');
-    assert.equal(classify('fix: BREAKINGLY fast (#4)').bump, 'patch');
+  it('refuses prereleases and build metadata, valid SemVer or not', () => {
+    assert.throws(() => parseVersion('1.2.3-rc.1'), /Prereleases and build metadata/);
+    assert.throws(() => parseVersion('1.2.3+build.5'), /Prereleases and build metadata/);
+    assert.throws(() => parseVersion('1.2.3-01'), /Not a SemVer/); // leading zero in a numeric prerelease id
   });
 
-  it('an excluded type is never major, even with !', () => {
-    assert.equal(classify('docs!: rewrite (#5)').bump, 'patch');
-  });
-
-  it('reads the PR number and title', () => {
-    const c = classify(REAL.fixApp);
-    assert.equal(c.pr, 83);
-    assert.equal(c.title, 'fix(app): natural-key clashes keep the lower documentId on every device');
-  });
-});
-
-describe('autoBump', () => {
-  it('takes the largest bump', () => {
-    assert.equal(autoBump([REAL.fixApp, REAL.shared]), 'patch');
-    assert.equal(autoBump([REAL.fixApp, REAL.app, REAL.docs]), 'minor');
-    assert.equal(autoBump([REAL.fixApp, 'app!: new data model (#9)']), 'major');
-  });
-
-  it('is patch when unsure: no subjects, or only excluded ones', () => {
-    assert.equal(autoBump([]), 'patch');
-    assert.equal(autoBump([REAL.docs, REAL.chore, REAL.ci]), 'patch');
-  });
-});
-
-describe('versions', () => {
-  it('bumps', () => {
-    assert.equal(bumpVersion('1.1.0', 'patch'), '1.1.1');
-    assert.equal(bumpVersion('1.1.3', 'minor'), '1.2.0');
-    assert.equal(bumpVersion('1.9.3', 'major'), '2.0.0');
-  });
-
-  it('auto uses the subjects; an explicit bump ignores them', () => {
-    assert.deepEqual(nextVersion({ current: '1.1.0', subjects: [REAL.app] }), { version: '1.2.0', bump: 'minor' });
-    assert.deepEqual(nextVersion({ current: '1.1.0', bump: 'patch', subjects: [REAL.app] }), { version: '1.1.1', bump: 'patch' });
-    assert.deepEqual(nextVersion({ current: '1.1.0', bump: 'major' }), { version: '2.0.0', bump: 'major' });
-  });
-
-  it('an override must be X.Y.Z and higher', () => {
-    assert.deepEqual(nextVersion({ current: '1.1.0', override: '1.5.0' }), { version: '1.5.0', bump: 'override' });
-    assert.throws(() => nextVersion({ current: '1.1.0', override: '1.1.0' }), /not higher/);
-    assert.throws(() => nextVersion({ current: '1.1.0', override: '1.0.9' }), /not higher/);
-    assert.throws(() => nextVersion({ current: '1.1.0', override: 'v1.2.0' }), /X\.Y\.Z/);
-    assert.throws(() => nextVersion({ current: '1.1.0', bump: 'huge' }), /bump must be/);
-  });
-
-  it('latestTag compares numerically and ignores other tags', () => {
-    assert.equal(latestTag(['v1.9.0', 'v1.10.0', 'v1.2.0', 'phase-2', 'v2.0.0-rc1']), 'v1.10.0');
+  it('tags are v + a release version', () => {
+    assert.ok(isReleaseTag('v1.2.3'));
+    for (const t of ['1.2.3', 'v1.2', 'v1.2.3-rc1', 'V1.2.3', 'phase-2']) assert.ok(!isReleaseTag(t), t);
+    assert.equal(latestTag(['v1.9.0', 'v1.10.0', 'v1.2.0', 'phase-2', 'v2.0.0-rc.1', 'v01.0.0']), 'v1.10.0');
     assert.equal(latestTag([]), null);
   });
 
-  it('releaseSubjectVersion reads only a release squash subject', () => {
+  it('releaseSubjectVersion reads only a strict release squash subject', () => {
     assert.equal(releaseSubjectVersion('release: v1.2.0 (#94)'), '1.2.0');
     assert.equal(releaseSubjectVersion('release: v1.2.0'), '1.2.0');
-    assert.equal(releaseSubjectVersion('release: v1.2.0 (#94)\n\nbody'), '1.2.0');
-    assert.equal(releaseSubjectVersion('release: v1.2 (#94)'), null);
-    assert.equal(releaseSubjectVersion('app: release: v1.2.0 notes (#95)'), null);
-    assert.equal(releaseSubjectVersion(''), null);
+    assert.equal(releaseSubjectVersion('release: v1.2.0 (#94)\n\n* release: v1.2.0'), '1.2.0');
+    for (const s of ['release: v1.2 (#94)', 'release: v1.2.0-rc.1 (#94)', 'app: release: v1.2.0 notes (#95)', '']) assert.equal(releaseSubjectVersion(s), null, s);
   });
 });
 
-describe('notes and changelog', () => {
-  const subjects = [REAL.app, REAL.fixApp, REAL.server, REAL.fixServer, REAL.shared, REAL.docs, REAL.ci];
-  const section = renderNotes({ version: '1.2.0', date: '2026-11-29', subjects });
+describe('versionCode', () => {
+  it('is MAJOR*10000 + MINOR*100 + PATCH', () => {
+    assert.equal(versionCodeFor('1.1.0'), 10100);
+    assert.equal(versionCodeFor('1.2.3'), 10203);
+    assert.equal(versionCodeFor('2.0.0'), 20000);
+    assert.equal(versionCodeFor('0.0.1'), 1);
+    assert.equal(versionCodeFor('1.99.99'), 19999);
+  });
 
-  it('groups in order, excludes docs/chore/ci, keeps "title (#N)"', () => {
+  it('refuses MINOR or PATCH of 100 or more', () => {
+    assert.throws(() => versionCodeFor('1.100.0'), /below 100/);
+    assert.throws(() => versionCodeFor('1.0.100'), /below 100/);
+  });
+
+  it('rises with the version (monotonic over main’s current code 2)', () => {
+    const order = ['1.1.0', '1.1.1', '1.2.0', '1.99.99', '2.0.0'].map(versionCodeFor);
+    assert.deepEqual([...order].sort((a, b) => a - b), order);
+    assert.ok(order[0] > 2);
+  });
+});
+
+describe('classify', () => {
+  it('title fallback: bump and section', () => {
+    const cases = [
+      [REAL.app, 'minor', 'Added'],
+      [REAL.featApp, 'minor', 'Added'],
+      [REAL.server, 'minor', 'Added'],
+      [REAL.serverCaps, 'minor', 'Added'],
+      [REAL.fixApp, 'patch', 'Fixed'],
+      [REAL.fixServer, 'patch', 'Fixed'],
+      [REAL.shared, 'patch', 'Changed'],
+      [REAL.plain, 'patch', 'Changed'],
+      [REAL.noType, 'patch', 'Changed'],
+      ['perf(app): faster Today (#7)', 'patch', 'Fixed'],
+      ['copy: friendlier empty states (#8)', 'patch', 'Changed'],
+      ['revert: the old picker (#9)', 'patch', 'Removed'],
+      ['app!: a new sync format (#10)', 'major', 'Breaking'],
+      ['server: BREAKING the sync cursor changes (#11)', 'major', 'Breaking'],
+    ];
+    for (const [title, bump, section] of cases) {
+      const r = c(title);
+      assert.equal(r.bump, bump, title);
+      assert.equal(r.section, section, title);
+      assert.equal(r.skip, false, title);
+    }
+  });
+
+  it('docs, ci, chore and release are skipped', () => {
+    for (const t of [REAL.docs, REAL.chore, REAL.ci, REAL.release]) assert.equal(c(t).skip, true, t);
+  });
+
+  it('labels win over the title', () => {
+    assert.equal(c(REAL.fixApp, ['semver:minor']).bump, 'minor');
+    assert.equal(c(REAL.fixApp, ['semver:minor']).section, 'Added');
+    assert.equal(c(REAL.app, ['semver:patch']).bump, 'patch');
+    assert.equal(c(REAL.app, ['semver:patch']).section, 'Changed');
+    assert.equal(c(REAL.app, ['semver:major']).section, 'Breaking');
+    assert.equal(c(REAL.app, ['changelog:skip']).skip, true);
+    assert.equal(c(REAL.docs, ['semver:patch']).skip, false); // a label brings a docs title back in
+    assert.equal(c(REAL.app, ['changelog:fixed']).section, 'Fixed');
+    assert.equal(c(REAL.app, [{ name: 'Semver:Major' }]).bump, 'major'); // gh label objects, any case
+    assert.equal(c(REAL.fixApp, ['semver:patch', 'semver:major']).bump, 'major'); // the highest label
+  });
+
+  it('security entries say nothing more than "Security hardening"', () => {
+    for (const t of [REAL.sec, REAL.secApp, 'fix(security): tighten CORS (#12)']) {
+      const r = c(t);
+      assert.equal(r.section, 'Security', t);
+      assert.equal(r.text, 'Security hardening', t);
+    }
+    assert.equal(c(REAL.secApp).bump, 'minor'); // app: is still a minor bump
+    assert.equal(c(REAL.fixApp, ['changelog:security']).text, 'Security hardening');
+  });
+
+  it('the draft text drops the prefix and the (#N), and starts with a capital', () => {
+    assert.equal(c(REAL.fixApp).text, 'Natural-key clashes keep the lower documentId on every device');
+    assert.equal(c(REAL.fixApp).pr, 83);
+    assert.equal(c(REAL.noType).text, 'DELETE /api/me: self-delete with a fresh password check (stacked on #38)');
+  });
+});
+
+describe('the release', () => {
+  const items = (...titles) => titles.map((t) => c(t));
+
+  it('takes the highest bump of the included PRs', () => {
+    assert.equal(releaseBump(items(REAL.fixApp, REAL.shared)), 'patch');
+    assert.equal(releaseBump(items(REAL.fixApp, REAL.app, REAL.docs)), 'minor');
+    assert.equal(releaseBump(items(REAL.fixApp, 'app!: new data (#9)')), 'major');
+    assert.equal(releaseBump([c('app!: x (#1)', ['changelog:skip']), c(REAL.fixApp)]), 'patch'); // a skipped PR doesn't count
+  });
+
+  it('refuses when only docs, ci, chore or skipped PRs came in, whatever the bump', () => {
+    for (const bump of ['auto', 'minor']) {
+      assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, bump, items: items(REAL.docs, REAL.ci, REAL.chore) }), /Nothing to release/);
+    }
+    assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, override: '2.0.0', items: [] }), /Nothing to release/);
+  });
+
+  it('auto, explicit and override versions, with the derived versionCode', () => {
+    const its = items(REAL.app, REAL.fixApp);
+    assert.deepEqual(nextRelease({ current: '1.1.0', currentCode: 2, items: its }), { version: '1.2.0', versionCode: 10200, bump: 'minor', auto: 'minor' });
+    assert.deepEqual(nextRelease({ current: '1.1.0', currentCode: 2, bump: 'patch', items: its }), { version: '1.1.1', versionCode: 10101, bump: 'patch', auto: 'minor' });
+    assert.equal(nextRelease({ current: '1.1.0', currentCode: 2, override: '1.5.0', items: its }).versionCode, 10500);
+    assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, override: '1.1.0', items: its }), /not higher/);
+    assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, override: '1.2.0-rc.1', items: its }), /Prereleases/);
+    assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, bump: 'huge', items: its }), /bump must be/);
+    assert.throws(() => nextRelease({ current: '1.99.0', currentCode: 2, bump: 'minor', items: its }), /below 100/);
+    assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 20000, items: its }), /not higher than the current 20000/);
+  });
+});
+
+describe('CHANGELOG (Keep a Changelog 1.1.0)', () => {
+  const items = [REAL.app, REAL.fixApp, REAL.sec, 'revert: the old picker (#9)', 'app!: a new sync format (#10)', REAL.shared, REAL.docs, REAL.ci].map((t) => c(t));
+  const section = renderSection({ version: '1.2.0', date: '2026-11-30', items });
+
+  it('sections in order, empty ones left out, one line per change ending (#N)', () => {
     assert.equal(
       section,
       [
-        '## v1.2.0 (2026-11-29)',
+        '## [1.2.0] - 2026-11-30',
         '',
-        '### Features',
+        '### Breaking',
         '',
-        '- app: daily steps from Health Connect, on Today and in the check-in (phase 2 PR 13) (#89)',
+        '- A new sync format (#10)',
         '',
-        '### Fixes',
+        '### Added',
         '',
-        '- fix(app): natural-key clashes keep the lower documentId on every device (#83)',
+        '- Daily steps from Health Connect, on Today and in the check-in (phase 2 PR 13) (#89)',
         '',
-        '### Server',
+        '### Changed',
         '',
-        '- server: never auto-open the admin; dev-only admin seed (SEED_DEV_ADMIN) (#91)',
-        "- fix(server): a workout session's gymId must be one of the user's own gyms (#65)",
+        '- Rolling steps baseline (check-in vectors v1.1); progressionByLoad runner; check-in research-match (#81)',
         '',
-        '### Other',
+        '### Fixed',
         '',
-        '- shared: rolling steps baseline (check-in vectors v1.1); progressionByLoad runner; check-in research-match (#81)',
+        '- Natural-key clashes keep the lower documentId on every device (#83)',
+        '',
+        '### Security',
+        '',
+        '- Security hardening (#24)',
+        '',
+        '### Removed',
+        '',
+        '- The old picker (#9)',
         '',
       ].join('\n'),
     );
+    assert.doesNotMatch(section, /SEC-|docs|release workflows/);
   });
 
-  it('says so when everything is excluded', () => {
-    assert.match(renderNotes({ version: '1.2.1', date: 'd', subjects: [REAL.docs] }), /No user-facing changes/);
+  it('a new file gets the header, the section and the release link', () => {
+    const out = updateChangelog('', { section, link: compareLink({ repo: 'o/r', version: '1.2.0', previousTag: null }) });
+    assert.match(out, /^# Changelog\n\nAll notable changes/);
+    assert.match(out, /keepachangelog\.com\/en\/1\.1\.0/);
+    assert.match(out, /semver\.org\/spec\/v2\.0\.0/);
+    assert.ok(out.endsWith('\n[1.2.0]: https://github.com/o/r/releases/tag/v1.2.0\n'));
   });
 
-  it('creates the changelog, then prepends newest first, and reads a section back', () => {
-    const first = prependChangelog('', section);
-    assert.match(first, /^# Changelog\n/);
-    const second = prependChangelog(first, renderNotes({ version: '1.3.0', date: '2026-12-10', subjects: [REAL.fixApp] }));
-    assert.ok(second.indexOf('## v1.3.0') < second.indexOf('## v1.2.0'));
-    assert.ok(second.indexOf('# Changelog') < second.indexOf('## v1.3.0'));
-    assert.equal(notesFor(second, '1.3.0'), '### Fixes\n\n- fix(app): natural-key clashes keep the lower documentId on every device (#83)');
-    assert.match(notesFor(second, '1.2.0'), /^### Features/);
-    assert.equal(notesFor(second, '1.2'), null);
-    assert.equal(notesFor(second, '9.9.9'), null);
+  it('the next release goes first, and its compare link first in the link block', () => {
+    const first = updateChangelog('', { section, link: compareLink({ repo: 'o/r', version: '1.2.0', previousTag: null }) });
+    const next = renderSection({ version: '1.2.1', date: '2026-12-02', items: [c(REAL.fixApp)] });
+    const out = updateChangelog(first, { section: next, link: compareLink({ repo: 'o/r', version: '1.2.1', previousTag: 'v1.2.0' }) });
+    const at = (s) => out.indexOf(s);
+    assert.ok(at('# Changelog') < at('## [1.2.1]') && at('## [1.2.1]') < at('## [1.2.0]'));
+    assert.ok(out.endsWith('\n[1.2.1]: https://github.com/o/r/compare/v1.2.0...v1.2.1\n[1.2.0]: https://github.com/o/r/releases/tag/v1.2.0\n'));
+    assert.doesNotMatch(out, /\n\n\n/);
+    // The Release body is the section verbatim, without the heading and without the links
+    assert.equal(notesFor(out, '1.2.1'), '### Fixed\n\n- Natural-key clashes keep the lower documentId on every device (#83)');
+    assert.equal(notesFor(out, '1.2.0'), section.split('\n').slice(2).join('\n').trim());
+    assert.equal(notesFor(out, '1.2'), null);
   });
 });
 
 describe('app.config', () => {
-  const src = [
-    'const config = {',
-    '  // versionCode must rise for every APK',
-    "  version: '1.1.0',",
-    '  android: {',
-    "    package: 'app.nokaru',",
-    '    versionCode: 2,',
-    '  },',
-    '};',
-  ].join('\n');
+  const src = ['const config = {', '  // versionCode must rise', "  version: '1.1.0',", '  android: {', "    package: 'app.nokaru',", '    versionCode: 2,', '  },', '};'].join('\n');
 
   it('reads and writes version and versionCode, touching nothing else', () => {
     assert.deepEqual(readAppConfig(src), { version: '1.1.0', versionCode: 2 });
-    const out = writeAppConfig(src, { version: '1.2.0', versionCode: 3 });
-    assert.deepEqual(readAppConfig(out), { version: '1.2.0', versionCode: 3 });
-    assert.equal(out.replace("'1.2.0'", "'1.1.0'").replace('versionCode: 3', 'versionCode: 2'), src);
+    const out = writeAppConfig(src, { version: '1.2.0', versionCode: 10200 });
+    assert.deepEqual(readAppConfig(out), { version: '1.2.0', versionCode: 10200 });
+    assert.equal(out.replace("'1.2.0'", "'1.1.0'").replace('versionCode: 10200', 'versionCode: 2'), src);
   });
 
   it('refuses a file with none or two of either line', () => {
@@ -213,86 +263,102 @@ describe('app.config', () => {
   });
 
   it('the real app/app.config.ts has exactly one of each', () => {
-    const real = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../app/app.config.ts'), 'utf8');
-    const { version, versionCode } = readAppConfig(real);
-    assert.match(version, /^\d+\.\d+\.\d+$/);
+    const { version, versionCode } = readAppConfig(fs.readFileSync(path.join(here, '../../app/app.config.ts'), 'utf8'));
+    assert.ok(isReleaseVersion(version));
     assert.ok(versionCode >= 1);
   });
 });
 
 describe('cli (on a scratch git repo)', () => {
-  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cli.mjs');
+  const cli = path.join(here, 'cli.mjs');
   const repo = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-release-'));
     const run = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
     run('init', '-q', '-b', 'main');
-    run('config', 'user.email', 'test@example.test');
-    run('config', 'user.name', 'Test');
-    // Independent of the developer's global git config (signing, annotated tags)
-    for (const [k, v] of [['commit.gpgsign', 'false'], ['tag.gpgsign', 'false'], ['tag.forceSignAnnotated', 'false']]) run('config', k, v);
+    // Independent of the developer's global git config (identity, signing, annotated tags)
+    for (const [k, v] of [['user.email', 'test@example.test'], ['user.name', 'Test'], ['commit.gpgsign', 'false'], ['tag.gpgsign', 'false'], ['tag.forceSignAnnotated', 'false']]) run('config', k, v);
     fs.mkdirSync(path.join(dir, 'app'));
     const commit = (subject, files = {}) => {
-      for (const [f, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), c);
+      for (const [f, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), content);
       fs.writeFileSync(path.join(dir, 'touch'), subject);
       run('add', '-A');
       run('commit', '-q', '-m', subject);
     };
     const config = (v, code) => `const c = {\n  version: '${v}',\n  android: {\n    versionCode: ${code},\n  },\n};\n`;
-    const node = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', RUNNER_TEMP: dir } });
-    return { dir, run, commit, config, node };
+    const node = (...args) =>
+      execFileSync(process.execPath, [cli, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_ACTIONS: '', RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'o/r' } });
+    const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
+    return { dir, run, commit, config, node, read };
   };
 
-  it('prepare: no tag yet → commits since the last version change; bumps and writes the changelog', () => {
+  it('prepare (offline): since the last version change when there is no tag; derived versionCode; Keep a Changelog', () => {
     const r = repo();
     r.commit('app: first thing (#1)', { 'app/app.config.ts': r.config('1.0.0', 1) });
     r.commit('app: version 1.1.0 (#2)', { 'app/app.config.ts': r.config('1.1.0', 2) });
     r.commit('fix(app): a fix (#3)');
     r.commit('docs: words (#4)');
-    const out = r.node('prepare');
+    const out = r.node('prepare', '--offline');
     assert.match(out, /version=1\.1\.1/);
-    assert.match(out, /version_code=3/);
-    assert.deepEqual(readAppConfig(fs.readFileSync(path.join(r.dir, 'app/app.config.ts'), 'utf8')), { version: '1.1.1', versionCode: 3 });
-    const changelog = fs.readFileSync(path.join(r.dir, 'CHANGELOG.md'), 'utf8');
-    assert.match(changelog, /- fix\(app\): a fix \(#3\)/);
-    assert.doesNotMatch(changelog, /first thing|docs: words|version 1\.1\.0/);
+    assert.match(out, /version_code=10101/);
+    assert.deepEqual(readAppConfig(r.read('app/app.config.ts')), { version: '1.1.1', versionCode: 10101 });
+    const log = r.read('CHANGELOG.md');
+    assert.match(log, /## \[1\.1\.1\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- A fix \(#3\)/);
+    assert.match(log, /\[1\.1\.1\]: https:\/\/github\.com\/o\/r\/releases\/tag\/v1\.1\.1\n$/);
+    assert.doesNotMatch(log, /First thing|Words|Version 1\.1\.0/);
   });
 
-  it('prepare: counts from the latest tag; refuses with nothing new, or a version behind the tag', () => {
+  it('prepare: labels from --pr-data decide the bump and can skip a PR', () => {
     const r = repo();
-    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 2) });
+    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
-    assert.throws(() => r.node('prepare'), /No commits since v1\.1\.0/);
-    r.commit('server: a feature (#2)');
-    assert.match(r.node('prepare', '--bump', 'auto'), /version=1\.2\.0/);
-    r.run('checkout', '-q', '--', '.');
+    r.commit('fix(app): looks like a fix (#2)');
+    r.commit('app: looks like a feature (#3)');
+    fs.writeFileSync(path.join(r.dir, 'prs.json'), JSON.stringify({ 2: { title: 'fix(app): looks like a fix', labels: ['semver:major'] }, 3: { title: 'app: looks like a feature', labels: ['changelog:skip'] } }));
+    assert.match(r.node('prepare', '--pr-data', 'prs.json'), /version=2\.0\.0\nversion_code=20000/);
+    const log = r.read('CHANGELOG.md');
+    assert.match(log, /### Breaking\n\n- Looks like a fix \(#2\)/);
+    assert.doesNotMatch(log, /looks like a feature/i);
+    assert.match(log, /\[2\.0\.0\]: https:\/\/github\.com\/o\/r\/compare\/v1\.1\.0\.\.\.v2\.0\.0/);
+  });
+
+  it('prepare: refuses with nothing to release, or a version behind the tag', () => {
+    const r = repo();
+    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
+    r.run('tag', 'v1.1.0');
+    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: no commits/);
+    r.commit('docs: only docs (#2)');
+    r.commit('ci: and ci (#3)');
+    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: only docs, ci, chore/);
     r.run('tag', 'v1.4.0');
-    r.commit('fix: later (#3)');
-    assert.throws(() => r.node('prepare'), /lower than the latest tag v1\.4\.0/);
+    r.commit('fix: later (#4)');
+    assert.throws(() => r.node('prepare', '--offline'), /lower than the latest tag v1\.4\.0/);
   });
 
   it('check-publish: a release squash publishes; anything else is a no-op; inconsistencies fail', () => {
     const r = repo();
-    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 2) });
+    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
     r.commit('app: feature (#2)');
     assert.match(r.node('check-publish', '--mode', 'push', '--subject', 'app: feature (#2)'), /release=false/);
-    r.node('prepare');
+    r.node('prepare', '--offline');
     r.run('add', '-A');
     r.run('commit', '-q', '-m', 'release: v1.2.0 (#3)');
     const ok = r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#3)');
-    assert.match(ok, /release=true/);
-    assert.match(ok, /tag=v1\.2\.0/);
+    assert.match(ok, /release=true\nversion=1\.2\.0\nversion_code=10200\ntag=v1\.2\.0/);
     assert.throws(() => r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.3.0 (#3)'), /says v1\.3\.0/);
-    assert.match(r.node('notes', '--version', '1.2.0'), /### Features/);
+    assert.equal(r.node('notes', '--version', '1.2.0'), '### Added\n\n- Feature (#2)\n');
     r.run('tag', 'v1.2.0');
     assert.throws(() => r.node('check-publish', '--mode', 'dispatch'), /already exists/);
   });
 
-  it('check-publish: refuses a versionCode that did not rise past the latest tag', () => {
+  it('check-publish: refuses a versionCode that is not the derived one, or not above the latest tag', () => {
     const r = repo();
-    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 2) });
+    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
-    r.commit('release: v1.2.0 (#2)', { 'app/app.config.ts': r.config('1.2.0', 2), 'CHANGELOG.md': '## v1.2.0 (d)\n\n- x\n' });
-    assert.throws(() => r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#2)'), /versionCode 2 is not higher/);
+    const notes = '## [1.2.0] - d\n\n### Added\n\n- X (#2)\n';
+    r.commit('release: v1.2.0 (#2)', { 'app/app.config.ts': r.config('1.2.0', 10101), 'CHANGELOG.md': notes });
+    assert.throws(() => r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#2)'), /1\.2\.0 needs 10200/);
+    r.commit('release: v1.2.0 (#3)', { 'app/app.config.ts': r.config('1.0.9', 10009) });
+    assert.throws(() => r.node('check-publish', '--mode', 'dispatch'), /not higher than the latest tag/);
   });
 });

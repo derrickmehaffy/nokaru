@@ -1,21 +1,46 @@
 /**
- * Release helpers: pure functions, no I/O (cli.mjs does the git and file work). Tested by
- * release.test.mjs. The rules are documented in docs/release-github.md: keep the two in step.
+ * Release rules as pure functions, with no I/O (cli.mjs does the git, gh and file work). Tested by
+ * release.test.mjs. docs/release-github.md describes the same rules: keep the two in step.
  */
 
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
+/** The official SemVer 2.0.0 regex (semver.org), numbered capture groups. */
+export const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
+
 const BUMPS = ['patch', 'minor', 'major'];
 
-/** Types left out of the notes; they never raise the bump above patch. */
-export const EXCLUDED_TYPES = ['docs', 'chore', 'ci', 'release'];
+/** Keep a Changelog sections, in the order they appear in a release. */
+export const SECTIONS = ['Breaking', 'Added', 'Changed', 'Fixed', 'Security', 'Removed'];
 
-export const GROUPS = ['Features', 'Fixes', 'Server', 'Other'];
+/** Title types that are never released (unless a semver: label says otherwise). */
+export const SKIP_TYPES = ['docs', 'ci', 'chore', 'release'];
+/** Title types that are a new user-visible feature when no label says otherwise. */
+export const MINOR_TYPES = ['feat', 'app', 'server'];
+const FIX_TYPES = ['fix', 'perf', 'hotfix'];
+const REMOVE_TYPES = ['remove', 'removed', 'revert'];
 
+/**
+ * `[major, minor, patch]` for a strict release version: SemVer 2.0.0, and for now no prerelease and
+ * no build metadata. Throws otherwise.
+ */
 export const parseVersion = (v) => {
-  const m = SEMVER.exec(String(v).trim());
-  if (!m) throw new Error(`Not an X.Y.Z version: ${v}`);
-  return m.slice(1).map(Number);
+  const m = SEMVER_RE.exec(String(v));
+  if (!m) throw new Error(`Not a SemVer 2.0.0 version: ${v}`);
+  if (m[4] !== undefined || m[5] !== undefined) throw new Error(`Prereleases and build metadata are not allowed: ${v}`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
 };
+
+export const isReleaseVersion = (v) => {
+  try {
+    parseVersion(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A release tag is `v` + a release version. */
+export const isReleaseTag = (t) => typeof t === 'string' && t.startsWith('v') && isReleaseVersion(t.slice(1));
 
 export const compareVersions = (a, b) => {
   const [x, y] = [parseVersion(a), parseVersion(b)];
@@ -31,18 +56,22 @@ export const bumpVersion = (version, bump) => {
   throw new Error(`Unknown bump: ${bump}`);
 };
 
-/**
- * One squash-merge subject: `type(scope)!: title (#N)`. The type is any word or words before the
- * first colon (case-insensitive, `Server:` is `server`); no colon means no type.
- */
-export const parseSubject = (subject) => {
-  const s = subject.trim();
+/** Android versionCode from the version: MAJOR*10000 + MINOR*100 + PATCH (1.1.0 → 10100). */
+export const versionCodeFor = (version) => {
+  const [maj, min, pat] = parseVersion(version);
+  if (min >= 100 || pat >= 100) throw new Error(`MINOR and PATCH must stay below 100 for the versionCode: ${version}`);
+  return maj * 10000 + min * 100 + pat;
+};
+
+/** `type(scope)!: title (#N)`, case-insensitive type; a colon after a space is not a type. */
+export const parseTitle = (raw) => {
+  const s = String(raw).split('\n')[0].trim();
   const pr = /\s\(#(\d+)\)$/.exec(s);
   const title = pr ? s.slice(0, pr.index) : s;
   const m = /^([A-Za-z][\w-]*)(?:\(([^)]*)\))?(!)?:\s+/.exec(title);
   return {
-    subject: s,
     title,
+    text: m ? title.slice(m[0].length) : title,
     pr: pr ? Number(pr[1]) : null,
     type: m ? m[1].toLowerCase() : null,
     scope: m && m[2] ? m[2].toLowerCase() : null,
@@ -50,81 +79,130 @@ export const parseSubject = (subject) => {
   };
 };
 
+const isSecurity = (p) =>
+  p.type === 'security' || p.type === 'sec' || p.scope === 'security' || /\bSEC-\d+/i.test(p.title) || /\bsecurity\b/i.test(p.title);
+
+const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
 /**
- * What one commit does to the release:
- * - excluded (docs, chore, ci, release): not in the notes, patch at most;
- * - breaking (`!` before the colon, or BREAKING anywhere): major;
- * - feat, app, server: minor; fix: patch; anything else (shared, site, no prefix…): patch;
- * - group: Server when the type or scope is `server`, else Features (feat, app), Fixes (fix) or
- *   Other.
+ * One merged PR's place in the release. `labels` win over the title:
+ * - `changelog:skip` leaves it out; `semver:major|minor|patch` sets its bump; `changelog:<section>`
+ *   (breaking, added, changed, fixed, security, removed) sets its section.
+ * - Without a semver label: docs, ci, chore and release titles are left out; `!` or BREAKING is
+ *   major; feat, app and server are minor; anything else is patch.
+ * - Without a section label: major → Breaking; security (SEC-n, "security") → Security; remove or
+ *   revert → Removed; minor → Added; fix or perf → Fixed; else Changed.
+ * Security entries never say more than "Security hardening".
  */
-export const classify = (subject) => {
-  const c = parseSubject(subject);
-  const excluded = c.type !== null && EXCLUDED_TYPES.includes(c.type);
-  let bump = 'patch';
-  if (!excluded && (c.type === 'feat' || c.type === 'app' || c.type === 'server')) bump = 'minor';
-  if (!excluded && c.breaking) bump = 'major';
-  let group = 'Other';
-  if (c.type === 'server' || c.scope === 'server') group = 'Server';
-  else if (c.type === 'feat' || c.type === 'app') group = 'Features';
-  else if (c.type === 'fix') group = 'Fixes';
-  return { ...c, excluded, bump, group };
+export const classify = ({ title, labels = [], pr = null }) => {
+  const p = parseTitle(title);
+  const number = pr ?? p.pr;
+  const names = labels.map((l) => String(typeof l === 'string' ? l : l.name).toLowerCase());
+  const semver = BUMPS.filter((b) => names.includes(`semver:${b}`)).pop() ?? null;
+  const sectionLabel = SECTIONS.find((s) => names.includes(`changelog:${s.toLowerCase()}`)) ?? null;
+
+  const skip = names.includes('changelog:skip') || (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
+  let bump = semver;
+  if (bump === null) bump = p.breaking ? 'major' : MINOR_TYPES.includes(p.type) ? 'minor' : 'patch';
+
+  let section = sectionLabel;
+  if (section === null) {
+    if (bump === 'major') section = 'Breaking';
+    else if (isSecurity(p)) section = 'Security';
+    else if (REMOVE_TYPES.includes(p.type)) section = 'Removed';
+    else if (bump === 'minor') section = 'Added';
+    else if (FIX_TYPES.includes(p.type)) section = 'Fixed';
+    else section = 'Changed';
+  }
+  const text = section === 'Security' ? 'Security hardening' : capitalize(p.text);
+  return { title: p.title, pr: number, skip, bump, section, text };
 };
 
-/** The bump for a set of subjects: the largest one any of them asks for; patch when there are none. */
-export const autoBump = (subjects) =>
-  subjects.map(classify).reduce((acc, c) => (BUMPS.indexOf(c.bump) > BUMPS.indexOf(acc) ? c.bump : acc), 'patch');
+/** The highest bump among the included PRs, or null when there are none (nothing to release). */
+export const releaseBump = (items) =>
+  items.filter((i) => !i.skip).reduce((acc, i) => (acc === null || BUMPS.indexOf(i.bump) > BUMPS.indexOf(acc) ? i.bump : acc), null);
 
 /**
- * The next version: an explicit `override` (must be X.Y.Z and higher than `current`), else
- * `current` bumped by `bump` (`auto` → {@link autoBump} of the subjects).
+ * The next release: refuses when nothing but skipped PRs came in. `bump` auto (the highest of the
+ * PRs) or an explicit one; or an explicit `override` version. The versionCode is derived and must
+ * exceed `currentCode`.
  */
-export const nextVersion = ({ current, bump = 'auto', override, subjects = [] }) => {
+export const nextRelease = ({ current, currentCode, bump = 'auto', override, items }) => {
+  const auto = releaseBump(items);
+  if (auto === null) throw new Error('Nothing to release: only docs, ci, chore or changelog:skip changes since the last release.');
+  let version;
+  let chosen;
   if (override) {
     parseVersion(override);
     if (compareVersions(override, current) <= 0) throw new Error(`version ${override} is not higher than ${current}`);
-    return { version: override, bump: 'override' };
+    [version, chosen] = [override, 'override'];
+  } else {
+    chosen = bump === 'auto' ? auto : bump;
+    if (!BUMPS.includes(chosen)) throw new Error(`bump must be auto, patch, minor or major, not ${bump}`);
+    version = bumpVersion(current, chosen);
   }
-  const chosen = bump === 'auto' ? autoBump(subjects) : bump;
-  if (!BUMPS.includes(chosen)) throw new Error(`bump must be auto, patch, minor or major, not ${bump}`);
-  return { version: bumpVersion(current, chosen), bump: chosen };
+  const versionCode = versionCodeFor(version);
+  if (versionCode <= currentCode) throw new Error(`versionCode ${versionCode} (${version}) is not higher than the current ${currentCode}`);
+  return { version, versionCode, bump: chosen, auto };
 };
 
-/** The CHANGELOG section for a release: `## vX.Y.Z (date)`, then the groups that have entries. */
-export const renderNotes = ({ version, date, subjects }) => {
-  const entries = subjects.map(classify).filter((c) => !c.excluded);
-  const lines = [`## v${version} (${date})`, ''];
-  if (!entries.length) lines.push('No user-facing changes.', '');
-  for (const group of GROUPS) {
-    const inGroup = entries.filter((c) => c.group === group);
-    if (!inGroup.length) continue;
-    lines.push(`### ${group}`, '');
-    for (const c of inGroup) lines.push(`- ${c.title}${c.pr ? ` (#${c.pr})` : ''}`);
-    lines.push('');
+/** The release's CHANGELOG section (Keep a Changelog 1.1.0): heading, then non-empty sections. */
+export const renderSection = ({ version, date, items }) => {
+  const included = items.filter((i) => !i.skip);
+  const lines = [`## [${version}] - ${date}`];
+  for (const section of SECTIONS) {
+    const inSection = included.filter((i) => i.section === section);
+    if (!inSection.length) continue;
+    lines.push('', `### ${section}`, '');
+    for (const i of inSection) lines.push(`- ${i.text}${i.pr ? ` (#${i.pr})` : ''}`);
   }
-  return lines.join('\n');
+  return `${lines.join('\n')}\n`;
 };
 
-const HEADER = '# Changelog\n\nRelease notes for the Nokaru Android app, newest first (written by release-prepare).\n';
+export const CHANGELOG_HEADER = `# Changelog
 
-/** The changelog with `section` added first (creating the file's header when it is new). */
-export const prependChangelog = (existing, section) => {
-  const body = (existing ?? '').trim();
-  if (!body) return `${HEADER}\n${section.trimEnd()}\n`;
-  const at = body.indexOf('\n## ');
-  if (body.startsWith('## ')) return `${section.trimEnd()}\n\n${body}\n`;
-  if (at === -1) return `${body}\n\n${section.trimEnd()}\n`;
-  return `${body.slice(0, at + 1)}\n${section.trimEnd()}\n\n${body.slice(at + 1)}\n`;
+All notable changes to the Nokaru Android app are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+`;
+
+const LINK_DEF = /^\[[^\]]+\]: \S+/;
+
+/** The compare link for a release: from the previous tag, or the release page for the first one. */
+export const compareLink = ({ repo, version, previousTag }) =>
+  previousTag
+    ? `[${version}]: https://github.com/${repo}/compare/${previousTag}...v${version}`
+    : `[${version}]: https://github.com/${repo}/releases/tag/v${version}`;
+
+/** The changelog with the new section first and its link first in the link block at the bottom. */
+export const updateChangelog = (existing, { section, link }) => {
+  const lines = (existing && existing.trim() ? existing.trimEnd() : CHANGELOG_HEADER.trimEnd()).split('\n');
+  let linkStart = lines.length;
+  while (linkStart > 0 && (LINK_DEF.test(lines[linkStart - 1]) || lines[linkStart - 1] === '')) linkStart--;
+  while (linkStart < lines.length && lines[linkStart] === '') linkStart++;
+  const body = lines.slice(0, linkStart);
+  const links = lines.slice(linkStart).filter((l) => LINK_DEF.test(l));
+  while (body.length && body[body.length - 1] === '') body.pop();
+  const firstRelease = body.findIndex((l) => l.startsWith('## '));
+  const before = firstRelease === -1 ? body : body.slice(0, firstRelease);
+  const after = firstRelease === -1 ? [] : body.slice(firstRelease);
+  while (before.length && before[before.length - 1] === '') before.pop();
+  const out = [...before, '', section.trimEnd(), ...(after.length ? ['', ...after] : []), '', link, ...links];
+  return `${out.join('\n')}\n`;
 };
 
-/** The body of `## vX.Y.Z` in a changelog (without its heading), or null. */
+/** The body of `## [X.Y.Z]` (without its heading), stopping at the next release or the links. */
 export const notesFor = (changelog, version) => {
   const lines = changelog.split('\n');
-  const start = lines.findIndex((l) => l === `## v${version}` || l.startsWith(`## v${version} `));
+  const start = lines.findIndex((l) => l === `## [${version}]` || l.startsWith(`## [${version}] `));
   if (start === -1) return null;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => l.startsWith('## '));
-  return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
+  const out = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith('## ') || LINK_DEF.test(l)) break;
+    out.push(l);
+  }
+  return out.join('\n').trim();
 };
 
 const VERSION_LINE = /^([ \t]*version:[ \t]*')([^']*)(',?[ \t]*)$/gm;
@@ -153,14 +231,14 @@ export const writeAppConfig = (src, { version, versionCode }) => {
 
 /** The version in a release squash subject `release: vX.Y.Z` or `release: vX.Y.Z (#N)`, or null. */
 export const releaseSubjectVersion = (subject) => {
-  const m = /^release: v(\d+\.\d+\.\d+)(?: \(#\d+\))?$/.exec(String(subject).split('\n')[0].trim());
-  return m ? m[1] : null;
+  const m = /^release: v(\S+?)(?: \(#\d+\))?$/.exec(String(subject).split('\n')[0].trim());
+  return m && isReleaseVersion(m[1]) ? m[1] : null;
 };
 
-/** The highest `vX.Y.Z` tag name in a list, or null. */
+/** The highest release tag (`vX.Y.Z`, strict SemVer) in a list, or null. */
 export const latestTag = (tags) =>
   tags
     .map((t) => t.trim())
-    .filter((t) => /^v\d+\.\d+\.\d+$/.test(t))
+    .filter(isReleaseTag)
     .sort((a, b) => compareVersions(a.slice(1), b.slice(1)))
     .pop() ?? null;

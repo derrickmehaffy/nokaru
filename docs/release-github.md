@@ -1,10 +1,11 @@
 # Releasing the Android APK from GitHub
 
-Three workflows release the app. Nobody's machine holds the signing key.
+Three workflows release the app. They use only the workflow's own `GITHUB_TOKEN`: there is no bot
+account, App or personal token. Nobody's machine holds the signing key.
 
 | Workflow | Started by | What it does |
 |---|---|---|
-| `release-prepare.yml` | the PM: `gh workflow run` | Picks the next version from the commits since the last release, bumps `app/app.config.ts`, writes `CHANGELOG.md`, and opens the PR `release: vX.Y.Z` |
+| `release-prepare.yml` | the PM: `gh workflow run` | Picks the next version from the PRs merged since the last release, sets `app/app.config.ts`, drafts the `CHANGELOG.md` section, opens the PR `release: vX.Y.Z` and starts its required checks |
 | `release-publish.yml` | merging that PR (squash) | Checks the release, builds it with `release-apk.yml`, then creates the tag `vX.Y.Z` and the GitHub Release |
 | `release-apk.yml` | `release-publish` (reusable), or a manual rebuild | Builds, signs and verifies the APK, after the owner approves the `release` environment |
 
@@ -15,6 +16,26 @@ The workflows cover [`release-checklist.md`](release-checklist.md) sections 1 to
 review, the smoke test and the hand-off (sections 4, 6 and 7) are still done on the APK the Release
 publishes.
 
+## One-time setup
+
+- **The owner:** turn on Settings › Actions › General › Workflow permissions › **"Allow GitHub
+  Actions to create and approve pull requests"**. release-prepare needs it to open the release PR.
+  It never approves anything; the PM merges after QA.
+- **The `release` environment** (done by the owner): Settings › Environments › `release`. The owner
+  is the required reviewer, and deployments are limited to `main` and `v*` tags. It holds:
+
+  | Name | Kind | Used for |
+  |---|---|---|
+  | `NOKARU_UPLOAD_KEYSTORE_BASE64` | secret | the upload keystore, base64 (`base64 -w0 nokaru-release.jks`) |
+  | `NOKARU_UPLOAD_STORE_PASSWORD` | secret | the keystore password |
+  | `NOKARU_UPLOAD_KEY_PASSWORD` | secret | the key password |
+  | `NOKARU_UPLOAD_KEY_ALIAS` | variable | the key alias |
+  | `EXPO_PUBLIC_SERVER_URL` | variable | must be `https://api.nokaru.app` (the guard enforces it) |
+  | `NOKARU_SIGNER_SHA256` | variable | the certificate SHA-256 (colons and case don't matter) |
+
+- **The PM, once:** create the labels with `scripts/release/create-labels.sh`, which needs a `gh`
+  login that can manage labels. It's safe to run again.
+
 ## Cutting a release (the PM)
 
 1. **When main is ready**, meaning everything that should ship is merged and CI is green:
@@ -23,164 +44,161 @@ publishes.
    gh run watch "$(gh run list --workflow release-prepare.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
    To force a bump, use `-f bump=patch|minor|major`. For an exact version, add `-f version=1.4.0`;
-   it must be higher than the current one.
-2. **The PR `release: vX.Y.Z` appears,** opened by the release bot.
-   - It changes `version`, `android.versionCode` (+1) and `CHANGELOG.md`, and its body has the notes.
-   - The required checks run on it as on any PR. QA reviews it, and the notes may be edited in the
-     PR before merging.
-3. **Merge it with squash, keeping the title `release: vX.Y.Z`.** The squash subject
+   it must be a higher `MAJOR.MINOR.PATCH`. If only docs, ci, chore or `changelog:skip` PRs came in,
+   the run stops with "Nothing to release".
+2. **The PR `release: vX.Y.Z` appears,** opened by `github-actions[bot]`.
+   - It sets `version` and the derived `android.versionCode`, and adds the draft `CHANGELOG.md`
+     section.
+   - release-prepare starts `app-checks` and `server-checks` on it. Any later push runs them again
+     as usual.
+3. **Rewrite the notes** in `CHANGELOG.md` on that branch, as described in "Writing the notes"
+   below, then hand the PR to QA.
+4. **Merge it with squash, keeping the title `release: vX.Y.Z`.** The squash subject
    (`release: vX.Y.Z (#N)`) is what starts `release-publish`. Merge nothing else in between: the
    release is built from that exact commit.
-4. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
+5. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
    `release`.
-5. **The GitHub Release `vX.Y.Z` appears.** It has `nokaru-X.Y.Z.apk`, `nokaru-X.Y.Z.apk.sha256`,
-   the CHANGELOG notes, the `versionCode`, the commit and the sha256. Then carry on with the
-   checklist from section 4; the owner installs the APK.
+6. **The GitHub Release `vX.Y.Z` appears** with `nokaru-X.Y.Z.apk` and `nokaru-X.Y.Z.apk.sha256`.
+   Its body is the version's `CHANGELOG.md` section, verbatim. Then carry on with the checklist from
+   section 4; the owner installs the APK.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the
 cause on main and run `gh workflow run release-publish.yml` (on main). It retries the release in
-app.config, provided nothing else was merged since. If something was, prepare a new release
-instead.
+app.config, provided nothing else was merged since. If something was, prepare a new release.
 
 **To rebuild a published version** (an artifact only, nothing published):
 `gh workflow run release-apk.yml --ref vX.Y.Z`. To build main without releasing it:
 `gh workflow run release-apk.yml`.
 
-## How the version is picked (`bump=auto`)
+## Versions (SemVer 2.0.0)
 
-The script (`scripts/release/`) reads the squash subjects on main since the last `vX.Y.Z` tag. They
-are our PR titles. Before the first tag exists, it starts after the commit that last changed
+`version` is always `MAJOR.MINOR.PATCH`, and tags are `vMAJOR.MINOR.PATCH`. Both are checked with
+the official SemVer regex. **No prereleases or build metadata** (`-rc.1`, `+5`): they are refused
+until we decide to add them.
+
+| Bump | When |
+|---|---|
+| **MAJOR** | a breaking change to user data, sync or the API contract |
+| **MINOR** | a new user-visible feature |
+| **PATCH** | fixes, performance and security fixes, copy |
+| no release | only docs, ci, chore (or `changelog:skip`) since the last release |
+
+**Each merged PR is classified by its labels first, then by its title:**
+- **Labels:**
+  - `semver:major|minor|patch` sets the bump; with several, the highest wins.
+  - `changelog:skip` leaves the PR out of the notes and the bump.
+  - `changelog:breaking|added|changed|fixed|security|removed` picks the notes section.
+- **Title, without a semver label.** The type is the word before the first colon, with an optional
+  `(scope)`, case-insensitive. A colon after a space doesn't count, so `DELETE /api/me: …` has no
+  type.
+  - `!` before the colon (`app!:`), or `BREAKING` anywhere → major;
+  - `feat`, `app`, `server` → minor;
+  - `docs`, `ci`, `chore`, `release` → left out;
+  - anything else (`fix`, `perf`, `shared`, `copy`, no prefix…) → patch.
+- **Section, without a section label:**
+  - major → Breaking;
+  - `SEC-n` or "security" in the title, or a `security` type or scope → Security;
+  - `remove` or `revert` → Removed;
+  - minor → Added;
+  - `fix` or `perf` → Fixed;
+  - else → Changed.
+
+The release takes the **highest** bump of the included PRs. The `bump` and `version` inputs can
+override it, but never turn "nothing to release" into a release.
+
+Before the first `v*` tag exists, "since the last release" means since the commit that last changed
 `version` in `app.config.ts`.
 
-The type is the word before the first colon, optionally with a `(scope)`, case-insensitive. So
-`app:`, `Server:` and `fix(app):` all have a type. A colon later in the title doesn't count:
-`DELETE /api/me: …` has no type.
+**`versionCode` is derived, never typed:** `MAJOR*10000 + MINOR*100 + PATCH`, so 1.2.0 is 10200.
+- MINOR or PATCH of 100 or more is refused.
+- The code must exceed the current one and the latest tag's. Main's hand-set 2 is below 10100, so
+  the codes keep rising.
 
-| Subject | Bump | Notes group |
-|---|---|---|
-| `!` before the colon (`app!:`), or `BREAKING` anywhere | major | by type |
-| `feat:` / `feat(…):`, `app:` | minor | Features (Server when the scope is `server`) |
-| `server:` | minor | Server |
-| `fix:` / `fix(…):` | patch | Fixes (Server when the scope is `server`) |
-| anything else: `shared:`, `site:`, no prefix… | patch | Other |
-| `docs`, `chore`, `ci`, `release` | patch at most | left out of the notes |
+## Writing the notes (Keep a Changelog 1.1.0)
 
-The release takes the **largest** bump any commit asks for. When unsure (no commits that count),
-it's **patch**. `android.versionCode` always goes up by 1.
+`CHANGELOG.md` has one section per release, newest first: `## [X.Y.Z] - YYYY-MM-DD`. Its
+subsections come in this order, and empty ones are left out:
+**Breaking**, **Added**, **Changed**, **Fixed**, **Security**, **Removed**. The compare links sit at
+the bottom.
 
-Each note is the PR title as merged, with its `(#N)`. Groups appear in the order Features, Fixes,
-Server, Other, and empty groups are left out. Each release adds a `## vX.Y.Z (date)` section at
-the top of `CHANGELOG.md`.
+release-prepare writes a **draft** from the PR titles: prefix removed, first letter capitalized,
+`(#N)` kept. The PM rewrites it in the release PR before QA:
+- **One line per change, in plain words a user understands,** ending with `(#N)`. Several PRs about
+  one change may become one line with all their numbers.
+- **No internal jargon:** no phase, PR or task numbers, no code names, no test or vector names.
+- **No session or agent names, and no people's names.** Public text says "the owner".
+- **Security:** always just `Security hardening (#N)`. Never the issue, its ID (SEC-n) or any detail.
+  The draft already does this.
+
+The GitHub Release body is the version's section **verbatim**, so what's merged is what's published.
 
 ## What stops a release
 
 **release-prepare refuses when:**
-- it isn't run on `main`;
-- no bot credential is set up;
-- there are no commits since the last tag;
-- app.config's version is behind the last tag;
-- the override isn't a higher `X.Y.Z`;
-- the tag, the `release/vX.Y.Z` branch, or an open `release: v…` PR already exists;
+- it isn't run on main;
+- there's nothing to release;
+- app.config's version isn't strict SemVer, or is behind the last tag;
+- the override isn't a higher `MAJOR.MINOR.PATCH`;
+- MINOR or PATCH reaches 100;
+- the derived versionCode doesn't rise;
+- the tag, the `release/vX.Y.Z` branch, an open `release: v…` PR, or the CHANGELOG section already
+  exists;
 - `app.config.ts` doesn't have exactly one `version: '…'` line and one `versionCode: N` line.
 
 **release-publish refuses when:**
 - it isn't run on main;
 - the subject's version isn't app.config's version, or the version didn't change in that commit;
+- the version isn't strict SemVer;
+- the versionCode isn't the derived one;
 - the tag already exists (checked again just before tagging);
-- the version or `versionCode` isn't higher than at the latest tag;
-- `CHANGELOG.md` has no section for the version;
+- the version or versionCode isn't higher than the latest tag's;
+- the CHANGELOG section is missing or empty;
 - the build's version differs from the one checked.
 
 **release-apk (the build) refuses when:**
 - the commit isn't on main;
 - there's a `.env*` file or a dev flag;
-- app.config's version isn't the expected one;
+- the version isn't strict SemVer, or (in a release) isn't the expected one or doesn't have the
+  derived versionCode;
 - the release guard (`app/plugins/withReleaseGuard.js`) refuses the build: the server URL isn't
   `https://api.nokaru.app`, a dev flag is set, or the configuration cache is on;
 - the signing properties are missing;
 - `apksigner` doesn't show exactly one signer with SHA-256 `NOKARU_SIGNER_SHA256`;
 - the APK's package, `versionCode` or `versionName` is wrong, or the APK is debuggable.
 
-## One-time setup (the owner)
-
-### 1. The `release` environment (done)
-
-Settings › Environments › `release`. The owner is the required reviewer, and deployments are
-limited to `main` and `v*` tags.
-
-| Name | Kind | Used for |
-|---|---|---|
-| `NOKARU_UPLOAD_KEYSTORE_BASE64` | secret | the upload keystore, base64 (`base64 -w0 nokaru-release.jks`) |
-| `NOKARU_UPLOAD_STORE_PASSWORD` | secret | the keystore password |
-| `NOKARU_UPLOAD_KEY_PASSWORD` | secret | the key password |
-| `NOKARU_UPLOAD_KEY_ALIAS` | variable | the key alias |
-| `EXPO_PUBLIC_SERVER_URL` | variable | must be `https://api.nokaru.app` (the guard enforces it) |
-| `NOKARU_SIGNER_SHA256` | variable | the certificate SHA-256 (colons and case don't matter) |
-
-### 2. The release bot, in a `release-bot` environment
-
-A PR opened with the workflow's own `GITHUB_TOKEN` never starts other workflows. The release PR
-would have no required checks and could never merge. So release-prepare pushes and opens the PR
-with a bot credential.
-
-The credential lives in its own environment, so only that one job can read it:
-- Settings › Environments › **New environment** `release-bot`;
-- Deployment branches: **Selected branches**, `main` only;
-- no required reviewer, since the PM runs it unattended.
-
-Then set up one of these two:
-
-**A. A GitHub App (preferred).** Its token lasts an hour, is scoped to this repository, and its PRs
-show as the bot's, so the owner can still review and approve them.
-1. Settings (the owner's account) › Developer settings › GitHub Apps › **New GitHub App**:
-   - name `nokaru-release` (any free name);
-   - homepage: the repository URL;
-   - **Webhook: off**;
-   - Repository permissions: **Contents: Read and write**, **Pull requests: Read and write**
-     (Metadata: read is automatic), nothing else;
-   - "Only on this account".
-2. Create it, note its **App ID**, then **Generate a private key**, which downloads a `.pem`.
-3. **Install App** › only the `nokaru` repository.
-4. In the `release-bot` environment:
-   - variable `RELEASE_APP_ID` = the App ID;
-   - secret `RELEASE_APP_PRIVATE_KEY` = the whole `.pem` file.
-
-   Then delete the local `.pem`.
-
-**B. A fine-grained personal access token.**
-1. Settings › Developer settings › Fine-grained tokens › **Generate new token**:
-   - resource owner: the owner;
-   - **Only select repositories: `nokaru`**;
-   - Repository permissions: **Contents: Read and write**, **Pull requests: Read and write**;
-   - an expiry date. Renew it before it expires.
-2. In the `release-bot` environment: secret `RELEASE_BOT_TOKEN` = the token.
-
-With B, the release PRs are opened as the owner. If branch protection requires an approving review,
-the owner can't approve their own PR, which is one more reason to prefer A.
-
-When `RELEASE_APP_ID` is set, the App is used and `RELEASE_BOT_TOKEN` is ignored.
-
 ## Security notes
 
-- **No PR builds:** no workflow here runs on `pull_request` or `pull_request_target`. Secrets only
-  reach jobs started from main (or a `v*` tag, for a rebuild), and those jobs run in an environment.
-- **Least privilege per job:** every workflow defaults to no permissions (`{}`) or read.
-  - release-prepare: `contents: read`, plus the bot credential.
-  - publish check job: `contents: read`.
-  - build: `contents: read`, plus the signing secrets.
-  - publish release job: `contents: write`, holding no signing secret.
+- **Only `GITHUB_TOKEN`,** with no long-lived credential.
+  - A PR it opens starts no `pull_request` workflows, so release-prepare starts `android-ci` and
+    `server-ci` with `workflow_dispatch`, the event a `GITHUB_TOKEN` may trigger.
+  - Their `app-checks` and `server-checks` check runs come from the GitHub Actions app on the
+    branch's head commit, which is what branch protection requires.
+  - Pushes to the release branch by the PM (with their own login) start the usual `pull_request`
+    runs.
+- **No PR builds of the release:** no workflow here runs on `pull_request` or `pull_request_target`.
+  The signing secrets reach only the build job, which runs from main (or a `v*` tag, for a rebuild)
+  inside the `release` environment.
+- **Least privilege per job:** every workflow defaults to `{}` or read.
+
+  | Job | Permissions | Why |
+  |---|---|---|
+  | release-prepare | `contents: write`, `pull-requests: write`, `actions: write` | push the branch, read labels and open the PR, start the checks |
+  | publish `check` | `contents: read` | |
+  | build | `contents: read` | plus the signing secrets, after approval |
+  | publish `release` | `contents: write` | the tag and the Release; it holds no signing secret |
+
+  Only people with write access can start a `workflow_dispatch`.
 - **The keystore** is decoded under `umask 077` into `$RUNNER_TEMP`. It is deleted in an
   `if: always()` step right after Gradle, and never goes into an artifact.
 - **The passwords** reach only the Gradle step, as `ORG_GRADLE_PROJECT_NOKARU_UPLOAD_*` environment
   variables, which Gradle reads as the signing plugin's `NOKARU_UPLOAD_*` project properties. Nothing
   echoes them, and no step uses `set -x`.
-- **Untrusted text** (commit subjects, inputs) reaches scripts only through `env:`, never inside a
-  `${{ }}` in a `run:` script.
+- **Untrusted text** (PR titles, commit subjects, inputs) reaches scripts only through `env:` or
+  files, never inside a `${{ }}` in a `run:` script.
 - **Actions** are pinned by full commit SHA. The release build installs from the lockfile
   (`npm ci`) with no dependency cache. The release scripts have no dependencies.
 - **Rotating** the signing key or a password: update the secret, and `NOKARU_SIGNER_SHA256` if the
-  certificate changed. A new signing key can't update an installed app. Rotating the bot: generate
-  a new App key (or token), replace the secret, and revoke the old one.
+  certificate changed. A new signing key can't update an installed app.
 
 ## Testing the release scripts
 
@@ -190,5 +208,5 @@ actionlint
 ```
 
 The `release-tools` workflow runs both on PRs that touch `scripts/release/`, `.github/workflows/`
-or `app/app.config.ts`. The tests use real subjects from main as fixtures, and run the CLI against
-scratch git repositories.
+or `app/app.config.ts`. The tests use real titles from main as fixtures, and run the CLI against
+scratch git repositories, including labels through `--pr-data`.
