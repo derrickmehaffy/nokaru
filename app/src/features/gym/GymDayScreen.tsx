@@ -1562,6 +1562,8 @@ function ExerciseRow({
             : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
   // The screen reader hears the status without the name twice: "Leg press, 2 of 2 · 90 lb. Tap to open."
   const status = text.slice(name.length + ' · '.length);
+  // A moved row is spoken as "Moved to later", not the bare "later" the row shows (PM)
+  const spokenStatus = state === 'later' ? copy['lift.row.later.spoken'] : status;
   const trailing = state === 'next' || state === 'later' ? weight : null;
   // One column: a chevron that expands the row in place. Two panes: the selected row is outlined and
   // points at its pane (an outline and an arrow, not colour alone); the others have no arrow.
@@ -1574,7 +1576,7 @@ function ExerciseRow({
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status })}
+        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })}
         accessibilityState={twoPane ? { selected } : { expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({

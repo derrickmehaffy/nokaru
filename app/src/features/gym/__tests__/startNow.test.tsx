@@ -378,6 +378,8 @@ describe('"Busy, do later" on the open card', () => {
     expect(openSlots()).toEqual(menuOpen);
     expect(openSlots()).toEqual(['chest-press']);
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.later', { machine: 'Leg press' }))).toBeOnTheScreen();
+    // Spoken as "Moved to later", never the bare "later" the row shows (PM)
+    expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe('Start Leg press now. Moved to later.');
   });
 
   it('on a Start now exercise: the choice goes, and current moves on as Do later does', async () => {
