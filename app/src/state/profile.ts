@@ -2,19 +2,46 @@
  * The signed-in user's profile, cached on the device so Today works offline (its
  * targets, timezone and units). Filled from /api/me and from the setup save; cleared
  * with the local session. Kept under its own kv key, apart from the auth cache.
+ *
+ * It is the profile as this device knows it: the server's, with the pending profile patch
+ * (state/profilePatch.ts, kv `profile.pendingPatch`) on top, so a change made offline shows at
+ * once and a /api/me refresh never hides it while it waits to be sent.
  */
 import { Profile } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 export const PROFILE_KEY = 'auth.profile';
+/** kv key of the one coalesced pending profile patch (state/profilePatch.ts owns it). */
+export const PROFILE_PATCH_KEY = 'profile.pendingPatch';
+
+/** The pending patch's fields, read straight from kv (null: none, or unreadable). */
+function pendingFields(): Record<string, unknown> | null {
+  try {
+    const raw = Storage.getItemSync(PROFILE_PATCH_KEY);
+    if (!raw) return null;
+    const patch = (JSON.parse(raw) as { patch?: unknown }).patch;
+    return patch && typeof patch === 'object' && !Array.isArray(patch) ? (patch as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `p` with the pending patch on top; `p` itself when there is none or the result doesn't parse. */
+function withPending(p: Profile): Profile {
+  const patch = pendingFields();
+  if (!patch || Object.keys(patch).length === 0) return p;
+  const merged = Profile.safeParse({ ...p, ...patch });
+  return merged.success ? merged.data : p;
+}
 
 function read(): Profile | null {
   try {
     const raw = Storage.getItemSync(PROFILE_KEY);
     if (!raw) return null;
     const parsed = Profile.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    // A kill between persisting a patch and caching the patched profile: put it back on top
+    return parsed.success ? withPending(parsed.data) : null;
   } catch {
     return null;
   }
@@ -26,7 +53,10 @@ interface ProfileStore {
 
 export const useProfile = create<ProfileStore>()(() => ({ profile: read() }));
 
-/** Stores a profile the server answered with. Ignores (keeps the old one) when it doesn't parse. */
+/**
+ * Stores a profile the server answered with, the pending patch (if any) on top. Ignores (keeps the
+ * old one) when it doesn't parse.
+ */
 export function setProfile(raw: unknown): void {
   if (raw == null) return;
   const parsed = Profile.safeParse(raw);
@@ -34,9 +64,10 @@ export function setProfile(raw: unknown): void {
     console.warn('profile: the server profile failed the shared schema; keeping the cached one');
     return;
   }
-  useProfile.setState({ profile: parsed.data });
+  const profile = withPending(parsed.data);
+  useProfile.setState({ profile });
   try {
-    Storage.setItemSync(PROFILE_KEY, JSON.stringify(parsed.data));
+    Storage.setItemSync(PROFILE_KEY, JSON.stringify(profile));
   } catch (e) {
     console.warn('profile: could not cache the profile', e);
   }

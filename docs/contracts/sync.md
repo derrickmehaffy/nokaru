@@ -79,6 +79,11 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
     clashes on its side and keeps the server's row, carrying a higher Health Connect total over
     as an update.
   - A `check-ins.weekOf` must be a Monday.
+- **`daily-steps.timeZone`** (optional, additive): the phone's IANA zone name when the day was
+  counted (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, and one this server's
+  runtime knows. A bare offset (`+05:00`) or an unknown name is **400**. It is stored and returned
+  as sent; leaving it out (older apps) is fine and reads back `null`, and an update may set or
+  clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
 

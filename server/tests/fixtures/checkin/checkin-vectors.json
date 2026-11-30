@@ -1,5 +1,5 @@
 {
- "version": "1.1",
+ "version": "1.2",
  "date": "2026-11-29",
  "sources": [
   "spec §8.4, §8.5, §8.6, §10",
@@ -2179,7 +2179,9 @@
      "lossKgPerWeek": 0.49
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2210,7 +2212,9 @@
      "completeWeeks": 3
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2240,7 +2244,9 @@
      "status": "notEnoughData"
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2272,7 +2278,9 @@
      "lossKgPerWeek": 0.194
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2318,7 +2326,9 @@
      "lossKgPerWeek": 0.242
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2350,7 +2360,9 @@
      "lossKgPerWeek": -0.29
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2396,7 +2408,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2428,7 +2442,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2474,7 +2490,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2515,7 +2533,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2561,7 +2581,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2607,7 +2629,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2648,7 +2672,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 13500
    },
    "expected": {
     "messages": [],
@@ -2694,7 +2720,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 15200
    },
    "expected": {
     "messages": [],
@@ -2726,7 +2754,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2767,7 +2797,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": 15,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2799,7 +2831,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": 7,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2845,7 +2879,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": 29
+    "lastDeclineDay": 29,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2877,7 +2913,9 @@
      "lossKgPerWeek": 0.097
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": 29
+    "lastDeclineDay": 29,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2923,7 +2961,9 @@
      "lossKgPerWeek": 0.97
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -2955,7 +2995,9 @@
      "lossKgPerWeek": 1.15
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -2995,7 +3037,9 @@
      "lossKgPerWeek": 1.15
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3035,7 +3079,9 @@
      "lossKgPerWeek": 1.15
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3071,7 +3117,9 @@
      "lossKgPerWeek": 1.55
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3114,7 +3162,9 @@
      "lossKgPerWeek": 1.6
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3157,7 +3207,9 @@
      "lossKgPerWeek": 1.4
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3197,7 +3249,9 @@
      "lossKgPerWeek": 1.7
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3236,7 +3290,9 @@
      "lossKgPerWeek": 0.49
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3272,7 +3328,9 @@
      "lossKgPerWeek": 0.49
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3311,7 +3369,9 @@
      "lossKgPerWeek": 0.49
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [],
@@ -3342,7 +3402,9 @@
      "completeWeeks": 2
     },
     "lastTargetChangeDay": null,
-    "lastDeclineDay": null
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500
    },
    "expected": {
     "messages": [
@@ -3352,6 +3414,349 @@
     ],
     "offer": null,
     "noOfferReason": "tooEarly"
+   }
+  },
+  {
+   "name": "A33: step-back week → no increaseSteps, eat-less only",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6600,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "offerStepBack",
+    "stepsTwoWeekAvg": 4950
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "the ramp offers 6,600 → 5,600 this check-in"
+  },
+  {
+   "name": "A33: 2-week steps average under the target → no increaseSteps",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 5800
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "5,800 against 6,000; the ramp holds (notMet)"
+  },
+  {
+   "name": "A33: average exactly at the target → increaseSteps as before",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6000
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "at or above counts, as for the ramp's raise"
+  },
+  {
+   "name": "A33: average above the target at the ramp cap → increaseSteps as before",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 8000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 8900
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 11000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "the ramp holds (atCap); the offer may pass 8,000 (A12)"
+  },
+  {
+   "name": "A33: the ramp raised the target this check-in → no increaseSteps",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "raise",
+    "stepsTwoWeekAvg": 6500
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "stepsTarget is the target before the raise (6,000 → 7,000 automatically); one steps change per check-in"
+  },
+  {
+   "name": "A33: no 2-week steps average (too little step data) → no increaseSteps",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1680,
+       "delta": -150
+      }
+     ]
+    },
+    "noOfferReason": null
+   },
+   "note": "stepsTwoWeekAvg is null when the ramp holds for notEnoughData or there is no step data"
+  },
+  {
+   "name": "A33: medication mode in a step-back week → no option left",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1830,
+    "tdee": 2325,
+    "stepsTarget": 6600,
+    "medicationMode": true,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "offerStepBack",
+    "stepsTwoWeekAvg": 4950
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "noOptionLeft"
+   },
+   "note": "no eat-less option (A13) and no steps option (A33)"
+  },
+  {
+   "name": "A33: at the floor, steps under the target → no option left",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "male",
+    "target": 1500,
+    "tdee": 2325,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.194
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 5200
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "noOptionLeft"
    }
   }
  ],
@@ -5806,6 +6211,15 @@
   }
  ],
  "changelog": [
+  {
+   "version": "1.2",
+   "date": "2026-11-29",
+   "changes": [
+    "A33: increaseSteps is offered only when this check-in's steps ramp holds (no step-back, no raise) and the day-weighted 2-week steps average is at or above stepsTarget; a null average means no steps option",
+    "checkIn inputs: new stepRampAction ('raise'|'hold'|'offerStepBack', the stepRamp result's action) and stepsTwoWeekAvg (its twoWeekAvg, or null); added to every existing case with outputs unchanged",
+    "checkIn: 8 new A33 cases"
+   ]
+  },
   {
    "version": "1.1",
    "date": "2026-11-29",

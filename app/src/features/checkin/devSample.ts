@@ -4,7 +4,8 @@
  * answer is always no.
  *
  * While the sample is here:
- * - the profile write refuses (profileChange.ts): the sample profile is never sent;
+ * - a profile change is queued but never sent (profileSync.ts), and Remove discards it: the sample
+ *   profile never reaches the server;
  * - check-in answers are local only (complete.ts): no outbox op, and each row's clientId is noted
  *   in the seed record so "Remove sample weeks" deletes it.
  */

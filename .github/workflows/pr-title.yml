@@ -1,0 +1,36 @@
+name: pr-title
+
+# Checks that the PR title is a Conventional Commit (`type(scope)!: subject`, CONTRIBUTING.md).
+# We squash-merge, so the title becomes the commit on main and the line in the release notes.
+# `pr-title` is meant to be a required check (docs/repo-rulesets.md), so: no path filters.
+#
+# Security: `pull_request` only, never `pull_request_target`. The title is untrusted input; it is
+# read from the event file by the script, never interpolated into a shell command.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Test the title rules
+        run: node --test .github/scripts/*.test.mjs
+      - name: Check the PR title
+        run: node .github/scripts/pr-title.mjs check

@@ -21,6 +21,9 @@ export const checkinCopy = {
   // (PM ruling: the online profile write; the offer stays open)
   'checkin.done': 'Done',
   'checkin.saveFailed': "Couldn't save the change. Try again when you're online.",
+  // added (follow-up 3; PM wording on #95): an accepted change kept on the phone until the server
+  // has it (the offline profile patch). Covers offline and the server being down.
+  'checkin.savePending': "Saved on this phone. It'll be sent when Nokaru can reach the server.",
 
   // Hero and stats
   'checkin.title': 'Week {n}',

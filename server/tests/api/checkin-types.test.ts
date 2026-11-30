@@ -58,7 +58,38 @@ describe('daily-steps', () => {
     ['over 100,000', { steps: 100_001 }],
     ['an unknown source', { source: 'fitbit' }],
     ['a fractional count', { steps: 10.5 }],
+    ['an unknown timeZone', { timeZone: 'Mars/Olympus_Mons' }],
+    ['a bare offset as timeZone', { timeZone: '+05:00' }],
+    ['a timeZone over 64 characters', { timeZone: `America/${'A'.repeat(60)}` }],
+    ['a non-string timeZone', { timeZone: 360 }],
   ])('%s is 400', async (_name, change) => {
     expect((await create(steps.path, { ...steps.input(), ...change })).status).toBe(400);
+  });
+
+  it('timeZone is optional: left out it reads back null', async () => {
+    const res = await create(steps.path, steps.input());
+    expect(res.status).toBe(201);
+    expect(res.body.data.timeZone ?? null).toBeNull();
+  });
+
+  it.each(['America/Chicago', 'UTC', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires', 'America/Port-au-Prince'])(
+    'stores the IANA zone %s as sent',
+    async (timeZone) => {
+      const res = await create(steps.path, { ...steps.input(), timeZone });
+      expect(res.status).toBe(201);
+      expect(res.body.data.timeZone).toBe(timeZone);
+    },
+  );
+
+  it('an update can set and clear timeZone', async () => {
+    const made = await create(steps.path, steps.input());
+    const put = (timeZone: string | null) =>
+      request().put(`${steps.path}/${made.body.data.documentId}`).set(as(token)).send({ data: { timeZone } });
+    const set = await put('Europe/Paris');
+    expect(set.status).toBe(200);
+    expect(set.body.data.timeZone).toBe('Europe/Paris');
+    const cleared = await put(null);
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.timeZone).toBeNull();
   });
 });

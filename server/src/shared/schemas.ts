@@ -35,6 +35,16 @@ export const TimeZone = z.string().refine((tz) => {
   }
 }, 'Unknown timezone');
 
+/**
+ * An IANA zone name (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, that this
+ * runtime knows. Unlike {@link TimeZone}, a bare offset (`+05:00`, which Intl also accepts) is refused.
+ */
+export const IanaTimeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/, 'Not an IANA timezone name')
+  .pipe(TimeZone);
+
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
 const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
@@ -270,6 +280,11 @@ export const DailyStepsInput = z.object({
   localDate: LocalDate,
   steps: z.int().min(0).max(100_000),
   source: z.enum(['health_connect', 'manual']),
+  /**
+   * The phone's IANA zone when the day was counted, so a later reader knows what "that day" meant
+   * (additive; optional, stored as sent, and older apps leave it out).
+   */
+  timeZone: Nullable(IanaTimeZone),
 });
 export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 
@@ -438,8 +453,8 @@ const ProfileBase = z.object({
   units: z.enum(['imperial', 'metric']),
   timezone: TimeZone,
   theme: z.enum(['dark', 'light', 'system']),
-  /** Recipe documentIds */
-  favoriteRecipes: z.array(DocumentId).optional(),
+  /** Recipe documentIds, at most 500 (the stored JSON stays small) */
+  favoriteRecipes: z.array(DocumentId).max(500).optional(),
   /**
    * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
    * calorie cut and never raises steps on its own. Left out of a write: unchanged.
@@ -492,6 +507,16 @@ export const ProfileInput = ProfileBase.extend({
   calorieTargetAboveFloor({ formulaBasis: basis, calorieTarget: p.calorieTarget }, ctx);
 });
 export type ProfileInput = z.infer<typeof ProfileInput>;
+
+/**
+ * What `PATCH /api/me/profile` takes: any subset of the profile's fields, each validated as in
+ * `ProfileInput`; only those are written, so a device can't overwrite another device's newer edit
+ * of a field it didn't touch. Unknown keys are refused (a typo is an error, not a silent no-op), and
+ * the deprecated `sex` is not accepted here. The calorie floor depends on the formula basis, so the
+ * server checks it against the stored profile merged with the patch.
+ */
+export const ProfilePatchInput = ProfileBase.extend({ formulaBasis: FormulaBasisSchema }).partial().strict();
+export type ProfilePatchInput = z.infer<typeof ProfilePatchInput>;
 /** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
 export type ProfileWriteInput = ProfileInput;
 

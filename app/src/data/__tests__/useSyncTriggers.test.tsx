@@ -4,10 +4,16 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useSession } from '../../state/session';
 import { useSyncStatus } from '../../state/syncStatus';
 import type { Db } from '../db';
-import { syncAll } from '../sync';
+import { setBeforeFlush, syncAll } from '../sync';
+import { flushProfileChanges } from '../../features/checkin/profileSync';
 import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
 
-jest.mock('../sync', () => ({ syncAll: jest.fn(() => Promise.resolve({ sent: 0, remaining: 0 })) }));
+jest.mock('../sync', () => ({
+  syncAll: jest.fn(() => Promise.resolve({ sent: 0, remaining: 0 })),
+  setBeforeFlush: jest.fn(),
+}));
+// The profile step it registers (its own suite: features/checkin/__tests__/profilePatch.test.ts)
+jest.mock('../../features/checkin/profileSync', () => ({ flushProfileChanges: jest.fn() }));
 
 let mockEnqueued: (() => void) | null = null;
 jest.mock('../outbox', () => ({
@@ -51,6 +57,14 @@ afterEach(() => {
 });
 
 describe('useSyncTriggers', () => {
+  it('registers the pending profile patch as the step before every flush (follow-up 3)', () => {
+    expect(setBeforeFlush).toHaveBeenCalledTimes(1);
+    const step = (setBeforeFlush as jest.Mock).mock.calls[0][0] as (d: Db, a: unknown, o: object) => unknown;
+    const onForbidden = jest.fn();
+    void step(db, api, { onForbidden });
+    expect(flushProfileChanges).toHaveBeenCalledWith(db, api, onForbidden);
+  });
+
   it('syncs on foreground, on reconnect, after an enqueue and every 5 min while active', async () => {
     const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
     expect(mockSyncAll).not.toHaveBeenCalled(); // mounted in background
