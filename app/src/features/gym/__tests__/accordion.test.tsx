@@ -252,8 +252,9 @@ describe('D. compact rest bar', () => {
     expect(skip).toHaveTextContent(copy['rest.bar.skip']);
     expect(skip.props.accessibilityLabel).toBe(copy['rest.bar.skip.a11y']);
     for (const b of [within(bar).getByTestId('rest-add'), skip]) expect(flat(b).minHeight).toBeGreaterThanOrEqual(56);
-    // The buttons wrap as a group under the time when they don't fit beside it.
-    expect(flat(within(bar).getByTestId('rest-buttons'))).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    // The buttons go under the time as a group when they don't fit beside it (the bar wraps); their
+    // words wrap inside them.
+    expect(flat(within(bar).getByTestId('rest-buttons'))).toMatchObject({ flexDirection: 'row', flexGrow: 1 });
     // +30 s still extends it; it counts down on its own.
     await fireEvent.press(within(bar).getByTestId('rest-add'));
     expect(screen.getByTestId('rest-remaining').props.children).toBe('2:00');

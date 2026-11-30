@@ -700,24 +700,26 @@ function GymDay({
       >
         {/* The session's gym: in the scrolling content, so large text never grows the fixed header. */}
         {/* Once a set is logged the gym is fixed and named in the header instead (gym density G). */}
-        <View style={{ gap: 8 }}>
-          {locked && largeText ? gymLine(headerGym) : null}
-          {locked ? null : (
-            <GymChip
-              text={gymChipText}
-              locked={locked}
-              hint={copy['session.gym.locked']}
-              onAnchor={setAnchor}
-              onPress={tapChip}
-              onLongPress={tapChip}
-            />
-          )}
-          {lockedHint ? (
-            <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
-              {copy['session.gym.locked']}
-            </Text>
-          ) : null}
-        </View>
+        {locked && !largeText && !lockedHint ? null : (
+          <View style={{ gap: 8 }}>
+            {locked && largeText ? gymLine(headerGym) : null}
+            {locked ? null : (
+              <GymChip
+                text={gymChipText}
+                locked={locked}
+                hint={copy['session.gym.locked']}
+                onAnchor={setAnchor}
+                onPress={tapChip}
+                onLongPress={tapChip}
+              />
+            )}
+            {lockedHint ? (
+              <Text testID="gym-locked-hint" accessibilityLiveRegion="polite" style={[label, { color: t.text }]}>
+                {copy['session.gym.locked']}
+              </Text>
+            ) : null}
+          </View>
+        )}
         <StopSignsRow />
 
         <CardioRow
@@ -1005,7 +1007,9 @@ function RestBar({ rest, onAdd, onSkip }: { rest: RestState; onAdd: () => void; 
         <Text style={[label, { color: t.accent }]}>{copy['rest.bar.title'].toUpperCase()}</Text>
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
-      <View testID="rest-buttons" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexGrow: 1 }}>
+      {/* One row, not a wrapping one: a wrapping row measures as the whole width, which pushed the
+          buttons under the time even where they fit beside it. Their words wrap inside them instead. */}
+      <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 8, flexGrow: 1 }}>
         <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
         <GymButton
           testID="rest-skip"
