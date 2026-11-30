@@ -1488,7 +1488,15 @@ function ExerciseRow({
   const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
   const weight = rowWeight(x, variantId);
-  const sets = state === 'done' ? Math.max(requiredSets, doneN) : requiredSets;
+  // Sets added past the required ones ("+ 2nd set (optional)"). With any, a done or partial row
+  // counts the required sets and names the added ones: "Leg press · 1 of 1 · +1 optional · 25 lb".
+  const added = x.sets.filter((s) => !s.warmup && s.setIndex > requiredSets);
+  const optional =
+    added.length > 0
+      ? fmt(added.every((s) => s.done) ? 'lift.row.optional.countDone' : 'lift.row.optional.count', { n: added.length })
+      : null;
+  const sets = state === 'done' && !optional ? Math.max(requiredSets, doneN) : requiredSets;
+  const reqDone = optional ? doneN - added.filter((s) => s.done).length : doneN;
   // The selected row beside its card (two panes) says which set is up: "Leg press · set 1 of 2".
   const current = selected === true && state !== 'done';
   const text = current
@@ -1497,9 +1505,13 @@ function ExerciseRow({
       ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
       : state === 'later'
         ? fmt('lift.row.later', { machine: name })
-        : weight
-          ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
-          : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
+        : optional
+          ? weight
+            ? fmt('lift.row.optional', { machine: name, n: reqDone, sets, optional, weight })
+            : fmt('lift.row.optional.noWeight', { machine: name, n: reqDone, sets, optional })
+          : weight
+            ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
+            : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
   // The screen reader hears the status without the name twice: "Leg press, 2 of 2 · 90 lb. Tap to open."
   const status = text.slice(name.length + ' · '.length);
   const trailing = state === 'next' || state === 'later' ? weight : null;
