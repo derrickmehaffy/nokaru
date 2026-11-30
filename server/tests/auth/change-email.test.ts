@@ -169,7 +169,13 @@ it('the approval link opened in a browser (no session) lands on the website\u201
   const user = await createUser({ role: 'Member' });
   const next = newAddress();
   const oldBefore = emailCount(user.email);
-  // Whatever callback the client sends, the link carries the open-in-app page
+  // An untrusted callback is refused by Better Auth's origin check, and nothing is mailed
+  const offsite = await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next, callbackURL: 'https://elsewhere.example/x' });
+  expect(offsite.status).toBe(403);
+  expect(offsite.body).toMatchObject({ code: 'INVALID_CALLBACK_URL' });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(user.email)).toBe(oldBefore);
+  // A trusted one is replaced: the link carries the open-in-app page
   await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next, callbackURL: '/somewhere' });
   const approve = await linkIn(user.email, oldBefore);
   expect(approve.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_URL);
