@@ -1,5 +1,5 @@
 # Opens Developer options, unlocking them first if needed (About › tap the version 7 times).
-appId: app.nokaru
+appId: ${APP_ID}
 ---
 - openLink: "nokaru:///settings/about"
 - extendedWaitUntil:

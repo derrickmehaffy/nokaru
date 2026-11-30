@@ -1,5 +1,5 @@
 # Signs in with the local test account (SMOKE_EMAIL, SMOKE_PASSWORD) and waits for Today.
-appId: app.nokaru
+appId: ${APP_ID}
 ---
 - extendedWaitUntil:
     visible: "Sign in"

@@ -2,7 +2,7 @@
 # With a dev client, its launcher appears first: connect it to Metro (METRO_URL, default
 # http://127.0.0.1:8084, reachable after `adb reverse`), then dismiss its one-time developer-menu
 # intro. A release build skips both.
-appId: app.nokaru
+appId: ${APP_ID}
 ---
 - launchApp:
     stopApp: true

@@ -159,6 +159,9 @@ const config: ExpoConfig = {
     ['expo-dev-client', { addGeneratedScheme: addDevClientScheme }],
     './plugins/withReleaseSigning',
     './plugins/withReleaseGuard',
+    // A minified, debug-signed qa build type for the local smoke flows: only in a NOKARU_QA=1
+    // prebuild, never released (plugins/withQaBuildType.js)
+    './plugins/withQaBuildType',
     './plugins/withNetworkSecurity',
     // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
     './plugins/withAppShortcuts',

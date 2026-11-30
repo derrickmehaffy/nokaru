@@ -30,8 +30,12 @@ const ICON_PATHS = {
 const labelKey = (id) => `shortcut_${id}_short`;
 const longKey = (id) => `shortcut_${id}_long`;
 
-/** res/xml/shortcuts.xml for `pkg`. */
-function buildShortcutsXml(pkg, shortcuts = SHORTCUTS) {
+/**
+ * res/xml/shortcuts.xml for `pkg`. `classPkg` is where MainActivity lives: the same, except in a
+ * build with an applicationIdSuffix (the qa build type, withQaBuildType.js), whose classes keep the
+ * app.nokaru namespace.
+ */
+function buildShortcutsXml(pkg, shortcuts = SHORTCUTS, classPkg = pkg) {
   const items = shortcuts
     .map(
       (s) => `    <shortcut
@@ -43,7 +47,7 @@ function buildShortcutsXml(pkg, shortcuts = SHORTCUTS) {
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="${pkg}"
-            android:targetClass="${pkg}.MainActivity"
+            android:targetClass="${classPkg}.MainActivity"
             android:data="${s.url}" />
     </shortcut>`,
     )

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import type { ExpoConfig } from 'expo/config';
 
-const ENV_KEYS = ['NOKARU_DEV_CLIENT', 'NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP'] as const;
+const ENV_KEYS = ['NOKARU_DEV_CLIENT', 'NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_QA', 'EXPO_PUBLIC_SERVER_URL'] as const;
 
 function loadConfig(env: Partial<Record<(typeof ENV_KEYS)[number], string>> = {}): ExpoConfig {
   const saved = ENV_KEYS.map((k) => [k, process.env[k]] as const);
@@ -125,6 +125,16 @@ describe('SEC-019: dev-client scheme', () => {
   it('a dev-client prebuild keeps it', () => {
     expect(devClientOptions(loadConfig({ NOKARU_DEV_CLIENT: '1' }))).toEqual({ addGeneratedScheme: true });
     expect(devClientOptions(loadConfig({ NOKARU_ALLOW_DEV_HTTP: '1' }))).toEqual({ addGeneratedScheme: true });
+  });
+
+  it('a qa prebuild (NOKARU_QA=1, plugins/withQaBuildType.js) registers none, and no App Links', () => {
+    const config = loadConfig({ NOKARU_QA: '1', EXPO_PUBLIC_SERVER_URL: 'http://10.0.2.2:1337' });
+    expect(devClientOptions(config)).toEqual({ addGeneratedScheme: false });
+    expect(config.android?.intentFilters).toBeUndefined();
+    expect(config.android?.allowBackup).toBe(false);
+    expect(config.plugins).toContain('./plugins/withQaBuildType');
+    // The http opt-in reaches a qa build's JS only through its Gradle step (scripts/build-qa.sh)
+    expect(config.extra?.allowDevHttp).toBe(false);
   });
 });
 

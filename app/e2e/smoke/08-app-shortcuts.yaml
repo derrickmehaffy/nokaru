@@ -1,6 +1,6 @@
 # Each launcher shortcut (#118) is a deep link; open each one and check where it lands.
 # The URLs must match plugins/withAppShortcuts.js (SHORTCUTS).
-appId: app.nokaru
+appId: ${APP_ID}
 name: App shortcuts
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:

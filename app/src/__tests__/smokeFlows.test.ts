@@ -63,6 +63,30 @@ it('a built APK runs every flow but the dev-only ones, and a dev client forwards
   expect(devOnly).toEqual(['06-checkin-dev-seed.yaml']);
 });
 
+it('a qa APK (app.nokaru.qa) runs the writes too, against the local server, and never from app/dist', () => {
+  const sh = read('scripts/smoke.sh');
+  // The package decides: release (read-only) or qa (local server); anything else is refused
+  expect(sh).toContain('dump badging "$apk"');
+  expect(sh).toMatch(/app\.nokaru\.qa\)\n\s+qa=1/);
+  expect(sh).toContain("not app.nokaru or app.nokaru.qa");
+  expect(sh).toContain('[ "$qa" = 1 ] && skip="dev-only"');
+  expect(sh).toContain('[ -n "$apk" ] && [ "$qa" = 0 ] && needs_server=0');
+  expect(sh).toContain('"$app/dist/"*) fail "a qa APK never goes in app/dist');
+  // Only one app that answers nokaru:// links
+  expect(sh).toContain('both answer nokaru:// links');
+  // It reaches the server over loopback (adb reverse on SMOKE_SERVER's port): from Android 17 an
+  // app needs ACCESS_LOCAL_NETWORK for 10.0.2.2, which the qa build, like the release, doesn't ask for
+  expect(sh).toMatch(/if \[ "\$qa" = 1 \]; then[\s\S]*?"\$adb_emu" reverse "tcp:\$\{server_port:-80\}"/);
+  expect(read('scripts/build-qa.sh')).toContain('server="${QA_SERVER_URL:-http://127.0.0.1:1337}"');
+  // Every flow (and subflow) runs against the app under test
+  expect(sh).toContain('-e APP_ID="$app_id"');
+  const files = [
+    ...fs.readdirSync(path.join(app, 'e2e/smoke')).filter((f) => f.endsWith('.yaml') && f !== 'config.yaml'),
+    ...fs.readdirSync(path.join(app, 'e2e/smoke/common')).map((f) => `common/${f}`),
+  ];
+  for (const f of files) expect([f, /^appId: (.+)$/m.exec(read(`e2e/smoke/${f}`))?.[1]]).toEqual([f, '${APP_ID}']);
+});
+
 it('every launch turns off the dev client\'s floating Tools button and closes its menu (QA on #188)', () => {
   const launch = read('e2e/smoke/common/launch.yaml');
   expect(launch).toMatch(/tapOn: "Tools button"/);
@@ -109,8 +133,8 @@ it('a dev-client run talks to a local server only: smoke.sh checks it, and the a
 it('--apk replaces a dev client of another signature, and needs no local server (QA on #188)', () => {
   const sh = read('scripts/smoke.sh');
   expect(sh).toContain('*INSTALL_FAILED_UPDATE_INCOMPATIBLE*)');
-  expect(sh).toContain('"$adb_emu" uninstall app.nokaru');
-  expect(sh).toContain('[ -n "$apk" ] && needs_server=0');
+  expect(sh).toContain('"$adb_emu" uninstall "$app_id"');
+  expect(sh).toContain('[ -n "$apk" ] && [ "$qa" = 0 ] && needs_server=0');
 });
 
 it("flow 07 asserts the connector's current address (QA on #188: it moved to /api/fitness/mcp in #197)", () => {

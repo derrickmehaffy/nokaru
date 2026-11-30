@@ -12,7 +12,7 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 - [ ] **Or release it on GitHub** (the usual way): the PM runs `release-prepare`, the release PR is merged, and the owner approves the build. That does sections 2 and 3 and publishes the APK as a GitHub Release ([`release-github.md`](release-github.md)). Then carry on at section 4 with that APK.
 - [ ] Build from a **clean checkout**: `app/.env.local` (or any `app/.env*.local`) must not exist, because Expo's bundler reads it directly. The release build now enforces this and the server URL and dev-flag checks below: it fails before bundling, with a message per problem (`app/plugins/withReleaseGuard.js`).
 - [ ] In the **same shell** that runs both prebuild and Gradle, `export EXPO_PUBLIC_SERVER_URL=https://api.nokaru.app` and `export EXPO_PUBLIC_GIT_SHA=<short sha>`. The JS bundle is built inside `assembleRelease`, so a variable set only for prebuild, or in another terminal, silently goes missing.
-- [ ] **No dev flags:** `NOKARU_ALLOW_DEV_HTTP`, `EXPO_PUBLIC_ALLOW_DEV_HTTP`, `NOKARU_DEV_CLIENT` and `NOKARU_HC_DEV_WRITE` are all unset.
+- [ ] **No dev flags:** `NOKARU_ALLOW_DEV_HTTP`, `EXPO_PUBLIC_ALLOW_DEV_HTTP`, `NOKARU_DEV_CLIENT`, `NOKARU_HC_DEV_WRITE` and `NOKARU_QA` (the local qa build, `app/plugins/withQaBuildType.js`) are all unset.
 - [ ] **The Gradle configuration cache stays off** for release builds: no `--configuration-cache`, and no `org.gradle.configuration-cache=true`. The guard only runs when the task graph is built, so the release build enforces this too and refuses to start with the cache on.
 - [ ] `npx expo prebuild -p android --clean`, then `./gradlew assembleRelease`, in that shell.
 - [ ] Signing comes from the owner's `~/.gradle/gradle.properties` (`NOKARU_UPLOAD_*`). Nobody else reads or copies that file, and release builds never fall back to the debug key.
@@ -80,7 +80,11 @@ Nine scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in C
     - flows tagged `writes` or `dev-only` are skipped;
     - flows tagged `signed-in` are skipped too unless an account is given;
     - with no account (today: there's no production test account), that leaves **flow 09**, which needs no account and no local server.
-    - A minified build that can point at a local server, so every flow can run minified, is a proposal with security (the `qa` build type on #188). Don't build one until it's agreed.
+  - **The qa APK** (`--apk app-qa.apk`, from `app/scripts/build-qa.sh`): the release build (R8, Hermes, the bundle inside, no dev client) as `app.nokaru.qa`, debug-signed, talking to the **local** Strapi. Every flow but the dev-only one runs, writes included, with the local test account. This is how the signed-in flows run minified.
+    - Build it with `QA_SERVER_URL=http://127.0.0.1:<port> app/scripts/build-qa.sh` (add `QA_ARCHS=x86_64` for the emulator); `smoke.sh` forwards that port with `adb reverse`. Not 10.0.2.2: from Android 17 an app needs `ACCESS_LOCAL_NETWORK` to reach it, and the qa build, like the release, doesn't ask for it (its requests just hang). It uses its own Gradle user home (`~/.gradle-nokaru-qa`): the build refuses to run where the upload key's `NOKARU_UPLOAD_*` properties are. It refuses a production or non-dev server URL, dev-client flags and CI, then checks the APK itself (`app/plugins/withQaBuildType.js`) and deletes one that fails.
+    - It prebuilds `app/android` for qa: prebuild again before building the dev client or a release.
+    - **Never a release:** never in `app/dist`, never sent to a phone, never attached to a PR, issue or Release. `smoke.sh` refuses a qa APK in `app/dist`.
+    - Only one of `app.nokaru` and `app.nokaru.qa` may be on the emulator (both answer `nokaru://` links): uninstall the other first, with `adb-emu.sh uninstall`.
 - **Server:**
   - a local Strapi built from the same commit (`npm run build`, then `strapi start`);
   - `PUBLIC_URL` must be `http://localhost:<port>` or https, or the connector plugin won't start;
@@ -94,6 +98,7 @@ SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=htt
 ```
 - Add flow numbers to run just those, for example `app/scripts/smoke.sh 02 05`.
 - The release APK: `ADB_EMU_SERIAL=emulator-5554 app/scripts/smoke.sh --apk path/to/app-release.apk`. No account, no Strapi; flow 09 only.
+- The qa APK: `SMOKE_EMAIL=… SMOKE_PASSWORD=… SMOKE_SERVER=http://127.0.0.1:<port> app/scripts/smoke.sh --apk app/android/app/build/outputs/apk/qa/app-qa.apk`. Every flow but 06.
 - [ ] Flow 09 passes on the release APK itself, before hand-off.
 - Maestro's output goes to a temp dir outside the repo (or `SMOKE_OUTPUT`). **It records the test password**: delete it after the run, and never attach it to a PR or issue.
 - [ ] All 9 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
