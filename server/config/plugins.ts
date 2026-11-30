@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
+import { accountSecurity } from '../src/auth/account-security';
 import { sessionPrivacy } from '../src/auth/session-privacy';
 import { emailConfigForLoad } from '../src/lib/email-config';
 
@@ -39,12 +40,21 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       trustedOrigins: (env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean),
       // On everywhere by default. The test harness turns it off, since every test request
       // comes from 127.0.0.1 and Better Auth allows only a few sign-ins per address per window.
-      rateLimit: { enabled: env.bool('AUTH_RATE_LIMIT_ENABLED', true) },
+      rateLimit: {
+        enabled: env.bool('AUTH_RATE_LIMIT_ENABLED', true),
+        // The sign-in second step has no user session yet, so it is limited per address, on top of
+        // the two-factor row's own lockout. The account changes are limited per user
+        // (src/auth/account-security.ts, SEC-043).
+        customRules: {
+          '/two-factor/verify-totp': { window: 15 * 60, max: 10 },
+          '/two-factor/verify-backup-code': { window: 15 * 60, max: 10 },
+        },
+      },
       // Sign-up, "Require email verification" and the default role are admin settings in the
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
-        // sessionPrivacy: sessions keep no IP address (SEC-046)
-        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy()],
+        // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
+        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy(), accountSecurity()],
       }),
     },
   },
