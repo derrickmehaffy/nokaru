@@ -22,6 +22,12 @@ export const AUTH_MESSAGES: Record<AuthErrorKind, string> = {
   twoFactorRequired: securityCopy['signin.twoStepRequired'],
   // The deck's `limit.later`: an hourly limit, so never "wait a minute"
   tryLater: securityCopy['limit.later'],
+  // The contract's wording for an email-send limit (codes, links, reset, change of email)
+  tooManyEmails: securityCopy['limit.emails'],
+  wrongPassword: securityCopy['password.err.current'],
+  wrongTwoStepCode: securityCopy['signin.code.wrong'],
+  twoStepLocked: securityCopy['signin.code.locked'],
+  challengeExpired: securityCopy['signin.code.restart'],
   localCheck: "Couldn't check local data, try again",
   server: 'Something went wrong on the server. Try again in a moment.',
 };

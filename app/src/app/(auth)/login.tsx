@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { AuthError, resendVerification, signIn, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
@@ -54,8 +54,12 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(email, password);
-      // The gate routes by role once the status changes.
+      const result = await signIn(email, password);
+      // Two-step sign-in is on: the code comes next. Otherwise the gate routes by role.
+      if (result === 'twoStep') {
+        setPassword('');
+        router.push('/two-step' as Href);
+      }
     } catch (e) {
       const kind = e instanceof AuthError ? e.kind : 'server';
       if (kind === 'locked') {
@@ -103,6 +107,8 @@ export default function Login() {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
   } else if (notice === 'passwordSignInRequired') {
     banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.passwordSignInRequired}</Banner>;
+  } else if (notice === 'twoStepRestart') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.challengeExpired}</Banner>;
   } else if (notice === 'twoFactorRequired') {
     banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.twoFactorRequired}</Banner>;
   } else if (notice === 'emailVerified') {
