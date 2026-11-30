@@ -405,9 +405,14 @@ describe('layout', () => {
     const inner = StyleSheet.flatten(screen.getByTestId('swap-sheet-leg-press-panel').props.style);
     expect(inner).toMatchObject({ position: 'absolute', right: 0, top: 0, bottom: 0, width: 360 });
     expect(inner.left).toBeUndefined();
-    // The slots stay on the screen beside it.
-    expect(screen.getByTestId('machine-chest-press')).toBeOnTheScreen();
-    expect(screen.getByTestId('machine-leg-press')).toBeOnTheScreen();
+    // The slots stay on the screen beside it, but a screen reader stays in the sheet (no native
+    // Modal, so the gym day behind it is hidden from accessibility while it's open).
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByTestId('machine-chest-press', hidden)).toBeOnTheScreen();
+    expect(screen.getByTestId('machine-leg-press', hidden)).toBeOnTheScreen();
+    expect(screen.queryByTestId('machine-chest-press')).toBeNull();
+    expect(screen.getByTestId('gym-day-background', hidden).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(within(screen.getByTestId('swap-sheet-leg-press-panel')).getAllByRole('button').length).toBeGreaterThan(0);
   });
 
   it("the sheet's targets are at least 56 dp (gym mode)", async () => {
