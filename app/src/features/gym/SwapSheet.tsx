@@ -24,7 +24,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
@@ -163,7 +162,6 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
                   opacity: pressed ? 0.8 : 1,
                 })}
               >
-                <ExerciseImage testID={`swap-image-${o.id}`} imageId={o.imageId} name={o.name} />
                 <View style={{ flex: 1 }}>
                   <Text style={[body, { color: t.text }]}>{o.name}</Text>
                   <Text style={[label, { color: t.muted }]}>{fmt('lift.swap.needs', { equipment: o.equipment })}</Text>
