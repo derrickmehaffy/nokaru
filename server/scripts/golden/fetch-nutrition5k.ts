@@ -6,7 +6,8 @@
  *   npm run golden:photo:fetch -- --yes
  *
  * Needs explicit go-ahead (`--yes`): the download was agreed with the owner first. Writes to
- * tests/golden/photos/nutrition5k/<dish_id>.png, which is committed with ATTRIBUTION.md (CC BY 4.0).
+ * tests/golden/photos/images/nutrition5k/<dish_id>.png, which is git-ignored: the images are never
+ * committed, only cases.json and ATTRIBUTION.md (CC BY 4.0).
  */
 import fs from 'node:fs';
 import path from 'node:path';

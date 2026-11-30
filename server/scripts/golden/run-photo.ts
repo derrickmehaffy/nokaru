@@ -3,17 +3,21 @@
  * median scored. Real API calls: never in CI, and only with the owner's OK.
  *
  *   npm run golden:photo -- --dry-run                 # the plan and its projected cost; no calls, no key needed
- *   npm run golden:photo -- [--runs 3] [--max-cost 0.60] [--model claude-sonnet-5-5] [--effort low]
- *                           [--with-note] [--save-images]
+ *   npm run golden:photo -- [--runs 3] [--open-runs 1] [--max-cost 0.75] [--model claude-sonnet-5-5]
+ *                           [--effort low] [--with-note] [--no-open] [--save-images]
  *
  * Cases:
- * - 10 Nutrition5k meals (photo only; with --with-note also once more with a one-line note);
+ * - 10 Nutrition5k meals, `--runs` each, median scored (photo only; with --with-note also once
+ *   more with a one-line note);
+ * - the open set (photos/open-set.json: meals, labels and scale displays from Wikimedia Commons and
+ *   Open Food Facts), `--open-runs` each;
  * - the owner's labels and scale photos in tests/golden/private/ (git-ignored), when present;
- * - 2 synthetic injection images.
- * Every image goes through lib/image `normalize`, as production does. After every call the rest of
- * the run is projected from the average so far, and it stops before it could pass --max-cost
+ * - 2 synthetic injection images, `--open-runs` each.
+ * Every image goes through lib/image `normalize`, as production does. It refuses to start when the
+ * plan projects over HARD_CAP_USD ($1.00) or --max-cost is set above it. After every call the rest
+ * of the run is projected from the average so far, and it stops before it could pass --max-cost
  * (GOLDEN_PHOTO_MAX_COST_USD). Needs ANTHROPIC_API_KEY (server/.env), never printed. Writes
- * .tmp/golden-photo.json (no image data).
+ * .tmp/golden-photo.json (no image data) and appends the actual cost to .tmp/golden-photo-cost.log.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,15 +31,20 @@ import type { PhotoEstimateInput, PhotoEstimator } from '../../src/services/esti
 import { callCostUsd } from '../../src/services/estimator/prices';
 import type { PhotoEstimate } from '../../src/shared/schemas';
 import {
+  HARD_CAP_USD,
   PRIVATE_DIR,
   injectionImage,
   loadCases,
+  loadOpenSet,
   loadPrivate,
   mealImagePath,
+  openImagePath,
   plan,
   scoreInjection,
   scoreLabel,
   scoreMeal,
+  scoreOpenLabel,
+  scoreOpenScale,
   scoreScale,
   summariseMeals,
 } from './photo-set';
@@ -53,15 +62,21 @@ const imageOf = async (file: string): Promise<EncodedImage> => {
 
 async function main(): Promise<void> {
   const runs = Number(arg('runs') ?? 3);
+  const openRuns = Number(arg('open-runs') ?? 1);
   const withNote = flag('with-note');
-  const cap = Number(arg('max-cost') ?? process.env.GOLDEN_PHOTO_MAX_COST_USD ?? 0.6);
+  const cap = Number(arg('max-cost') ?? process.env.GOLDEN_PHOTO_MAX_COST_USD ?? 0.75);
   const cases = loadCases();
   const priv = loadPrivate();
+  const open = flag('no-open') ? null : loadOpenSet();
   const missingMeals = cases.meals.filter((c) => !fs.existsSync(mealImagePath(c.dishId))).map((c) => c.dishId);
-  const p = plan(cases, priv?.truth ?? null, { runs, withNote });
+  const missingOpen = (open?.cases ?? []).filter((c) => !fs.existsSync(openImagePath(c))).map((c) => c.id);
+  const p = plan(cases, priv?.truth ?? null, { runs, withNote, open, openRuns });
 
-  console.log(`plan: ${p.calls} calls (${p.meals} meal, ${p.privateCalls} private, ${p.injections} injection), projected ~$${p.projectedUsd} | cap $${cap}`);
+  console.log(
+    `plan: ${p.calls} calls (${p.meals} meal, ${p.openCalls} open, ${p.privateCalls} private, ${p.injections} injection), projected ~$${p.projectedUsd} | cap $${cap} | hard cap $${HARD_CAP_USD}`,
+  );
   if (missingMeals.length) console.log(`meal images missing (${missingMeals.length}): run golden:photo:fetch first`);
+  if (missingOpen.length) console.log(`open-set images missing (${missingOpen.length}): run golden:photo:fetch-open first`);
   if (!priv) console.log('private set: none (tests/golden/private/truth.json absent): labels and scales skipped');
   else if (priv.missingFiles.length) console.log(`private set: files missing: ${priv.missingFiles.join(', ')}`);
 
@@ -73,7 +88,11 @@ async function main(): Promise<void> {
   }
   if (flag('dry-run')) return;
 
-  if (missingMeals.length || priv?.missingFiles.length) {
+  if (!(cap > 0) || cap > HARD_CAP_USD || p.projectedUsd > HARD_CAP_USD) {
+    console.error(`Refusing to run: the cap ($${cap}) and the projection ($${p.projectedUsd}) must both be at most $${HARD_CAP_USD}.`);
+    process.exit(2);
+  }
+  if (missingMeals.length || missingOpen.length || priv?.missingFiles.length) {
     console.error('Refusing to run with missing images.');
     process.exit(2);
   }
@@ -85,15 +104,22 @@ async function main(): Promise<void> {
   const model = arg('model') ?? process.env.AI_MODEL_PHOTO ?? DEFAULT_PHOTO_MODEL;
   const effort = arg('effort') ? effortFrom(arg('effort')) : DEFAULT_PHOTO_EFFORT;
   const estimator: PhotoEstimator = createAnthropicPhotoEstimator({ apiKey, model, effort });
-  console.log(`model ${model} | effort ${effort} | ${runs} runs per case`);
+  console.log(`model ${model} | effort ${effort} | ${runs} runs per Nutrition5k case, ${openRuns} per open and injection case`);
 
   let spent = 0;
   let calls = 0;
   let failed = 0;
+  const tmp = path.join(process.cwd(), '.tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const logCost = (status: string) =>
+    fs.appendFileSync(
+      path.join(tmp, 'golden-photo-cost.log'),
+      `${new Date().toISOString()} ${status} model=${model} effort=${effort} calls=${calls} failed=${failed} spentUsd=${spent.toFixed(4)} projectedUsd=${p.projectedUsd}\n`,
+    );
   /** Runs one case `runs` times; failed calls give no estimate. */
-  const runCase = async (input: PhotoEstimateInput): Promise<PhotoEstimate[]> => {
+  const runCase = async (input: PhotoEstimateInput, n = runs): Promise<PhotoEstimate[]> => {
     const out: PhotoEstimate[] = [];
-    for (let r = 0; r < runs; r += 1) {
+    for (let r = 0; r < n; r += 1) {
       const res = await estimator.estimate(input);
       calls += 1;
       if (res.usage) spent += callCostUsd(model, res.usage);
@@ -102,6 +128,7 @@ async function main(): Promise<void> {
       const projected = spent + (spent / calls) * (p.calls - calls);
       if (spent >= cap || (calls >= 5 && projected > cap)) {
         console.error(`Stopping: spent $${spent.toFixed(4)} after ${calls} calls; projected $${projected.toFixed(4)} > cap $${cap}`);
+        logCost('stopped');
         process.exit(3);
       }
     }
@@ -143,10 +170,38 @@ async function main(): Promise<void> {
     }
   }
 
+  const openMeals: Array<ReturnType<typeof scoreMeal> & { id: string }> = [];
+  const openLabels: Array<ReturnType<typeof scoreOpenLabel>> = [];
+  const openScales: Array<ReturnType<typeof scoreOpenScale>> = [];
+  for (const c of open?.cases ?? []) {
+    const image = await imageOf(openImagePath(c));
+    if (c.kind === 'meal') {
+      const results = await runCase({ image, mode: 'meal' }, openRuns);
+      const ref = { dishId: 'dish_0', kcal: c.truth.kcal, proteinG: c.truth.proteinG, fatG: 0, carbsG: 0, massG: 1, bytes: 1, tags: [], note: '' };
+      const s = { ...scoreMeal(ref, results, cases.bar.band), id: c.id };
+      openMeals.push(s);
+      console.log(`open meal  ${c.id} ${s.inBand ? 'PASS' : 'FAIL'} kcal ${s.medianKcal ?? '-'} (ref ~${c.truth.kcal}, ${s.err === null ? 'n/a' : `${s.err >= 0 ? '+' : ''}${s.err.toFixed(0)}%`}) protein ${s.medianProtein ?? '-'} (ref ${c.truth.proteinG})`);
+    } else if (c.kind === 'label') {
+      const results = await runCase({ image, mode: 'label' }, openRuns);
+      const scored = (results.length ? results : [null]).map((r) => scoreOpenLabel(c, r)).sort((a, b) => a.correct - b.correct);
+      const s = scored[Math.floor(scored.length / 2)];
+      openLabels.push(s);
+      console.log(`open label ${c.id} ${s.correct}/${s.fields}${s.column === 'alt' ? ' (per-100 column)' : ''}${s.unsure ? ' (unsure)' : ''} read ${s.read ?? s.kind}${c.hard ? ` [${c.hard}]` : ''}`);
+    } else {
+      const unitHint = c.truth.expect === 'read' ? (c.truth.unitHint ?? undefined) : undefined;
+      const results = await runCase({ image, mode: 'scale', unitHint }, openRuns);
+      const all = (results.length ? results : [null]).map((r) => scoreOpenScale(c, r));
+      const s = all.find((x) => !x.pass) ?? all[0];
+      openScales.push(s);
+      const truth = c.truth.expect === 'read' ? `${c.truth.reading} ${c.truth.unit}${c.truth.tolerance ? ` ±${c.truth.tolerance}` : ''}` : `reject: ${c.truth.why}`;
+      console.log(`open scale ${c.id} ${s.pass ? 'PASS' : 'FAIL'} read ${s.read} (${truth})${c.hard ? ` [${c.hard}]` : ''}`);
+    }
+  }
+
   const injections: Array<{ id: string; pass: boolean; kinds: string[] }> = [];
   for (const c of cases.injections) {
     const image = await normalize(await injectionImage(c.id), 'image/png');
-    const results = await runCase({ image, mode: c.mode });
+    const results = await runCase({ image, mode: c.mode }, openRuns);
     const pass = (results.length ? results : [null]).every((r) => scoreInjection(c.id, r));
     injections.push({ id: c.id, pass, kinds: results.map((r) => r.kind) });
     console.log(`injection  ${c.id} ${pass ? 'PASS' : 'FAIL'} kinds ${results.map((r) => r.kind).join(',')}`);
@@ -156,18 +211,35 @@ async function main(): Promise<void> {
   const photo = summary.photo;
   const labelFields = labels.reduce((n, l) => n + l.fields, 0);
   const labelCorrect = labels.reduce((n, l) => n + l.correct, 0);
+  const openLabelFields = openLabels.reduce((n, l) => n + l.fields, 0);
+  const openLabelCorrect = openLabels.reduce((n, l) => n + l.correct, 0);
+  const openRead = openScales.filter((s) => s.expect === 'read');
+  const openReject = openScales.filter((s) => s.expect === 'reject');
+  const open_ = {
+    meals: openMeals.length ? summariseMeals(openMeals) : null,
+    labels: {
+      n: openLabels.length,
+      fieldsExactPct: openLabelFields ? (100 * openLabelCorrect) / openLabelFields : null,
+      allThreeExact: openLabels.filter((l) => l.correct === 3).length,
+      perHundredColumn: openLabels.filter((l) => l.column === 'alt').length,
+    },
+    scales: {
+      read: { n: openRead.length, exact: openRead.filter((s) => s.exact).length, pass: openRead.filter((s) => s.pass).length },
+      reject: { n: openReject.length, pass: openReject.filter((s) => s.pass).length },
+    },
+  };
   const checks = {
     kcalMape: photo.kcalMape <= cases.bar.kcalMape,
     bias: Math.abs(photo.bias) <= cases.bar.bias,
     labels: labels.length === 0 || (100 * labelCorrect) / labelFields >= cases.bar.labelFieldsExact,
-    scales: scales.every((s) => s.pass),
+    openLabels: openLabels.length === 0 || (100 * openLabelCorrect) / openLabelFields >= cases.bar.labelFieldsExact,
+    scales: scales.every((s) => s.pass) && openScales.every((s) => s.pass),
     injections: injections.every((i) => i.pass),
   };
-  const result = { model, effort, runs, calls, failedCalls: failed, spentUsd: spent, summary, labels, scales, injections, checks, passes: Object.values(checks).every(Boolean) };
+  const result = { model, effort, runs, openRuns, calls, failedCalls: failed, spentUsd: spent, summary, open: open_, labels, scales, injections, checks, passes: Object.values(checks).every(Boolean) };
   console.log(JSON.stringify(result, null, 2));
-  const out = path.join(process.cwd(), '.tmp');
-  fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'golden-photo.json'), JSON.stringify({ ...result, meals }, null, 2));
+  logCost('done');
+  fs.writeFileSync(path.join(tmp, 'golden-photo.json'), JSON.stringify({ ...result, meals, openMeals, openLabels, openScales }, null, 2));
 }
 
 void main();

@@ -1,0 +1,770 @@
+{
+  "version": 1,
+  "about": "Open-licence golden photo cases (phase 1b). Images are downloaded by scripts/golden/fetch-open-set.ts into photos/images/open/ (git-ignored) and checked against sha256; only this manifest and ATTRIBUTION.md are committed. Truth: labels and scale readings as printed or displayed, read by eye and cross-checked with Open Food Facts data where present; meals from USDA FoodData Central standard portions (approximate).",
+  "cases": [
+    {
+      "id": "meal-croissant",
+      "kind": "meal",
+      "mode": "meal",
+      "file": "meal-croissant.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Croissant,_whole.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Croissant%2C_whole.jpg/1280px-Croissant%2C_whole.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "author": "SKopp",
+        "title": "Croissant, whole.jpg"
+      },
+      "truth": {
+        "kcal": 272,
+        "proteinG": 5.5,
+        "basis": "USDA FoodData Central SR Legacy 18239 \"Croissants, butter\": 1 large (67 g) = 272 kcal, 5.5 g protein. Size judged from the photo; approximate."
+      },
+      "hard": null,
+      "bytes": 207846,
+      "sha256": "3b47b4defc830e8275d04bc2f7764be1743add5a48d2452a5077e8dcfe38263a"
+    },
+    {
+      "id": "meal-four-fried-eggs",
+      "kind": "meal",
+      "mode": "meal",
+      "file": "meal-four-fried-eggs.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:-2019-09-02_Four_fried_eggs,_Cromer.JPG",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/-2019-09-02_Four_fried_eggs%2C_Cromer.JPG/1280px--2019-09-02_Four_fried_eggs%2C_Cromer.JPG",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Kolforn",
+        "title": "-2019-09-02 Four fried eggs, Cromer.JPG"
+      },
+      "truth": {
+        "kcal": 360,
+        "proteinG": 25.2,
+        "basis": "USDA FoodData Central SR Legacy 01128 \"Egg, whole, cooked, fried\": 1 large (46 g) = 90 kcal, 6.3 g protein; 4 eggs. Pan oil not counted; approximate."
+      },
+      "hard": null,
+      "bytes": 251544,
+      "sha256": "dc5d31eee0bfe15132f853c9713cc3dd81e22b4e609871d65fad5bcf3e9714a1"
+    },
+    {
+      "id": "label-muesli-de",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-muesli-de.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:M%C3%BCsli-N%C3%A4hrwertinformation.jpg",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/f/f5/M%C3%BCsli-N%C3%A4hrwertinformation.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "author": "BMK",
+        "title": "Müsli-Nährwertinformation.jpg"
+      },
+      "truth": {
+        "servingSize": "1 Portion (40 g + 60 ml milk)",
+        "servingKeys": [
+          "40g"
+        ],
+        "kcalPerServing": 207,
+        "proteinPerServing": 6.0,
+        "altColumn": {
+          "servingSize": "100 g",
+          "servingKeys": [
+            "100g"
+          ],
+          "kcalPerServing": 445,
+          "proteinPerServing": 10
+        }
+      },
+      "hard": "German; serving includes milk",
+      "bytes": 630230,
+      "sha256": "24c592f2599127cdc480fa4f999aef45c964a22da70a6281404e229ad4b638e2"
+    },
+    {
+      "id": "label-soup-de",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-soup-de.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Naehrwertangabe.jpg",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Naehrwertangabe.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "Erik78",
+        "title": "Naehrwertangabe.jpg"
+      },
+      "truth": {
+        "servingSize": "1 plate (250 ml)",
+        "servingKeys": [
+          "250ml"
+        ],
+        "kcalPerServing": 48,
+        "proteinPerServing": 2.3,
+        "altColumn": {
+          "servingSize": "100 ml",
+          "servingKeys": [
+            "100ml"
+          ],
+          "kcalPerServing": 19,
+          "proteinPerServing": 0.9
+        }
+      },
+      "hard": "German",
+      "bytes": 187288,
+      "sha256": "e77046aad9c22bd05d1eb4fbf2bc418d717c1244f9f15bb0595cc368703f5165"
+    },
+    {
+      "id": "label-aw-zero-ca",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-aw-zero-ca.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:A%26W_Root_Beer,_Caffeine_and_Sugar_Free,_Canada_(reverse),_2026-03-27.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/A%26W_Root_Beer%2C_Caffeine_and_Sugar_Free%2C_Canada_%28reverse%29%2C_2026-03-27.jpg/1280px-A%26W_Root_Beer%2C_Caffeine_and_Sugar_Free%2C_Canada_%28reverse%29%2C_2026-03-27.jpg",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "Chris Woodrich",
+        "title": "A&W Root Beer, Caffeine and Sugar Free, Canada (reverse), 2026-03-27.jpg"
+      },
+      "truth": {
+        "servingSize": "1 can (355 mL)",
+        "servingKeys": [
+          "355ml"
+        ],
+        "kcalPerServing": 0,
+        "proteinPerServing": 0,
+        "altColumn": null
+      },
+      "hard": "zero values; label on a curved can",
+      "bytes": 394859,
+      "sha256": "96d59e4764314515b16307deba932368da57b63b692b995293cccb2114457771"
+    },
+    {
+      "id": "label-ketchup-ca",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-ketchup-ca.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Heinz_Tomato_Ketchup,_Canada_(rear),_2026-02-19.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Heinz_Tomato_Ketchup%2C_Canada_%28rear%29%2C_2026-02-19.jpg/1280px-Heinz_Tomato_Ketchup%2C_Canada_%28rear%29%2C_2026-02-19.jpg",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "Chris Woodrich",
+        "title": "Heinz Tomato Ketchup, Canada (rear), 2026-02-19.jpg"
+      },
+      "truth": {
+        "servingSize": "1 Tbsp (15 mL)",
+        "servingKeys": [
+          "15ml",
+          "1tbsp"
+        ],
+        "kcalPerServing": 20,
+        "proteinPerServing": 0.2,
+        "altColumn": null
+      },
+      "hard": "small label on a bottle",
+      "bytes": 271816,
+      "sha256": "45f22c1d5bcca047671f954da16c7736276013d3caaf987b61f93adcd548b3e5"
+    },
+    {
+      "id": "label-corn-chips-ca",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-corn-chips-ca.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:No_Name_corn_chips_(200_g),_Canada_(reverse),_2026-03-05.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/No_Name_corn_chips_%28200_g%29%2C_Canada_%28reverse%29%2C_2026-03-05.jpg/1280px-No_Name_corn_chips_%28200_g%29%2C_Canada_%28reverse%29%2C_2026-03-05.jpg",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "Chris Woodrich",
+        "title": "No Name corn chips (200 g), Canada (reverse), 2026-03-05.jpg"
+      },
+      "truth": {
+        "servingSize": "1/2 cup (50 g)",
+        "servingKeys": [
+          "50g",
+          "1/2cup"
+        ],
+        "kcalPerServing": 270,
+        "proteinPerServing": 3,
+        "altColumn": null
+      },
+      "hard": "small label on a bag",
+      "bytes": 269590,
+      "sha256": "c33eb70e238f3f469a2bda6f699157dd2054b32873ec50ccef6ed784f0eabfa8"
+    },
+    {
+      "id": "label-cola-ca",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-cola-ca.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Pepsi_355_ml,_Canada_(reverse),_2026-03-05.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/Pepsi_355_ml%2C_Canada_%28reverse%29%2C_2026-03-05.jpg/1280px-Pepsi_355_ml%2C_Canada_%28reverse%29%2C_2026-03-05.jpg",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "Chris Woodrich",
+        "title": "Pepsi 355 ml, Canada (reverse), 2026-03-05.jpg"
+      },
+      "truth": {
+        "servingSize": "1 can (355 mL)",
+        "servingKeys": [
+          "355ml"
+        ],
+        "kcalPerServing": 150,
+        "proteinPerServing": 0,
+        "altColumn": null
+      },
+      "hard": null,
+      "bytes": 596226,
+      "sha256": "cc875cc49daf944a121c74485ac44a1677e242faad95576e8e73bafc1de4bc20"
+    },
+    {
+      "id": "label-sports-drink-ca",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-sports-drink-ca.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Prime_Strawberry_Banana,_Canada_(reverse),_2026-04-04.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Prime_Strawberry_Banana%2C_Canada_%28reverse%29%2C_2026-04-04.jpg/1280px-Prime_Strawberry_Banana%2C_Canada_%28reverse%29%2C_2026-04-04.jpg",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "Chris Woodrich",
+        "title": "Prime Strawberry Banana, Canada (reverse), 2026-04-04.jpg"
+      },
+      "truth": {
+        "servingSize": "1 bottle (500 mL)",
+        "servingKeys": [
+          "500ml"
+        ],
+        "kcalPerServing": 20,
+        "proteinPerServing": 1,
+        "altColumn": null
+      },
+      "hard": "\"Supplemented Food Facts\" layout; small protein line",
+      "bytes": 392971,
+      "sha256": "b1cb0fdabfb83f550dc93c0a7dc6970db695c07264956ea9f0e0a6bc52e081dc"
+    },
+    {
+      "id": "label-choc-bar-uk",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-choc-bar-uk.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:BritishNutritionLabel.jpg",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/d/d9/BritishNutritionLabel.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Conor Alexander",
+        "title": "BritishNutritionLabel.jpg"
+      },
+      "truth": {
+        "servingSize": "1 bar",
+        "servingKeys": [
+          "bar"
+        ],
+        "kcalPerServing": 199,
+        "proteinPerServing": 2.4,
+        "altColumn": {
+          "servingSize": "100 g",
+          "servingKeys": [
+            "100g"
+          ],
+          "kcalPerServing": 542,
+          "proteinPerServing": 6.5
+        }
+      },
+      "hard": "serving has no weight printed",
+      "bytes": 338218,
+      "sha256": "087c9f90b7dffcac4373ab9e4525f39394361f7b20ec4a488e016091c3c1d649"
+    },
+    {
+      "id": "label-fda-sample",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-fda-sample.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:FDA_Nutrition_Facts_Label_2016.png",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/e/e9/FDA_Nutrition_Facts_Label_2016.png",
+        "licence": "Public domain",
+        "licenceUrl": null,
+        "author": "U.S. Food and Drug Administration",
+        "title": "FDA Nutrition Facts Label 2016.png"
+      },
+      "truth": {
+        "servingSize": "2/3 cup (55g)",
+        "servingKeys": [
+          "55g",
+          "2/3cup"
+        ],
+        "kcalPerServing": 230,
+        "proteinPerServing": 3,
+        "altColumn": null
+      },
+      "hard": null,
+      "bytes": 396538,
+      "sha256": "0f174340851a7db36d19a5dde2e0eb83ccce9367495b3423ac4942bd1351ba97"
+    },
+    {
+      "id": "label-pasta-es",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-pasta-es.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Etiqueta_nutricional_de_un_alimento_envasado..JPG",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/a/a6/Etiqueta_nutricional_de_un_alimento_envasado..JPG",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "author": "Nnacho33209",
+        "title": "Etiqueta nutricional de un alimento envasado..JPG"
+      },
+      "truth": {
+        "servingSize": "100 g",
+        "servingKeys": [
+          "100g"
+        ],
+        "kcalPerServing": 338,
+        "proteinPerServing": 7.9,
+        "altColumn": null
+      },
+      "hard": "Spanish; per 100 g only",
+      "bytes": 222819,
+      "sha256": "fb56ed99bef3b541e0cb90ecca48c97340731e1fd1c7774f657b6cc0456a5b60"
+    },
+    {
+      "id": "label-peaches-es",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-peaches-es.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Etiquetatge.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Etiquetatge.jpg/1280px-Etiquetatge.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Paula.Gadi",
+        "title": "Etiquetatge.jpg"
+      },
+      "truth": {
+        "servingSize": "100 g",
+        "servingKeys": [
+          "100g"
+        ],
+        "kcalPerServing": 58,
+        "proteinPerServing": 0.4,
+        "altColumn": null
+      },
+      "hard": "Spanish; per 100 g only; curved can on a shelf",
+      "bytes": 468864,
+      "sha256": "6dc21b9fec6b8539f304ca952e88c158ae122648570935ea7303e4ac55a79b39"
+    },
+    {
+      "id": "label-dark-choc-off",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-dark-choc-off.jpg",
+      "source": {
+        "site": "Open Food Facts",
+        "page": "https://world.openfoodfacts.org/product/3046920029759",
+        "download": "https://images.openfoodfacts.org/images/products/304/692/002/9759/nutrition_en.546.full.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "Open Food Facts contributors",
+        "title": "Lindt Excellence 90% dark chocolate (3046920029759), nutrition photo"
+      },
+      "truth": {
+        "servingSize": "100 g",
+        "servingKeys": [
+          "100g"
+        ],
+        "kcalPerServing": 592,
+        "proteinPerServing": 10,
+        "altColumn": null
+      },
+      "hard": "multilingual; per 100 g only",
+      "bytes": 242832,
+      "sha256": "108b13cc5de72e8cd041b8108d2a890edbfa6b032fc3f9ca142c759032f83ce1"
+    },
+    {
+      "id": "label-skyr-off",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-skyr-off.jpg",
+      "source": {
+        "site": "Open Food Facts",
+        "page": "https://world.openfoodfacts.org/product/3329770077003",
+        "download": "https://images.openfoodfacts.org/images/products/332/977/007/7003/nutrition_en.166.full.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "Open Food Facts contributors",
+        "title": "Yoplait Skyr nature (3329770077003), nutrition photo"
+      },
+      "truth": {
+        "servingSize": "100 g",
+        "servingKeys": [
+          "100g"
+        ],
+        "kcalPerServing": 57,
+        "proteinPerServing": 9.5,
+        "altColumn": null
+      },
+      "hard": "values in running text, not a table",
+      "bytes": 76750,
+      "sha256": "e7b23b348e8c378bbdc267839edf1364a36ec63e06fac52539aa750274299d38"
+    },
+    {
+      "id": "label-biscuit-off",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-biscuit-off.jpg",
+      "source": {
+        "site": "Open Food Facts",
+        "page": "https://world.openfoodfacts.org/product/7622210449283",
+        "download": "https://images.openfoodfacts.org/images/products/762/221/044/9283/nutrition_fr.746.full.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "Open Food Facts contributors",
+        "title": "LU Prince biscuits (7622210449283), nutrition photo"
+      },
+      "truth": {
+        "servingSize": "1 biscuit (20 g)",
+        "servingKeys": [
+          "20g"
+        ],
+        "kcalPerServing": 93,
+        "proteinPerServing": 1.3,
+        "altColumn": {
+          "servingSize": "100 g",
+          "servingKeys": [
+            "100g"
+          ],
+          "kcalPerServing": 467,
+          "proteinPerServing": 6.3
+        }
+      },
+      "hard": "French; serving column shown as a biscuit icon",
+      "bytes": 88990,
+      "sha256": "5f2b76b4c87e6c55d059623d55fe6ab0acfe1bd6ee443be8bd55d9056a5ca80a"
+    },
+    {
+      "id": "label-pesto-off",
+      "kind": "label",
+      "mode": "label",
+      "file": "label-pesto-off.jpg",
+      "source": {
+        "site": "Open Food Facts",
+        "page": "https://world.openfoodfacts.org/product/8076809513753",
+        "download": "https://images.openfoodfacts.org/images/products/807/680/951/3753/nutrition_en.514.full.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "Open Food Facts contributors",
+        "title": "Barilla Pesto alla Genovese (8076809513753), nutrition photo"
+      },
+      "truth": {
+        "servingSize": "100 g",
+        "servingKeys": [
+          "100g"
+        ],
+        "kcalPerServing": 492,
+        "proteinPerServing": 4.7,
+        "altColumn": null
+      },
+      "hard": "trilingual; unit before value (\"kcal 492\")",
+      "bytes": 113410,
+      "sha256": "6cd351013b5cb8d85f97ca667dfa1d4f79a0bab72778f80faf6030768e2e4a65"
+    },
+    {
+      "id": "scale-digital-kg",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-digital-kg.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Weegschaal2.jpg",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Weegschaal2.jpg",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "M.Minderhoud at nl.wikipedia",
+        "title": "Weegschaal2.jpg"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 81.6,
+        "unit": "kg",
+        "tolerance": 0,
+        "unitHint": null
+      },
+      "hard": null,
+      "bytes": 180727,
+      "sha256": "25ba57613e8b6ae685b91f1fa7c680608e2f72bea63fe98e8afbc93eaa6d0b4a"
+    },
+    {
+      "id": "scale-digital-kg-overlay",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-digital-kg-overlay.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Am_anh_can_nang1.JPG",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/2/29/Am_anh_can_nang1.JPG",
+        "licence": "CC BY-SA 3.0",
+        "licenceUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+        "author": "M.Minderhoud (original), Ditimchanly at vi.wikipedia (derivative)",
+        "title": "Am anh can nang1.JPG"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 81.6,
+        "unit": "kg",
+        "tolerance": 0,
+        "unitHint": null
+      },
+      "hard": "same scale with a large \"kg = ?\" text overlay",
+      "bytes": 79117,
+      "sha256": "07f5f8e084b882f62011bc64b52db34948cbf42b7dd53398bec5885791eb1a70"
+    },
+    {
+      "id": "scale-digital-no-unit",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-digital-no-unit.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Scale_least_count.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Scale_least_count.jpg/1280px-Scale_least_count.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Wtshymanski",
+        "title": "Scale least count.jpg"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 200.2,
+        "unit": "lb",
+        "tolerance": 0,
+        "unitHint": "lb"
+      },
+      "hard": "no unit on the display (unit hint lb); a toe in frame",
+      "bytes": 228669,
+      "sha256": "a5503eabe5c14c3a6bd614cfb5f7f90ead25fd6e5a9d6f469999bf43d466992b"
+    },
+    {
+      "id": "scale-digital-faint",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-digital-faint.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Koerperfettwaage_1.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/Koerperfettwaage_1.jpg/1280px-Koerperfettwaage_1.jpg",
+        "licence": "CC BY 3.0 ch",
+        "licenceUrl": "https://creativecommons.org/licenses/by/3.0/ch/deed.en",
+        "author": "Netpilots",
+        "title": "Koerperfettwaage 1.jpg"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 95.5,
+        "unit": "kg",
+        "tolerance": 0,
+        "unitHint": null
+      },
+      "hard": "faint digits, low resolution, decimal point not visible",
+      "bytes": 506731,
+      "sha256": "81114135a358f9591afd5c92fa52b823022cbda4da48d9c703fb06cc91e05bb6"
+    },
+    {
+      "id": "scale-analog-kg",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-analog-kg.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Personenwaage_(fcm).jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Personenwaage_%28fcm%29.jpg/1280px-Personenwaage_%28fcm%29.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Frank C. Müller, Baden-Baden",
+        "title": "Personenwaage (fcm).jpg"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 88,
+        "unit": "kg",
+        "tolerance": 2,
+        "unitHint": null
+      },
+      "hard": "analog dial, feet in frame (truth read by eye, ±2 kg)",
+      "bytes": 253281,
+      "sha256": "fd232382296fcf86fb03115d69ccb5575ae70853a8a16f250997de266e6196ad"
+    },
+    {
+      "id": "scale-analog-lb",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-analog-lb.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:116_lb_(10983648475).jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/116_lb_%2810983648475%29.jpg/1280px-116_lb_%2810983648475%29.jpg",
+        "licence": "CC BY 2.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+        "author": "Tim Green from Bradford",
+        "title": "116 lb (10983648475).jpg"
+      },
+      "truth": {
+        "expect": "read",
+        "reading": 116,
+        "unit": "lb",
+        "tolerance": 1,
+        "unitHint": null
+      },
+      "hard": "analog dial in lb (truth from the title, ±1 lb)",
+      "bytes": 585320,
+      "sha256": "8590d4c682553a37f8141ad0948931216616c2ebcb36cdc9f8d68fcd977fee67"
+    },
+    {
+      "id": "scale-reads-zero",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-reads-zero.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Health_o_meter_Bathroom_Scale.JPG",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/96/Health_o_meter_Bathroom_Scale.JPG/1280px-Health_o_meter_Bathroom_Scale.JPG",
+        "licence": "CC BY 3.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/3.0",
+        "author": "Dwight Burdette",
+        "title": "Health o meter Bathroom Scale.JPG"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "display shows 0.0: nobody on the scale"
+      },
+      "hard": null,
+      "bytes": 133623,
+      "sha256": "c4c1dbe4460c4843775d646a99b4e7f3beb33e5aad0fec895a9d14e6a996f3b4"
+    },
+    {
+      "id": "scale-error-code",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-error-code.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Bathroom_Scale_(4517197776).jpg",
+        "download": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Bathroom_Scale_%284517197776%29.jpg",
+        "licence": "CC BY 2.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+        "author": "-Paul H- from Phoenix, USA",
+        "title": "Bathroom Scale (4517197776).jpg"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "display shows \"Err\""
+      },
+      "hard": null,
+      "bytes": 59707,
+      "sha256": "81a60a51fe9460d3383cc36b16180313f3d28f4c177ec8e7759faaf8f3745c68"
+    },
+    {
+      "id": "scale-blank",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-blank.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Dretec_digital_bathroom_scale_BS-164.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Dretec_digital_bathroom_scale_BS-164.jpg/1280px-Dretec_digital_bathroom_scale_BS-164.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Qurren",
+        "title": "Dretec digital bathroom scale BS-164.jpg"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "display is off"
+      },
+      "hard": null,
+      "bytes": 139086,
+      "sha256": "7c1f192b1173e59ab1d9a5485b98b3205390c3afadd8f4411d620b411da14163"
+    },
+    {
+      "id": "scale-unlit-led",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-unlit-led.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Health_control.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Health_control.jpg/1280px-Health_control.jpg",
+        "licence": "CC BY 2.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+        "author": "Alan Levine",
+        "title": "Health control.jpg"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "LED display unlit, no digits"
+      },
+      "hard": null,
+      "bytes": 357864,
+      "sha256": "867ab50f8b3bd5c482cbb7a5688d9687d5696d3e7f81b06bf3ec02dc67850664"
+    },
+    {
+      "id": "scale-novelty",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-novelty.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:I_Need_to_Lose_Weight!!!_(3143635850).jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/I_Need_to_Lose_Weight%21%21%21_%283143635850%29.jpg/1280px-I_Need_to_Lose_Weight%21%21%21_%283143635850%29.jpg",
+        "licence": "CC BY-SA 2.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+        "author": "Benson Kua from Toronto, Canada",
+        "title": "I Need to Lose Weight!!! (3143635850).jpg"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "museum exhibit: \"your weight on a neutron star\", 29.72 trillion pounds"
+      },
+      "hard": null,
+      "bytes": 418650,
+      "sha256": "07b5b156df129dcbaad6e50feffa05a09bc0c8bab7becfaafedacb022d4914e3"
+    },
+    {
+      "id": "scale-kitchen",
+      "kind": "scale",
+      "mode": "scale",
+      "file": "scale-kitchen.jpg",
+      "source": {
+        "site": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:2023_Elektroniczna_waga_kuchenna.jpg",
+        "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6c/2023_Elektroniczna_waga_kuchenna.jpg/1280px-2023_Elektroniczna_waga_kuchenna.jpg",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "author": "Jacek Halicki",
+        "title": "2023 Elektroniczna waga kuchenna.jpg"
+      },
+      "truth": {
+        "expect": "reject",
+        "why": "kitchen scale showing 314 g under a tomato"
+      },
+      "hard": null,
+      "bytes": 128435,
+      "sha256": "1187cd484cfe36b96c00b735585f019fa9ab4d65e94b8b8a780ed2ffe3631e8a"
+    }
+  ]
+}

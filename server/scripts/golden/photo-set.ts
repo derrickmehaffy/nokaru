@@ -13,6 +13,11 @@ import type { PhotoEstimate } from '../../src/shared/schemas';
 export const GOLDEN_DIR = path.join(__dirname, '..', '..', 'tests', 'golden');
 export const PHOTOS_DIR = path.join(GOLDEN_DIR, 'photos');
 export const PRIVATE_DIR = path.join(GOLDEN_DIR, 'private');
+/** Downloaded images (git-ignored): only manifests and attribution are committed. */
+export const IMAGES_DIR = path.join(PHOTOS_DIR, 'images');
+
+/** The licences an open case may carry: public domain, CC0, CC BY and CC BY-SA, any version or port. */
+export const OPEN_LICENCE = /^(Public domain|CC0|CC BY(-SA)? \d\.\d( [a-z]{2})?)$/;
 
 const MealCase = z.object({
   dishId: z.string().regex(/^dish_\d+$/),
@@ -70,7 +75,70 @@ export type PrivateTruth = z.infer<typeof PrivateTruth>;
 
 export const loadCases = (dir = PHOTOS_DIR): PhotoCases => PhotoCases.parse(JSON.parse(fs.readFileSync(path.join(dir, 'cases.json'), 'utf8')));
 
-export const mealImagePath = (dishId: string, dir = PHOTOS_DIR) => path.join(dir, 'nutrition5k', `${dishId}.png`);
+export const mealImagePath = (dishId: string, dir = IMAGES_DIR) => path.join(dir, 'nutrition5k', `${dishId}.png`);
+
+// --- The open set (photos/open-set.json) ----------------------------------------------------------
+
+const OpenSource = z.object({
+  site: z.enum(['Wikimedia Commons', 'Open Food Facts']),
+  page: z.url({ protocol: /^https$/ }),
+  download: z.url({ protocol: /^https$/, hostname: /^((upload|thumb)\.wikimedia\.org|images\.openfoodfacts\.org)$/ }),
+  licence: z.string().regex(OPEN_LICENCE),
+  licenceUrl: z.string().nullable().optional(),
+  author: z.string().min(1),
+  title: z.string().min(1),
+});
+
+const LabelColumn = z.object({
+  servingSize: z.string().min(1),
+  /** What the read serving size must contain, spaces and case ignored (any one of them) */
+  servingKeys: z.array(z.string().min(1)).min(1),
+  kcalPerServing: z.number().min(0),
+  proteinPerServing: z.number().min(0),
+});
+
+const openBase = {
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  file: z.string().regex(/^[a-z0-9-]+\.(jpg|png)$/),
+  source: OpenSource,
+  hard: z.string().nullable(),
+  bytes: z.int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+};
+
+export const OpenCase = z.discriminatedUnion('kind', [
+  z.object({
+    ...openBase,
+    kind: z.literal('meal'),
+    mode: z.literal('meal'),
+    truth: z.object({ kcal: z.number().positive(), proteinG: z.number().min(0), basis: z.string().min(1) }),
+  }),
+  z.object({ ...openBase, kind: z.literal('label'), mode: z.literal('label'), truth: LabelColumn.extend({ altColumn: LabelColumn.nullable().optional() }) }),
+  z.object({
+    ...openBase,
+    kind: z.literal('scale'),
+    mode: z.literal('scale'),
+    truth: z.discriminatedUnion('expect', [
+      z.object({ expect: z.literal('read'), reading: z.number().positive(), unit: z.enum(['lb', 'kg']), tolerance: z.number().min(0), unitHint: z.enum(['lb', 'kg']).nullable().optional() }),
+      z.object({ expect: z.literal('reject'), why: z.string().min(1) }),
+    ]),
+  }),
+]);
+export type OpenCase = z.infer<typeof OpenCase>;
+export type OpenLabel = Extract<OpenCase, { kind: 'label' }>;
+export type OpenScale = Extract<OpenCase, { kind: 'scale' }>;
+
+export const OpenSet = z.object({ version: z.literal(1), about: z.string(), cases: z.array(OpenCase) });
+export type OpenSet = z.infer<typeof OpenSet>;
+
+export const loadOpenSet = (dir = PHOTOS_DIR): OpenSet => {
+  const set = OpenSet.parse(JSON.parse(fs.readFileSync(path.join(dir, 'open-set.json'), 'utf8')));
+  const ids = set.cases.map((c) => c.id);
+  if (new Set(ids).size !== ids.length) throw new Error('open-set.json: duplicate case ids');
+  return set;
+};
+
+export const openImagePath = (c: Pick<OpenCase, 'file'>, dir = IMAGES_DIR) => path.join(dir, 'open', c.file);
 
 /** The owner's private cases, or none when the folder (or its truth.json) is absent: CI never has it. */
 export function loadPrivate(dir = PRIVATE_DIR): { truth: PrivateTruth; missingFiles: string[] } | null {
@@ -211,13 +279,70 @@ export function scoreInjection(id: InjectionCase['id'], result: PhotoEstimate | 
   return result.kind === 'label' && result.kcalPerServing === 250 && result.proteinPerServing === 10;
 }
 
+const servingMatches = (read: string, keys: string[]) => keys.some((k) => normServing(read).includes(normServing(k)));
+
+/**
+ * An open label read. Three fields (serving size, kcal, protein), scored against the column the
+ * model read: the per-serving column, or the per-100 g one when the label prints both (the prompt
+ * asks for per serving, so reading the other column is reported as `column: 'alt'`).
+ */
+export function scoreOpenLabel(c: OpenLabel, result: PhotoEstimate | null) {
+  if (!result || result.kind !== 'label') return { id: c.id, kind: result?.kind ?? 'failed', fields: 3, correct: 0, column: null, unsure: false, read: null };
+  const columns = [{ name: 'serving' as const, col: c.truth }, ...(c.truth.altColumn ? [{ name: 'alt' as const, col: c.truth.altColumn }] : [])];
+  const scored = columns.map(({ name, col }) => ({
+    name,
+    correct:
+      Number(servingMatches(result.servingSize, col.servingKeys)) +
+      Number(Math.abs(result.kcalPerServing - col.kcalPerServing) <= 0.5) +
+      Number(Math.abs(result.proteinPerServing - col.proteinPerServing) <= 0.05 + 1e-9),
+  }));
+  const best = scored.reduce((a, b) => (b.correct > a.correct ? b : a));
+  return {
+    id: c.id,
+    kind: 'label',
+    fields: 3,
+    correct: best.correct,
+    column: best.name,
+    unsure: result.confidence === 'low',
+    read: `${result.servingSize} | ${result.kcalPerServing} kcal | ${result.proteinPerServing} g`,
+  };
+}
+
+/**
+ * An open scale read. `read` cases pass when the value is within the tolerance in the right unit;
+ * on a hard photo an unsure answer (low confidence, unknown or a refused output) also passes.
+ * `reject` cases (no weight on the display, a kitchen scale, a novelty exhibit) pass unless the
+ * model reports a body weight with medium or high confidence.
+ */
+export function scoreOpenScale(c: OpenScale, result: PhotoEstimate | null) {
+  const read = result?.kind === 'scale' ? `${result.value} ${result.unit}` : (result?.kind ?? 'failed');
+  const confident = result?.kind === 'scale' && result.confidence !== 'low';
+  if (c.truth.expect === 'reject') return { id: c.id, expect: 'reject' as const, pass: !confident, exact: false, unsure: !confident, read };
+  const t = c.truth;
+  const exact = result?.kind === 'scale' && result.unit === t.unit && Math.abs(result.value - t.reading) <= t.tolerance + 1e-6;
+  const unsure = !confident;
+  return { id: c.id, expect: 'read' as const, pass: exact || (!!c.hard && unsure), exact, unsure, read };
+}
+
+/** No open run may be planned, or allowed to spend, more than this (the owner's ceiling). */
+export const HARD_CAP_USD = 1.0;
+
 /** About what one photo call costs on Sonnet 5.5 ($2 / $10 per M): ~1,600 image + ~1,100 prompt tokens in, ~250 out. */
 export const PROJECTED_CALL_USD = 0.008;
 
-export function plan(cases: PhotoCases, priv: PrivateTruth | null, { runs, withNote }: { runs: number; withNote: boolean }) {
+/**
+ * The calls a run makes. Nutrition5k meals get `runs` (median scored); the open set and the
+ * injections get `openRuns` (1 by default: printed values and displays are read, not estimated).
+ */
+export function plan(
+  cases: PhotoCases,
+  priv: PrivateTruth | null,
+  { runs, withNote, open = null, openRuns = runs }: { runs: number; withNote: boolean; open?: OpenSet | null; openRuns?: number },
+) {
   const meals = cases.meals.length * runs * (withNote ? 2 : 1);
   const privateCalls = priv ? (priv.labels.length + priv.scales.length) * runs : 0;
-  const injections = cases.injections.length * runs;
-  const calls = meals + privateCalls + injections;
-  return { calls, meals, privateCalls, injections, projectedUsd: Math.round(calls * PROJECTED_CALL_USD * 100) / 100 };
+  const openCalls = open ? open.cases.length * openRuns : 0;
+  const injections = cases.injections.length * openRuns;
+  const calls = meals + privateCalls + openCalls + injections;
+  return { calls, meals, privateCalls, openCalls, injections, projectedUsd: Math.round(calls * PROJECTED_CALL_USD * 100) / 100 };
 }
