@@ -55,6 +55,8 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { WaterCard } from '@/features/water/WaterCard';
+import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
 
 export function TodayScreen() {
@@ -281,6 +283,8 @@ export function TodayScreen() {
   const logEl = (
     <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
   );
+  // Water (owner request): its adds and removes use this screen's undo toast
+  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
   // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
   const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
   const listEl = (
@@ -320,6 +324,7 @@ export function TodayScreen() {
             <View style={styles.left}>
               {heroEl}
               <StatChips chips={chips} notes={stepsNotes} />
+              {waterEl}
             </View>
             <View style={styles.right}>
               {bannerEl}
@@ -335,6 +340,7 @@ export function TodayScreen() {
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {waterEl}
             {workoutEl}
             {logEl}
             {listEl}

@@ -1,0 +1,146 @@
+/**
+ * Water on Today (cover screen first) and Settings › Water: the total against the goal, quick adds
+ * from My containers in his order (a long press adds half), "Other…", Undo for adds and removes,
+ * the day's list, and editing the goal and containers.
+ */
+import { Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import type { Profile } from '@nokaru/shared';
+
+import WaterSettingsRoute from '@/app/settings/water';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { useProfile } from '@/state/profile';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { totalMl, waterOn } from '../data';
+import { addContainer, resetWaterSettingsForTests } from '../settings';
+import { unitFor } from '../units';
+import { WaterCard } from '../WaterCard';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const TZ = 'UTC';
+const DAY = '2026-12-01';
+let db: Db;
+let units: 'imperial' | 'metric' = 'imperial';
+
+/** Today's water card with Today's own undo toast, as TodayScreen wires it. */
+function TodayWater() {
+  const { toast, show, undo } = useUndoToast();
+  return (
+    <>
+      <WaterCard db={db} date={DAY} tz={TZ} unit={unitFor(units)} onToast={(m, u) => show(m, u)} />
+      <UndoToast toast={toast} onUndo={undo} />
+    </>
+  );
+}
+const routes = () => ({
+  _layout: () => (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  ),
+  index: TodayWater,
+  'settings/water': WaterSettingsRoute,
+});
+const total = () => totalMl(waterOn(db, DAY));
+
+beforeEach(() => {
+  setClock(() => Date.parse(`${DAY}T15:00:00.000Z`));
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  units = 'imperial';
+  useProfile.setState({ profile: { timezone: TZ, units: 'imperial', theme: 'dark' } as unknown as Profile });
+  resetWaterSettingsForTests();
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+it('shows "Water 0 / 64 oz", adds a glass in one tap, and Undo takes it back', async () => {
+  await renderRouter(routes(), { initialUrl: '/' });
+  expect(screen.getByTestId('water-total')).toHaveTextContent(/Water0 \/ 64 oz/);
+  expect(screen.getByTestId('water-total').props.accessibilityLabel).toBe('Water today: 0 ounces of 64 ounces');
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 ounces' }));
+  expect(await screen.findByText('8 oz of water logged')).toBeOnTheScreen();
+  expect(total()).toBe(236.6);
+  // Live queries re-run on the next tick
+  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/8 \/ 64 oz/));
+  await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+  await act(async () => undefined);
+  expect(total()).toBe(0);
+});
+
+it('a long press adds half, and the quick adds are the first three containers in his order', async () => {
+  addContainer('oz', 'Yeti', 26);
+  await renderRouter(routes(), { initialUrl: '/' });
+  expect(screen.getAllByTestId(/^water-add-/).map((n) => n.props.accessibilityLabel)).toEqual([
+    'Add Glass, 8 ounces',
+    'Add Bottle, 16.9 ounces',
+    'Add Yeti, 26 ounces',
+  ]);
+  await fireEvent(screen.getByRole('button', { name: 'Add Yeti, 26 ounces' }), 'longPress');
+  expect(await screen.findByText('Half a Yeti logged (13 oz)')).toBeOnTheScreen();
+  expect(total()).toBe(384.5);
+});
+
+it('"Other…" adds what was typed, in oz', async () => {
+  await renderRouter(routes(), { initialUrl: '/' });
+  await fireEvent.press(screen.getByTestId('water-other'));
+  expect(screen.getByTestId('water-other-add').props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent.changeText(screen.getByTestId('water-other-input'), '12');
+  await fireEvent.press(screen.getByTestId('water-other-add'));
+  expect(total()).toBe(354.9);
+});
+
+it("the day's list removes one drink, with Undo", async () => {
+  await renderRouter(routes(), { initialUrl: '/' });
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 16.9 ounces' }));
+  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/16\.9 \/ 64 oz/));
+  await fireEvent.press(screen.getByTestId('water-total'));
+  const [row] = waterOn(db, DAY);
+  expect(screen.getByTestId(`water-entry-${row.clientId}`)).toHaveTextContent(/16\.9 oz/);
+  await fireEvent.press(screen.getByTestId(`water-remove-${row.clientId}`));
+  expect(total()).toBe(0);
+  expect(await screen.findByText('16.9 oz of water removed')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+  await act(async () => undefined);
+  expect(total()).toBe(499.8);
+});
+
+it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
+  units = 'metric';
+  await renderRouter(routes(), { initialUrl: '/' });
+  expect(screen.getByTestId('water-total')).toHaveTextContent(/0 \/ 1,900 ml/);
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 500 millilitres' }));
+  expect(total()).toBe(500);
+});
+
+it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
+  await renderRouter(routes(), { initialUrl: '/settings/water' });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '80');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(screen.getByTestId('water-goal-note')).toHaveTextContent('Goal saved');
+  await fireEvent.press(screen.getByTestId('water-container-add'));
+  await fireEvent.changeText(screen.getByTestId('water-container-name'), 'Yeti');
+  await fireEvent.changeText(screen.getByTestId('water-container-amount'), '26');
+  await fireEvent.press(screen.getByTestId('water-container-save'));
+  expect(screen.getByTestId('water-container-2')).toHaveTextContent(/Yeti26 oz/);
+  await fireEvent.press(screen.getByRole('button', { name: 'Move Yeti up' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Move Yeti up' }));
+  expect(screen.getByTestId('water-container-0')).toHaveTextContent(/Yeti/);
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit Yeti, 26 ounces' }));
+  await fireEvent.changeText(screen.getByTestId('water-container-name'), ' ');
+  await fireEvent.press(screen.getByTestId('water-container-save'));
+  expect(screen.getByTestId('water-container-error')).toHaveTextContent('Give it a name.');
+});

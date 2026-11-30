@@ -1,0 +1,163 @@
+/**
+ * Water (owner request): amounts in ml (one decimal, the draft contract) shown in oz or ml; "My
+ * containers" and the goal as device settings; entries logged offline through the outbox; and, until
+ * the server has `water-entries`, a 404 keeps them pending (never failed) and the pull says nothing.
+ */
+import Storage from 'expo-sqlite/kv-store';
+
+import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { ApiError } from '@/api/client';
+import { enqueue } from '@/data/outbox';
+import { outbox } from '@/data/schema';
+import { flush, getPullErrors, resetSyncRuntime, syncAll } from '@/data/sync';
+import { createFakeServer } from '@/data/__tests__/fakeServer';
+import { useSession } from '@/state/session';
+import { logWater, relogWater, removeWater, totalMl, waterOn } from '../data';
+import {
+  addContainer,
+  defaults,
+  editContainer,
+  getWaterSettings,
+  halfOf,
+  MAX_CONTAINERS,
+  moveContainer,
+  removeContainer,
+  resetWaterSettingsForTests,
+  setGoal,
+  WATER_SETTINGS_KEY,
+} from '../settings';
+import { formatAmount, fromMl, spokenAmount, toMl } from '../units';
+
+const TZ = 'America/Los_Angeles';
+const T0 = Date.parse('2026-12-01T17:00:00.000Z'); // 9:00 in Los Angeles
+
+describe('units', () => {
+  it('stores ml to one decimal and shows oz to one decimal or whole ml', () => {
+    expect([toMl(8, 'oz'), toMl(16.9, 'oz'), toMl(26, 'oz'), toMl(250, 'ml')]).toEqual([236.6, 499.8, 768.9, 250]);
+    expect([fromMl(236.6, 'oz'), fromMl(499.8, 'oz'), fromMl(1892.7, 'oz'), fromMl(499.8, 'ml')]).toEqual([8, 16.9, 64, 500]);
+    expect(formatAmount(1892.7, 'oz')).toBe('64 oz');
+    expect(formatAmount(1900, 'ml')).toBe('1,900 ml');
+    expect(spokenAmount(236.6, 'oz')).toBe('8 ounces');
+    expect(spokenAmount(500, 'ml')).toBe('500 millilitres');
+    expect(halfOf(toMl(26, 'oz'))).toBe(384.5);
+  });
+});
+
+describe('settings: goal and My containers (device-local)', () => {
+  beforeEach(() => resetWaterSettingsForTests());
+
+  it('seeds Glass and Bottle and a 64 oz goal (250 / 500 ml and 1.9 L for metric)', () => {
+    expect(getWaterSettings('oz')).toEqual(defaults('oz'));
+    expect(defaults('oz').containers.map((c) => [c.name, fromMl(c.ml, 'oz')])).toEqual([
+      ['Glass', 8],
+      ['Bottle', 16.9],
+    ]);
+    expect(fromMl(defaults('oz').goalMl, 'oz')).toBe(64);
+    expect(defaults('ml').containers.map((c) => c.ml)).toEqual([250, 500]);
+    expect(defaults('ml').goalMl).toBe(1900);
+  });
+
+  it('add (up to 6), rename and resize, reorder and delete; saved on the phone', () => {
+    expect(addContainer('oz', '  Yeti  ', 26)).toBeNull();
+    let s = getWaterSettings('oz');
+    expect(s.containers.at(-1)).toMatchObject({ name: 'Yeti', ml: 768.9 });
+    moveContainer('oz', s.containers.at(-1)!.id, -1);
+    moveContainer('oz', s.containers.at(-1)!.id, -1);
+    s = getWaterSettings('oz');
+    expect(s.containers.map((c) => c.name)).toEqual(['Yeti', 'Glass', 'Bottle']);
+    expect(editContainer('oz', 'glass', 'Tall glass', 12)).toBeNull();
+    expect(getWaterSettings('oz').containers[1]).toMatchObject({ name: 'Tall glass', ml: 354.9 });
+    removeContainer('oz', 'bottle');
+    expect(getWaterSettings('oz').containers.map((c) => c.name)).toEqual(['Yeti', 'Tall glass']);
+    // Kept across restarts
+    expect(JSON.parse(Storage.getItemSync(WATER_SETTINGS_KEY)!).containers).toHaveLength(2);
+    for (let i = 2; i < MAX_CONTAINERS; i++) expect(addContainer('oz', `C${i}`, 10)).toBeNull();
+    expect(addContainer('oz', 'Seventh', 10)).toBe('full');
+  });
+
+  it('refuses an empty name, a size of 0 or over 5,000 ml, and a goal of 0', () => {
+    expect(addContainer('oz', ' ', 8)).toBe('name');
+    expect(addContainer('oz', 'Cup', 0)).toBe('amount');
+    expect(addContainer('ml', 'Jug', 6000)).toBe('amount');
+    expect(setGoal('oz', 0)).toBe(false);
+    expect(setGoal('oz', 80)).toBe(true);
+    expect(fromMl(getWaterSettings('oz').goalMl, 'oz')).toBe(80);
+  });
+});
+
+describe('entries', () => {
+  let db: Db;
+  beforeEach(() => {
+    setClock(() => T0);
+    db = createDb('memory');
+  });
+  afterEach(() => setClock(null));
+
+  it("logs a drink on the phone's day with its op, removes it as a tombstone, and puts it back", async () => {
+    const id = await logWater(db, { ml: 499.8, tz: TZ, at: T0 });
+    const [row] = waterOn(db, '2026-12-01');
+    expect(row).toMatchObject({ clientId: id, amountMl: 499.8, localDate: '2026-12-01', source: 'manual', timeZone: TZ });
+    const ops = db.select().from(outbox).all();
+    expect(ops.map((o) => [o.entity, o.op])).toEqual([['water_entries', 'create']]);
+    expect(ops[0].payload).toMatchObject({ amountMl: 499.8, localDate: '2026-12-01', loggedAt: '2026-12-01T17:00:00.000Z' });
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 + 60_000 });
+    expect(totalMl(waterOn(db, '2026-12-01'))).toBe(736.4);
+    await removeWater(db, id);
+    expect(waterOn(db, '2026-12-01').map((r) => r.amountMl)).toEqual([236.6]);
+    await relogWater(db, row);
+    expect(waterOn(db, '2026-12-01').map((r) => r.amountMl)).toEqual([499.8, 236.6]);
+  });
+
+  it('refuses an amount the contract would refuse', async () => {
+    await expect(logWater(db, { ml: 0, tz: TZ, at: T0 })).rejects.toThrow();
+    await expect(logWater(db, { ml: 5001, tz: TZ, at: T0 })).rejects.toThrow();
+  });
+});
+
+describe('before the server has water-entries (404)', () => {
+  let db: Db;
+  beforeEach(() => {
+    setClock(() => T0);
+    resetSyncRuntime();
+    useSession.setState({ role: 'Member', expired: false });
+    db = createDb('memory');
+  });
+  afterEach(() => setClock(null));
+
+  /** The fake server, but `water-entries` doesn't exist yet. */
+  function serverWithoutWater() {
+    const server = createFakeServer();
+    const api = (async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/api/water-entries')) throw new ApiError('server', { status: 404 });
+      return server.api(path, init);
+    }) as typeof server.api;
+    return { server, api };
+  }
+
+  it('keeps water ops pending (not failed), sends everything else, and reports no pull error', async () => {
+    const { server, api } = serverWithoutWater();
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await enqueue(db, { entity: 'day_offs', clientId: 'a2000000-0000-4000-8000-000000000001', op: 'create', payload: { localDate: '2026-12-01', note: null } });
+    await syncAll(db, api);
+    const ops = db.select().from(outbox).all();
+    expect(ops.map((o) => [o.entity, o.status])).toEqual([['water_entries', 'pending']]);
+    expect(ops[0].attempts).toBe(1);
+    expect(ops[0].nextAttemptAt).not.toBeNull();
+    expect(server.rows('day-offs')).toHaveLength(1);
+    expect(getPullErrors().has('water_entries')).toBe(false);
+  });
+
+  it('once the server has it, the pending drink goes up', async () => {
+    const { api } = serverWithoutWater();
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await flush(db, api);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+    // Later: the server has water entries, and the backoff has passed
+    setClock(() => T0 + 24 * 3600_000);
+    const live = createFakeServer();
+    await flush(db, live.api);
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+    expect(live.rows('water-entries')).toMatchObject([{ amountMl: 236.6, localDate: '2026-12-01' }]);
+  });
+});

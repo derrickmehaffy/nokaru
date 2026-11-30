@@ -59,6 +59,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   workout_sessions: 'workout-sessions',
   check_ins: 'check-ins',
   daily_steps: 'daily-steps',
+  water_entries: 'water-entries',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -72,8 +73,17 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'gyms',
   'workout_sessions',
   'daily_steps',
+  'water_entries',
   'check_ins',
 ];
+/**
+ * Types the app ships before the server has them (a draft contract): while their path answers 404
+ * the type doesn't exist yet. A create stays pending (backoff, no failure) and the pull is skipped
+ * quietly, so nothing is lost and nothing is reported; once the server lands they sync. Water
+ * entries (docs/contracts/water.md, draft) until the server builds `water-entries`.
+ */
+export const AHEAD_OF_SERVER: ReadonlySet<EntityName> = new Set<EntityName>(['water_entries']);
+
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
 
@@ -1003,6 +1013,11 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
       // stopping would block the whole queue behind it: fail this op, carry on.
       if (e.status === 404) {
+        // A type the server doesn't have yet (AHEAD_OF_SERVER): keep the create pending, with backoff
+        if (o.op === 'create' && AHEAD_OF_SERVER.has(o.entity as EntityName)) {
+          bump(describe());
+          return 'skip';
+        }
         fail();
         return 'skip';
       }
@@ -1210,6 +1225,11 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
       pullErrors.delete(entity);
     } catch (e) {
       if (e instanceof SyncAborted) return { ...result, stoppedBy: e.reason };
+      // Not on the server yet (AHEAD_OF_SERVER): nothing to pull, nothing to report
+      if (AHEAD_OF_SERVER.has(entity) && e instanceof ApiError && e.status === 404) {
+        pullErrors.delete(entity);
+        continue;
+      }
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);

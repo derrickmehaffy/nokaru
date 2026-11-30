@@ -27,6 +27,7 @@
 import {
   CheckInInput,
   DailyStepsInput,
+  WaterEntryInput,
   DayOffInput,
   EquipmentProfile,
   GymInput,
@@ -64,6 +65,9 @@ const WorkoutSessionCreate = WorkoutSessionInput.strict();
 const CheckInCreate = CheckInInput.strict();
 const DailyStepsCreate = DailyStepsInput.strict();
 const DailyStepsUpdate = DailyStepsInput.pick({ steps: true, source: true, timeZone: true }).partial().strict();
+// Water (draft contract): a drink is created and deleted; an update may only correct the amount
+const WaterCreate = WaterEntryInput.strict();
+const WaterUpdate = WaterEntryInput.pick({ amountMl: true }).partial().strict();
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -91,6 +95,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
   check_ins: { create: CheckInCreate, update: updateOf(CheckInCreate) },
   daily_steps: { create: DailyStepsCreate, update: DailyStepsUpdate },
+  water_entries: { create: WaterCreate, update: WaterUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

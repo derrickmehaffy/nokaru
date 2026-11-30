@@ -341,6 +341,30 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
 
+/** The most one water entry can hold, in ml (docs/contracts/water.md). */
+export const MAX_WATER_ML = 5000;
+
+/**
+ * One drink (docs/contracts/water.md, draft): the amount always in ml, to one decimal (16.9 fl oz is
+ * 499.8). No name: "My containers" are a device-local convenience.
+ */
+export const WaterEntryInput = z.object({
+  clientId: ClientId,
+  loggedAt: IsoDateTime,
+  localDate: LocalDate,
+  amountMl: z
+    .number()
+    .positive()
+    .max(MAX_WATER_ML)
+    .refine((n) => Math.round(n * 10) === n * 10, 'At most one decimal'),
+  source: z.enum(['manual']),
+  timeZone: Nullable(IanaTimeZone),
+});
+export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
+
+export const WaterEntry = WaterEntryInput.extend(Synced);
+export type WaterEntry = z.infer<typeof WaterEntry>;
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
