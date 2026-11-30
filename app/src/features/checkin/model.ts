@@ -31,6 +31,7 @@ import { useDeviceToday } from '@/features/gym/MoveSummary';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { dailyStepsSource } from '@/features/health/data';
+import { sampleStepsHere } from '@/features/health/devSample';
 import { readHealthState, useHealthState } from '@/features/health/healthState';
 import { dailySteps } from '@/features/health/schema';
 import { dailyTargets } from '@/features/today/logic';
@@ -86,9 +87,11 @@ export interface CheckInWeekArgs {
 /**
  * The check-in's steps input (PR 13): daily_steps, when this phone is connected to Health Connect
  * or any day is stored (another device's, or from before a revoked permission). Otherwise null, so
- * a user who never connected sees no steps lines (K5 decision 3).
+ * a user who never connected sees no steps lines (K5 decision 3). Null too while Developer options'
+ * sample steps are on the device: a sample total must never become a steps target or a stepsChange.
  */
 export function checkInStepsSource(db: Db): StepsSource | null {
+  if (sampleStepsHere()) return null;
   const anyDay =
     db.select({ clientId: dailySteps.clientId }).from(dailySteps).where(isNull(dailySteps.deletedAt)).limit(1).get() !== undefined;
   return readHealthState().connectedAt !== null || anyDay ? dailyStepsSource(db) : null;
@@ -216,6 +219,7 @@ let cache: {
   profile: Profile | null;
   version: number;
   connectedAt: string | null;
+  sample: boolean;
   value: CheckInWeekModel | null;
 } | null = null;
 let version = 0;
@@ -257,13 +261,22 @@ export function resetCheckInWeekCache(): void {
 /** The memoised week: one computation per (db, today, profile, data version, Health Connect connection). */
 export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null, v: number = version): CheckInWeekModel | null {
   const connectedAt = readHealthState().connectedAt;
-  if (cache && cache.db === db && cache.today === today && cache.profile === profile && cache.version === v && cache.connectedAt === connectedAt) {
+  const sample = sampleStepsHere();
+  if (
+    cache &&
+    cache.db === db &&
+    cache.today === today &&
+    cache.profile === profile &&
+    cache.version === v &&
+    cache.connectedAt === connectedAt &&
+    cache.sample === sample
+  ) {
     return cache.value;
   }
   const value = CHECKIN_UI_ENABLED
     ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: checkInStepsSource(db) })
     : null;
-  cache = { db, today, profile, version: v, connectedAt, value };
+  cache = { db, today, profile, version: v, connectedAt, sample, value };
   return value;
 }
 

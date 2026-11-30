@@ -12,6 +12,8 @@ import { dateOfTrackingDay, stepsBaseline, type Profile } from '@nokaru/shared';
 import { createDb, type Db } from '@/data/db';
 import { saveDaySteps } from '@/features/health/data';
 import { HC_STATE_KEY, resetHealthStateForTests, setHealthState } from '@/features/health/healthState';
+import { DEV_STEPS_KEY } from '@/features/health/devSample';
+import { insertSampleSteps, removeSampleSteps } from '@/features/health/devSteps';
 import { buildCheckInWeek, cachedCheckInWeek, checkInStepsSource, resetCheckInWeekCache } from '../model';
 
 const START = '2026-12-07';
@@ -45,6 +47,7 @@ const put = (n: number, steps: number) => saveDaySteps(db, { localDate: day(n), 
 beforeEach(() => {
   db = createDb('memory');
   Storage.removeItemSync(HC_STATE_KEY);
+  Storage.removeItemSync(DEV_STEPS_KEY);
   resetHealthStateForTests();
   resetCheckInWeekCache();
 });
@@ -105,5 +108,14 @@ describe('the live check-in week passes the steps source', () => {
     const week = cachedCheckInWeek(db, mondayOfWeek(2), SAMPLE, 3)!;
     expect(week.hasSteps).toBe(true);
     expect(week.inputs.stats.avgSteps).toBe(6000);
+  });
+
+  it('while the developer sample steps are here the check-in gets no steps (they never reach a target or stepsChange)', () => {
+    setHealthState({ connectedAt: '2026-12-07T09:00:00.000Z' });
+    insertSampleSteps(db, day(14));
+    expect(checkInStepsSource(db)).toBeNull();
+    expect(cachedCheckInWeek(db, mondayOfWeek(2), SAMPLE, 4)!.hasSteps).toBe(false);
+    removeSampleSteps(db);
+    expect(checkInStepsSource(db)).not.toBeNull();
   });
 });
