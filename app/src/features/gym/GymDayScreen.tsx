@@ -86,7 +86,7 @@ import {
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
+import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
 import { nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
@@ -100,13 +100,13 @@ import {
   formatClock,
   formatWeight,
   weekLabel,
-  SESSION_MINUTES,
   spokenUnit,
   spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
+import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { hintLine, lastLine } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
@@ -119,7 +119,7 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { getReadiness, holdsIncrease, localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -128,15 +128,7 @@ const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
 
-/**
- * The device's local calendar date. Track 1 may swap this for
- * localDateOf(now, profile.timezone) once @nokaru/shared resolves in the app.
- */
-export function deviceLocalDate(now: number): string {
-  const d = new Date(now);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+export { deviceLocalDate } from './preview';
 
 /**
  * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
@@ -148,20 +140,9 @@ export function initDraft(db: Db): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
-  const now = clockNow();
-  const localDate = deviceLocalDate(now);
-  const gym = gymForSession(db, localDate);
-  const draft = createDraft({
-    clientId: newId(),
-    sequenceNo: next,
-    localDate,
-    now,
-    gym,
-    lastUsed: lastUsedBySlot(db, gym),
-    last: nearestLast(lastWeights(db, { gym })),
-    // A readiness result that says start light: no increase is pre-filled (PM).
-    holdIncrease: holdsIncrease(getReadiness()),
-  });
+  // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
+  const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
+  const draft = createDraft({ clientId: newId(), ...inputs });
   saveDraft(draft);
   return draft;
 }
@@ -183,7 +164,7 @@ function gymKeyOf(db: Db, ref: string | null): GymKey | null {
  * "at {gym}" for last time's sets from another gym (brief §3.2, §6.1): its name, or "a gym
  * you removed"; nothing for the null gym, or a gym this device hasn't pulled yet.
  */
-function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
+export function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
   const ref = at && !at.here ? (at.elsewhere?.gymRef ?? null) : null;
   if (!ref) return null;
   const l = gymRefLabel(db, ref);
@@ -865,7 +846,8 @@ function GymDay({
   const current = activeSlot(draft);
   const expanded = pick !== null && open.includes(pick) ? pick : current;
 
-  const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
+  // The same estimate as the plan preview (estimateMinutes): the lifts possible here, their sets.
+  const headerSub = fmt('gym.header.sub', { min: estimateMinutes(draft), n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
   const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
   // The gym is set once a set is logged: it moves from the chip into the header's sub-line (or,
@@ -1498,19 +1480,6 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
 
-/**
- * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
- * or none typed. `spoken`: as the screen reader says it ("90 pounds").
- */
-export function rowWeight(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: string, spoken = false): string | null {
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
-  const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
-  // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
-  if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
-  return w;
-}
 
 /**
  * An exercise that isn't the open one (gym density A): one ~64 dp row, "Leg press · 2 of 2 ·

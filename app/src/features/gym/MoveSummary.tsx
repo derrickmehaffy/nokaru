@@ -196,6 +196,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
 export function MoveSummary({
   db,
   onStart,
+  onPlan,
   onAddGym,
   onWalk,
   refreshKey,
@@ -203,6 +204,8 @@ export function MoveSummary({
 }: {
   db: Db;
   onStart: () => void;
+  /** "See the plan" beside Start (4a): open the plan preview. No button without it. */
+  onPlan?: () => void;
   /** The bonus incline walk card (from week 5): open the walk. No card without it. */
   onWalk?: () => void;
   /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
@@ -308,6 +311,9 @@ export function MoveSummary({
           label={resuming ? fmt('move.resume', { n: next }) : copy['move.start']}
           onPress={onStart}
         />
+        {/* The plan before Start (4a); Start stays one tap. Not while a session is open: Resume
+            goes straight to the gym day, which is the plan. */}
+        {onPlan && !resuming ? <GymButton testID="move-see-plan" label={copy['move.seePlan']} onPress={onPlan} /> : null}
       </>
     );
   }

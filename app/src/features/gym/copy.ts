@@ -360,6 +360,19 @@ export const copy = {
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume session {n}',
+  // App copy, pending PM confirmation: (4a) the plan preview. Move's secondary button beside Start
+  // (not while a session is open, nor before the readiness check is cleared).
+  'move.seePlan': 'See the plan',
+  // App copy, pending PM confirmation: the preview's pinned button (opens the gym day, as Start does).
+  'plan.start': 'Start session',
+  // App copy, pending PM confirmation: a lift's row ({sets}: plan.sets, "2 × 10–12").
+  'plan.row': '{machine} · {sets}',
+  'plan.sets': '{sets} × {lo}–{hi}',
+  // App copy, pending PM confirmation: the row as a screen reader says it, before the weight and
+  // the why line ("Leg press, 2 sets of 10 to 12").
+  'plan.row.a11y': '{machine}, {sets} {setsWord} of {lo} to {hi}',
+  // App copy, pending PM confirmation: the inner screen's detail pane, today's starting weight.
+  'plan.detail.start': 'Start at {weight}',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
