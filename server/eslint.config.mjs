@@ -87,6 +87,25 @@ export default tseslint.config(
     },
   },
   {
+    // The Nokaru admin UI (security, on #161): user data is rendered as React text only, and no link
+    // or navigation is built from anything. A link's target is a plain string literal, never an
+    // expression, so `<NavLink style={(a) => …} to={x}>` is caught as well as `href={x}`.
+    // tests/lint/nokaru-admin-ui.test.ts proves each case on fixtures.
+    files: ['src/plugins/nokaru-admin/admin/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'JSXAttribute[name.name=/^(to|href)$/] > JSXExpressionContainer', message: 'Admin links are plain string literals: no `to={…}` or `href={…}`.' },
+        { selector: 'JSXSpreadAttribute', message: 'No spread props in the admin UI: a spread could carry a link target.' },
+        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: 'The admin UI renders React text only.' },
+        { selector: "MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]", message: 'The admin UI renders React text only.' },
+        { selector: "CallExpression[callee.property.name='createElement'], CallExpression[callee.name='createElement']", message: 'Use JSX, so the link rules apply.' },
+        { selector: "Identifier[name='useNavigate']", message: 'No programmatic navigation in the admin UI: use a literal link.' },
+      ],
+      'no-restricted-globals': ['error', { name: 'location', message: 'No navigation from code in the admin UI.' }, { name: 'window', message: 'No window access in the admin UI.' }],
+    },
+  },
+  {
     files: ['providers/**/*.js', 'src/plugins/*/strapi-server.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
