@@ -121,18 +121,27 @@ export const BLOCKED_PERMISSIONS = [
  */
 export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM'] as const;
 
+
+/** R8 keep rules for release builds (see expo-build-properties below; tested in appConfig.test.ts). */
+export const RELEASE_KEEP_RULES = [
+  '# Room (via WorkManager): R8 full mode drops the no-arg constructor Room builds by reflection',
+  '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+  '# WorkManager internals (its database, schedulers and workers are created by reflection)',
+  '-keep class androidx.work.impl.** { *; }',
+].join('\n');
+
 const config: ExpoConfig = {
   name: 'Nokaru',
   slug: 'nokaru',
   scheme: 'nokaru',
   // versionCode must rise for every APK that installs over the last one (0.1.0-proto shipped 1.0.0, code 1); versionName rises too.
-  version: '1.2.0',
+  version: '1.2.1',
   orientation: 'default',
   icon: './assets/nokaru-icon-1024.png',
   userInterfaceStyle: 'automatic',
   android: {
     package: 'app.nokaru',
-    versionCode: 10200,
+    versionCode: 10201,
     adaptiveIcon: {
       foregroundImage: './assets/nokaru-icon-foreground-1024.png',
       monochromeImage: './assets/nokaru-icon-monochrome-1024.png',
@@ -172,6 +181,11 @@ const config: ExpoConfig = {
         android: {
           minSdkVersion: 26,
           targetSdkVersion: 37,
+          // Release builds are minified by R8 (full mode). WorkManager (expo-background-task, #121)
+          // pulls in Room 2.6.1, whose consumer rule keeps RoomDatabase subclasses but not their
+          // no-arg constructor, and WorkManager builds WorkDatabase_Impl by reflection: v1.2.0
+          // crashed on launch (NoSuchMethodException WorkDatabase_Impl.<init>). Keep both.
+          extraProguardRules: RELEASE_KEEP_RULES,
         },
       },
     ],

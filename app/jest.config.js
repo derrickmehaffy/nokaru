@@ -7,6 +7,8 @@ const babelJest = preset.transform['\\.[jt]sx?$'];
 
 module.exports = {
   preset: 'jest-expo',
+  // Runs before each test file, after the preset's own setup
+  setupFiles: [...(preset.setupFiles ?? []), '<rootDir>/jest.env.js'],
   transform: {
     '\\.mjs$': babelJest,
   },

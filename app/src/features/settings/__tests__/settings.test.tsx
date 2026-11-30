@@ -463,6 +463,25 @@ describe('Test connection', () => {
     expect(await testConnection('https://api.nokaru.app')).toMatchObject({ ok: false, status: null, error: "Couldn't reach the server." });
   });
 
+  it('with no server set (no chosen server, none built in): nothing is selected and no URL warning shows', async () => {
+    const built = process.env.EXPO_PUBLIC_SERVER_URL;
+    delete process.env.EXPO_PUBLIC_SERVER_URL;
+    try {
+      await openDeveloper();
+      expect(await screen.findByTestId('no-server-note')).toHaveTextContent('No server set. Choose one below.');
+      for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByDisplayValue(/no-server\.invalid/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+      // Picking a server works as before, and the note goes
+      await fireEvent.press(screen.getByRole('radio', { name: /Custom/ }));
+      expect(screen.getByRole('radio', { name: /Custom/ })).toBeChecked();
+      expect(screen.queryByTestId('no-server-note')).toBeNull();
+    } finally {
+      process.env.EXPO_PUBLIC_SERVER_URL = built;
+    }
+  });
+
   it('the developer screen shows the result line', async () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
