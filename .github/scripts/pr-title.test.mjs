@@ -18,6 +18,14 @@ describe('parseTitle: valid titles', () => {
     'perf(shared): cache the exercise library index',
     'fix(app): `nokaru://` links only navigate',
     'fix: 3 fixes to the offline queue',
+    'fix(app): APK install note',
+    'feat(mcp): MCP consent copy',
+    'docs: AGPL notes for self-hosting',
+    'fix(server): HTTP 429 when the estimate budget runs out',
+    'fix: CI',
+    'docs(site): WCAG notes',
+    'fix(app): OTP-code input keeps focus',
+    'fix(app): APK/AAB naming',
   ]) {
     it(title, () => {
       const t = parseTitle(title);
@@ -55,6 +63,11 @@ describe('parseTitle: invalid titles', () => {
     ['feat(ui): x', /`ui` isn't a scope/],
     ['feat(): x', /Empty `\(\)`/],
     ['feat(app): Daily steps', /lowercase letter/],
+    ['fix(app): A note', /lowercase letter/],
+    ['fix(app): APKs install', /lowercase letter/],
+    ['fix(app): ABCDEF is too long', /lowercase letter/],
+    ['fix(app): Oauth sign-in', /lowercase letter/],
+    ['fix(app): OAuth sign-in', /lowercase letter/],
     ['feat(app): daily steps.', /full stop/],
     ['feat(app):daily steps', /Use the form/],
     ['feat(app):  daily steps', /exactly one space/],
@@ -160,8 +173,17 @@ describe('planLabels', () => {
     assert.deepEqual(plan(['security', 'blocked', 'needs-owner'], { security: BOT }, 'fix: x'), { add: ['semver:patch'], remove: [] });
   });
 
-  it('a managed label with no labeled event counts as the bot\'s', () => {
-    assert.deepEqual(plan(['semver:patch'], {}, 'feat: x'), { add: ['semver:minor'], remove: ['semver:patch'] });
+  it('a semver label with no labeled event that matches the title counts as the bot\'s', () => {
+    assert.deepEqual(plan(['semver:minor'], {}, 'feat: x'), { add: [], remove: [] });
+  });
+
+  it('a semver label with no labeled event that differs from the title counts as set by hand', () => {
+    assert.deepEqual(plan(['semver:patch'], {}, 'feat: x'), { add: [], remove: [] });
+    assert.deepEqual(plan(['semver:major'], {}, 'docs: x'), { add: ['changelog:skip'], remove: [] });
+  });
+
+  it('a non-semver managed label with no labeled event counts as the bot\'s', () => {
+    assert.deepEqual(plan(['area:app'], {}, 'fix(server): x'), { add: ['semver:patch', 'area:server'], remove: ['area:app'] });
   });
 });
 

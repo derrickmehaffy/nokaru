@@ -8,5 +8,10 @@
     "kind": "plugin",
     "name": "nokaru-admin",
     "displayName": "Nokaru"
+  },
+  "exports": {
+    "./strapi-admin": {
+      "import": "./admin/src/index.ts"
+    }
   }
 }

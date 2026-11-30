@@ -14,7 +14,6 @@ import { createFakeServer } from '@/data/__tests__/fakeServer';
 import { isUuidV4, stableClientId } from '@/data/ids';
 import { USER_ID_KEY } from '@/auth/accountGuard';
 import {
-  features,
   logWeight,
   parseWeight,
   seedStartWeighIn,
@@ -240,12 +239,12 @@ describe('Progress: weight', () => {
     await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('90.9'));
   });
 
-  it('the chart, staircase and History stay behind features.progressV2', async () => {
-    expect(features.progressV2).toBe(false);
+  it('Progress v2: the chart, the staircase and the History preview are on (no feature flag)', async () => {
     await weighIn(220, '2026-11-28');
     await renderProgress();
-    expect(screen.queryByText(/Last 30 days/i)).toBeNull();
-    expect(screen.queryByText(/Milestones/i)).toBeNull();
+    expect(screen.getByText('Last 30 days')).toBeOnTheScreen();
+    expect(screen.getByText('Milestones')).toBeOnTheScreen();
+    expect(screen.getByTestId('history-preview')).toBeOnTheScreen();
   });
 
   it('inner screen: hero on the left, weigh-ins on the right; 200% font still shows Save', async () => {

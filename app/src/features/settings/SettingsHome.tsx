@@ -28,6 +28,7 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
@@ -236,9 +237,12 @@ export function SettingsHome() {
         <AppearancePicker />
       </View>
 
-      <Section title="Reminders">
-        <ComingSoonRow icon="notifications" title="Reminders" last />
-      </Section>
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          REMINDERS
+        </Text>
+        <RemindersRows />
+      </View>
 
       <Section title="Connections">
         <HealthConnectRow />

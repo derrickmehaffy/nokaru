@@ -1,14 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useRouter, type Href } from 'expo-router';
 import { localDateOf } from '@nokaru/shared';
 
-import { profileSaved } from '@/auth/state';
 import { Banner, Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
-import { useDb } from '@/data/DbProvider';
-import { seedStartWeighIn } from '@/features/progress/logic';
-import { buildProfileInput, deviceTimeZone, saveProfile } from '@/setup/profile';
+import { deviceTimeZone } from '@/setup/profile';
 import { milestoneCount, milestoneLine, revealTargets } from '@/setup/targets';
 import {
   CardLabel,
@@ -24,25 +21,17 @@ import {
   UnitsToggle,
   useSetupLayout,
 } from '@/setup/ui';
-import { setProfile } from '@/state/profile';
-import { useSettings } from '@/state/settings';
 import { aboutYouComplete, kgToWeightText, useSetupDraft, weightsComplete } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
-type SaveState = 'idle' | 'saving' | 'failed';
-
 export default function SetupGoal() {
   const { t } = useTheme();
   const router = useRouter();
-  const db = useDb();
   const { wide, stack } = useSetupLayout();
   const draft = useSetupDraft();
-  const theme = useSettings((s) => s.themePreference);
-  const [save, setSave] = useState<SaveState>('idle');
-  const [saved, setSaved] = useState(false);
 
   const unitWord = draft.units === 'imperial' ? 'lb' : 'kg';
   const unitName = draft.units === 'imperial' ? 'pounds' : 'kilograms';
@@ -61,8 +50,6 @@ export default function SetupGoal() {
     });
   }, [ready, draft.formulaBasis, draft.birthDate, draft.heightCm, draft.startWeightKg, draft.goalWeightKg, draft.units]);
 
-  // Saved: the gate is routing to the tabs and the draft is being cleared.
-  if (saved) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   // Step 1 isn't done (e.g. the app restarted and the in-memory draft is gone).
   if (!aboutYouComplete(draft)) return <Redirect href="/setup/1" />;
 
@@ -70,35 +57,6 @@ export default function SetupGoal() {
     draft.startWeightKg != null && draft.goalWeightKg != null
       ? milestoneLine(draft.startWeightKg, draft.goalWeightKg, draft.units)
       : null;
-
-  const finish = async () => {
-    setSave('saving');
-    const input = buildProfileInput(useSetupDraft.getState(), { theme });
-    const result = await saveProfile(input);
-    if (result.ok) {
-      setSaved(true);
-      // The start weight is the first weigh-in (once per account; a setup re-run adds none).
-      if (input.startWeightKg != null && input.timezone) {
-        seedStartWeighIn(db, { startWeightKg: input.startWeightKg, timezone: input.timezone, at: now() }).catch(
-          (e: unknown) => console.warn('setup: could not log the start weigh-in', e),
-        );
-      }
-      // Today needs the profile at once (offline too); /api/me refreshes it later.
-      if (result.profile) setProfile(result.profile, { fromServer: true });
-      // Status becomes member at once; the /api/me refresh runs in the background.
-      void profileSaved();
-      router.replace('/');
-      useSetupDraft.getState().reset();
-      return;
-    }
-    if (result.kind === 'invalid') {
-      useSetupDraft.getState().setFieldErrors(result.fieldErrors);
-      setSave('idle');
-      return;
-    }
-    // signedOut: the gate is already routing to sign-in.
-    setSave(result.kind === 'retry' ? 'failed' : 'idle');
-  };
 
   const weightError = (msg: string | undefined, text: string, kg: number | null) =>
     msg ?? (text.trim() !== '' && kg == null ? `Enter a weight in ${unitName}.` : null);
@@ -150,23 +108,13 @@ export default function SetupGoal() {
       aside={<ScrollView contentContainerStyle={{ flexGrow: 1 }}>{card}</ScrollView>}
       actions={
         <View style={{ gap: 12 }}>
-          {save === 'failed' ? (
-            <Banner action={<Button variant="secondary" icon="refresh" title="Retry" onPress={() => void finish()} />}>
-              Couldn’t save. Try again.
-            </Banner>
-          ) : null}
           {otherErrors.length > 0 ? (
             <Banner title="Some details need another look">{otherErrors.join(' ')}</Banner>
           ) : null}
           <View style={styles.actions}>
             <SquareBack onPress={() => (router.canGoBack() ? router.back() : router.replace('/setup/1'))} />
             <View style={{ flex: 1 }}>
-              <Button
-                title="Finish"
-                busy={save === 'saving'}
-                disabled={!ready}
-                onPress={() => void finish()}
-              />
+              <Button title="Continue" disabled={!ready} onPress={() => router.push('/setup/3' as Href)} />
             </View>
           </View>
         </View>

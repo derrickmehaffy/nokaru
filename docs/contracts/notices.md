@@ -66,8 +66,8 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
     notice.
 - **The app:**
   - re-reads on start and on resume, at most once every 15 minutes, and in a **background fetch**
-    (`expo-background-task`, Android WorkManager underneath) at the OS's own pace, at least every
-    15 minutes and best effort;
+    (`expo-background-task`, Android WorkManager underneath) at the OS's own pace: no more often
+    than every 15 minutes, best effort;
   - keeps dismissed ids, and the ids it has notified about, locally;
   - when a notice disappears from the answer (ended, or deleted), it stops showing it.
 - **The local notification for `important`:** once per notice id, ever.
