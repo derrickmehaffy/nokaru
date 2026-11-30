@@ -55,6 +55,10 @@ describe('end-users-mcp Host/Origin guard with a public URL', () => {
     expect(await run({ host: 'api.example.test', origin: 'https://claude.ai' })).toEqual({ reached: false, status: 403 });
     expect(await run({ host: 'api.example.test', origin: 'http://api.example.test' })).toEqual({ reached: false, status: 403 });
   });
+
+  it('Origin: null stays refused (a no-referrer page would send it); the pages send same-origin instead', async () => {
+    expect(await run({ host: 'api.example.test', origin: 'null' })).toEqual({ reached: false, status: 403 });
+  });
 });
 
 describe('end-users-mcp metadata with a public URL', () => {
