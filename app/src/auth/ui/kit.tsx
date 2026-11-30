@@ -95,7 +95,14 @@ export function AuthScreen({
     <View testID={testID} style={{ flex: 1, backgroundColor: t.bg }}>
       {twoPane ? (
         <View testID="auth-two-pane" style={[styles.twoPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-          <View style={[styles.aside, { backgroundColor: t.surface }]}>{aside}</View>
+          {/* Scrolls when large text makes it taller than the screen, rather than clip or overlap */}
+          <ScrollView
+            testID="auth-aside"
+            style={[styles.aside, { backgroundColor: t.surface }]}
+            contentContainerStyle={styles.asideContent}
+          >
+            {aside}
+          </ScrollView>
           {column}
         </View>
       ) : (
@@ -415,7 +422,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   column: { flexGrow: 1, width: '100%', alignSelf: 'center', gap: 20 },
   twoPane: { flex: 1, flexDirection: 'row' },
-  aside: { width: 304, margin: 24, marginRight: 8, borderRadius: radii.lg, padding: 28, overflow: 'hidden' },
+  aside: { width: 304, flexGrow: 0, margin: 24, marginRight: 8, borderRadius: radii.lg, overflow: 'hidden' },
+  asideContent: { flexGrow: 1, padding: 28 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   tile: { width: 72, height: 72, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.numeral700, fontSize: 40, lineHeight: 44 },
