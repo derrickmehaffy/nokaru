@@ -95,7 +95,10 @@ export function OfferCard({
                 key={o.kind}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: on, checked: on }}
-                accessibilityLabel={optionText(o, floor)}
+                // The steps note is part of what TalkBack reads for this option (it was shown only)
+                accessibilityLabel={
+                  o.kind === 'increaseSteps' ? `${optionText(o, floor)}. ${checkinCopy['offer.slow.steps.note']}` : optionText(o, floor)
+                }
                 onPress={() => setPicked(i)}
                 style={[styles.option, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.surfaceHi : 'transparent' }]}
               >
