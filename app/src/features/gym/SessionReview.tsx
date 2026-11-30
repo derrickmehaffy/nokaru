@@ -116,13 +116,18 @@ function Item({ item, n }: { item: ReviewItem; n: number }) {
   }
   return (
     <View testID={`review-exercise-${item.slot}`} style={[styles.card, { backgroundColor: t.surface }]}>
-      <View style={styles.row}>
+      {/* One screen-reader stop: "2. Dumbbell bench press, 2 of 3 sets done" ("2/3" reads as a date) */}
+      <View
+        testID={`review-head-${item.slot}`}
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={rfmt('head.a11y', { n, name: item.name, done: item.done, total: item.total })}
+        style={styles.row}
+      >
         <Text style={[label, { color: t.muted, width: 22 }]}>{n}</Text>
-        <Text accessibilityRole="header" style={[label, { color: t.text, flex: 1, fontFamily: fonts.body600 }]}>
-          {item.name}
-        </Text>
+        <Text style={[label, { color: t.text, flex: 1, fontFamily: fonts.body600 }]}>{item.name}</Text>
         <Text style={[caption, { color: t.muted, fontFamily: fonts.numeral600 }]}>
-          {item.done}/{item.total}
+          {rfmt('head.count', { done: item.done, total: item.total })}
         </Text>
       </View>
       {item.swappedFrom ? (
