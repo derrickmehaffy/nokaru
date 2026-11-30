@@ -239,8 +239,15 @@ change is additive. Nothing else in the answers above changes:
 
 ### S3. A fake estimator for local runs and e2e
 
-- **`AI_FAKE=1`** replaces both estimators (text and photo) at bootstrap. The server **refuses to
-  start** with it when `NODE_ENV=production`, and logs a warning in every other environment.
+- **`AI_FAKE=1`** replaces both estimators (text and photo) at bootstrap.
+- **It can never take effect in production.** The server **refuses to start** with `AI_FAKE` set
+  when `NODE_ENV=production` **or** it runs on Strapi Cloud (`CLOUD_APP_URL` set, which Cloud
+  always sets). It is a startup error that names the variable, not a silent ignore, so a
+  misconfigured deploy fails loudly instead of answering canned estimates. In every other
+  environment it logs a warning at startup.
+- **`X-Fake-Kind` is inert unless the fake is installed:** the header is read only by the fake
+  estimator. With `AI_FAKE` off (and so always in production), it's ignored and never reaches the
+  real estimator or the prompt.
 - **Photo answers are keyed by `mode`**, not by the image: the app resizes and re-encodes every
   photo on the device, so the uploaded bytes' hash can't be predicted from a seed file (the photo
   session's catch).
@@ -274,7 +281,10 @@ change is additive. Nothing else in the answers above changes:
    - `estimateAdjustment` is stored, then cleared by a hand edit and by a re-estimate;
    - the environment variable is bounded, and an invalid value falls back to 1.20 with a warning.
 3. **S3:**
-   - startup is refused under production;
+   - startup is refused with `AI_FAKE=1` under `NODE_ENV=production`, and under `CLOUD_APP_URL`
+     with any `NODE_ENV`;
+   - with `AI_FAKE` unset, `X-Fake-Kind` changes nothing (the fake client is never called, and the
+     real one receives the usual prompt);
    - each `mode` gets its canned answer, and `auto` gets `unknown`;
    - `X-Fake-Kind` steers `auto`, and is ignored when `AI_FAKE` is off;
    - a fixture hash overrides the mode answer;
