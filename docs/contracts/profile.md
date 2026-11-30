@@ -24,6 +24,10 @@ Postgres). Owner: Server session; changes go through the PM. Schemas are in `@no
     `formulaBasis` can therefore be refused when the stored `calorieTarget` is under the new basis's
     floor: send both.
   - `favoriteRecipes` holds at most 500 recipe ids, in `PUT` and `PATCH` alike (400 beyond).
+  - `hiddenRecipes` ("Not for me", REC-04) holds at most 500 recipe ids too, duplicates removed.
+    The app hides them from the recipe library and restores them from Settings; the server only
+    stores the list. **A `PUT` that leaves it out keeps it** (unlike `favoriteRecipes`), so an older
+    app can't wipe it. The profile always answers it, `[]` by default.
   - `{}` changes nothing and answers the profile.
   - A profile that isn't set up yet → **409** `profile_not_set_up`: use `PUT` first.
 

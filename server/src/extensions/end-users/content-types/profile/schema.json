@@ -116,6 +116,9 @@
     "favoriteRecipes": {
       "type": "json"
     },
+    "hiddenRecipes": {
+      "type": "json"
+    },
     "mcpSharing": {
       "type": "boolean",
       "default": false
