@@ -409,3 +409,70 @@ describe('card titles wrap at words beside the ⋯ button', () => {
     expect(flat(rowText)).toMatchObject({ flexShrink: 1, minWidth: 0 });
   });
 });
+
+describe('an added optional set on the collapsed row', () => {
+  it.each(SIZES)('at %s: "+1 optional", then "+1 optional done", in the text and the label, never clipped', async (_n, size, fontScale) => {
+    setDims({ ...size, fontScale });
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    await expand('chest-press');
+
+    let row = screen.getByTestId('row-leg-press');
+    const added = fmt('lift.row.optional.count', { n: 1 });
+    expect(added).toBe('+1 optional');
+    const text = fmt('lift.row.optional', { machine: 'Leg press', n: 1, sets: 1, optional: added, weight: '25 lb' });
+    expect(text).toBe('Leg press · 1 of 1 · +1 optional · 25 lb');
+    expect(within(row).getByText(text)).toBeOnTheScreen();
+    // Done keeps its check icon: the state isn't colour alone.
+    expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional · 25 lb' }));
+    expectNoClipping(row);
+
+    // Ticked: "+1 optional done".
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('chest-press');
+    row = screen.getByTestId('row-leg-press');
+    const doneText = fmt('lift.row.optional', {
+      machine: 'Leg press',
+      n: 1,
+      sets: 1,
+      optional: fmt('lift.row.optional.countDone', { n: 1 }),
+      weight: '25 lb',
+    });
+    expect(doneText).toBe('Leg press · 1 of 1 · +1 optional done · 25 lb');
+    expect(within(row).getByText(doneText)).toBeOnTheScreen();
+    expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional done · 25 lb' }));
+    expectNoClipping(row);
+  });
+
+  it('a row without an added set is unchanged: no "optional" in its text or label', async () => {
+    await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    const row = screen.getByTestId('row-leg-press');
+    expect(within(row).getByText(fmt('lift.row.done', { machine: 'Leg press', n: 1, sets: 1, weight: '25 lb' }))).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · 25 lb' }));
+    expect(within(row).queryByText(/optional/)).toBeNull();
+  });
+
+  it('with no weight to show: "Leg press · 1 of 1 · +1 optional"', async () => {
+    await openDay();
+    await finishSlot('leg-press');
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    await expand('chest-press');
+    const row = screen.getByTestId('row-leg-press');
+    expect(within(row).getByText('Leg press · 1 of 1 · +1 optional')).toBeOnTheScreen();
+    // The saved draft is the same shape: the added set is one more set row, nothing else.
+    expect(loadDraft()!.exercises['leg-press'].sets).toHaveLength(3);
+  });
+});
