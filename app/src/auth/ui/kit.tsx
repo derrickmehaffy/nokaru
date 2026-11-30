@@ -95,7 +95,14 @@ export function AuthScreen({
     <View testID={testID} style={{ flex: 1, backgroundColor: t.bg }}>
       {twoPane ? (
         <View testID="auth-two-pane" style={[styles.twoPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-          <View style={[styles.aside, { backgroundColor: t.surface }]}>{aside}</View>
+          {/* Scrolls when large text makes it taller than the screen, rather than clip or overlap */}
+          <ScrollView
+            testID="auth-aside"
+            style={[styles.aside, { backgroundColor: t.surface }]}
+            contentContainerStyle={styles.asideContent}
+          >
+            {aside}
+          </ScrollView>
           {column}
         </View>
       ) : (
@@ -189,7 +196,8 @@ export function Field({ label: text, password, active, error, ...input }: FieldP
         style={[
           styles.inputBox,
           { backgroundColor: t.surface2 },
-          (active || error) && { borderColor: error ? t.text : t.accentSoft, borderWidth: 1 },
+          // A visible edge at rest (3:1, WCAG 1.4.11), solid accent while typing, text colour on error
+          { borderColor: error ? t.text : active ? t.accent : t.inputBorder },
         ]}
       >
         <TextInput
@@ -263,11 +271,11 @@ export function Button({
       ]}
     >
       {icon ? <Icon name={icon} size={20} color={fg} /> : null}
-      <Text style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, { color: fg }]}>
+      <Text style={[variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel, styles.buttonText, { color: fg }]}>
         {busy ? `${title}…` : title}
       </Text>
       {detail ? (
-        <Text style={[caption, { color: fg, fontFamily: fonts.numeral500, fontVariant: ['tabular-nums'] }]}>
+        <Text style={[caption, styles.buttonText, { color: fg, fontFamily: fonts.numeral500, fontVariant: ['tabular-nums'] }]}>
           {detail}
         </Text>
       ) : null}
@@ -414,7 +422,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   column: { flexGrow: 1, width: '100%', alignSelf: 'center', gap: 20 },
   twoPane: { flex: 1, flexDirection: 'row' },
-  aside: { width: 304, margin: 24, marginRight: 8, borderRadius: radii.lg, padding: 28, overflow: 'hidden' },
+  aside: { width: 304, flexGrow: 0, margin: 24, marginRight: 8, borderRadius: radii.lg, overflow: 'hidden' },
+  asideContent: { flexGrow: 1, padding: 28 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   tile: { width: 72, height: 72, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.numeral700, fontSize: 40, lineHeight: 44 },
@@ -427,7 +436,6 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 4,
     borderWidth: 1,
-    borderColor: 'transparent',
   },
   input: { flex: 1, minWidth: 0, minHeight: 48, fontFamily: fonts.body400, fontSize: 18, paddingVertical: 10 },
   eye: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
@@ -435,16 +443,16 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 56,
     borderRadius: radii.md,
+    // No flexWrap: at large text the icon stays beside the title and the title wraps instead
+    // (with wrap, the icon took a line of its own above it).
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    // With wrapping, lines pack to the top unless alignContent centres them.
-    alignContent: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
+  buttonText: { flexShrink: 1 },
   primaryLabel: { fontFamily: fonts.body600, fontSize: 18, lineHeight: 24, textAlign: 'center' },
   secondaryLabel: { fontFamily: fonts.body600, fontSize: 15, lineHeight: 22, textAlign: 'center' },
   link: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 },

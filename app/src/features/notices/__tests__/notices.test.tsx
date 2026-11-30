@@ -3,7 +3,7 @@
  * 15 minutes, checked one by one, filtered by this build's versionCode, shown as one calm banner
  * on Today and listed in About; dismissed ids stay on the phone and nothing goes back.
  */
-import { Linking } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -218,6 +218,8 @@ describe('Today banner and About list', () => {
     expect(screen.getByText('One')).toBeOnTheScreen();
     expect(screen.getByText('Two')).toBeOnTheScreen();
     expect(screen.getByText('Dismissed')).toBeOnTheScreen();
+    // Marked in words, not faded: 0.7 opacity took its text under 4.5:1 (accessibility sweep)
+    expect(StyleSheet.flatten(screen.getByTestId('notice-a').props.style).opacity).toBeUndefined();
   });
 
   it('About says so when there are none', async () => {

@@ -107,7 +107,8 @@ export default function Code() {
         <>
           <View style={[styles.emailRow, { backgroundColor: t.surface }]}>
             <Icon name="mail" size={20} color={t.muted} />
-            <Text style={[body, { color: t.text, flex: 1 }]} numberOfLines={2}>
+            {/* No line limit: a long address isn't cut short at large text */}
+            <Text style={[body, { color: t.text, flex: 1 }]}>
               {email}
             </Text>
             <TextLink
@@ -130,6 +131,8 @@ export default function Code() {
                     key={i}
                     testID={`code-box-${i}`}
                     accessible={false}
+                    // TalkBack stops only on the hidden input ("6-digit code, 2 of 6 entered"), not on each box
+                    importantForAccessibility="no-hide-descendants"
                     onPress={() => input.current?.focus()}
                     style={[
                       styles.box,
