@@ -42,6 +42,8 @@ export type AuthNotice =
   | 'twoFactorRequired'
   /** An email-code sign-in for an account with two-step sign-in on (403 PASSWORD_SIGN_IN_REQUIRED). */
   | 'passwordSignInRequired'
+  /** The two-step sign-in challenge expired (10 minutes) or ran out of tries: password again. */
+  | 'twoStepRestart'
   | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
