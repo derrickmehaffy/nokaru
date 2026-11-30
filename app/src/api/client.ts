@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { ZodType } from 'zod';
 import { resolveServerUrl } from '../state/serverUrl';
 import { isAllowedServerUrl } from './guardUrl';
+import { userAgent } from './userAgent';
 
 export const AUTH_TOKEN_KEY = 'auth.token';
 export const REQUEST_TIMEOUT_MS = 20_000;
@@ -19,10 +20,14 @@ export class ApiError extends Error {
   readonly status?: number;
   readonly issues?: unknown[];
   readonly body?: unknown;
+  /** The error's code: `error.details.code` (Strapi) or `code` (Better Auth, under /api/auth). */
+  readonly code?: string;
+  /** A 429's wait, from `Retry-After` or `X-Retry-After` (seconds), when the server sends one. */
+  readonly retryAfterS?: number;
 
   constructor(
     kind: ApiErrorKind,
-    opts: { status?: number; issues?: unknown[]; body?: unknown; message?: string } = {},
+    opts: { status?: number; issues?: unknown[]; body?: unknown; message?: string; retryAfterS?: number } = {},
   ) {
     super(opts.message ?? `API error: ${kind}${opts.status ? ` (${opts.status})` : ''}`);
     this.name = 'ApiError';
@@ -30,13 +35,47 @@ export class ApiError extends Error {
     this.status = opts.status;
     this.issues = opts.issues;
     this.body = opts.body;
+    this.code = errorCodeOf(opts.body);
+    this.retryAfterS = opts.retryAfterS;
   }
+}
+
+/** `error.details.code` (Strapi's shape) or a top-level `code` (Better Auth's, under /api/auth). */
+export function errorCodeOf(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const b = body as { code?: unknown; error?: { details?: { code?: unknown } } };
+  const nested = b.error?.details?.code;
+  if (typeof nested === 'string') return nested;
+  return typeof b.code === 'string' ? b.code : undefined;
+}
+
+/** A session of a two-step user that skipped the second step (contract, Phase 4). */
+export const TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
+
+/** The longest wait the app shows or uses: a day. A server's larger value is cut to this (SEC-060). */
+export const MAX_RETRY_AFTER_S = 86_400;
+
+/** A wait in seconds, at most MAX_RETRY_AFTER_S (an endless or absurd value included). */
+export const clampRetryAfter = (s: number): number => Math.min(s, MAX_RETRY_AFTER_S);
+
+/** `Retry-After` / `X-Retry-After` in seconds (a positive number only; dates are ignored), at most a day. */
+export function retryAfterOf(headers: Headers): number | undefined {
+  for (const name of ['retry-after', 'x-retry-after']) {
+    const raw = headers.get(name);
+    if (raw && /^\d+$/.test(raw.trim())) {
+      const n = Number(raw.trim());
+      if (n > 0) return clampRetryAfter(n);
+    }
+  }
+  return undefined;
 }
 
 type Listener = () => void;
 const unauthorizedListeners = new Set<Listener>();
 const forbiddenListeners = new Set<Listener>();
+const twoFactorListeners = new Set<Listener>();
 let unauthorizedFired = false;
+let twoFactorFired = false;
 
 /** Fires once per session on the first 401, until resetUnauthorized(). Returns unsubscribe. */
 export function onUnauthorized(listener: Listener): () => void {
@@ -50,9 +89,26 @@ export function onForbidden(listener: Listener): () => void {
   return () => void forbiddenListeners.delete(listener);
 }
 
-/** Call after a successful sign-in so the next 401 fires onUnauthorized again. */
+/**
+ * Fires once per session on the first 403 TWO_FACTOR_REQUIRED (from apiFetch or the auth
+ * client), until resetUnauthorized(). The gate signs out and shows sign-in with a note.
+ */
+export function onTwoFactorRequired(listener: Listener): () => void {
+  twoFactorListeners.add(listener);
+  return () => void twoFactorListeners.delete(listener);
+}
+
+/** The auth client reports a TWO_FACTOR_REQUIRED it got under /api/auth here too. */
+export function reportTwoFactorRequired(): void {
+  if (twoFactorFired) return;
+  twoFactorFired = true;
+  emit(twoFactorListeners);
+}
+
+/** Call after a successful sign-in so the next 401 (or TWO_FACTOR_REQUIRED) fires again. */
 export function resetUnauthorized(): void {
   unauthorizedFired = false;
+  twoFactorFired = false;
 }
 
 function emit(listeners: Set<Listener>): void {
@@ -62,6 +118,58 @@ function emit(listeners: Set<Listener>): void {
     } catch {
       // a faulty listener must not break request handling
     }
+  }
+}
+
+/**
+ * Token swaps (contract, Phase 4): turning two-step sign-in on or off and changing the password
+ * answer with a new `set-auth-token`, and the old token answers 401 at once. While such a call is
+ * in flight every other request waits here, so none goes out with a token that is about to die;
+ * the swap stores the new token before it releases them.
+ */
+let tokenSwap: Promise<void> | null = null;
+const MAX_SWAP_WAITS = 1000;
+
+/**
+ * Counts completed token swaps (SEC-060). A request notes the count it left under; a 401 is put
+ * down to a swap race, and sent again, only when a swap completed after the request left.
+ */
+let swapGeneration = 0;
+
+/** How many token swaps have completed (a refused swap doesn't count). */
+export const tokenSwapGeneration = (): number => swapGeneration;
+
+/** Resolves once no token swap is in flight (requests read the token only after this). */
+export async function settledTokenSwap(): Promise<void> {
+  for (let i = 0; tokenSwap; i++) {
+    if (i >= MAX_SWAP_WAITS) throw new Error('settledTokenSwap: too many swaps in a row');
+    await tokenSwap;
+  }
+}
+
+/**
+ * Runs `fn` with the current token while every other request waits. `fn` sends the call that
+ * rotates the session and stores the new token before it returns (or throws).
+ */
+export async function withTokenSwap<T>(fn: (token: string | null) => Promise<T>): Promise<T> {
+  await settledTokenSwap();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  tokenSwap = held;
+  try {
+    let token: string | null = null;
+    try {
+      token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+    } catch {
+      token = null;
+    }
+    const result = await fn(token);
+    // Completed: the new token is stored. Requests that left before this may 401 and go again.
+    swapGeneration++;
+    return result;
+  } finally {
+    if (tokenSwap === held) tokenSwap = null;
+    release();
   }
 }
 
@@ -122,6 +230,8 @@ export async function apiFetch<T = unknown>(
      */
     handleAuthErrors?: boolean;
   } = {},
+  /** Internal: this is the one resend after a token swap race (see the 401 handling). */
+  retried = false,
 ): Promise<T> {
   const {
     schema,
@@ -138,10 +248,17 @@ export async function apiFetch<T = unknown>(
 
   const headers = new Headers(initHeaders);
   headers.set('Accept', 'application/json');
+  headers.set('User-Agent', userAgent());
   if (rest.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  let sentToken: string | null = null;
+  let sentGeneration = swapGeneration;
   if (auth) {
+    // A token swap in flight: wait for the new token rather than send the old one.
+    await settledTokenSwap();
+    // Noted before the token is read: a swap that completes from here on counts as "after".
+    sentGeneration = swapGeneration;
     let token: string | null = null;
     try {
       token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
@@ -149,6 +266,7 @@ export async function apiFetch<T = unknown>(
       console.warn('apiFetch: could not read auth token', e);
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    sentToken = token;
   } else {
     // Never forward a caller-supplied token on a public request either.
     headers.delete('Authorization');
@@ -216,6 +334,19 @@ export async function apiFetch<T = unknown>(
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
   }
   if (status === 401) {
+    const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY).catch(() => null);
+    // A race with a token swap: a swap completed after this request left (with the old token).
+    // That 401 says nothing about the session now: send it again once with the new token (the
+    // server refused it, so nothing was done), and never sign out for it. Never a second resend.
+    if (sentToken && swapGeneration !== sentGeneration) {
+      if (stored && stored !== sentToken && !retried) return apiFetch<T>(path, init, true);
+      throw new ApiError('unauthorized', { status, body });
+    }
+    // No swap since it left, but the stored token isn't the one sent (signed out, or signed in
+    // again, meanwhile): not resent, nobody signed out, and the token stored now isn't touched.
+    if (sentToken && stored !== sentToken) {
+      throw new ApiError('unauthorized', { status, body });
+    }
     // The token is invalid or expired: forget it here, so no later request re-sends it.
     try {
       await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
@@ -229,10 +360,12 @@ export async function apiFetch<T = unknown>(
     throw new ApiError('unauthorized', { status, body });
   }
   if (status === 403) {
-    emit(forbiddenListeners);
+    // Not a role change: this session never passed the second step. Sign in again.
+    if (errorCodeOf(body) === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
+    else emit(forbiddenListeners);
     throw new ApiError('forbidden', { status, body });
   }
   if (status === 409) throw new ApiError('conflict', { status, body });
   if (status === 400) throw new ApiError('invalid', { status, body, issues: extractIssues(body) });
-  throw new ApiError('server', { status, body });
+  throw new ApiError('server', { status, body, retryAfterS: status === 429 ? retryAfterOf(res.headers) : undefined });
 }

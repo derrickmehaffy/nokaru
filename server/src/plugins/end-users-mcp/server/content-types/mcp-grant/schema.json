@@ -1,0 +1,71 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_mcp_grants",
+  "info": {
+    "singularName": "mcp-grant",
+    "pluralName": "mcp-grants",
+    "displayName": "MCP grant",
+    "description": "An end user's consent for one client: scopes and the Health Connect toggle. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 512
+    },
+    "clientHost": {
+      "type": "string",
+      "required": true,
+      "maxLength": 255
+    },
+    "scope": {
+      "type": "string",
+      "required": true,
+      "maxLength": 200
+    },
+    "includeHealthConnect": {
+      "type": "boolean",
+      "default": false
+    },
+    "lastUsedAt": {
+      "type": "datetime"
+    },
+    "revokedAt": {
+      "type": "datetime"
+    },
+    "consentVersion": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "consentedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "eu_mcp_grants_client_idx",
+      "columns": [
+        "client_id"
+      ]
+    }
+  ]
+}

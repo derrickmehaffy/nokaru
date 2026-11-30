@@ -17,14 +17,16 @@
  *   registers its revoker with `connectedAppsRevokers` (a no-op until it does).
  * (Sessions keeping no IP address, SEC-046, is src/auth/session-privacy.ts.)
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
+import { symmetricDecrypt, symmetricEncrypt, verifyJWT } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
+import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
 const BASE32_PREFIX = 'base32:';
@@ -38,7 +40,16 @@ export const PATHS = {
   emailOtpSignIn: '/sign-in/email-otp',
   changePassword: '/change-password',
   resetPassword: '/reset-password',
+  sendOtp: '/two-factor/send-otp',
+  verifyOtp: '/two-factor/verify-otp',
 } as const;
+
+/**
+ * SEC-056: Nokaru's second factor is an authenticator app only, so the emailed-code endpoints are
+ * refused. Otherwise any session, even one that skipped the second factor, could send code after
+ * code to the account's own inbox (only Better Auth's per-IP limit applied).
+ */
+const EMAILED_CODE_PATHS = new Set<string>([PATHS.sendOtp, PATHS.verifyOtp]);
 
 const VERIFY_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp']);
 const CODE_PATHS = new Set<string>([PATHS.disable, PATHS.backupCodes]);
@@ -64,6 +75,7 @@ interface TwoFactorRow {
 
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 const bodyOf = (ctx: HookContext): Plain => (isPlain((ctx as { body?: unknown }).body) ? ((ctx as { body: Plain }).body) : {});
+const VERIFICATION_UID = 'plugin::end-users.verification';
 const strapi = (): Core.Strapi => (globalThis as unknown as { strapi: Core.Strapi }).strapi;
 const refuse = (status: 'BAD_REQUEST' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string, message: string) =>
   new APIError(status, { code, message });
@@ -122,6 +134,20 @@ const decryptSecret = async (key: unknown, data: string): Promise<string | Uint8
 
 const twoFactorRow = (userId: string) => strapi().db.query(TWO_FACTOR_UID).findOne({ where: { userId } }) as Promise<TwoFactorRow | null>;
 
+/** Whole seconds until `lockedUntil`, at least 1; null when it isn't locked. */
+export const secondsLeft = (lockedUntil: string | Date | null | undefined, now = Date.now()): number | null => {
+  if (!lockedUntil) return null;
+  const ms = new Date(lockedUntil).getTime() - now;
+  return Number.isFinite(ms) && ms > 0 ? Math.max(1, Math.ceil(ms / 1000)) : null;
+};
+
+/**
+ * The two-step lockout's answer, with `retryAfter` (seconds) so the app shows the real wait rather
+ * than always 15 minutes (PM). Otherwise the same body: Better Auth's code, and the message given.
+ */
+const lockedAnswer = (message: string, retryAfter: number) =>
+  new APIError('TOO_MANY_REQUESTS', { code: 'ACCOUNT_TEMPORARILY_LOCKED', message, retryAfter });
+
 /** One wrong code: counts towards the row's lockout, as Better Auth's own verification does. */
 const countFailure = async (row: TwoFactorRow) => {
   const failures = (row.failedVerificationCount ?? 0) + 1;
@@ -148,9 +174,8 @@ const spendCode = async (ctx: HookContext, userId: string, code: unknown) => {
   const row = await twoFactorRow(userId);
   // No second factor to check: Better Auth's own endpoint answers
   if (!row?.secret) return;
-  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
-    throw refuse('TOO_MANY_REQUESTS', 'ACCOUNT_TEMPORARILY_LOCKED', 'Too many wrong codes: try again later.');
-  }
+  const wait = secondsLeft(row.lockedUntil);
+  if (wait !== null) throw lockedAnswer('Too many wrong codes: try again later.', wait);
   const key = ctx.context.secretConfig;
   const trimmed = code.trim();
 
@@ -204,6 +229,90 @@ const revokeConnectedApps = async (userId: string) => {
 
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 
+/**
+ * Change-email step 2 (the current address approves) works **once** (QA 1). Better Auth's approval
+ * link is a signed token with no record of use, so a second tap sent the new address another
+ * confirmation. Each approval spends a row in Better Auth's verification table, kept until the token
+ * would have expired anyway; a second use gets Better Auth's own expired-link answer and sends
+ * nothing. Two taps at once both write a row; only the first row's request goes on.
+ *
+ * Only the request that can approve spends the link: a session (the app's Bearer) whose user is the
+ * token's. Mail scanners and link previews fetch URLs without one, so they must not burn it (PM).
+ * Better Auth itself approves with no session at all, so that is refused here (the contract already
+ * says "with Bearer"), as is another user's session (Better Auth's own answer, INVALID_USER), and
+ * neither spends the link.
+ */
+/**
+ * The new address's link (step 3) is app-only too (PM, after #178). Better Auth completes it with no
+ * session by making one: a browser that opened the mail was signed in, with no password or second
+ * factor. So step 3 has step 2's rules (a session whose user is the token's, once), and as both are
+ * refused before Better Auth runs, a refusal changes nothing and sets no cookie. A browser never gets
+ * a session from an email link.
+ *
+ * A used link is checked first: after step 3 the account's address is the new one, so without that
+ * a reuse would read as another user (INVALID_USER) rather than the expired link it is.
+ */
+const SPENT: Record<string, string> = {
+  'change-email-confirmation': 'change-email-approved:',
+  'change-email-verification': 'change-email-confirmed:',
+};
+
+/** Better Auth's error answer: the redirect when it has a callback it trusts, else the 401. */
+const refuseApproval = (ctx: HookContext, code: string, message: string): never => {
+  const callbackURL = ((ctx as { query?: Plain }).query ?? {}).callbackURL;
+  const trusted = ctx.context as unknown as { isTrustedOrigin(url: string, settings?: { allowRelativePaths?: boolean }): boolean };
+  // Only a callback Better Auth's own origin check would accept (this hook runs before that check)
+  if (typeof callbackURL === 'string' && callbackURL !== '' && trusted.isTrustedOrigin(callbackURL, { allowRelativePaths: true })) {
+    throw ctx.redirect(`${callbackURL}${callbackURL.includes('?') ? '&' : '?'}error=${code}`);
+  }
+  throw refuse('UNAUTHORIZED', code, message);
+};
+
+const spendApproval = async (ctx: HookContext): Promise<void> => {
+  const token = ((ctx as { query?: Plain }).query ?? {}).token;
+  if (typeof token !== 'string' || token === '') return;
+  // An invalid or expired token is Better Auth's to refuse, as before
+  const payload = (await verifyJWT(token, ctx.context.secret)) as { email?: unknown; updateTo?: unknown; iat?: unknown; requestType?: unknown; exp?: unknown } | null;
+  const prefix = typeof payload?.requestType === 'string' ? SPENT[payload.requestType] : undefined;
+  if (!payload || !prefix || typeof payload.email !== 'string') return;
+
+  // Keyed on the signed claims, not the token's text: base64url has more than one spelling of the
+  // same bytes, and every spelling would verify
+  const claims = JSON.stringify([payload.email, payload.updateTo ?? null, payload.iat ?? null, payload.exp ?? null]);
+  const identifier = prefix + createHash('sha256').update(claims).digest('hex');
+  // The same answer as an expired link (email-verification.mjs, redirectOnError)
+  if (await ctx.context.internalAdapter.findVerificationValue(identifier)) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
+
+  const userId = await signedInUserId(ctx);
+  if (!userId) refuseApproval(ctx, 'SIGN_IN_REQUIRED', 'Sign in to the app to approve this change.');
+  const user = (await strapi().db.query('plugin::end-users.user').findOne({ where: { documentId: userId }, select: ['email'] })) as { email: string } | null;
+  if (!user || user.email.toLowerCase() !== payload.email.toLowerCase()) refuseApproval(ctx, 'INVALID_USER', 'Invalid user');
+
+  const expiresAt = new Date(typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000);
+  // The adapter's id is the row's documentId; the database id orders the rows. Two at once both
+  // write one; only the first row's request goes on
+  const mine = (await ctx.context.internalAdapter.createVerificationValue({ identifier, value: 'spent', expiresAt })) as { id: string };
+  const rows = (await strapi().db.query(VERIFICATION_UID).findMany({ where: { identifier }, select: ['id', 'documentId'], orderBy: { id: 'asc' } })) as Array<{ documentId: string }>;
+  if (rows[0]?.documentId !== mine.id) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
+};
+
+/**
+ * A notice to the user's own address (P4-3); never fails the request. No name (SEC-049). `changedAt`
+ * is in the user's time zone; `device` is deviceLabel()'s plain phrase of the request's User-Agent,
+ * never the header itself (the text version is raw).
+ */
+const notify = async (userId: string, name: AccountEmail, ctx: HookContext) => {
+  const to = await recipientOf(userId);
+  if (!to?.email) return;
+  const headers = (ctx as { headers?: Headers }).headers ?? (ctx as { request?: Request }).request?.headers;
+  const data: Record<string, unknown> = { changedAt: changedAtFor(new Date(), to.timezone) };
+  if (name !== 'password-changed') data.device = deviceForEmail(headers?.get('user-agent'));
+  await sendAccountEmail(name, to.email, data, to.preferredLocale);
+};
+
+/** The signed-in user of a code-checked change, read before Better Auth may replace the session. */
+const codeCheckedFor = new WeakMap<object, string>();
+
 /** The user a password reset is for, read before Better Auth spends the reset token. */
 const resetFor = new WeakMap<object, string>();
 
@@ -238,6 +347,15 @@ const signedInUserId = async (ctx: HookContext): Promise<string | null> => {
   return session?.userId ?? null;
 };
 
+/** The user a sign-in challenge is for: the signed two_factor cookie, read as Better Auth reads it. */
+const challengedUserId = async (ctx: HookContext): Promise<string | null> => {
+  const cookie = ctx.context.createAuthCookie('two_factor');
+  const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+  if (!identifier) return null;
+  const verification = await ctx.context.internalAdapter.findVerificationValue(identifier);
+  return verification?.value ?? null;
+};
+
 export const accountSecurity = (): BetterAuthPlugin => ({
   id: 'nokaru-account-security',
 
@@ -250,6 +368,13 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if ('trustDevice' in bodyOf(ctx)) {
             throw refuse('BAD_REQUEST', 'TRUST_DEVICE_NOT_SUPPORTED', 'Trusting a device is not supported.');
           }
+        }),
+      },
+      {
+        // SEC-056: no emailed two-factor codes, whoever asks
+        matcher: (c) => EMAILED_CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async () => {
+          throw refuse('BAD_REQUEST', 'TOTP_ONLY', 'Two-factor uses an authenticator app.');
         }),
       },
       {
@@ -282,6 +407,23 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           // The password first: a wrong one leaves the code unspent (Better Auth then refuses it)
           if (!(await passwordMatches(userId, bodyOf(ctx).password))) return;
           await spendCode(ctx, userId, bodyOf(ctx).code);
+          codeCheckedFor.set(ctx.context, userId);
+        }),
+      },
+      {
+        // The approval link only works in the app. Opened in a browser (no session) it is refused,
+        // and the refusal redirects to its callbackURL: always the website's open-in-app page. A trusted
+        // callbackURL from the client is replaced; an untrusted one never gets here, as Better Auth's
+        // origin check refuses it first (403 INVALID_CALLBACK_URL). The app opens the link with the
+        // token only, so it gets JSON as before
+        matcher: (c) => c.path === PATHS.changeEmail,
+        handler: createAuthMiddleware(async (ctx) => ({ context: { body: { ...bodyOf(ctx), callbackURL: OPEN_IN_APP_URL } } })),
+      },
+      {
+        // Change-email links, both steps: app-only, and they work once (QA 1, PM)
+        matcher: (c) => c.path === '/verify-email',
+        handler: createAuthMiddleware(async (ctx) => {
+          await spendApproval(ctx);
         }),
       },
       {
@@ -297,6 +439,30 @@ export const accountSecurity = (): BetterAuthPlugin => ({
     ],
     after: [
       {
+        // The sign-in's second step (and enrolment's confirmation): Better Auth's own lockout answer
+        // says nothing of the wait, so it's answered again with retryAfter (PM)
+        matcher: (c) => VERIFY_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned;
+          if (!(returned instanceof APIError) || (returned.body as { code?: unknown } | undefined)?.code !== 'ACCOUNT_TEMPORARILY_LOCKED') return;
+          const userId = (await signedInUserId(ctx)) ?? (await challengedUserId(ctx));
+          const wait = userId ? secondsLeft((await twoFactorRow(userId))?.lockedUntil) : null;
+          if (wait === null) return;
+          throw lockedAnswer(returned.body?.message ?? returned.message, wait);
+        }),
+      },
+      {
+        // SEC-056 follow-up: the password step of a two-step sign-in offers the authenticator only.
+        // Better Auth lists "otp" (an emailed code) whenever a sender is configured, and those
+        // endpoints are refused (TOTP_ONLY), so it isn't offered
+        matcher: (c) => c.path === '/sign-in/email' || c.path === '/sign-in/username',
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned as { twoFactorRedirect?: unknown; twoFactorMethods?: unknown } | undefined;
+          if (!returned || returned instanceof Response || returned.twoFactorRedirect !== true || !Array.isArray(returned.twoFactorMethods)) return;
+          return ctx.json({ ...returned, twoFactorMethods: returned.twoFactorMethods.filter((m) => m !== 'otp') });
+        }),
+      },
+      {
         // A new password (changed, or reset by email) disconnects the user's connected apps too, as
         // it ends their other sessions (PM, with SEC-042)
         matcher: (c) => c.path === PATHS.changePassword || c.path === PATHS.resetPassword,
@@ -306,7 +472,20 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if (failed(ctx)) return;
           const signedIn = (ctx.context.newSession ?? ctx.context.session) as SessionRef | null | undefined;
           const userId = ctx.path === PATHS.resetPassword ? reset : signedIn?.user?.id;
-          if (userId) await revokeConnectedApps(userId);
+          if (!userId) return;
+          await revokeConnectedApps(userId);
+          // The account-takeover alarm (P4-3): sent after commit, on success only
+          await notify(userId, 'password-changed', ctx);
+        }),
+      },
+      {
+        // Notices (P4-3): two-factor turned off, new backup codes
+        matcher: (c) => CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = codeCheckedFor.get(ctx.context);
+          codeCheckedFor.delete(ctx.context);
+          if (failed(ctx) || !userId) return;
+          await notify(userId, ctx.path === PATHS.disable ? 'two-factor-disabled' : 'backup-codes-regenerated', ctx);
         }),
       },
       {
@@ -334,6 +513,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           };
           await engine.revokeSessions(created.session.userId, { except: created.session.id });
           await revokeConnectedApps(created.session.userId);
+          await notify(created.session.userId, 'two-factor-enabled', ctx);
         }),
       },
     ],

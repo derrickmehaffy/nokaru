@@ -29,6 +29,7 @@ import { answerPain, createWalkDraft, planWalk, saveWalk, saveWalkDraft, walkEqu
 import { inclineFeedback } from '../inclineSchema';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY, markStopSignsSeen } from '../readiness';
+import { markSetupSeen, SETUP_SEEN_KEY } from '../setupSeen';
 import { pickBusy } from '../swap';
 
 jest.mock('expo-secure-store', () => ({
@@ -73,6 +74,7 @@ const DEVICE_ONLY_KEYS = [
   'firstGymAsked',
   'order',
   'skippedForSession',
+  'setupSeen',
 ];
 
 /** Device-level keys that are not account data: an account clear keeps them. */
@@ -106,7 +108,7 @@ beforeEach(() => {
   useSession.setState({ role: 'Member', expired: false });
   db = createDb('memory');
   server = createFakeServer();
-  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, ...KEPT_KEYS]) {
+  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, ...KEPT_KEYS]) {
     Storage.removeItemSync(k);
   }
   resetCheckInReminderCache();
@@ -129,6 +131,7 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   dismissBandsTip(home.clientId);
   markFirstGymAsked();
   markStopSignsSeen();
+  markSetupSeen(['leg-press', 'band-row']);
   setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: true } });
   useGymChoice.getState().set(gym.clientId, '2026-11-29');
   useGymPickerReturn.getState().start('move');
@@ -217,9 +220,9 @@ describe('device-only gym state', () => {
     for (const r of server.requests) expect(r.path).toMatch(allowed);
   });
 
-  it('clearGymAccountState removes the trip, the draft, the bands-tip and first-run flags, and keeps the check-in reminder preference', () => {
+  it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, and keeps the check-in reminder preference', () => {
     writeDeviceOnlyState();
-    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, READINESS_KEY];
+    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY];
     for (const k of cleared) expect(Storage.getItemSync(k)).not.toBeNull();
     expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'caution', notes: { joint: true } });
     expect(useGymPickerReturn.getState().host).toBe('move');

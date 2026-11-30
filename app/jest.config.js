@@ -7,6 +7,8 @@ const babelJest = preset.transform['\\.[jt]sx?$'];
 
 module.exports = {
   preset: 'jest-expo',
+  // Runs before each test file, after the preset's own setup
+  setupFiles: [...(preset.setupFiles ?? []), '<rootDir>/jest.env.js'],
   transform: {
     '\\.mjs$': babelJest,
   },
@@ -25,5 +27,5 @@ module.exports = {
   // must resolve from the app's node_modules too (server/node_modules may not exist).
   modulePaths: ['<rootDir>/node_modules'],
   // Test helpers that live next to the tests but are not suites themselves.
-  testPathIgnorePatterns: ['/node_modules/', '/__tests__/fakeServer\\.ts$', '/__tests__/migrationHarness\\.ts$'],
+  testPathIgnorePatterns: ['/node_modules/', '/__tests__/fakeServer\\.ts$', '/__tests__/migrationHarness\\.ts$', '/__tests__/fakeAuthServer\\.ts$'],
 };

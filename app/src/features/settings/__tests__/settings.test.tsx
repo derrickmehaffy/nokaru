@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
-import { Stack } from 'expo-router';
-import { Text } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import { sql } from 'drizzle-orm';
@@ -175,7 +175,11 @@ beforeEach(() => {
   mockDb = createDb('memory');
   secure.__store.clear();
   secure.__store.set(AUTH_TOKEN_KEY, TOKEN);
-  for (const k of [SERVER_URL_KEY, ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, DEV_OPTIONS_KEY]) Storage.removeItemSync(k);
+  for (const k of [SERVER_URL_KEY, ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, START_SEEDED_KEY, DEV_OPTIONS_KEY]) Storage.removeItemSync(k);
+  // Module state shared by every test in this file: reset here, before anything renders (an
+  // afterEach would run while the last test's tree is still mounted and its work still running).
+  clearProfilePatch();
+  useProfile.setState({ profile: null });
   setServerUrl(null);
   useDevOptions.setState({ unlocked: false });
   useSession.setState({ role: 'Member', expired: false });
@@ -185,6 +189,10 @@ beforeEach(() => {
   fetchMock.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP = '1';
+});
+afterEach(() => {
+  // The syncAll / withSyncStopped spies: an unused mockImplementationOnce never reaches the next test.
+  jest.restoreAllMocks();
 });
 afterAll(() => {
   delete process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP;
@@ -250,6 +258,14 @@ describe('About', () => {
   it('the licences screen renders', async () => {
     await renderRouter(routes, { initialUrl: '/settings/licences' });
     expect(screen.getByRole('header', { name: 'Open-source licences' })).toBeOnTheScreen();
+    // Links are 48 dp targets and underlined, not shown by colour alone (accessibility sweep)
+    const links = screen.getAllByRole('link');
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(48);
+      const text = within(link).getByText(/./);
+      expect(StyleSheet.flatten(text.props.style)).toMatchObject({ textDecorationLine: 'underline' });
+    }
     expect(screen.getByText(/Inter, by Rasmus Andersson/)).toBeOnTheScreen();
     expect(screen.getByText(/Space Grotesk/)).toBeOnTheScreen();
     expect(screen.getByText(/Material Symbols/)).toBeOnTheScreen();
@@ -309,7 +325,8 @@ describe('server switch', () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
-    expect(screen.getByText('2 entries waiting to sync')).toBeOnTheScreen();
+    // The switch's answer comes back after an await: wait for the sheet, never read it at once.
+    expect(await screen.findByText('2 entries waiting to sync')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Sync first' })).toBeDisabled();
     expect(screen.getByText('Sign in to sync first.')).toBeOnTheScreen();
     // Nothing changed yet.
@@ -318,7 +335,9 @@ describe('server switch', () => {
     expect(rowCount(mockDb, 'outbox')).toBe(2);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Discard and switch' }));
-    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    // The flow's last step is its done line: nothing of it is still running when the test ends.
+    expect(await screen.findByText(/^Switched to 10\.0\.2\.2:1337\./)).toBeOnTheScreen();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
     expect(rowCount(mockDb, 'outbox')).toBe(0);
   });
 
@@ -332,8 +351,9 @@ describe('server switch', () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Sync first' }));
-    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sync first' }));
+    expect(await screen.findByText(/^Switched to 10\.0\.2\.2:1337\./)).toBeOnTheScreen();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
   });
 
@@ -402,11 +422,12 @@ describe('server switch', () => {
 
   it('the outbox line on Developer options is live', async () => {
     await openDeveloper();
-    expect(screen.getByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
+    // useLiveQuery answers through a promise: wait for each answer.
+    expect(await screen.findByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
     enqueueOne(mockDb);
     enqueueOne(mockDb, 'failed');
     await act(async () => tableChanged('outbox'));
-    expect(screen.getByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
+    expect(await screen.findByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
   });
 
   it('signed out, the switch makes no network call', async () => {
@@ -442,6 +463,25 @@ describe('Test connection', () => {
     expect(await testConnection('https://api.nokaru.app')).toMatchObject({ ok: false, status: null, error: "Couldn't reach the server." });
   });
 
+  it('with no server set (no chosen server, none built in): nothing is selected and no URL warning shows', async () => {
+    const built = process.env.EXPO_PUBLIC_SERVER_URL;
+    delete process.env.EXPO_PUBLIC_SERVER_URL;
+    try {
+      await openDeveloper();
+      expect(await screen.findByTestId('no-server-note')).toHaveTextContent('No server set. Choose one below.');
+      for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByDisplayValue(/no-server\.invalid/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+      // Picking a server works as before, and the note goes
+      await fireEvent.press(screen.getByRole('radio', { name: /Custom/ }));
+      expect(screen.getByRole('radio', { name: /Custom/ })).toBeChecked();
+      expect(screen.queryByTestId('no-server-note')).toBeNull();
+    } finally {
+      process.env.EXPO_PUBLIC_SERVER_URL = built;
+    }
+  });
+
   it('the developer screen shows the result line', async () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
@@ -458,18 +498,59 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders']) {
-      expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
-    }
+    expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
+    // Security is real now (phase 4): a row into Settings › Security
+    expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
+    // Reminders are real now (phase 3): both off by default
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
     const buttons = screen.getAllByRole('button', { name: 'Sign out' });
     await fireEvent.press(buttons[buttons.length - 1]);
     await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    // The sign-out's last step closes the sheet: wait for it, so none of it lands in the next test.
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('Android Back with the sign-out sheet open (QA 1 on #183)', () => {
+  it('Back closes only the sheet; the next Back leaves Settings as before', async () => {
+    // Android's BackHandler: the newest handler first, the first to return true wins (navigation's
+    // own handler is registered too, when the app mounts).
+    type Handler = () => boolean | null | undefined;
+    let handlers: Handler[] = [];
+    const add = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+    const pressBack = () =>
+      act(async () => {
+        [...handlers].reverse().some((h) => h() === true);
+      });
+    try {
+      await renderRouter(routes, { initialUrl: '/settings/about' });
+      await act(async () => router.push('/settings'));
+      await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+
+      await pressBack();
+      expect(screen.queryByRole('header', { name: 'Sign out?' })).toBeNull();
+      expect(screen).toHavePathname('/settings');
+      expect(screen.getByText('sam@example.com')).toBeOnTheScreen();
+      expect(useAuth.getState().status).not.toBe('signedOut');
+
+      // No sheet open: Back navigates as before.
+      await pressBack();
+      expect(screen).toHavePathname('/settings/about');
+    } finally {
+      add.mockRestore();
+    }
   });
 });
 
@@ -491,11 +572,6 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     theme: 'dark',
     favoriteRecipes: [],
   };
-  afterEach(() => {
-    clearProfilePatch();
-    useProfile.setState({ profile: null });
-  });
-
   it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
@@ -526,10 +602,12 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
     const buttons = screen.getAllByRole('button', { name: 'Sign out' });
     await fireEvent.press(buttons[buttons.length - 1]);
     await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    // The sign-out's last step closes the sheet: wait for it, so none of it lands in the next test.
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
     expect(Storage.getItemSync(PROFILE_PATCH_KEY)).not.toBeNull();
   });
 

@@ -2,6 +2,9 @@
  * SEC-018 / SEC-019 on the resolved Expo config (what prebuild writes to the
  * manifest). The prebuilt manifest itself is checked by hand, see the PR notes.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 import type { ExpoConfig } from 'expo/config';
 
 const ENV_KEYS = ['NOKARU_DEV_CLIENT', 'NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP'] as const;
@@ -64,6 +67,26 @@ describe('SEC-018: blocked permissions', () => {
     }
   });
 
+  it('FS: blocks screenshot detection and photo reads (the app only sets FLAG_SECURE, which needs no permission)', () => {
+    const config = loadConfig();
+    for (const p of [
+      'android.permission.DETECT_SCREEN_CAPTURE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_EXTERNAL_STORAGE',
+    ]) {
+      expect(config.android?.blockedPermissions).toContain(p);
+      expect((config.android?.permissions ?? []).includes(p)).toBe(false);
+    }
+  });
+
+  it('FS: the local FLAG_SECURE module declares no permission, and expo-screen-capture is gone', () => {
+    const root = path.resolve(__dirname, '../..');
+    const manifest = fs.readFileSync(path.join(root, 'modules/nokaru-flag-secure/android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).not.toMatch(/uses-permission/);
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+    expect(pkg.dependencies?.['expo-screen-capture']).toBeUndefined();
+  });
+
   it('never asks for them either', () => {
     const asked = loadConfig().android?.permissions ?? [];
     for (const p of ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
@@ -77,6 +100,12 @@ describe('on-time rest alerts: exact alarms', () => {
     const config = loadConfig();
     expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM']);
     expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
+  });
+
+  it('blocks FOREGROUND_SERVICE that WorkManager merges (the background task never runs in the foreground)', () => {
+    const config = loadConfig();
+    expect(config.android?.blockedPermissions).toContain('android.permission.FOREGROUND_SERVICE');
+    expect((config.android?.permissions ?? []).some((a) => a.includes('FOREGROUND_SERVICE'))).toBe(false);
   });
 
   it('never USE_EXACT_ALARM: not asked, and blocked even if a library merges it', () => {
@@ -96,5 +125,18 @@ describe('SEC-019: dev-client scheme', () => {
   it('a dev-client prebuild keeps it', () => {
     expect(devClientOptions(loadConfig({ NOKARU_DEV_CLIENT: '1' }))).toEqual({ addGeneratedScheme: true });
     expect(devClientOptions(loadConfig({ NOKARU_ALLOW_DEV_HTTP: '1' }))).toEqual({ addGeneratedScheme: true });
+  });
+});
+
+describe('release R8 keep rules (v1.2.0 launch crash)', () => {
+  const buildProps = (config: ExpoConfig) => {
+    const entry = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-build-properties');
+    return Array.isArray(entry) ? (entry[1] as { android?: { extraProguardRules?: string } }) : undefined;
+  };
+
+  it("keeps Room's no-arg constructors and WorkManager's internals for the minified release", () => {
+    const rules = buildProps(loadConfig())?.android?.extraProguardRules ?? '';
+    expect(rules).toContain('-keep class * extends androidx.room.RoomDatabase { <init>(); }');
+    expect(rules).toContain('-keep class androidx.work.impl.** { *; }');
   });
 });

@@ -21,7 +21,7 @@ import { Row } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
-import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet, useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { gfmt, gymsCopy } from './copy';
@@ -301,8 +301,9 @@ export function GymsToastView({ onChange, aboveFab = false }: { onChange?: () =>
   const seq = useGymsNotice((s) => s.seq);
   const hide = useGymsNotice((s) => s.hide);
   useToastTimer(state, seq, hide);
+  const action = state?.change && onChange ? state.change : null;
+  useAnnounceUnderSheet(state?.message, seq, action?.label);
   if (!state) return null;
-  const action = state.change && onChange ? state.change : null;
   return (
     <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 + (aboveFab ? FAB_DP + 16 : 0) }]}>
       <View

@@ -99,7 +99,13 @@ describe('Day off on Today', () => {
     expect(button).toBeOnTheScreen();
     await openMenu();
     expect(screen.getByRole('menuitem', { name: 'Mark as day off' })).toBeOnTheScreen();
-    expect(screen.getByText('A day off drops out of your averages. You can undo it.')).toBeOnTheScreen();
+    // Shown under the item, and read with it (its hint), not as a separate stop
+    expect(screen.getByText('A day off drops out of your averages. You can undo it.', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('menuitem', { name: 'Mark as day off' })).toHaveProp(
+      'accessibilityHint',
+      'A day off drops out of your averages. You can undo it.',
+    );
+    expect(screen.queryByText('A day off drops out of your averages. You can undo it.')).toBeNull();
     expect(screen.queryByTestId('day-off-line')).toBeNull();
   });
 
@@ -141,6 +147,10 @@ describe('Day off on Today', () => {
     await renderToday();
     await openMenu();
     expect(screen.queryByRole('menuitem', { name: 'Mark as day off' })).toBeNull();
+    // The hint describes what unmarking does, not what marking does (QA 2, #101).
+    expect(screen.getByText('Counts in your averages again.', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('menuitem', { name: 'Not a day off' })).toHaveProp('accessibilityHint', 'Counts in your averages again.');
+    expect(screen.queryByText('A day off drops out of your averages. You can undo it.', { includeHiddenElements: true })).toBeNull();
     await fireEvent.press(screen.getByRole('menuitem', { name: 'Not a day off' }));
     await waitFor(() => expect(screen.queryByTestId('day-off-line')).toBeNull());
     expect(live()).toEqual([]);

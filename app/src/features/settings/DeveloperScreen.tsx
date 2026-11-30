@@ -9,7 +9,7 @@ import { Button } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
 import { syncAll } from '@/data/sync';
 import { useDevOptions } from '@/state/devOptions';
-import { hostOf, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
+import { hostOf, isNoServer, NO_SERVER_LABEL, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -32,7 +32,8 @@ import {
 } from './serverSwitch';
 import { Row, Section, SettingsScreen, Sheet } from './ui';
 
-type Choice = { kind: 'preset'; id: string } | { kind: 'custom' };
+// 'none': no server is set (state/serverUrl NO_SERVER_URL), so nothing is selected until one is picked
+type Choice = { kind: 'preset'; id: string } | { kind: 'custom' } | { kind: 'none' };
 
 const entriesWaiting = (n: number) => (n === 1 ? '1 entry waiting to sync' : `${n} entries waiting to sync`);
 
@@ -94,6 +95,24 @@ const DevStepsRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/health/DevStepsRows') as typeof import('@/features/health/DevStepsRows')).DevStepsRows
   : null;
 
+/** The app-update prompt switch (min version): __DEV__ only and required lazily, like the check-in seed. */
+const DevUpdateRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/appConfig/DevUpdateRows') as typeof import('@/features/appConfig/DevUpdateRows')).DevUpdateRows
+  : null;
+
+/** A sample server notice (notices PR 1): __DEV__ only and required lazily, like the check-in seed. */
+const DevNoticeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/notices/DevNoticeRows') as typeof import('@/features/notices/DevNoticeRows')).DevNoticeRows
+  : null;
+
+/** The Claude access demo (connected apps): __DEV__ only and required lazily, like the check-in seed. */
+const DevClaudeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/claudeAccess/DevClaudeRows') as typeof import('@/features/claudeAccess/DevClaudeRows')).DevClaudeRows
+  : null;
+
 export function DeveloperScreen() {
   const { t } = useTheme();
   const router = useRouter();
@@ -105,10 +124,11 @@ export function DeveloperScreen() {
   const httpOk = devHttpAllowed();
 
   const currentPreset = SERVER_PRESETS.find((p) => p.url.toLowerCase() === current.toLowerCase());
+  const noServer = isNoServer(current);
   const [choice, setChoice] = useState<Choice>(
-    currentPreset ? { kind: 'preset', id: currentPreset.id } : { kind: 'custom' },
+    currentPreset ? { kind: 'preset', id: currentPreset.id } : noServer ? { kind: 'none' } : { kind: 'custom' },
   );
-  const [custom, setCustom] = useState(currentPreset ? '' : current);
+  const [custom, setCustom] = useState(currentPreset || noServer ? '' : current);
   const [health, setHealth] = useState<HealthResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [sheet, setSheet] = useState<{ counts: OutboxCounts; note?: string } | null>(null);
@@ -230,6 +250,11 @@ export function DeveloperScreen() {
     <SettingsScreen title="Developer options" overlay={switchSheet}>
       <Section title="Server">
         <View accessibilityRole="radiogroup" style={{ padding: 6, gap: 4 }}>
+          {noServer && choice.kind === 'none' ? (
+            <Text testID="no-server-note" style={[caption, { color: t.muted, paddingHorizontal: 12, paddingTop: 6 }]}>
+              {NO_SERVER_LABEL}. Choose one below.
+            </Text>
+          ) : null}
           {SERVER_PRESETS.map((p) => {
             const blocked = isHttp(p.url) && !httpOk;
             return (
@@ -329,6 +354,24 @@ export function DeveloperScreen() {
       {DevStepsRows ? (
         <Section title="Health Connect">
           <DevStepsRows />
+        </Section>
+      ) : null}
+
+      {DevUpdateRows ? (
+        <Section title="App update">
+          <DevUpdateRows />
+        </Section>
+      ) : null}
+
+      {DevNoticeRows ? (
+        <Section title="Notices">
+          <DevNoticeRows />
+        </Section>
+      ) : null}
+
+      {DevClaudeRows ? (
+        <Section title="Claude access">
+          <DevClaudeRows />
         </Section>
       ) : null}
 

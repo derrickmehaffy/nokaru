@@ -326,7 +326,9 @@ describe('the check-in sheet: order and safety', () => {
     const order = ['card-safety-fast', 'card-hero', 'card-stats', 'card-ifthen'].map(at);
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(screen.getByText('Week 4')).toBeOnTheScreen();
+    // Shown, and read once with the dates as the sheet's header (accessibility sweep)
+    expect(screen.getByText('Week 4', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: /^Week 4, / })).toBeOnTheScreen();
   });
 
   it('a slow week orders hero and stats, if-then, then the offer', async () => {
@@ -462,7 +464,7 @@ describe('hero and stats', () => {
     seedWeeks({ kgPerWeek: 0.5, weeks: 2, start: '2026-11-16' });
     await openSheet();
     expect(screen.getByText(checkinCopy['checkin.rate.tooEarly'])).toBeOnTheScreen();
-    expect(screen.getByText('Week 2')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: /^Week 2, / })).toBeOnTheScreen();
   });
 
   it('with too few weigh-ins, checkin.rate.notEnough', async () => {
@@ -516,8 +518,21 @@ describe('hero and stats', () => {
     seedWeeks({ kgPerWeek: 0.5, weeks: 3 }); // nothing at all in the week in review
     await openSheet();
     const stats = within(screen.getByTestId('card-stats'));
-    // kcal, protein, active minutes, strength, days logged: no data
-    expect(stats.getAllByText(checkinCopy['checkin.stat.noData'])).toHaveLength(5);
+    // kcal, protein, active minutes, strength, days logged: no data (shown as before)
+    expect(stats.getAllByText(checkinCopy['checkin.stat.noData'], { includeHiddenElements: true })).toHaveLength(5);
+    // TalkBack tells them apart: one stop each, "<stat>: nothing logged yet" (icons are hidden)
+    for (const name of ['Average calories', 'Protein days', 'Active minutes', 'Strength sessions', 'Days logged']) {
+      expect(stats.getByLabelText(`${name}: nothing logged yet`)).toBeOnTheScreen();
+    }
+  });
+
+  it('a stat with data reads its own line, with no extra spoken label', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    const stats = within(screen.getByTestId('card-stats'));
+    // Calories have data in this week: read as its line, not as "nothing logged"
+    expect(stats.queryByLabelText('Average calories: nothing logged yet')).toBeNull();
+    expect(stats.getByText(/kcal a day on average$/)).toBeOnTheScreen();
   });
 
   it('with no step data there is no steps line, no steps card and no steps offer', async () => {
@@ -565,6 +580,10 @@ describe('the adaptive offer', () => {
     expect(screen.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
     expect(screen.getByText('Add 3,000 steps a day (target 9,000)')).toBeOnTheScreen();
     expect(screen.getByText(checkinCopy['offer.slow.steps.note'])).toBeOnTheScreen();
+    // TalkBack reads the note with the option (accessibility sweep)
+    expect(
+      screen.getByRole('radio', { name: `Add 3,000 steps a day (target 9,000). ${checkinCopy['offer.slow.steps.note']}` }),
+    ).toBeOnTheScreen();
   });
 
   it('an offer clamped to the floor reads offer.slow.kcal.floor', async () => {
@@ -736,7 +755,7 @@ describe('the adaptive offer', () => {
     const onKeep = jest.fn();
     await render(
       <ThemeProvider>
-        <StepsCard ramp={{ action: 'raise', stepsTarget: 5600, twoWeekAvg: 4750, undo: { copyKey: 'steps.raise.undo', stepsTarget: 4600 } }} onKeep={onKeep} />
+        <StepsCard view={{ kind: 'raised', from: 4600, to: 5600, apply: false }} onKeep={onKeep} />
       </ThemeProvider>,
     );
     expect(screen.getByText("You've been meeting 4,600 steps, so your target is now 5,600.")).toBeOnTheScreen();

@@ -20,7 +20,7 @@ import type { GymRow } from '@/features/gyms/schema';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, label } from '@/theme/type';
-import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet, SheetRoot } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import type { Anchor } from './GymChip';
@@ -66,7 +66,8 @@ export function GymPicker({ open, onClose, gyms, selected, today, anchor, ask = 
   return (
     // In a transparent window of its own: the chip's window position is the menu's anchor,
     // and the sheet covers the whole screen wherever the host renders it (the Move card
-    // sits inside a scroll view). Android Back closes it.
+    // sits inside a scroll view). Android Back closes it. The sheet host is inside the Modal: the
+    // app's root host would draw the sheet in the main window, under this one (unreachable).
     <Modal
       visible={open}
       transparent
@@ -75,51 +76,53 @@ export function GymPicker({ open, onClose, gyms, selected, today, anchor, ask = 
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <AdaptiveSheet
-        open={open}
-        onClose={onClose}
-        cover="bottom"
-        inner="anchored"
-        anchor={anchor}
-        title={copy['session.gym.pick']}
-        testID="gym-picker"
-      >
-        {gyms.map((g) => (
-          <View key={g.clientId} style={{ gap: 8 }}>
-            <GymRowButton
-              gym={g}
-              selected={shown === g.clientId}
-              expanded={asking === g.clientId && !(def && def.clientId === g.clientId)}
-              onPress={() => choose(g)}
-            />
-            {asking === g.clientId && !(def && def.clientId === g.clientId) ? (
-              <View testID="gym-usefor" style={{ gap: 8, paddingLeft: 8 }}>
-                <Text style={[body, { color: t.text }]}>{fmt('session.gym.useFor', { gym: g.name })}</Text>
-                <GymButton
-                  testID="gym-usefor-session"
-                  primary
-                  label={copy['session.gym.thisSession']}
-                  onPress={() => onPick({ gymClientId: g.clientId })}
-                />
-                <GymButton
-                  testID="gym-usefor-until"
-                  label={fmt('session.gym.until', { date: shortDate(until) })}
-                  onPress={() => onPick({ gymClientId: g.clientId, until })}
-                />
-              </View>
-            ) : null}
-          </View>
-        ))}
-        <PickerRow testID="gym-pick-add" icon="add" text={gymsCopy['gyms.add.title']} onPress={onAdd} />
-        <PickerRow
-          testID="gym-pick-none"
-          icon={shown === null ? 'check_circle' : 'radio_button_unchecked'}
-          filled={shown === null}
-          text={gymsCopy['gyms.none.label']}
-          selected={shown === null}
-          onPress={() => onPick({ gymClientId: null })}
-        />
-      </AdaptiveSheet>
+      <SheetRoot>
+        <AdaptiveSheet
+          open={open}
+          onClose={onClose}
+          cover="bottom"
+          inner="anchored"
+          anchor={anchor}
+          title={copy['session.gym.pick']}
+          testID="gym-picker"
+        >
+          {gyms.map((g) => (
+            <View key={g.clientId} style={{ gap: 8 }}>
+              <GymRowButton
+                gym={g}
+                selected={shown === g.clientId}
+                expanded={asking === g.clientId && !(def && def.clientId === g.clientId)}
+                onPress={() => choose(g)}
+              />
+              {asking === g.clientId && !(def && def.clientId === g.clientId) ? (
+                <View testID="gym-usefor" style={{ gap: 8, paddingLeft: 8 }}>
+                  <Text style={[body, { color: t.text }]}>{fmt('session.gym.useFor', { gym: g.name })}</Text>
+                  <GymButton
+                    testID="gym-usefor-session"
+                    primary
+                    label={copy['session.gym.thisSession']}
+                    onPress={() => onPick({ gymClientId: g.clientId })}
+                  />
+                  <GymButton
+                    testID="gym-usefor-until"
+                    label={fmt('session.gym.until', { date: shortDate(until) })}
+                    onPress={() => onPick({ gymClientId: g.clientId, until })}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ))}
+          <PickerRow testID="gym-pick-add" icon="add" text={gymsCopy['gyms.add.title']} onPress={onAdd} />
+          <PickerRow
+            testID="gym-pick-none"
+            icon={shown === null ? 'check_circle' : 'radio_button_unchecked'}
+            filled={shown === null}
+            text={gymsCopy['gyms.none.label']}
+            selected={shown === null}
+            onPress={() => onPick({ gymClientId: null })}
+          />
+        </AdaptiveSheet>
+      </SheetRoot>
     </Modal>
   );
 }

@@ -45,6 +45,24 @@ export function cardioLine(kind: CardioCardKind, s: CardioSelection): string {
   return fmt(LINE[kind].move, { move: equipmentName(BRISK_WALK, { inSentence: true }) });
 }
 
+const ROW: Record<CardioCardKind, { machine: CopyKey; move: CopyKey; done: CopyKey }> = {
+  warmup: { machine: 'warmup.row', move: 'warmup.row.move', done: 'warmup.row.done' },
+  finisher: { machine: 'cardio.finisher.row', move: 'cardio.finisher.row.move', done: 'cardio.finisher.row.done' },
+};
+
+/**
+ * The collapsed row's words (gym density F): "Warm-up · 5 min easy bike", "Finisher · 10 min
+ * easy bike", or once done "Warm-up · done 5 min" with the minutes credited. With no cardio
+ * machine the row names the brisk walk, as cardioLine does.
+ */
+export function cardioRow(kind: CardioCardKind, s: CardioSelection, planned: number, doneMinutes: number | null): string {
+  if (doneMinutes !== null) return fmt(ROW[kind].done, { min: doneMinutes });
+  if (isCardioMachine(s.equipment)) {
+    return fmt(ROW[kind].machine, { machine: equipmentName(s.equipment!, { inSentence: true }), min: planned });
+  }
+  return fmt(ROW[kind].move, { move: equipmentName(BRISK_WALK, { inSentence: true }), min: planned });
+}
+
 /**
  * The finisher card's title and lines. At a machine: "Finisher · easy {machine} · 10:00" and
  * the two talk-test lines. With no machine (PM decision, PR 10): the short "Finisher · 10:00",

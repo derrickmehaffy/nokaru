@@ -19,6 +19,7 @@ import { withSyncStopped } from '../data/sync';
 import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
+import { clearReminders } from '../features/reminders/notify';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -32,7 +33,18 @@ export type AuthStatus =
   | 'unreachable'
   /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
   | 'accountSwitch';
-export type AuthNotice = 'passwordChanged' | 'emailVerified' | 'guardError' | 'accountDeleted' | null;
+export type AuthNotice =
+  | 'passwordChanged'
+  | 'emailVerified'
+  | 'guardError'
+  | 'accountDeleted'
+  /** Signed out: this session never passed the second step (403 TWO_FACTOR_REQUIRED). */
+  | 'twoFactorRequired'
+  /** An email-code sign-in for an account with two-step sign-in on (403 PASSWORD_SIGN_IN_REQUIRED). */
+  | 'passwordSignInRequired'
+  /** The two-step sign-in challenge expired (10 minutes) or ran out of tries: password again. */
+  | 'twoStepRestart'
+  | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';
@@ -164,7 +176,7 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
     // Today reads targets, timezone and units from the cached profile (offline too).
-    if (me.profile) setProfile(me.profile);
+    if (me.profile) setProfile(me.profile, { fromServer: true });
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {
@@ -239,12 +251,16 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
 }
 
 /**
- * Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept.
+ * Forget the local session (token, role, cached /api/me) and cancel this account's reminders.
+ * Outbox ops and `auth.userId` are kept.
  * Any in-flight sync is cancelled and awaited first: a flush started under this account
  * must not keep sending its ops (or writing acks) once the session is gone.
  */
 export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
   newGeneration();
+  // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
+  // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
+  clearReminders();
   useSession.getState().setRole(null);
   await withSyncStopped(async () => {
     await deleteToken();

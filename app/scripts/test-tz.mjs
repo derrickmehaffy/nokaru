@@ -9,6 +9,9 @@
  *    completion time and device-local week, and the offline profile patch's check-in answers.
  *  - America/New_York and Pacific/Auckland: the check-in's steps week alignment (daily_steps, PR 13)
  *    and readSteps' device-local days.
+ *  - America/Los_Angeles (UTC-8/-7): the owner's own zone, behind UTC, where an early-UTC instant is
+ *    still the day before. The same date suites run there; CI also runs the whole suite there
+ *    (android-ci.yml, app-tests-owner-tz).
  */
 import { spawnSync } from 'node:child_process';
 
@@ -22,6 +25,15 @@ const RUNS = [
   ['Pacific/Auckland', 'src/features/checkin/__tests__/steps.test.ts'],
   ['America/New_York', 'src/features/health/__tests__/readSteps.test.ts'],
   ['Pacific/Auckland', 'src/features/health/__tests__/readSteps.test.ts'],
+  ['America/New_York', 'src/features/checkin/__tests__/targets.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/targets.test.tsx'],
+  ['America/Los_Angeles', 'src/__tests__/setup.test.tsx'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/banner.test.tsx'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/sheet.test.tsx'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/profilePatch.test.ts'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/steps.test.ts'],
+  ['America/Los_Angeles', 'src/features/health/__tests__/readSteps.test.ts'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/targets.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);

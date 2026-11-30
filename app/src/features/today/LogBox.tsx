@@ -43,9 +43,12 @@ export function LogBox({
   tz,
   onSend,
   chips,
+  autoFocus = false,
 }: {
   /** The profile's timezone: the default slot follows its local time. */
   tz: string;
+  /** Focus the field on mount (the "Log food" app shortcut). */
+  autoFocus?: boolean;
   onSend: (text: string, slot: Slot) => void;
   /** Quick-log chips, after the slot chip. */
   chips?: ReactNode;
@@ -78,6 +81,7 @@ export function LogBox({
     <View style={[styles.box, { backgroundColor: t.surface }]}>
       <View style={styles.inputRow}>
         <TextInput
+          autoFocus={autoFocus}
           accessibilityLabel="What did you eat?"
           placeholder={'What did you eat? e.g. "2 eggs, toast, coffee"'}
           placeholderTextColor={t.muted}
@@ -89,7 +93,7 @@ export function LogBox({
           maxLength={500}
           maxFontSizeMultiplier={1.6}
           multiline
-          style={[styles.input, { backgroundColor: t.surface2, color: t.text }]}
+          style={[styles.input, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
         />
         {features.camera ? (
           <Pressable
@@ -136,6 +140,8 @@ const styles = StyleSheet.create({
     ...body,
     flex: 1,
     minHeight: 48,
+    // A visible edge (3:1): the fill alone barely differs from the card
+    borderWidth: 1,
     maxHeight: 160,
     borderRadius: radii.md,
     paddingHorizontal: 14,

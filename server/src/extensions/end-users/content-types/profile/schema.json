@@ -88,6 +88,11 @@
     "stepsTarget": {
       "type": "integer"
     },
+    "stepsChangedWeekOf": {
+      "type": "string",
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
     "units": {
       "type": "enumeration",
       "enum": [
@@ -110,6 +115,17 @@
     },
     "favoriteRecipes": {
       "type": "json"
+    },
+    "hiddenRecipes": {
+      "type": "json"
+    },
+    "mcpSharing": {
+      "type": "boolean",
+      "default": false
+    },
+    "approvedEmailSentAt": {
+      "type": "datetime",
+      "private": true
     },
     "medicationMode": {
       "type": "boolean",

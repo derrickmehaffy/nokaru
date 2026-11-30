@@ -296,7 +296,7 @@ export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
 
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
-const ExerciseId = z.string().trim().min(1).max(64);
+export const ExerciseId = z.string().trim().min(1).max(64);
 
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
@@ -456,6 +456,11 @@ const ProfileBase = z.object({
   /** Recipe documentIds, at most 500 (the stored JSON stays small) */
   favoriteRecipes: z.array(DocumentId).max(500).optional(),
   /**
+   * Recipes the user marked "Not for me" (REC-04): documentIds, at most 500. The app hides them from
+   * the library and restores them from Settings. Left out of a PUT: unchanged.
+   */
+  hiddenRecipes: z.array(DocumentId).max(500).optional(),
+  /**
    * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
    * calorie cut and never raises steps on its own. Left out of a write: unchanged.
    */
@@ -526,9 +531,19 @@ export const Profile = ProfileFields.extend({
   medicationMode: z.boolean().optional(),
   medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
+  /** Always sent by the server; optional so fixtures from before REC-04 still compile. */
+  hiddenRecipes: z.array(DocumentId).optional(),
   updatedAt: IsoDateTime,
+  /**
+   * The Monday (`weekOf`) of the week the steps target last changed from one value to another; the
+   * server sets it, and the app reads it so two devices don't apply the same automatic steps change
+   * twice. `null` until a first change; optional so older fixtures still compile.
+   */
+  stepsChangedWeekOf: LocalDate.nullable().optional(),
   /** @deprecated A mirror of `formulaBasis` for one release, for apps that still read `sex`. */
   sex: FormulaBasisSchema.optional(),
+  /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */
+  mcpSharing: z.boolean().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
@@ -554,3 +569,18 @@ export const HealthResponse = z.object({
   commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** PUT /api/me/mcp-sharing: the separate consent for connected apps (off revokes them all). */
+export const McpSharingInput = z.object({ enabled: z.boolean() });
+
+/** One connected app, as GET /api/me/connected-apps lists it (never a token). */
+export const ConnectedApp = z.object({
+  id: z.string(),
+  clientHost: z.string(),
+  verified: z.boolean(),
+  scopes: z.array(z.string()),
+  includeHealthConnect: z.boolean(),
+  connectedAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+});
+export type ConnectedApp = z.infer<typeof ConnectedApp>;

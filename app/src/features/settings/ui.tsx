@@ -1,5 +1,5 @@
 /** Building blocks shared by the Settings, About, Developer options and licences screens. */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,34 +7,66 @@ import { hostOf, isDefaultServer, resolveServerUrl, useServerUrl } from '@/state
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { useAnnounceUnderSheet, useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 export function SettingsScreen({
   title,
   children,
   overlay,
+  keyboard = false,
 }: {
   title: string;
   children: ReactNode;
   /** Rendered above the scroll view (sheets, toasts). */
   overlay?: ReactNode;
+  /**
+   * A form: while the keyboard is up the scroll ends at its top (edge to edge, the window doesn't
+   * resize), and a `KeepAboveKeyboard` button is scrolled into view (ui/keyboard.tsx).
+   */
+  keyboard?: boolean;
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
+  const lift = useKeyboardCover(keyboard);
+  const { scrollProps, host } = useKeepAboveKeyboard(lift);
+  const [sheets, setSheets] = useState(0);
+  const modal = useMemo(() => ({ open: () => setSheets((n) => n + 1), close: () => setSheets((n) => Math.max(0, n - 1)) }), []);
+  const covered = sheets > 0;
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title={title} back />
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.column}>{children}</View>
-      </ScrollView>
-      {overlay}
-    </View>
+    <SheetHost.Provider value={modal}>
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        {/* While a sheet is open, TalkBack can't reach the screen behind it (accessibilityViewIsModal is iOS-only) */}
+        <View
+          testID="settings-screen-content"
+          style={{ flex: 1, paddingBottom: lift }}
+          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={covered}
+        >
+          <ScreenHeader title={title} back />
+          <ScrollView
+            testID="settings-scroll"
+            {...scrollProps}
+            contentContainerStyle={[styles.scroll, { paddingBottom: (lift > 0 ? 0 : insets.bottom) + 32 }]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <KeyboardHost host={host}>
+              <KeyboardGroup testID="settings-column" style={styles.column}>
+                {children}
+              </KeyboardGroup>
+            </KeyboardHost>
+          </ScrollView>
+        </View>
+        {overlay}
+      </View>
+    </SheetHost.Provider>
   );
 }
+
+/** Lets a Sheet hide its SettingsScreen from TalkBack while it's open. */
+const SheetHost = createContext<{ open: () => void; close: () => void } | null>(null);
 
 export function Section({ title, children }: { title?: string; children: ReactNode }) {
   const { t } = useTheme();
@@ -135,6 +167,7 @@ export function Toast({ message, ms = 2500, onHide }: { message: string | null; 
     const timer = setTimeout(() => hide.current(), ms);
     return () => clearTimeout(timer);
   }, [message, ms]);
+  useAnnounceUnderSheet(message, message);
   if (!message) return null;
   return (
     <View pointerEvents="none" style={[styles.toastWrap, { bottom: insets.bottom + 24 }]}>
@@ -154,6 +187,17 @@ export function Toast({ message, ms = 2500, onHide }: { message: string | null; 
 export function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss: () => void }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
+  // Edge to edge, the keyboard covers the bottom of the screen: the sheet sits on its top instead,
+  // and gives way (its scrolling part shrinks) so it never runs under the status bar.
+  const cover = useKeyboardCover();
+  // Android Back closes this sheet only, not the screen under it (QA: Back left Settings).
+  useBackCloses(true, onDismiss);
+  const host = useContext(SheetHost);
+  useEffect(() => {
+    if (!host) return;
+    host.open();
+    return host.close;
+  }, [host]);
   return (
     <View style={StyleSheet.absoluteFill}>
       <Pressable
@@ -162,10 +206,11 @@ export function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss:
         onPress={onDismiss}
         style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]}
       />
-      <View style={{ flex: 1 }} pointerEvents="box-none" />
+      <View style={{ flex: 1, minHeight: insets.top + 24 }} pointerEvents="box-none" />
       <View
+        testID="settings-sheet"
         accessibilityViewIsModal
-        style={[styles.sheet, { backgroundColor: t.surface, paddingBottom: insets.bottom + 20 }]}
+        style={[styles.sheet, { backgroundColor: t.surface, paddingBottom: cover > 0 ? cover + 12 : insets.bottom + 20 }]}
       >
         <View style={[styles.grabber, { backgroundColor: t.border }]} />
         {children}
@@ -225,7 +270,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 12, minHeight: 56 },
   toastWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
   toast: { borderRadius: radii.full, paddingHorizontal: 18, paddingVertical: 12, maxWidth: 480 },
-  sheet: { gap: 14, padding: 20, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg },
+  sheet: { flexShrink: 1, gap: 14, padding: 20, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg },
   grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: radii.full },
   pillBar: { alignItems: 'center', paddingBottom: 4 },
   pill: {

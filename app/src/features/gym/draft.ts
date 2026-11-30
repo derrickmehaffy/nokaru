@@ -132,6 +132,26 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   return order.slice(0, from).find(toDo) ?? null;
 }
 
+/**
+ * Whether a slot still has a required set to tick: its warm-up set or one of the plan
+ * week's required sets (an optional "+ 2nd set" never keeps a slot current).
+ */
+function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
+  const { requiredSets } = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
+  return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+}
+
+/**
+ * The exercise the gym day shows expanded (gym density A): the first slot in the day's
+ * order that is done this session and has a required set left; null when every one is done.
+ * Derived, never stored: Do later reorders `slotOrder` and a skip leaves `possibleSlots`,
+ * and this follows. The same walk as nextSlotAfter, from the top of the list.
+ */
+export function currentSlot(d: GymDraft): SlotId | null {
+  const open = possibleSlots(d);
+  return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+}
+
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
 export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
   const next = nextSlotAfter(d, afterSlot, afterIndex);

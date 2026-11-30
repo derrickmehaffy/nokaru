@@ -234,8 +234,9 @@ const styles = StyleSheet.create({
   dateTile: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingBottom: 10 },
   tileValue: { fontFamily: fonts.numeral600, fontSize: 20, lineHeight: 26, fontVariant: ['tabular-nums'] },
   heightRow: { flexDirection: 'row', alignItems: 'center' },
-  ftInput: { minWidth: 24, textAlign: 'right' },
-  inInput: { minWidth: 34, marginLeft: 8, textAlign: 'right' },
+  // 48 dp wide touch targets (were 24 and 34)
+  ftInput: { minWidth: 48, textAlign: 'right' },
+  inInput: { minWidth: 48, marginLeft: 8, textAlign: 'right' },
   cmInput: { minWidth: 48 },
   unitMark: { fontFamily: fonts.numeral600, fontSize: 20, marginLeft: 2 },
   unitWord: { ...sectionLabel, textTransform: 'none', marginLeft: 6 },

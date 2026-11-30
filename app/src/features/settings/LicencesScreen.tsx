@@ -1,4 +1,4 @@
-import { Linking, Text } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, fonts, title } from '@/theme/type';
@@ -29,14 +29,22 @@ export function LicencesScreen() {
         }
         const url = URL_RE.exec(line)?.[0];
         const text = line.replace(/^[-*]\s+/, '• ').replace(/[<>]/g, '');
+        if (url) {
+          // A 48 dp target, and underlined: a link isn't shown by colour alone (WCAG 1.4.1, 2.5.8)
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="link"
+              accessibilityLabel={text}
+              onPress={() => void Linking.openURL(url).catch(() => undefined)}
+              style={styles.link}
+            >
+              <Text style={[caption, { color: t.accent, fontSize: 13, lineHeight: 18, textDecorationLine: 'underline' }]}>{text}</Text>
+            </Pressable>
+          );
+        }
         return (
-          <Text
-            key={key}
-            selectable
-            accessibilityRole={url ? 'link' : undefined}
-            onPress={url ? () => void Linking.openURL(url) : undefined}
-            style={[caption, { color: url ? t.accent : t.muted, fontSize: 13, lineHeight: 18 }]}
-          >
+          <Text key={key} selectable style={[caption, { color: t.muted, fontSize: 13, lineHeight: 18 }]}>
             {text}
           </Text>
         );
@@ -44,3 +52,7 @@ export function LicencesScreen() {
     </SettingsScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  link: { minHeight: 48, justifyContent: 'center' },
+});

@@ -24,6 +24,7 @@ import { weekSummary } from '@/features/gyms/HoursEditor';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -67,7 +68,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -247,12 +250,15 @@ describe('Hours editor', () => {
   });
 
   it('open past midnight splits the hours into tomorrow, and says so when tomorrow is full', async () => {
-    const g = synced(addGym('Downtown', { hours: { fri: [iv('18:00', '23:00')], sat: [iv('08:00', '20:00')], sun: [iv('06:00', '07:00'), iv('08:00', '09:00'), iv('10:00', '11:00')] } }));
+    // Friday starts at 3–4 am so the close reaches 2 am in 8 steps (the stepper doesn't wrap past
+    // midnight; from a 6 pm opening it took 84, which crossed Jest's 5 s timeout under load).
+    const g = synced(addGym('Downtown', { hours: { fri: [iv('03:00', '04:00')], sat: [iv('08:00', '20:00')], sun: [iv('06:00', '07:00'), iv('08:00', '09:00'), iv('10:00', '11:00')] } }));
     await openHours(g);
-    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – 11:00 pm' }));
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: '3:00 am – 4:00 am' }));
     // Bring the close round to 2 am: the order error first, then the toggle fixes it.
     const close = screen.getByTestId('time-close');
-    for (let i = 0; i < 84; i++) await fireEvent.press(within(close).getByRole('button', { name: 'Earlier closing' }));
+    const earlier = within(close).getByRole('button', { name: 'Earlier closing' });
+    for (let i = 0; i < 8; i++) await fireEvent.press(earlier);
     expect(within(close).getByLabelText('Closes, 2:00 am')).toBeOnTheScreen();
     expect(within(day('fri')).getByText('Closing time needs to be after opening.')).toBeOnTheScreen();
     await fireEvent.press(within(day('fri')).getByRole('switch', { name: 'Open past midnight' }));
@@ -260,7 +266,7 @@ describe('Hours editor', () => {
     expect(within(day('sat')).getByRole('button', { name: '12:00 am – 2:00 am' })).toBeOnTheScreen();
     expect(disabled(saveButton())).toBe(false);
     await fireEvent.press(saveButton());
-    expect(row(g.clientId).hours).toMatchObject({ fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] });
+    expect(row(g.clientId).hours).toMatchObject({ fri: [iv('03:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] });
 
     // Saturday into a full Sunday is refused, in words.
     await openHours(g);
@@ -531,6 +537,23 @@ describe('The hours chip', () => {
     await renderRouter(routes, { initialUrl: `/settings/gyms/${plain.clientId}` });
     expect(await screen.findByTestId('hours-chip')).toBeOnTheScreen();
     expect(within(screen.getByTestId('hours-chip')).queryByRole('button', { name: 'Holiday hours' })).toBeNull();
+  });
+
+  it('the notes sheet from ⓘ hides the gym detail from screen readers until it closes (no screen wiring)', async () => {
+    const hidden = { includeHiddenElements: true };
+    const app = () => screen.getByTestId('sheet-root-content', hidden);
+    const g = addGym('Downtown', { hours: { mon: [iv('06:00', '22:00')] }, holidayNotes: 'Closed Dec 25' });
+    await openDetail(g);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    await fireEvent.press(within(screen.getByTestId('hours-chip')).getByRole('button', { name: 'Holiday hours' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.accessibilityElementsHidden).toBe(true);
+    expect(within(screen.getByTestId('gym-holiday-panel')).getByText('Closed Dec 25')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    await fireEvent.press(screen.getByTestId('gym-holiday-scrim', hidden));
+    expect(screen.queryByTestId('gym-holiday-panel', hidden)).toBeNull();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
   });
 
   it('gym list rows show today\'s chip', async () => {

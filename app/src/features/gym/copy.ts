@@ -111,6 +111,38 @@ export const copy = {
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
+  // Copy deck "Compact gym-day layout": the setup text behind a tap ({machine} is the card's name).
+  'lift.howTo.collapsed': 'How to set up',
+  'lift.howTo.expanded': 'Hide setup',
+  'lift.howTo.a11y.hint': 'Shows the seat, the starting position and the form cues for {machine}',
+  // Copy deck "Compact gym-day layout": the card's ⋯ menu (Swap opens the unchanged swap sheet;
+  // Do later is the same action as lift.swap.later).
+  'lift.more.a11y': 'More for {machine}',
+  'lift.more.swap': 'Swap',
+  'lift.more.swap.a11y.hint': 'Pick another exercise for the same muscles',
+  'lift.more.later': 'Do later',
+  'lift.more.later.a11y.hint': "Moves {machine} to the end of today's list",
+  'lift.more.close': 'Close menu',
+  // Copy deck "Compact gym-day layout": the collapsed exercise rows ({weight} is the slot's
+  // weight in its own unit). lift.row.next takes {setsWord} (deck: "{sets} sets"), so one set
+  // reads "1 set".
+  'lift.row.next': '{machine} · {sets} {setsWord}',
+  'lift.row.done': '{machine} · {n} of {sets} · {weight}',
+  'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
+  'lift.row.current': '{machine} · set {n} of {sets}',
+  'lift.row.later': '{machine} · later',
+  'lift.row.a11y': '{machine}, {status}. Tap to open.',
+  // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
+  'lift.row.noWeight': '{machine} · {n} of {sets}',
+  // App copy, PM-approved: a done or partial row whose exercise has added optional
+  // sets ("+ 2nd set (optional)") says so; {n} of {sets} counts the required sets only.
+  'lift.row.optional': '{machine} · {n} of {sets} · {optional} · {weight}',
+  // App copy, PM-approved: the same with no weight to show.
+  'lift.row.optional.noWeight': '{machine} · {n} of {sets} · {optional}',
+  // App copy, PM-approved: {optional} above, while an added set isn't ticked.
+  'lift.row.optional.count': '+{n} optional',
+  // App copy, PM-approved: {optional} above, once every added set is ticked.
+  'lift.row.optional.countDone': '+{n} optional done',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
@@ -161,6 +193,14 @@ export const copy = {
   'rest.exact.row.sub': 'Uses Alarms & reminders',
   'rest.exact.on': 'On',
   'rest.exact.off': 'Off',
+  // Copy deck "Compact gym-day layout": the compact rest bar above the list.
+  'rest.bar.title': 'Rest',
+  'rest.bar.of': 'of {total}',
+  'rest.bar.next': 'Next: {exercise}',
+  'rest.bar.add': '+30 s',
+  'rest.bar.skip': 'Skip (hold)',
+  'rest.bar.skip.a11y': 'Skip rest. Press and hold.',
+  'rest.bar.a11y': 'Rest, {m:ss} left of {total}. Next: {exercise}.',
   // added: dev-only tester (Developer options, __DEV__ builds only)
   'rest.dev.test': 'Test rest timer (90 s)',
 
@@ -182,6 +222,15 @@ export const copy = {
   'cardio.markDone': 'Mark done',
   'finisher.short': 'Finisher',
   'cardio.doneLabel': 'Done · {min} min',
+  // Copy deck "Compact gym-day layout": the collapsed warm-up and finisher rows. {machine} is
+  // the session's cardio machine (the deck's example: bike); {min} the minutes done.
+  'warmup.row': 'Warm-up · 5 min easy {machine}',
+  'warmup.row.done': 'Warm-up · done {min} min',
+  'cardio.finisher.row': 'Finisher · {min} min easy {machine}',
+  'cardio.finisher.row.done': 'Finisher · done {min} min',
+  // added (not in the deck): the same rows at a gym with no cardio machine ({move} is cardio.fallback, lower-cased).
+  'warmup.row.move': 'Warm-up · 5 min {move}',
+  'cardio.finisher.row.move': 'Finisher · {min} min {move}',
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
   'cardio.incline.capped': 'This treadmill tops out at {n} %. Same time, {n} % today.',
