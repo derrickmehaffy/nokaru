@@ -118,7 +118,7 @@ describe('sign-in with the second factor', () => {
     await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' });
     const otp = /\b(\d{6})\b/.exec((await latestEmail(user.email, { after: before })).text)![1];
     const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
     expect(confirm.status).toBe(200);
     const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
     const res = await request().post('/api/auth/sign-in/email-otp').send({ email: user.email, otp });
