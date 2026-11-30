@@ -14,7 +14,8 @@
 import type { IfThenEventRecord, OfferOption, PlanArea } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import type { PendingCheckIn } from '@/state/profilePatch';
+import { ApiError } from '@/api/client';
+import type { PendingCheckIn, RecordOutcome } from '@/state/profilePatch';
 import { completeCheckIn, findCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
 import { noteSampleCheckIn, sampleWeeksHere } from './devSample';
 import type { CheckInWeekModel } from './model';
@@ -131,21 +132,36 @@ export function undoAnswer(week: CheckInWeekModel): PendingCheckIn {
  * Writes answers that waited for the profile patch, once it was acknowledged
  * (state/profilePatch.ts onSent). The answer goes over the week's row; a week with no row yet gets
  * the rest of the row as it was when the answer was given. Writing the same answer twice changes
- * nothing (a re-sent patch after a kill). One answer failing never blocks the others; the ones
- * that failed are returned, and the patch keeps them for the next flush (FU3 review 2).
+ * nothing (a re-sent patch after a kill). One answer failing never blocks the others:
+ * - refused as invalid (ApiError 'invalid'): permanent, moved to `rejected` at once;
+ * - anything else: kept for the next flush (FU3 review 2) with its attempt count, and dropped with
+ *   a warning after MAX_RECORD_ATTEMPTS, so it stops counting as unsynced (minor A).
  */
-export function recordPendingCheckIns(db: Db, answers: readonly PendingCheckIn[]): PendingCheckIn[] {
-  const failed: PendingCheckIn[] = [];
+export const MAX_RECORD_ATTEMPTS = 5;
+
+export function recordPendingCheckIns(db: Db, answers: readonly PendingCheckIn[]): RecordOutcome {
+  const out: RecordOutcome = { keep: [], rejected: [], issues: [] };
   for (const a of answers) {
     try {
       const write = findCheckIn(db, a.weekOf) ? { ...a.answer, weekOf: a.weekOf } : { ...a.base, ...a.answer, weekOf: a.weekOf };
       save(db, write as CheckInWrite);
     } catch (e) {
+      if (e instanceof ApiError && e.kind === 'invalid') {
+        console.warn('checkin: an answer that waited for the profile is invalid; not recorded', e);
+        out.rejected.push(a);
+        out.issues.push(...(e.issues ?? []));
+        continue;
+      }
+      const attempts = (a.attempts ?? 0) + 1;
+      if (attempts >= MAX_RECORD_ATTEMPTS) {
+        console.warn(`checkin: an answer that waited for the profile failed to record ${attempts} times; dropped`, e);
+        continue;
+      }
       console.warn('checkin: could not record an answer that waited for the profile; kept for the next flush', e);
-      failed.push(a);
+      out.keep.push({ ...a, attempts });
     }
   }
-  return failed;
+  return out;
 }
 
 /** Done: completes the week (offline-safe), with the `checkIn` event first in the list. */

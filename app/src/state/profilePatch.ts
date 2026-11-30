@@ -61,6 +61,15 @@ export interface PendingCheckIn {
   card: 'fast' | 'offer';
   base: Record<string, unknown>;
   answer: Record<string, unknown>;
+  /** Failed attempts to record it after the change was saved (dropped after the 5th). */
+  attempts?: number;
+}
+
+/** What `onSent` did with the answers: kept for a retry, or refused for good (with the issues). */
+export interface RecordOutcome {
+  keep: PendingCheckIn[];
+  rejected: PendingCheckIn[];
+  issues: unknown[];
 }
 
 export interface PatchRecord {
@@ -200,11 +209,11 @@ export interface ProfileFlushDetail {
 export interface ProfileFlushOptions {
   /**
    * Called once the PUT is acknowledged and before the patch is cleared, with what was sent:
-   * records its check-in answers and returns the ones that failed, which stay queued (the next
-   * flush PUTs again, idempotently, and retries them). Without it the answers stay queued for a
-   * flush that has one.
+   * records its check-in answers and says which to keep (a transient failure: retried by the
+   * next flush, with no request, since the change itself was saved) and which were refused for
+   * good (moved to `rejected`). Without it the answers stay queued for a flush that has one.
    */
-  onSent?: (sent: PatchRecord) => PendingCheckIn[] | void;
+  onSent?: (sent: PatchRecord) => RecordOutcome | void;
   /** A 403 with a token: re-fetch /api/me (handleForbidden), as the outbox does. */
   onForbidden?: () => void;
 }
@@ -266,9 +275,21 @@ function clearSent(sent: PatchRecord, recorded: boolean, failed: readonly Pendin
   }
 }
 
+/** The change is saved: record its answers, then drop what was sent (keeping what must be retried). */
+function acknowledge(rec: PatchRecord, opts: ProfileFlushOptions): void {
+  const out = opts.onSent?.(rec);
+  clearSent(rec, opts.onSent !== undefined, out ? out.keep : []);
+  if (out && out.rejected.length > 0) useProfilePatch.setState({ rejected: { issues: out.issues, checkIns: out.rejected } });
+}
+
 async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDetail> {
   const rec = readRecord();
   if (!rec) return { result: 'none' };
+  // Nothing left to change (only answers kept after an acknowledged PUT): no GET, no PUT (minor A)
+  if (Object.keys(rec.patch).length === 0) {
+    acknowledge(rec, opts);
+    return { result: 'sent', profile: null, seq: rec.seq };
+  }
 
   // A fresh copy first, so a field changed on another device isn't sent back stale
   let fresh: Profile | null;
@@ -300,8 +321,7 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
   const answered = Profile.safeParse(raw);
   const guess = fresh ? Profile.safeParse({ ...fresh, ...body.data }) : null;
   const profile = answered.success ? answered.data : guess?.success ? guess.data : null;
-  const failed = opts.onSent?.(rec) ?? [];
-  clearSent(rec, opts.onSent !== undefined, failed);
+  acknowledge(rec, opts);
   if (profile) setProfile(profile);
   return { result: 'sent', profile, seq: rec.seq };
 }

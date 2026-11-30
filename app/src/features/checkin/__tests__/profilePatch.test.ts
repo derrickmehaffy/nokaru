@@ -35,6 +35,7 @@ import { PROFILE_KEY, useProfile, setProfile } from '@/state/profile';
 import {
   clearProfilePatch,
   flushProfilePatch,
+  pendingPatchCount,
   PROFILE_PATCH_KEY,
   queueProfilePatch,
   useProfilePatch,
@@ -455,11 +456,53 @@ describe('review fixes', () => {
     expect(findCheckIn(db, MONDAY)).toBeUndefined();
     // Kept: the answer waits, with nothing left to change in the profile itself
     expect(useProfilePatch.getState().record).toMatchObject({ patch: {}, checkIns: [ACCEPT] });
+    // The change itself was acknowledged: the retry records the answer without a new GET or PUT (minor A)
+    server.log.length = 0;
     await expect(flushProfileNow(db, server.api)).resolves.toMatchObject({ result: 'sent' });
-    expect(server.puts).toHaveLength(2);
-    expect(server.puts[1].calorieTarget).toBe(1680);
+    expect(server.log).toEqual([]);
+    expect(server.puts).toHaveLength(1);
     expect(findCheckIn(db, MONDAY)?.adjustmentResponse).toBe('accepted');
     expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('a kept answer with an empty patch makes no request at all; a sync pass just records it (minor A)', async () => {
+    jest.spyOn(checkinData, 'saveCheckIn').mockImplementationOnce(() => {
+      throw new Error('disk busy');
+    });
+    await queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api);
+    server.log.length = 0;
+    await syncAll(db, server.api);
+    expect(server.log.filter((l) => /\/api\/me(\/|$)/.test(l))).toEqual([]);
+    expect(findCheckIn(db, MONDAY)?.adjustmentResponse).toBe('accepted');
+    expect(useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('an answer refused as invalid is rejected at once, not retried (minor A)', async () => {
+    jest.spyOn(checkinData, 'saveCheckIn').mockImplementation(() => {
+      throw new ApiError('invalid', { message: 'Invalid check_ins create', issues: [{ path: ['weekNo'], message: 'Required' }] });
+    });
+    await expect(queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api)).resolves.toBe('sent');
+    expect(server.profile?.calorieTarget).toBe(1680);
+    expect(useProfilePatch.getState().record).toBeNull();
+    expect(useProfilePatch.getState().rejected).toMatchObject({ checkIns: [ACCEPT], issues: [{ path: ['weekNo'], message: 'Required' }] });
+  });
+
+  it('a transient failure is retried, then dropped after 5 attempts and no longer counts as unsynced (minor A)', async () => {
+    const spy = jest.spyOn(checkinData, 'saveCheckIn').mockImplementation(() => {
+      throw new Error('disk busy');
+    });
+    await queueProfileChange(db, { calorieTarget: 1680 }, ACCEPT, server.api);
+    expect(useProfilePatch.getState().record?.checkIns[0].attempts).toBe(1);
+    for (let n = 2; n <= 4; n++) {
+      await flushProfileNow(db, server.api);
+      expect(useProfilePatch.getState().record?.checkIns[0].attempts).toBe(n);
+    }
+    expect(pendingPatchCount()).toBe(1);
+    await flushProfileNow(db, server.api);
+    expect(spy).toHaveBeenCalledTimes(5);
+    expect(useProfilePatch.getState().record).toBeNull();
+    expect(pendingPatchCount()).toBe(0);
+    expect(server.puts).toHaveLength(1);
   });
 
   it('seq never restarts: a queue after a send or a clear gets a higher seq (finding 5)', async () => {
