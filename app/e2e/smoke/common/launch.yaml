@@ -1,0 +1,84 @@
+# Starts the app and waits for its first screen (sign-in or Today).
+# With a dev client, its launcher appears first: connect it to Metro (METRO_URL, default
+# http://127.0.0.1:8084, reachable after `adb reverse`), then dismiss its one-time developer-menu
+# intro. A release build skips both.
+appId: app.nokaru
+---
+- launchApp:
+    stopApp: true
+# The dev launcher, the sign-in screen or Today, whichever comes first
+- extendedWaitUntil:
+    visible: "(Development Build|Sign in|Today)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Development Build"
+    commands:
+      # Always METRO_URL, typed in: the launcher lists a Metro it finds by its LAN address, not
+      # METRO_URL. The URL box shows at once when it found none, else after "New development server".
+      - runFlow:
+          when:
+            visible: "New development server"
+          commands:
+            - tapOn: "New development server"
+      - runFlow:
+          when:
+            visible: "Connect"
+          commands:
+            - tapOn: "http://"
+            - inputText: ${METRO_URL || 'http://127.0.0.1:8084'}
+            - tapOn: "Connect"
+      # The bundle loads; then the app, or the intro over it
+      - extendedWaitUntil:
+          visible: "(This is the developer menu.*|Sign in|Today)"
+          timeout: 120000
+# The app's first screen (a dev client may show its intro or menu over it)
+- extendedWaitUntil:
+    visible: "(This is the developer menu.*|Sign in|Today|Go home)"
+    timeout: 60000
+# A dev client, on every launch path (a warm start skips the launcher but not these):
+# 1. the one-time developer-menu intro, which leaves the dev menu open behind it;
+- runFlow:
+    when:
+      visible: "This is the developer menu.*"
+    commands:
+      - tapOn: "Continue"
+# 2. the floating Tools (gear) button, which can sit over the app's own controls (QA on #188: it
+#    covered Today's ⋯ Day menu on the Fold). Its switch is further down the dev menu; it comes
+#    back on every launch, so turn it off every time.
+- runFlow:
+    when:
+      visible: "Tools"
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Go home"
+          commands:
+            - tapOn: "Tools"
+      - scrollUntilVisible:
+          element: "Tools button"
+          direction: DOWN
+          timeout: 10000
+      - tapOn: "Tools button"
+# 3. the dev menu itself, if open: close it
+- runFlow:
+    when:
+      visible: "Go home"
+    commands:
+      - pressKey: back
+- extendedWaitUntil:
+    visible: "(Sign in|Today)"
+    timeout: 60000
+- assertNotVisible: "Tools"
+# A dev client or qa build must talk to the LOCAL server (smoke.sh sets LOCAL_SERVER): the DEV
+# pill names its host. Without it the bundle may be on Nokaru Cloud, and a sign-in or a write
+# would reach production (QA on #188).
+- runFlow:
+    when:
+      true: ${LOCAL_SERVER == 'true'}
+    commands:
+      # A dev build with no server set (#195) says so in the pill: never run on that
+      - assertNotVisible: ".*No server set.*"
+      - assertVisible:
+          id: "dev-pill"
+          text: "Developer server (localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2)(:[0-9]+)?"

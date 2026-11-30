@@ -1,0 +1,42 @@
+# Log a meal and give it numbers by hand (the local server has no AI key, so the estimate
+# fails and the meal waits for numbers), then see it on Today.
+appId: app.nokaru
+name: Log a meal with manual numbers
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+- tapOn: "What did you eat?"
+- inputText: "Smoke test oatmeal"
+- tapOn: "Log meal"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Smoke test oatmeal.*"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Smoke test oatmeal.*"
+- extendedWaitUntil:
+    visible: "Calories"
+    timeout: 30000
+- tapOn: "Calories"
+- inputText: "420"
+- tapOn: "Protein in grams"
+- inputText: "18"
+- hideKeyboard
+- tapOn:
+    text: "Save"
+    index: -1
+- extendedWaitUntil:
+    visible:
+      id: "today"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Smoke test oatmeal.*420.*"
+    direction: DOWN
+    timeout: 20000

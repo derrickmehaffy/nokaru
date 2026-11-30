@@ -132,6 +132,8 @@ export default function Login() {
       {banner}
       <KeyboardGroup testID="login-form" style={{ gap: 18 }}>
         <Field
+          // Stable handles for the release smoke flows (e2e/smoke)
+          testID="login-email"
           label="Email"
           value={email}
           onChangeText={setEmail}
@@ -144,6 +146,7 @@ export default function Login() {
         />
         <View>
           <Field
+            testID="login-password"
             label="Password"
             password
             value={password}

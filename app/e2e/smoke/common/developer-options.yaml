@@ -1,0 +1,23 @@
+# Opens Developer options, unlocking them first if needed (About › tap the version 7 times).
+appId: app.nokaru
+---
+- openLink: "nokaru:///settings/about"
+- extendedWaitUntil:
+    visible: "Version .*"
+    timeout: 20000
+- runFlow:
+    when:
+      notVisible: "Developer options"
+    commands:
+      # Seven quick taps (the app counts taps within a few seconds of each other)
+      - tapOn:
+          text: "Version .*"
+          repeat: 7
+          delay: 150
+      - extendedWaitUntil:
+          visible: "Developer options"
+          timeout: 10000
+- tapOn: "Developer options"
+- extendedWaitUntil:
+    visible: "Developer options"
+    timeout: 10000
