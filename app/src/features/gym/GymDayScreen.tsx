@@ -101,7 +101,9 @@ import {
   formatWeight,
   weekLabel,
   SESSION_MINUTES,
+  stepWeight,
   weightStep,
+  weightStepText,
 } from './plan';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
@@ -1022,8 +1024,7 @@ function GymDay({
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
-            const cur = parseWeight(x.weightText);
-            const nextW = Math.min(MAX_WEIGHT, Math.max(0, cur + dir * weightStep(x.unit)));
+            const nextW = stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT);
             return { ...x, weightText: formatWeight(nextW) };
           })
         }
@@ -1863,8 +1864,10 @@ function MachineCard({
         </Text>
         <Stepper
           compact
-          minusLabel={`${name} weight down`}
-          plusLabel={`${name} weight up`}
+          minusLabel={`${name} weight down ${weightStepText(draft.unit)} ${draft.unit}`}
+          plusLabel={`${name} weight up ${weightStepText(draft.unit)} ${draft.unit}`}
+          minusText={`−${weightStepText(draft.unit)}`}
+          plusText={`+${weightStepText(draft.unit)}`}
           onMinus={() => onStepWeight(-1)}
           onPlus={() => onStepWeight(1)}
         >

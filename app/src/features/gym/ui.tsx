@@ -126,6 +126,8 @@ export function Stepper({
   plusLabel,
   children,
   compact,
+  minusText = '−',
+  plusText = '+',
 }: {
   onMinus: () => void;
   onPlus: () => void;
@@ -133,12 +135,15 @@ export function Stepper({
   plusLabel: string;
   children: ReactNode;
   compact?: boolean;
+  /** The buttons' visible text (the weight stepper shows its step: "−5" / "+5"). */
+  minusText?: string;
+  plusText?: string;
 }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 4 : 8 }}>
-      <GymButton label="−" accessibilityLabel={minusLabel} onPress={onMinus} />
+      <GymButton label={minusText} accessibilityLabel={minusLabel} onPress={onMinus} />
       <View style={compact ? { minWidth: 40, alignItems: 'center' } : { flex: 1, alignItems: 'center' }}>{children}</View>
-      <GymButton label="+" accessibilityLabel={plusLabel} onPress={onPlus} />
+      <GymButton label={plusText} accessibilityLabel={plusLabel} onPress={onPlus} />
     </View>
   );
 }

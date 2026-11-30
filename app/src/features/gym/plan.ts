@@ -26,6 +26,23 @@ export function weightStep(unit: WeightUnit): number {
   return unit === 'lb' ? 5 : 2.5;
 }
 
+/**
+ * One press of the weight stepper: to the next multiple of the increment up or down, so an off-grid
+ * weight (typed, or carried from a past session, e.g. 12 lb) snaps to the plates (15 / 10) instead
+ * of keeping its offset (17 / 7). Never below 0 or above `max`.
+ */
+export function stepWeight(current: number, dir: 1 | -1, unit: WeightUnit, max: number): number {
+  const step = weightStep(unit);
+  const units = current / step;
+  const next = dir > 0 ? (Math.floor(units + 1e-9) + 1) * step : (Math.ceil(units - 1e-9) - 1) * step;
+  return Math.min(max, Math.max(0, Math.round(next * 100) / 100));
+}
+
+/** The weight buttons' visible step, "5" or "2.5". */
+export function weightStepText(unit: WeightUnit): string {
+  return String(weightStep(unit));
+}
+
 /** Light warm-up set weight: about half, rounded down to the stepper increment. */
 export function warmupWeight(weight: number, unit: WeightUnit): number {
   const step = weightStep(unit);
