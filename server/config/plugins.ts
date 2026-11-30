@@ -58,6 +58,17 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       }),
     },
   },
+  // The Claude connector (spec §14). Client ID metadata documents are fetched only from these hosts.
+  'end-users-mcp': {
+    enabled: true,
+    resolve: './src/plugins/end-users-mcp',
+    config: {
+      publicUrl: env('PUBLIC_URL', ''),
+      allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
+      // Linked from the consent screen (https only)
+      privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
+    },
+  },
   // Temporary admin-only diagnostics (GET /admin-debug/xff); removed once PROXY_MAX_IPS is set
   'nokaru-ops': {
     enabled: true,

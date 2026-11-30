@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useRouter, type Href } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
@@ -12,6 +12,7 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { historyCopy } from '@/features/history/copy';
 import { NoticeBanner } from '@/features/notices/NoticeBanner';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { checkinCopy } from '@/features/checkin/copy';
@@ -59,6 +60,8 @@ export function TodayScreen() {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
+  // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
+  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
@@ -195,9 +198,9 @@ export function TodayScreen() {
   const pendingDelete = usePendingDelete((s) => s.clientId);
   useEffect(() => {
     if (!pendingDelete) return;
-    const id = usePendingDelete.getState().take();
+    const id = usePendingDelete.getState().take(localDate, true);
     if (id) removeRef.current(id);
-  }, [pendingDelete]);
+  }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
   if (yesterdayDinner) {
@@ -273,7 +276,7 @@ export function TodayScreen() {
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} />
+    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
   );
   // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
   const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
@@ -292,7 +295,13 @@ export function TodayScreen() {
       <ScreenHeader
         title="Today"
         eyebrow={dateLabel(now(), tz)}
-        right={<DayMenu isDayOff={isDayOff} onToggleDayOff={() => setDayOff(!isDayOff)} />}
+        right={
+          <DayMenu
+            isDayOff={isDayOff}
+            onToggleDayOff={() => setDayOff(!isDayOff)}
+            extra={[{ key: 'history', icon: 'history', title: historyCopy['menu.anotherDay'], onPress: () => router.push('/history' as Href) }]}
+          />
+        }
       />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}

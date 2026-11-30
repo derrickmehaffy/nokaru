@@ -16,7 +16,11 @@ import { mealEntries, weightEntries } from '@/data/schema';
 import { finishCheckIn, recordIfThen, recordOffer, recordRemove } from '@/features/checkin/complete';
 import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
-import { buildCheckInWeek } from '@/features/checkin/model';
+import { buildCheckInWeek, checkInStepsSource } from '@/features/checkin/model';
+import { applyStepsAtCheckIn } from '@/features/checkin/stepsTarget';
+import { saveDaySteps } from '@/features/health/data';
+import { DEV_STEPS_KEY, sampleStepsHere } from '@/features/health/devSample';
+import { dailySteps } from '@/features/health/schema';
 import { checkIns } from '@/features/checkin/schema';
 import { queueProfileChange } from '@/features/checkin/profileSync';
 import { useNetwork } from '@/state/network';
@@ -52,6 +56,7 @@ const dev = globalThis as unknown as { __DEV__: boolean };
 beforeEach(() => {
   db = createMemoryDb();
   Storage.removeItemSync(DEV_SAMPLE_KEY);
+  Storage.removeItemSync(DEV_STEPS_KEY);
   clearProfilePatch();
   useSession.setState({ role: 'Member', expired: false });
   useProfile.setState({ profile: OWN });
@@ -123,6 +128,39 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(db.select().from(weightEntries).all()).toHaveLength(0);
     expect(db.select().from(mealEntries).all().map((m) => m.description)).toEqual(['my own meal']);
     expect(useProfile.getState().profile).toEqual(OWN);
+  });
+
+  it('with steps: 28 local days and a starting target, so the week-4 check-in shows that steps state; nothing leaves the device', () => {
+    for (const [variant, expected] of [
+      ['baseline', { kind: 'baselineSet', stepsTarget: 6000 }],
+      ['raise', { kind: 'raised', from: 6000, to: 7000 }],
+      ['stepBack', { kind: 'stepBackOffer', from: 8000, to: 7000 }],
+    ] as const) {
+      seedSampleWeeks(db, '2026-11-30', { steps: variant });
+      expect(db.select().from(dailySteps).all()).toHaveLength(28);
+      expect(listOps(db)).toEqual([]);
+      // Registered as sample steps: readSteps and the clash merge leave them alone (PR 13)
+      expect(sampleStepsHere()).toBe(true);
+      const p = useProfile.getState().profile!;
+      const week = buildCheckInWeek(db, { today: '2026-11-30', profile: p, steps: checkInStepsSource(db) })!;
+      expect(applyStepsAtCheckIn({ inputs: week.inputs.steps })).toEqual(expected);
+    }
+    removeSampleWeeks(db);
+    expect(db.select().from(dailySteps).all()).toHaveLength(0);
+    expect(sampleStepsHere()).toBe(false);
+    expect(useProfile.getState().profile).toEqual(OWN);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('seeding with steps refuses while Health Connect sample steps are here, and never overwrites a real day', () => {
+    Storage.setItemSync(DEV_STEPS_KEY, JSON.stringify({ rows: [] }));
+    expect(() => seedSampleWeeks(db, '2026-11-30', { steps: 'raise' })).toThrow(/sample steps/);
+    Storage.removeItemSync(DEV_STEPS_KEY);
+    saveDaySteps(db, { localDate: '2026-11-10', steps: 1234, source: 'health_connect' });
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    expect(db.select().from(dailySteps).all()).toHaveLength(28);
+    removeSampleWeeks(db);
+    expect(db.select().from(dailySteps).all().map((d) => d.steps)).toEqual([1234]);
   });
 
   it('the row shows in a dev build', async () => {

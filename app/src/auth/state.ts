@@ -164,7 +164,7 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
     // Today reads targets, timezone and units from the cached profile (offline too).
-    if (me.profile) setProfile(me.profile);
+    if (me.profile) setProfile(me.profile, { fromServer: true });
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {
