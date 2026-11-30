@@ -91,11 +91,19 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
   because a signed-in user doesn't get Public's grants (EU-015) and would get 403.
 - **Answer** `200`:
   ```json
-  { "minVersionCode": 10200 }
+  { "minVersionCode": 10200, "connectorUrl": "https://api.nokaru.app/api/fitness/mcp" }
   ```
   - `minVersionCode` (integer, or `null` for no minimum): an app build with a lower `versionCode`
     shows a calm "Update available" prompt with a link to the latest GitHub Release. It never
     blocks the app.
+  - `connectorUrl` (string, or `null`): the **Claude connector's address**, the one to paste into
+    Claude. Show this rather than building it from the server URL, so moving the connector never
+    needs an app release. It's exactly the connector's protected resource: the server's public URL
+    (`NOKARU_PUBLIC_URL`, else `CLOUD_APP_URL`, else `PUBLIC_URL`) origin, plus `/api/fitness/mcp`.
+    It's **`null` while the connector is off**: in production without an https public URL (when
+    every connector route answers 503), or when no public URL is configured (local development). It
+    comes from the server's config only, never from the request, as this answer is cached publicly.
+    No secret is in it.
   - Other keys may be added later; the app ignores keys it doesn't know.
 - **Caching:** `Cache-Control: public, max-age=300`, with no `Set-Cookie`. It's the same for
   everyone.
