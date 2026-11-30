@@ -6,7 +6,7 @@ import { pluginId } from './pluginId';
 
 /**
  * The "Nokaru" main-menu entry (daily operations, so the main menu, not Settings). Sign-ups (N2), Stats
- * (N3) and Accounts (N4). Notices come in N5.
+ * (N3), Accounts (N4) and Notices (N5).
  */
 export default {
   register(app: StrapiApp) {
@@ -15,7 +15,7 @@ export default {
       icon: Heart,
       intlLabel: { id: `${pluginId}.menu`, defaultMessage: 'Nokaru' },
       // Shown with either page's action (each page checks its own)
-      permissions: [...PERMISSIONS.signupsRead, ...PERMISSIONS.statsRead, ...PERMISSIONS.accountsRead],
+      permissions: [...PERMISSIONS.signupsRead, ...PERMISSIONS.statsRead, ...PERMISSIONS.accountsRead, ...PERMISSIONS.noticesManage],
       Component: () => import('./pages/App').then((mod) => ({ default: mod.App })),
     });
     app.registerPlugin({ id: pluginId, name: 'Nokaru' });
