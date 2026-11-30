@@ -86,7 +86,19 @@ export const parseTitle = (raw) => {
   };
 };
 
-const isSecurity = (p, names) => names.includes('security') || /\bSEC-\d+/i.test(p.title) || /\bsecurity\b/i.test(p.title);
+/**
+ * Anything that looks like a security change is redacted in the notes, whatever else it is: the
+ * `security` or `changelog:security` label, a `security`/`sec` type or scope, SEC-n or the word
+ * "security" in the title. Better a plain fix filed as "Security hardening" than a vulnerability
+ * described in public.
+ */
+const isSecurity = (p, names) =>
+  names.includes('security') ||
+  names.includes('changelog:security') ||
+  ['security', 'sec'].includes(p.type) ||
+  ['security', 'sec'].includes(p.scope) ||
+  /\bSEC-\d+/i.test(p.title) ||
+  /\bsecurity\b/i.test(p.title);
 
 const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -98,9 +110,9 @@ const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
  * - Without a semver label, the title (Conventional Commits; older subjects too): SKIP_TYPES are
  *   left out; `!` before the colon is major; feat (and the old app:, server:) is minor; anything
  *   else (fix, perf, revert, old prefixes, none) is patch.
- * - Section: major → Breaking; the `security` label, SEC-n or "security" in the title → Security;
- *   revert → Removed; minor → Added; fix → Fixed; else (perf…) Changed.
- * Security entries never say more than "Security hardening".
+ * - Section: anything security (see isSecurity) → Security, before everything else; major →
+ *   Breaking; revert → Removed; minor → Added; fix → Fixed; else (perf…) Changed.
+ * Security entries never say more than "Security hardening", whatever their bump.
  */
 export const classify = ({ title, labels = [], pr = null }) => {
   const p = parseTitle(title);
@@ -111,9 +123,10 @@ export const classify = ({ title, labels = [], pr = null }) => {
   let bump = semver;
   if (bump === null) bump = p.breaking ? 'major' : MINOR_TYPES.includes(p.type) ? 'minor' : 'patch';
 
+  // Security first, so a breaking security change is still redacted (its bump stays major)
   let section;
-  if (bump === 'major') section = 'Breaking';
-  else if (isSecurity(p, names)) section = 'Security';
+  if (isSecurity(p, names)) section = 'Security';
+  else if (bump === 'major') section = 'Breaking';
   else if (REMOVE_TYPES.includes(p.type)) section = 'Removed';
   else if (bump === 'minor') section = 'Added';
   else if (FIX_TYPES.includes(p.type)) section = 'Fixed';

@@ -150,6 +150,19 @@ describe('classify', () => {
     }
     assert.equal(c(REAL.secApp).bump, 'minor'); // app: is still a minor bump
     assert.equal(c(REAL.fixApp, ['security']).section, 'Security'); // the security label
+    // Redacted whatever else it is: breaking, a sec/security type or scope, the old section label
+    for (const [t, labels] of [
+      ['fix(server)!: reject tokens signed with the old key (#13)', ['security']],
+      ['feat(server): rotate the session key (#14)', ['semver:major', 'security']],
+      ['sec: rate-limit the login (#15)', []],
+      ['fix(sec): tighten the cookie (#16)', []],
+      ['fix(app): an odd one (#17)', ['changelog:security']],
+    ]) {
+      const r = c(t, labels);
+      assert.equal(r.section, 'Security', t);
+      assert.equal(r.text, 'Security hardening', t);
+    }
+    assert.equal(c('fix(server)!: reject old tokens (#13)', ['security']).bump, 'major'); // the bump is kept
     assert.equal(c(REAL.fixApp, ['security']).text, 'Security hardening');
   });
 

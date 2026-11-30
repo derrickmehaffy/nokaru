@@ -105,8 +105,10 @@ each title into labels ([`release-labels.md`](release-labels.md)), and a label s
   - `docs`, `test`, `ci`, `chore`, `build`, `refactor`, `release` → left out;
   - anything else (`fix`, `perf`, `revert`, older prefixes, no prefix) → patch.
 - **Section:**
+  - anything security, checked first, whatever the bump → Security. That covers the `security`
+    label, a `sec` or `security` type or scope, and `SEC-n` or "security" in the title. A breaking
+    security change keeps its major bump, but its entry is still only "Security hardening";
   - major → Breaking;
-  - the `security` label, `SEC-n` or "security" in the title → Security;
   - `revert` → Removed;
   - minor → Added;
   - `fix` → Fixed;
