@@ -54,7 +54,8 @@ jobs:
       # the release guard (app/plugins/withReleaseGuard.js) requires exactly this URL. A literal:
       # this job has no environment, so no environment variable.
       EXPO_PUBLIC_SERVER_URL: https://api.nokaru.app
-      EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
+      # EXPO_PUBLIC_GIT_SHA (Settings › About) is set from the commit actually checked out, in the
+      # next step: in a release that is the release branch's head, not github.sha (main's head)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +99,8 @@ jobs:
             echo "::error::$head is not on main: rebuild main or a released tag."
             exit 1
           fi
+          # The commit the app shows in About: the one being built, checked above
+          echo "EXPO_PUBLIC_GIT_SHA=$head" >> "$GITHUB_ENV"
       - name: Clean checkout (no .env files, no dev flags)
         run: |
           shopt -s nullglob
@@ -176,6 +179,12 @@ jobs:
       - name: The unsigned APK
         run: |
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # The JS bundle carries the built commit (EXPO_PUBLIC_* are inlined as strings), so About
+          # shows this commit and not another
+          if ! unzip -p "$apk" assets/index.android.bundle | grep -aq "$EXPO_PUBLIC_GIT_SHA"; then
+            echo "::error::The bundle doesn't contain the built commit $EXPO_PUBLIC_GIT_SHA."
+            exit 1
+          fi
           if [ ! -s "$apk" ]; then
             echo "::error::No unsigned APK at app/$apk."
             exit 1

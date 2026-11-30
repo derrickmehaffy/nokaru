@@ -197,8 +197,11 @@ published. The only addition is a short footer on checking the download.
 ## Checking a release APK
 
 Each release APK has a sha256 file and **SLSA build provenance**. `actions/attest-build-provenance`
-signs a statement, with GitHub's Sigstore identity, that this exact file was built by
-`release-apk.yml` from this repository at this commit.
+signs a statement, with GitHub's Sigstore identity, binding this exact file (its sha256 digest)
+to the workflow run that built it: `release-apk.yml`, in this repository. The commit the statement
+names is the **workflow's**, which for a release is `main` (where release-publish was started).
+The **source** commit of a release is the tag `vX.Y.Z`. The build checked that it was the head of
+`release/vX.Y.Z`, and it is the commit Settings › About shows.
 
 ```bash
 sha256sum -c nokaru-X.Y.Z.apk.sha256
