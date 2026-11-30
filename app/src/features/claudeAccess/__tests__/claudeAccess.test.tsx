@@ -37,7 +37,8 @@ const app = (id: string, p: Partial<App> = {}): App => ({
   verified: true,
   scopes: ['read'],
   includeHealthConnect: false,
-  connectedAt: '2026-11-28T09:00:00.000Z',
+  // 10:00Z is the same date from Honolulu (-10, 00:00) to Auckland (+13, 23:00): the only such hour
+  connectedAt: '2026-11-28T10:00:00.000Z',
   lastUsedAt: '2026-11-30T10:00:00.000Z',
   ...p,
 });
@@ -200,7 +201,7 @@ describe('Claude access', () => {
     expect(relativeWhen('2026-11-30T11:55:00.000Z', NOW)).toBe('5 min ago');
     expect(relativeWhen('2026-11-29T11:00:00.000Z', NOW)).toBe('yesterday');
     expect(relativeWhen('2026-11-27T11:00:00.000Z', NOW)).toBe('3 days ago');
-    // 10:00Z is Nov 1 in UTC, Auckland (+13, 23:00), New York (-4) and Los Angeles (-7, 03:00)
+    // 10:00Z is Nov 1 everywhere from Honolulu (-10, 00:00) to Auckland (+13, 23:00)
     expect(relativeWhen('2026-11-01T10:00:00.000Z', NOW)).toBe('Nov 1');
   });
 });
