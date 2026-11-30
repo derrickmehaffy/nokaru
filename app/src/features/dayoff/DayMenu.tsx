@@ -106,7 +106,7 @@ export function DayMenu({ isDayOff, onToggleDayOff, extra = [] }: Props) {
             </Pressable>
           ))}
           <Text style={[caption, styles.hint, { color: t.muted }]} maxFontSizeMultiplier={1.6}>
-            {dayOffCopy['menu.hint']}
+            {dayOffCopy[isDayOff ? 'menu.hint.off' : 'menu.hint']}
           </Text>
         </View>
       </Modal>
