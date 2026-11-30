@@ -458,9 +458,12 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders']) {
+    for (const name of ['Security', 'Saved meals']) {
       expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
     }
+    // Reminders are real now (phase 3): both off by default
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();

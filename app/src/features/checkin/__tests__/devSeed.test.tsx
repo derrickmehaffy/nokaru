@@ -17,7 +17,7 @@ import { finishCheckIn, recordIfThen, recordOffer, recordRemove } from '@/featur
 import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
 import { buildCheckInWeek, checkInStepsSource } from '@/features/checkin/model';
-import { applyStepsAtCheckIn } from '@/features/checkin/stepsTarget';
+import { applyStepsAtCheckIn, canTryAutoSteps, clearStepsAutoMarks, markAutoSteps, STEPS_AUTO_KEY } from '@/features/checkin/stepsTarget';
 import { saveDaySteps } from '@/features/health/data';
 import { DEV_STEPS_KEY, sampleStepsHere } from '@/features/health/devSample';
 import { dailySteps } from '@/features/health/schema';
@@ -150,6 +150,29 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(sampleStepsHere()).toBe(false);
     expect(useProfile.getState().profile).toEqual(OWN);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Remove puts the automatic steps marker back as it was before the seed, so a re-seed in the same week applies again', () => {
+    clearStepsAutoMarks();
+    markAutoSteps('2026-10-26');
+    const before = Storage.getItemSync(STEPS_AUTO_KEY);
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    // The sample's raise was tried this week (as the sheet would)
+    markAutoSteps('2026-11-30');
+    expect(canTryAutoSteps('2026-11-30')).toBe(false);
+    removeSampleWeeks(db);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).toBe(before);
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    expect(canTryAutoSteps('2026-10-26')).toBe(false);
+
+    // With no marker before the seed, Remove leaves none
+    clearStepsAutoMarks();
+    seedSampleWeeks(db, '2026-11-30', { steps: 'baseline' });
+    markAutoSteps('2026-11-30');
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    removeSampleWeeks(db);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).toBeNull();
   });
 
   it('seeding with steps refuses while Health Connect sample steps are here, and never overwrites a real day', () => {

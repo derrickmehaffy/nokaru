@@ -1,0 +1,12 @@
+{
+  "name": "nokaru-admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Nokaru's admin area: sign-up approval, anonymous stats, account tools and notices.",
+  "main": "strapi-server.js",
+  "strapi": {
+    "kind": "plugin",
+    "name": "nokaru-admin",
+    "displayName": "Nokaru"
+  }
+}

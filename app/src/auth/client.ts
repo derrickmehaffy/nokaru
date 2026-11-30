@@ -24,6 +24,7 @@ import { isAllowedServerUrl } from '../api/guardUrl';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
+import { clearReminders } from '../features/reminders/notify';
 import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
 
 export { getMe };
@@ -232,6 +233,8 @@ export async function signOut(): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
+  // The reminders are this account's too: nothing fires for a signed-out phone (both off again)
+  clearReminders();
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {

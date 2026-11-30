@@ -56,6 +56,12 @@ ${items}
 `;
 }
 
+/**
+ * The icons' fill. Launchers draw shortcut icons on a white disc in light and dark mode alike,
+ * so the fill is the light theme's accent (5.6:1 on white), not the dark theme's #4CE0BE (1.65:1).
+ */
+const ICON_FILL = '#0A7563';
+
 /** A 24 dp vector drawable for one icon. */
 function buildIconXml(pathData) {
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -65,7 +71,7 @@ function buildIconXml(pathData) {
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#FF4CE0BE" android:pathData="${pathData}" />
+    <path android:fillColor="#FF${ICON_FILL.slice(1)}" android:pathData="${pathData}" />
 </vector>
 `;
 }
@@ -125,5 +131,6 @@ module.exports = withAppShortcuts;
 module.exports.SHORTCUTS = SHORTCUTS;
 module.exports.buildShortcutsXml = buildShortcutsXml;
 module.exports.buildIconXml = buildIconXml;
+module.exports.ICON_FILL = ICON_FILL;
 module.exports.applyManifest = applyManifest;
 module.exports.applyStrings = applyStrings;

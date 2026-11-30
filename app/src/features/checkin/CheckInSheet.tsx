@@ -42,7 +42,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
-import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
+import { applyStepsAtCheckIn, stepsChangeFor, stepsView, autoStepsMarked, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
@@ -165,6 +165,11 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const toApply =
     stepsShown && (stepsShown.kind === 'baselineSet' || stepsShown.kind === 'raised') && stepsShown.apply ? stepsShown : null;
   const autoWaiting = toApply !== null && !week.stepsAutoReady;
+  // Tried on this device already, with no change waiting or recorded and no error of this run to
+  // show: it was refused or dropped earlier (a relaunch since), so the target never moved and the
+  // card mustn't say it did. It isn't tried again this week (#104 QA)
+  const autoSpent =
+    toApply !== null && stepsChange === null && failed !== 'steps' && !refused('steps') && autoStepsMarked(week.weekOf);
   const autoBusy = useRef(false);
   const syncAsked = useRef(false);
   useEffect(() => {
@@ -299,7 +304,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       />
     ) : null;
   const steps =
-    stepsShown && !autoWaiting && !dismissed.has('steps') ? (
+    stepsShown && !autoWaiting && !autoSpent && !dismissed.has('steps') ? (
       <StepsCard
         key="steps"
         view={stepsShown}

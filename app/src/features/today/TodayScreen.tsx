@@ -12,7 +12,9 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { historyCopy } from '@/features/history/copy';
+import { NoticeBanner } from '@/features/notices/NoticeBanner';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { checkinCopy } from '@/features/checkin/copy';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
@@ -256,7 +258,15 @@ export function TodayScreen() {
 
   // The Monday check-in, under the sync slot (both can show); local reads only.
   const checkIn = useCheckInBanner(db);
-  const checkInEl = <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />;
+  const checkInEl = (
+    <>
+      <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
+      <UpdatePrompt />
+      {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
+      <NoticeBanner />
+    </>
+  );
 
   const heroEl = (
     <Hero

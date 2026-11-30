@@ -49,6 +49,8 @@ const SESSION_ROUTES: PermissionRow[] = [
   route('api::me.sessions.list'),
   route('api::me.sessions.revoke'),
   route('api::me.sessions.revokeOthers'),
+  // Notices (docs/contracts/notices.md): a maintenance notice matters before approval too
+  route('api::notice.notice.list'),
 ];
 
 /**

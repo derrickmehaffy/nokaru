@@ -114,7 +114,7 @@ export function HistoryList({
 /** From this font scale the status gets its own line under the date (QA on #106: at 200% it was cut). */
 export const STACK_FONT_SCALE = 1.3;
 
-function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean; onPress: () => void }) {
+export function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean; onPress: () => void }) {
   const { t } = useTheme();
   const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   return (
