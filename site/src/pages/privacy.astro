@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { REPO } from '../site';
 
-const updated = '2026-11-29';
+const updated = '2026-11-30';
 ---
 
 <Base
@@ -13,7 +13,7 @@ const updated = '2026-11-29';
   <article class="prose policy">
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated <time datetime={updated}>29 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    <p class="muted">Last updated <time datetime={updated}>30 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
     {/* PM: this policy describes what is on main as of 2026-11-29. Photo logging, Health Connect, two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
 
     <section class="short" aria-labelledby="short">
@@ -89,7 +89,7 @@ const updated = '2026-11-29';
       <li><strong>Your own data, read only.</strong> Each connection belongs to one account and reads only that account's entries: your food log, calories and protein, weight and trend, gym sessions, steps and targets. Claude can't add, change or delete anything. Meal photo thumbnails are never shared through it.</li>
       <li><strong>Where it goes:</strong> what Claude reads goes to your own Claude account at Anthropic, under your Claude account's terms and settings. Nokaru can't delete what Claude has already seen.</li>
       <li><strong>Access tokens</strong> are stored only as hashes, and they expire: an hour for access, and a month for a refresh token that isn't used.</li>
-      <li><strong>Disconnecting:</strong> in the app, go to Settings › Claude access and disconnect one app or all of them; access ends at once. Changing or resetting your password, or turning on two-step sign-in, also disconnects every app. Removing the connector in Claude stops Claude using it, but disconnect in Nokaru too to end the access at once.</li>
+      <li><strong>Disconnecting:</strong> in the app, go to Settings › Claude to open Claude access, and disconnect one app or all of them; access ends at once. Changing or resetting your password, or turning on two-step sign-in, also disconnects every app. Removing the connector in Claude stops Claude using it, but disconnect in Nokaru too to end the access at once.</li>
       <li><strong>Request log:</strong> for each request Claude makes, the server records which app and tool it was, when, whether it worked, how long it took and how long the answer was. It never records what was asked, the answer, or any of your health values. These records are deleted after 90 days.</li>
     </ul>
 
