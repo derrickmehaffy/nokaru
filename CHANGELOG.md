@@ -15,7 +15,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 - Mark a day off straight from Today (#101)
 - Optional reminders: an evening nudge if nothing is logged, and a Monday check-in reminder. Off until you turn them on (#114, #150)
 - App shortcuts: long-press the Nokaru icon to jump straight in (#118, #133)
-- Settings › Claude access: see and disconnect apps you've connected, and control what they can see (#126)
+- Settings › Claude access: see the apps you've connected, disconnect one or all of them, or turn sharing off (#126)
 - Notices from the server appear as a calm banner on Today and in About › Notices (#122)
 - If the server needs a newer app, you'll see a gentle "Update available". It's never forced (#124)
 - The weekly check-in can suggest a steps target change, only when you've been hitting your current one, and offers work offline (#95, #103, #104)
@@ -23,7 +23,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 ### Changed
 - Gym day is much shorter: compact set rows, setup details behind a tap, one exercise open at a time, and a slim rest bar that keeps the big countdown. On the inner screen it's two panes with Finish always in view (#130, #143, #148)
 - The calorie target is kept inside safe limits, with clearer health wording (#104)
-- Large text and TalkBack work better across the app: nothing cut off at 200% text, clearer input edges, sheets that keep TalkBack focus, and better spoken labels (#141, #144, #145, #146, #147, #149, #152, #155)
+- Large text and TalkBack work better across the app: far less cut off at 200% text, clearer input edges, sheets that keep TalkBack focus, and better spoken labels (#141, #144, #145, #146, #147, #149, #152, #155)
 - Sign-in, verification and account emails have a new, clearer design (#119, #128)
 
 ### Fixed
