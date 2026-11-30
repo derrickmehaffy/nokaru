@@ -111,7 +111,7 @@ export function HistoryList({
   );
 }
 
-function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean; onPress: () => void }) {
+export function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean; onPress: () => void }) {
   const { t } = useTheme();
   return (
     <Pressable

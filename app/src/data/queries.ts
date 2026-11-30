@@ -113,18 +113,6 @@ export function weighInsSince(db: Db, from: string, to: string): { localDate: st
   return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
 }
 
-/** The last `limit` live weigh-ins (date and kg only), oldest first (Progress's chart). */
-export function recentWeights(db: Db, limit = 90) {
-  return db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(isNull(weightEntries.deletedAt))
-    .orderBy(desc(weightEntries.localDate), desc(weightEntries.measuredAt))
-    .limit(limit)
-    .all()
-    .reverse();
-}
-
 /** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */
 export function lastWeighIns(db: Db, limit = 7) {
   return db
