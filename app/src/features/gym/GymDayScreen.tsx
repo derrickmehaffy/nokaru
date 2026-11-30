@@ -1276,8 +1276,11 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
 function rowWeight(x: SlotDraft, variantId: string): string | null {
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
-  const w = `${formatWeight(parseWeight(x.weightText))} ${x.unit}`;
-  return load === 'assisted' ? fmt('lift.help', { weight: w }) : w;
+  const n = parseWeight(x.weightText);
+  const w = `${formatWeight(n)} ${x.unit}`;
+  // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
+  if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
+  return w;
 }
 
 /**
