@@ -28,6 +28,7 @@ import * as checkinData from '@/features/checkin/data';
 import { findCheckIn } from '@/features/checkin/data';
 import { flushProfileNow, queueProfileChange } from '@/features/checkin/profileSync';
 import { switchServer } from '@/features/settings/serverSwitch';
+import { saveProfile } from '@/setup/profile';
 import { useNetwork } from '@/state/network';
 import { PROFILE_KEY, useProfile, setProfile } from '@/state/profile';
 import {
@@ -389,6 +390,33 @@ describe('review fixes', () => {
     expect(useProfilePatch.getState().record?.patch).not.toHaveProperty('calorieTarget');
     expect(useProfilePatch.getState().rejected?.checkIns).toEqual([ACCEPT]);
     expect(useProfile.getState().profile).toMatchObject({ calorieTarget: null, stepsTarget: 9000, proteinTargetG: 160 });
+  });
+
+  it('setup that joins an older flight answers retry, not saved (finding 6)', async () => {
+    queueProfilePatch({ calorieTarget: 1700 });
+    const put = heldPut();
+    const older = flushProfilePatch(put.api);
+    await put.reached;
+    const setupInput = {
+      heightCm: 178,
+      birthDate: '1990-03-10',
+      formulaBasis: 'male' as const,
+      activityLevel: 'sedentary' as const,
+      startWeightKg: 100,
+      goalWeightKg: 80,
+      startDate: '2026-11-30',
+      units: 'metric' as const,
+      timezone: 'UTC',
+      theme: 'dark' as const,
+    };
+    const saving = saveProfile(setupInput, put.api);
+    put.release();
+    await expect(older).resolves.toBe('sent');
+    await expect(saving).resolves.toEqual({ ok: false, kind: 'retry' });
+    // Only the older patch went out; setup's input wasn't sent and isn't kept (Retry sends it)
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0].goalWeightKg).toBe(82);
+    expect(useProfilePatch.getState().record).toBeNull();
   });
 
   it('a 400 with nothing queued meanwhile still discards everything (finding 3)', async () => {

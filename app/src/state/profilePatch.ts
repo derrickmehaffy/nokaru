@@ -122,9 +122,10 @@ function nextSeq(prev: PatchRecord | null): number {
 /**
  * Queues `patch` (coalesced over any pending one: newer fields win) with an optional check-in
  * answer that waits for it, and applies it to the local profile at once. One kv write holds both.
- * Throws when the patch can't be persisted; then nothing has changed.
+ * Returns the record's seq (a flush answers the seq it sent: compare to know whether it carried
+ * this change). Throws when the patch can't be persisted; then nothing has changed.
  */
-export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn } = {}): void {
+export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn } = {}): number {
   const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ProfilePatch;
   const prev = readRecord();
   const seq = nextSeq(prev);
@@ -139,6 +140,7 @@ export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: Pending
   // The patch is persisted first: a kill before this line still shows it (state/profile.ts read())
   const current = useProfile.getState().profile;
   if (current) setProfile(current);
+  return seq;
 }
 
 /** Forgets the pending patch and its answers (sign-out, account wipe, dev sample removal). */
@@ -180,6 +182,8 @@ export interface ProfileFlushDetail {
   kind?: ApiErrorKind;
   /** What was refused ('invalid'): zod issues, the server's or the client-side check's. */
   issues?: unknown[];
+  /** The seq of the record this flush sent ('sent', 'invalid'): older than a queue's, it didn't carry it. */
+  seq?: number;
   /** The saved profile ('sent'), when the answer (or the fresh copy) gave one. */
   profile?: Profile | null;
 }
@@ -229,7 +233,7 @@ function refuse(sent: PatchRecord, fresh: Profile | null, issues: unknown[]): Pr
   useProfilePatch.setState({ rejected: { issues, checkIns: sent.checkIns } });
   // The server's copy, with what survived on top (state/profile.ts)
   if (fresh) setProfile(fresh);
-  return { result: 'invalid', issues };
+  return { result: 'invalid', issues, seq: sent.seq };
 }
 
 /**
@@ -286,7 +290,7 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
   const failed = opts.onSent?.(rec) ?? [];
   clearSent(rec, opts.onSent !== undefined, failed);
   if (profile) setProfile(profile);
-  return { result: 'sent', profile };
+  return { result: 'sent', profile, seq: rec.seq };
 }
 
 let flight: Promise<ProfileFlushDetail> | null = null;

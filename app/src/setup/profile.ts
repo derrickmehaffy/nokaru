@@ -114,8 +114,13 @@ export async function saveProfile(input: ProfileDraftInput, api: Api = apiFetch)
     return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
   }
   try {
-    queueProfilePatch(parsed.data);
+    const queued = queueProfilePatch(parsed.data);
     const sent = await runGuarded(api, (guarded) => flushProfilePatchDetailed(guarded));
+    // Joined a flight that was already sending an older patch: this input wasn't sent (review 6)
+    if (sent?.seq !== undefined && sent.seq < queued) {
+      clearProfilePatch();
+      return { ok: false, kind: 'retry' };
+    }
     if (sent?.result === 'sent') {
       // A 2xx whose answer didn't match the shared Profile schema: saved all the same
       if (!sent.profile) console.warn('setup: profile saved; the response failed the Profile schema');
