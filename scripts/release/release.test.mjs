@@ -249,12 +249,17 @@ describe('publish gates', () => {
     assert.match(gate(green, [qa(`QA: APPROVED\n\nHead ${SHA.slice(0, 9)}`)]), /doesn't name this commit/);
   });
 
-  it('an edited verdict is ignored, whatever it says now (what was reviewed is what was posted)', () => {
+  it('an edited latest verdict blocks, whatever it says; an earlier verdict never takes its place', () => {
     const edited = (body, extra = {}) => qa(body, { updatedAt: '2026-11-30T18:00:00Z', ...extra });
-    assert.match(gate(green, [edited(`QA: APPROVED ${SHA.slice(0, 7)}`)]), /no QA verdict/);
-    // An earlier, unedited rejection stands when a later approval was edited in
+    assert.match(gate(green, [edited(`QA: APPROVED ${SHA.slice(0, 7)}`)]), /was edited/);
+    // An approval, then a rejection whose typo was fixed by an edit: still blocked (fail closed)
+    const approvedThenEditedRejection = [qa(`QA: APPROVED ${SHA.slice(0, 7)}`), edited(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })];
+    assert.match(gate(green, approvedThenEditedRejection), /was edited/);
+    // A rejection, then an approval edited in: blocked
     const rejectedThenEdited = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), edited(`QA: APPROVED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })];
-    assert.match(gate(green, rejectedThenEdited), /not QA: APPROVED/);
+    assert.match(gate(green, rejectedThenEdited), /was edited/);
+    // A new, unedited approval after the edited one passes
+    assert.equal(gate(green, [...rejectedThenEdited, qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T19:00:00Z' })]), '');
     // Unedited: updatedAt equal to createdAt is fine
     assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { updatedAt: '2026-11-30T12:00:00Z' })]), '');
   });

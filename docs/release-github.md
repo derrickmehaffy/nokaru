@@ -77,7 +77,8 @@ publishes.
    cherry-pick, is a new head and needs a new approval naming it.
    - Only verdicts from the repository owner, members or collaborators count. The repository is
      public, so anyone can comment.
-   - **An edited verdict is ignored.** Post a new comment instead of editing one.
+   - **Never edit a verdict:** if the latest verdict was edited, publish refuses until a new
+     verdict comment is posted. An earlier verdict never takes its place.
 6. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z

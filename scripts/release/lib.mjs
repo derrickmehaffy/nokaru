@@ -269,10 +269,10 @@ export const QA_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
  * - every required check's latest run **from GitHub Actions** (`app: github-actions`) on that sha
  *   completed with success; a check run of the same name from another app doesn't count;
  * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`, from an
- *   owner, member or collaborator, never edited after it was posted) is `QA: APPROVED` and **names
- *   the sha** (its first 7 or more hex characters) in its first two lines, so an approval of another
- *   head never counts. An edited comment is ignored whatever it says: what was reviewed is what was
- *   posted.
+ *   owner, member or collaborator) is `QA: APPROVED`, **names the sha** (its first 7 or more hex
+ *   characters) in its first two lines, so an approval of another head never counts, and was not
+ *   edited after it was posted. An edited latest verdict blocks, whatever it says (fail closed: an
+ *   earlier verdict never takes its place). Post a new comment instead of editing.
  * `checkRuns`: [{ name, status, conclusion, startedAt, app }];
  * `comments`: [{ body, createdAt, updatedAt, association }].
  */
@@ -289,7 +289,6 @@ export const releaseGates = ({ checkRuns = [], comments = [], sha, required = RE
   }
   const verdicts = comments
     .filter((c) => QA_ASSOCIATIONS.includes(c.association) && /^QA:/.test(String(c.body).trimStart()))
-    .filter((c) => !c.updatedAt || c.updatedAt === c.createdAt)
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const verdict = verdicts.pop();
   if (!verdict) problems.push('The release PR has no QA verdict.');
@@ -298,7 +297,9 @@ export const releaseGates = ({ checkRuns = [], comments = [], sha, required = RE
     const first = lines[0].trim();
     const head = lines.slice(0, 2).join('\n');
     const named = (head.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some((h) => String(sha ?? '').startsWith(h));
-    if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
+    if (verdict.updatedAt && verdict.updatedAt !== verdict.createdAt) {
+      problems.push('The latest QA verdict was edited after it was posted: post a new verdict comment instead.');
+    } else if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
     else if (!named) problems.push(`The QA approval doesn't name this commit: it needs "QA: APPROVED ${String(sha ?? '').slice(0, 7)}" for the current head.`);
   }
   return problems;
