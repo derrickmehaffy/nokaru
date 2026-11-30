@@ -388,9 +388,32 @@ describe('"Busy, do later" on the open card', () => {
     expect(loadDraft()!.startNow).toBeUndefined();
     expect(loadDraft()!.exercises['seated-row'].sets[0].done).toBe(true);
     expect(openSlots()).toEqual(['leg-press']);
-    // The rest that was running renames "Next" by Do later's own rule (unchanged): what now sits
-    // where seated row was.
-    expect(restNext()).toHaveTextContent(fmt('rest.bar.next', { exercise: 'Lat pulldown' }), { exact: false });
+    // The rest that was running names what its end will open: the day's order.
+    expect(restNext()).toHaveTextContent(fmt('rest.bar.next', { exercise: 'Leg press' }), { exact: false });
+  });
+
+  it.each([
+    ['the card\'s button', async (slot: string) => fireEvent.press(screen.getByTestId(`busy-later-${slot}`))],
+    ['⋯ › Do later', async (slot: string) => {
+      await fireEvent.press(screen.getByTestId(`more-${slot}`));
+      await fireEvent.press(screen.getByTestId(`more-later-${slot}`));
+    }],
+  ])('put off mid-rest (%s): the bar\'s "Next" is the card that opens when the rest ends', async (_n, putOff) => {
+    await openDay();
+    // Out of order first, so the day's order and "what sits where it was" differ.
+    await fireEvent.press(screen.getByTestId('row-lat-pulldown'));
+    await finishOpen('lat-pulldown');
+    await skipRest();
+    await fireEvent.press(screen.getByTestId('row-seated-row'));
+    await fireEvent.press(screen.getByTestId('toggle-seated-row-0'));
+    await putOff('seated-row');
+    const named = String(loadDraft()!.rest!.nextLabel);
+    expect(restNext()).toHaveTextContent(fmt('rest.bar.next', { exercise: named }), { exact: false });
+    await advance(91_000);
+    expect(screen.queryByTestId('rest-panel')).toBeNull();
+    const [opened] = openSlots();
+    expect(screen.getByTestId(`name-${opened}`)).toHaveTextContent(named);
+    expect(opened).toBe('leg-press');
   });
 
   it('a Start now exercise swapped from its own card stays open, and current falls back cleanly after', async () => {

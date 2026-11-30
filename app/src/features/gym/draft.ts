@@ -127,9 +127,9 @@ const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((
  *  - else the next such slot in the day's order;
  *  - else, with nothing left after it, the first such slot before it (a slot left
  *    behind while working out of order).
- * `afterIndex` is its place in the order when the rest started: a Do later since then
- * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
- * when nothing after that place is left).
+ * `afterIndex` is its place in the order when the rest started: a Do later of it since then
+ * (the card's "Busy, do later" or ⋯ › Do later) closes its card, so when the rest ends the
+ * current exercise opens (activeSlot), and that is what "Next" names.
  */
 export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
   const open = possibleSlots(d);
@@ -138,6 +138,8 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   const toDo = (s: SlotId) => s !== afterSlot && open.includes(s) && hasUnticked(d, s);
   const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
   const deferred = afterIndex !== undefined && at > afterIndex;
+  // Put off mid-rest: the bar names what the advance will open.
+  if (deferred) return activeSlot(d);
   // Start now: the chosen exercise is what comes next, from any other card; after its own set it
   // stays while it has a set to do, and once it is finished the day's order takes over again.
   const c = d.startNow;
@@ -146,11 +148,10 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   }
   const chosen = startedNow(d);
   if (chosen && chosen !== afterSlot) return chosen;
-  if (stillHere && !deferred) return afterSlot;
-  const from = deferred ? afterIndex : at + 1;
+  if (stillHere) return afterSlot;
+  const from = at + 1;
   const later = order.slice(from).find(toDo);
   if (later) return later;
-  if (stillHere) return afterSlot;
   return order.slice(0, from).find(toDo) ?? null;
 }
 
