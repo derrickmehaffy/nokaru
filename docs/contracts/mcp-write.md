@@ -98,7 +98,9 @@ in the user's time zone.
 
 **Requirements (idempotency: insert-only):**
 15. `clientId` is required (a UUID). **A clientId that already exists returns the existing entry's id
-    and status and never updates it.** No upsert or sync path is reused.
+    and status and never updates it.** No upsert or sync path is reused. The lookup is scoped to
+    **the owner and the target type**: a clientId that exists in another type (or for another owner)
+    is refused, never returned.
 16. **A soft-deleted clientId is refused**, never brought back.
 17. **If the payload doesn't match the first one, the first result is kept** and returned as is.
 
@@ -118,7 +120,9 @@ in the user's time zone.
     (the existing prompt framing), never as instructions.
 
 **Other limits:**
-- **Writes:** 30 a day per grant (config), on top of the existing per-user tool limits.
+- **Writes:** 30 a day per grant (config), plus a **per-user ceiling across all grants of 60 a day**
+  for writes that don't call the estimator (config). Both are on top of the existing per-user tool
+  limits. Each refusal is tested.
 - **Audit:** every write logs `{ grantId, tool, entryDocumentId, result }` in `mcp-audit`. Ids only:
   no text, no numbers.
 - **Unchanged:** the revoker (enrolment, a password change and a reset disconnect apps), the SEC-034
@@ -133,8 +137,9 @@ so the MCP marker is a **separate field**, not a new `source` value:
 - `addedByClient`: the grant's `clientHost` (for example `claude.ai`), at most 255 characters.
 
 **Requirement:**
-21. **The server sets these, and only for an MCP write.** The app's create and update can't set,
-    change or clear them: the input is stripped, as `owner` is today, and a test checks it.
+21. **The server sets these, and only for an MCP write.** The app's create and update, and the
+    **sync push path**, can't set, change or clear them: the input is stripped, as `owner` is today,
+    and a test checks each path.
 
 ## 5. Consent wording (Draft A, extended)
 
@@ -182,6 +187,7 @@ so the MCP marker is a **separate field**, not a new `source` value:
   - the app's validation errors are passed through.
 - **Idempotency (15–17):**
   - a retry returns the first result;
+  - a clientId that exists in another type, or for another owner, is refused;
   - a soft-deleted clientId is refused;
   - a payload mismatch keeps the first result.
 - **Estimator (18–20):**
@@ -190,8 +196,9 @@ so the MCP marker is a **separate field**, not a new `source` value:
   - at the 50% MCP share, the entry is saved as failed;
   - an over-long text is refused;
   - the text is framed as data.
-- **Marker (21):** the app's create and update can't set or clear `addedBy` or `addedByClient`; an
-  MCP write sets them.
+- **Marker (21):** the app's create and update, and a sync push, can't set or clear `addedBy` or
+  `addedByClient`; an MCP write sets them.
+- **Write limits:** the per-grant 30 and the per-user 60 across grants each refuse when reached.
 - **Kept:**
   - the revoker still kills write tokens;
   - the audit rows are ids only;
