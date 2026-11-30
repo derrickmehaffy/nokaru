@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
@@ -111,8 +111,12 @@ export function HistoryList({
   );
 }
 
+/** From this font scale the status gets its own line under the date (QA on #106: at 200% it was cut). */
+export const STACK_FONT_SCALE = 1.3;
+
 function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean; onPress: () => void }) {
   const { t } = useTheme();
+  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   return (
     <Pressable
       testID={`history-day-${row.localDate}`}
@@ -122,7 +126,7 @@ function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean
       onPress={onPress}
       style={[styles.row, { backgroundColor: selected ? t.surfaceHi : t.surface }]}
     >
-      <View style={styles.top}>
+      <View testID="history-row-top" style={stacked ? styles.topStacked : styles.top}>
         <View style={styles.date}>
           <Icon name={row.icon} size={18} color={t.muted} />
           <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]} maxFontSizeMultiplier={1.6}>
@@ -131,9 +135,9 @@ function DayRowView({ row, selected, onPress }: { row: DayRow; selected: boolean
           {row.workout ? <Icon name="fitness_center" size={16} color={t.muted} /> : null}
         </View>
         <Text
-          style={[body, styles.main, { color: row.muted ? t.muted : t.text }]}
+          testID="history-row-main"
+          style={[body, styles.main, stacked && styles.mainStacked, { color: row.muted ? t.muted : t.text }]}
           maxFontSizeMultiplier={1.6}
-          numberOfLines={1}
         >
           {row.main}
         </Text>
@@ -208,7 +212,9 @@ const styles = StyleSheet.create({
   row: { borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 8, minHeight: 48 },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
   date: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  topStacked: { gap: 4 },
   main: { fontFamily: fonts.numeral600, fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right' },
+  mainStacked: { textAlign: 'left' },
   bar: { height: 10, borderRadius: radii.sm, flexDirection: 'row', overflow: 'visible' },
   tick: { position: 'absolute', top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1 },
 });

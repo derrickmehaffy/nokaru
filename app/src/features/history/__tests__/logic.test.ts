@@ -6,6 +6,7 @@
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
+import { mealEntries } from '@/data/schema';
 import { dailySteps } from '@/features/health/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
@@ -70,15 +71,34 @@ describe('mealDays', () => {
     await enqueue(db, { entity: 'meal_entries', clientId: gone, op: 'delete' });
 
     expect(mealDays(db, '2026-11-21', '2026-11-28')).toEqual([
-      { localDate: '2026-11-24', meals: 1, kcal: 500, proteinG: 40, kcalKnown: true, segments: [500] },
-      { localDate: '2026-11-25', meals: 2, kcal: 2080, proteinG: 112, kcalKnown: true, segments: [1180, 900] },
+      { localDate: '2026-11-24', meals: 1, kcal: 500, proteinG: 40, kcalKnown: true, estimating: false, segments: [500] },
+      { localDate: '2026-11-25', meals: 2, kcal: 2080, proteinG: 112, kcalKnown: true, estimating: false, segments: [1180, 900] },
     ]);
   });
 
   it('marks a day with a meal still estimating as not known', async () => {
     await meal('2026-11-25', 400, 30);
     await meal('2026-11-25', null, null);
-    expect(mealDays(db, '2026-11-25', '2026-11-25')[0]).toMatchObject({ meals: 2, kcal: 400, kcalKnown: false, segments: [400] });
+    expect(mealDays(db, '2026-11-25', '2026-11-25')[0]).toMatchObject({
+      meals: 2,
+      kcal: 400,
+      kcalKnown: false,
+      estimating: true,
+      segments: [400],
+    });
+  });
+
+  it('a day whose unknown meal failed to estimate is not "estimating": its row asks for numbers (QA on #106)', async () => {
+    await meal('2026-11-27', null, null);
+    // The server answered: the estimate failed (as a pull would write it)
+    db.update(mealEntries).set({ estimateStatus: 'failed' }).run();
+    const r = historyRange(db, '2026-11-27', '2026-11-27');
+    expect(r.meals.get('2026-11-27')).toMatchObject({ kcalKnown: false, estimating: false });
+    expect(dayRow('2026-11-27', '2026-11-28', r, () => 1860).main).toBe('0 so far · add numbers');
+    // Another meal still estimating on the same day: "estimating" again
+    await meal('2026-11-27', null, null, '19:00');
+    const r2 = historyRange(db, '2026-11-27', '2026-11-27');
+    expect(dayRow('2026-11-27', '2026-11-28', r2, () => 1860).main).toBe('0 so far · estimating');
   });
 });
 
@@ -125,6 +145,7 @@ describe('rows', () => {
     expect(kcalLine(2070, 1860, true)).toBe('2,070 · ~210 over');
     expect(kcalLine(1720, 1860, true)).toBe('1,720 · 140 under');
     expect(kcalLine(900, 1860, false)).toBe('900 so far · estimating');
+    expect(kcalLine(900, 1860, false, false)).toBe('900 so far · add numbers');
   });
 
   it('a logged day, a day off, an empty day and today', async () => {
