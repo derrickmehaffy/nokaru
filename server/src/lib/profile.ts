@@ -35,6 +35,7 @@ export const PROFILE_FIELDS = [
   'timezone',
   'theme',
   'favoriteRecipes',
+  'hiddenRecipes',
   'medicationMode',
   'medicationStartDate',
 ] as const;
@@ -76,6 +77,7 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     timezone: row.timezone as string,
     theme: (row.theme as Profile['theme']) ?? 'dark',
     favoriteRecipes: Array.isArray(row.favoriteRecipes) ? (row.favoriteRecipes as string[]) : [],
+    hiddenRecipes: Array.isArray(row.hiddenRecipes) ? (row.hiddenRecipes as string[]) : [],
     // Read-only here: it changes through PUT /api/me/mcp-sharing (and the authorize page's opt-in)
     mcpSharing: row.mcpSharing === true,
     medicationMode: row.medicationMode === true,

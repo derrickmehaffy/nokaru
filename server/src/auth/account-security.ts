@@ -24,7 +24,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
-import { recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
+import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
@@ -214,11 +214,18 @@ const revokeConnectedApps = async (userId: string) => {
 
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 
-/** A notice to the user's own address (P4-3); never fails the request. */
-const notify = async (userId: string, name: AccountEmail) => {
+/**
+ * A notice to the user's own address (P4-3); never fails the request. No name (SEC-049). `changedAt`
+ * is in the user's time zone; `device` is deviceLabel()'s plain phrase of the request's User-Agent,
+ * never the header itself (the text version is raw).
+ */
+const notify = async (userId: string, name: AccountEmail, ctx: HookContext) => {
   const to = await recipientOf(userId);
-  // No name in security emails (SEC-049)
-  if (to?.email) await sendAccountEmail(name, to.email, {}, to.preferredLocale);
+  if (!to?.email) return;
+  const headers = (ctx as { headers?: Headers }).headers ?? (ctx as { request?: Request }).request?.headers;
+  const data: Record<string, unknown> = { changedAt: changedAtFor(new Date(), to.timezone) };
+  if (name !== 'password-changed') data.device = deviceForEmail(headers?.get('user-agent'));
+  await sendAccountEmail(name, to.email, data, to.preferredLocale);
 };
 
 /** The signed-in user of a code-checked change, read before Better Auth may replace the session. */
@@ -348,7 +355,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if (!userId) return;
           await revokeConnectedApps(userId);
           // The account-takeover alarm (P4-3): sent after commit, on success only
-          await notify(userId, 'password-changed');
+          await notify(userId, 'password-changed', ctx);
         }),
       },
       {
@@ -358,7 +365,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           const userId = codeCheckedFor.get(ctx.context);
           codeCheckedFor.delete(ctx.context);
           if (failed(ctx) || !userId) return;
-          await notify(userId, ctx.path === PATHS.disable ? 'two-factor-disabled' : 'backup-codes-regenerated');
+          await notify(userId, ctx.path === PATHS.disable ? 'two-factor-disabled' : 'backup-codes-regenerated', ctx);
         }),
       },
       {
@@ -386,7 +393,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           };
           await engine.revokeSessions(created.session.userId, { except: created.session.id });
           await revokeConnectedApps(created.session.userId);
-          await notify(created.session.userId, 'two-factor-enabled');
+          await notify(created.session.userId, 'two-factor-enabled', ctx);
         }),
       },
     ],

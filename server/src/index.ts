@@ -7,7 +7,6 @@ import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
-import { registerAccountEmails } from './emails/account-emails';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { nokaruTools } from './mcp-tools';
@@ -32,7 +31,6 @@ import {
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
     // Account-security emails (phase 4): editable templates of the email plugin
-    registerAccountEmails(strapi);
     // Production refuses to start without a real email provider (the config itself tolerates it,
     // so that `strapi build` needs no runtime variables)
     assertEmailConfig();

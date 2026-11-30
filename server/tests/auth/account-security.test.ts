@@ -31,10 +31,14 @@ const code = totpCode;
 /** A Member with two-factor on: the token of the session the enrolment made, the URI and codes. */
 const enrolled = async () => {
   const user = await createUser({ role: 'Member' });
+  const mailed = emailCount(user.email);
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
   const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
+  // The enrolment's own notice goes out after the commit: wait for it, so a test that counts the
+  // mailbox afterwards doesn't count it (on Postgres it can land after the answer)
+  await latestEmail(user.email, { after: mailed });
   return { ...user, before: user.token, token: confirm.headers['set-auth-token'] as string, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
 };
 
