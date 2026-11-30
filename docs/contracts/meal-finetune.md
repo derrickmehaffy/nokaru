@@ -255,9 +255,11 @@ totals rule and the §E merge.
 
 **Caps**
 - The 200 cap (`MAX_SAVED_MEALS`) counts **usual** saved meals only.
-- Leftovers have their own cap: **20** live leftovers that haven't expired (`MAX_LEFTOVERS`). The
-  next create is **400 `too_many_leftovers`**. An expired one doesn't count, even before it is
-  swept.
+- Leftovers have their own cap: **20 leftovers created in the last 72 h**, whatever their state now
+  (live, expired, used up or deleted) (`MAX_LEFTOVERS`). The next create is **400
+  `too_many_leftovers`**. Counting creations, not live rows, means a leftover sent already expired,
+  or used up at once, can't be repeated without limit (security, Low on #230). Restoring a deleted
+  leftover creates nothing and is never refused.
 
 **Expiry.** A leftover past its `expiresAt` is **tombstoned**: `deletedAt` is set and `updatedAt`
 moves, so the next pull carries it. Two things do it:
@@ -291,8 +293,9 @@ is tombstoned. This is accepted, since 1.3.0 replaces 1.2.x.
    and swept on the next read.
 2. `expiresAt` with `usual` is 400. `kind` and `expiresAt` are ignored on update.
 3. A pre-existing row (no `kind`) reads as a usual, and the shared schema parses it.
-4. Caps: the 21st live leftover is 400 `too_many_leftovers`. Leftovers don't count toward 200, and
-   usuals don't count toward 20. Expired leftovers don't count toward 20.
+4. Caps: the 21st leftover created within 72 h is 400 `too_many_leftovers`, counting expired,
+   used-up and deleted ones too, and one sent already expired. One created more than 72 h ago no
+   longer counts. Leftovers don't count toward 200, and usuals don't count toward 20.
 5. A read sweeps only the caller's expired leftovers (never another user's, never a usual). The
    pull then carries the tombstone.
 6. The daily job sweeps every owner's expired leftovers and nothing else.
