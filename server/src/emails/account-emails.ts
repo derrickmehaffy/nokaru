@@ -24,16 +24,24 @@ export type AccountEmail =
 export const templateKey = (name: AccountEmail) => `nokaru.${name}`;
 
 /**
- * The device a notice names, from the request's User-Agent: **always through deviceLabel()**, which
- * keeps only a few known shapes and plain characters, never the header as it came. The template's
- * text version is raw (no HTML escaping), so a raw User-Agent there could carry a crafted line
- * (SEC-049; security's note on #128). "Turned on from {{ device }}" reads as a phrase.
+ * The device a security notice names, from the request's User-Agent, as **fixed phrases only**:
+ * - the app: "the Nokaru app on Android 16". The Android major version is digits only; the app's
+ *   version and device model are never used, since a crafted User-Agent could put text there;
+ * - a browser: "Chrome on Linux" and the like, both names from deviceLabel()'s fixed lists;
+ * - anything else: "an unknown device".
+ * Never the header as it came, and never free text from it: the template's text version is raw, and
+ * a notice is where a crafted line ("call support at …") would do harm (SEC-049; security's note on
+ * #128). "Turned on from {{ device }}" reads as a phrase.
  */
+const BROWSER_PHRASE = /^(?:(?:Edge|Firefox|Opera|Chrome|Safari)(?: on (?:iPhone|iPad|Android|Windows|macOS|ChromeOS|Linux))?|iPhone|iPad|Android|Windows|macOS|ChromeOS|Linux)$/;
+
 export const deviceForEmail = (userAgent: string | null | undefined): string => {
-  const label = deviceLabel(userAgent);
-  if (label === 'Unknown device') return 'an unknown device';
-  if (label === 'Nokaru app') return 'the Nokaru app';
-  return label;
+  const ua = typeof userAgent === 'string' ? userAgent.slice(0, 512) : '';
+  const app = /^Nokaru\/[^ ]{1,20} \(Android (\d{1,3})(?:[.\d]*);/.exec(ua);
+  if (app) return `the Nokaru app on Android ${app[1]}`;
+  if (/^Nokaru\//.test(ua) || /^okhttp\//i.test(ua)) return 'the Nokaru app';
+  const label = deviceLabel(ua);
+  return BROWSER_PHRASE.test(label) ? label : 'an unknown device';
 };
 
 /** When a change was made, in the user's own time zone (their profile's), with the zone named. */

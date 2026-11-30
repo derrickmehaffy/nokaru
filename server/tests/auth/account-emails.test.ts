@@ -199,6 +199,12 @@ describe('the notices name the device and the time, safely', () => {
   it('a request with no User-Agent reads "an unknown device"', () => {
     expect(deviceForEmail(undefined)).toBe('an unknown device');
     expect(deviceForEmail('okhttp/4.12.0')).toBe('the Nokaru app');
+    expect(deviceForEmail('Nokaru/1.2.0 (Android 16; SM-F966)')).toBe('the Nokaru app on Android 16');
+    // A crafted app User-Agent: no version, model or other text of it ever reaches the email
+    expect(deviceForEmail('Nokaru/evil.example (Android 16; Call support at evil dot example 5550100)')).toBe('the Nokaru app on Android 16');
+    expect(deviceForEmail('Nokaru/1.2.0 (Android x; Visit evil.example)')).toBe('the Nokaru app');
+    expect(deviceForEmail('Mozilla/5.0 (Windows NT 10.0) Firefox/130.0')).toBe('Firefox on Windows');
+    expect(deviceForEmail('curl/8.0 call support now')).toBe('an unknown device');
     expect(changedAtFor(new Date('2026-11-30T14:05:00Z'), 'Europe/London')).toBe('30 November 2026 at 14:05 (Europe/London)');
     expect(changedAtFor(new Date('2026-11-30T14:05:00Z'), 'Not/AZone')).toBe('30 November 2026 at 14:05 (UTC)');
   });
