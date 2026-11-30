@@ -9,8 +9,12 @@ Several protections count requests **per client IP address**:
 
 - the sign-in and password-reset limits;
 - the two-step code checks;
-- the Claude connector's sign-in and OAuth limits;
-- the email limits that keep one person from flooding inboxes or using up the daily email budget.
+- the Claude connector's sign-in and OAuth limits.
+
+The **email limits are not per IP.** They count by the **address the email goes to** and its
+**inbox** (so `name+tag@` variants share one budget), plus a **daily ceiling** on all auth emails
+actually sent. A wrong `PROXY_MAX_IPS` doesn't weaken them. It only changes how fast a single
+client can reach them.
 
 On Strapi Cloud, requests reach the server through one or more proxies. Each proxy adds the address
 it received the request from to the `X-Forwarded-For` header. `PROXY_MAX_IPS` tells the server how
@@ -98,7 +102,7 @@ If the test account does get locked, unlock it from the admin's End users › Se
 | Value | Effect | Risk |
 |---|---|---|
 | **Too low** (for example, 1 when there are 2 hops) | The server reads a proxy's address as the client's, so **every client shares one bucket**. | **One person can lock everyone out** of signing in, resets and codes for a while (a denial of service). There's no security bypass. |
-| **Too high** (for example, 2 when there's 1 hop) | The server reads an entry the **client wrote itself** as its address. | **Attackers can make up a new address on every request** and skip every per-IP limit. That opens up password guessing, code guessing and mail flooding. **This is the dangerous direction.** |
+| **Too high** (for example, 2 when there's 1 hop) | The server reads an entry the **client wrote itself** as its address. | **Attackers can make up a new address on every request** and skip every per-IP limit. That opens up password guessing and code guessing, and lets one client spend the daily email ceiling much faster. The per-address email limits still hold. **This is the dangerous direction.** |
 | **Right** | Each client is counted on its own. | — |
 
 **If you're unsure, err low.** A value that's too low costs availability. A value that's too high
