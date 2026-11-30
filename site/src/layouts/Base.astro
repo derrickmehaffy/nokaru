@@ -16,6 +16,14 @@ const { title, description, path, noindex = false } = Astro.props;
 const site = Astro.site ?? new URL('https://nokaru.app');
 const canonical = new URL(path, site).href;
 const ogImage = new URL('/og.png', site).href;
+const CSP = [
+  "default-src 'none'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
 const fullTitle = path === '/' ? title : `${title} · Nokaru`;
 
 const nav = [
@@ -29,6 +37,8 @@ const nav = [
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    {/* Static site: no scripts, nothing from other origins. scripts/check-static.mjs enforces it at build time. */}
+    <meta http-equiv="Content-Security-Policy" content={CSP} />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />

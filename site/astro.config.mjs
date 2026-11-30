@@ -7,7 +7,8 @@ export default defineConfig({
   // Keep source whitespace: compression drops the space between text and a link on the next line.
   compressHTML: false,
   trailingSlash: 'ignore',
-  build: { format: 'directory' },
+  // Stylesheets always ship as files: the Content-Security-Policy (style-src 'self') blocks inline <style>.
+  build: { format: 'directory', inlineStylesheets: 'never' },
   // No dev toolbar, so nothing extra is injected while previewing locally.
   devToolbar: { enabled: false },
 });
