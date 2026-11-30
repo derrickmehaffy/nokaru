@@ -38,7 +38,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
-import { AdaptiveSheet, SheetBackground, SheetHost } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
@@ -1018,161 +1018,158 @@ function GymDay({
     ) : null;
 
   return (
-    <SheetHost>
-      <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-        {/* Behind the sheets: hidden from screen readers while one is open (they aren't native modals). */}
-        <SheetBackground testID="gym-day-background" style={{ flex: 1 }}>
-          {/* Two panes use the whole width; one column stays centred. */}
-          <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 8 }, wide ? null : column]}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
-                {headerText}
-              </Text>
-              {locked && !chipInList && !largeText ? (
-                gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
-              ) : (
-                <Muted testID="gym-header-sub">{headerSub}</Muted>
-              )}
-            </View>
-            <StopSignsIconButton />
+    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View style={{ flex: 1 }}>
+        {/* Two panes use the whole width; one column stays centred. */}
+        <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 8 }, wide ? null : column]}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
+              {headerText}
+            </Text>
+            {locked && !chipInList && !largeText ? (
+              gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
+            ) : (
+              <Muted testID="gym-header-sub">{headerSub}</Muted>
+            )}
           </View>
-          {/* Gym density H: at 600 dp and up, two panes. The list of rows on the left (a tap selects
-              one), the selected exercise on the right under the rest bar, then Finish and save. Each
-              pane scrolls on its own. The cover keeps one column. */}
-          {wide ? (
-            <View testID="gym-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: 16 }}>
+          <StopSignsIconButton />
+        </View>
+        {/* Gym density H: at 600 dp and up, two panes. The list of rows on the left (a tap selects
+            one), the selected exercise on the right under the rest bar, then Finish and save. Each
+            pane scrolls on its own. The cover keeps one column. */}
+        {wide ? (
+          <View testID="gym-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: 16 }}>
+            <ScrollView
+              testID="gym-day-list"
+              keyboardShouldPersistTaps="handled"
+              style={{ width: LIST_PANE_DP, flexGrow: 0, flexShrink: 0 }}
+              contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
+            >
+              {gymSection}
+              <StopSignsRow />
+              {warmupRow}
+              {order.map((slot) => {
+                const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
+              })}
+              {finisherRow}
+            </ScrollView>
+            <View testID="gym-pane" style={{ flex: 1 }}>
+              {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
+                  (the rest bar and Finish and save) under the last item at all times, so a rest
+                  never moves the card and nothing hides under the footer. */}
               <ScrollView
-                testID="gym-day-list"
-                keyboardShouldPersistTaps="handled"
-                style={{ width: LIST_PANE_DP, flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
-              >
-                {gymSection}
-                <StopSignsRow />
-                {warmupRow}
-                {order.map((slot) => {
-                  const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
-                  return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
-                })}
-                {finisherRow}
-              </ScrollView>
-              <View testID="gym-pane" style={{ flex: 1 }}>
-                {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
-                    (the rest bar and Finish and save) under the last item at all times, so a rest
-                    never moves the card and nothing hides under the footer. */}
-                <ScrollView
-                  key={expanded ?? 'none'}
-                  testID="gym-pane-scroll"
-                  {...cardScrollProps}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
-                >
-                  {card}
-                  {finishBlock}
-                </ScrollView>
-                {paneFooter}
-              </View>
-            </View>
-          ) : (
-            <View testID="gym-column" style={{ flex: 1 }}>
-              {/* Every card and row is a direct child of the content container, so
-                  maintainVisibleContentPosition keeps what's on screen in place when a card above it
-                  collapses (the list advancing after a rest never yanks it). */}
-              <ScrollView
-                testID="gym-day-list"
+                key={expanded ?? 'none'}
+                testID="gym-pane-scroll"
                 {...cardScrollProps}
                 keyboardShouldPersistTaps="handled"
-                maintainVisibleContentPosition={MAINTAIN_POSITION}
-                contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: dockRoom + 48 }, column]}
+                contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
               >
-                {gymSection}
-                <StopSignsRow />
-                {warmupRow}
-                {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
-                    exercise is expanded (gym density A); the others are one row each. A slot not possible
-                    here (or skipped for this session) is its own collapsed row. */}
-                {order.map((slot) => {
-                  const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
-                  return skippedRow(exIdx) ?? (slot === expanded ? card : exerciseRow(exIdx));
-                })}
-                {finisherRow}
+                {card}
                 {finishBlock}
               </ScrollView>
-              {restDock}
+              {paneFooter}
             </View>
-          )}
-        </SheetBackground>
-
-        <StopSignsSheet
-          open={firstStops}
-          onClose={() => {
-            markStopSignsSeen();
-            setFirstStops(false);
-          }}
-        />
-        {alerts.sheet}
-        <AdaptiveSheet
-          open={moreFor !== null}
-          onClose={closeMore}
-          cover="bottom"
-          inner="anchored"
-          anchor={moreFor?.anchor}
-          title={moreName}
-          testID={`more-menu-${moreFor?.slot ?? 'none'}`}
-          returnFocusRef={moreButton}
-        >
-          {moreFor ? (
-            <View style={{ gap: 8 }}>
-              <MenuItem
-                testID={`swap-open-${moreFor.slot}`}
-                icon="swap_horiz"
-                text={copy['lift.more.swap']}
-                hint={copy['lift.more.swap.a11y.hint']}
-                onPress={() => moreSwap(moreFor.slot)}
-              />
-              <MenuItem
-                testID={`more-later-${moreFor.slot}`}
-                icon="schedule"
-                text={copy['lift.more.later']}
-                hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
-                onPress={() => moreLater(moreFor.slot)}
-              />
-              <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
-            </View>
-          ) : null}
-        </AdaptiveSheet>
-        {swapFor ? (
-          <SwapSheet
-            key={swapFor}
-            slot={swapFor}
-            draft={draft}
-            gymName={gym ? gym.name : null}
-            onClose={closeSwap}
-            onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
-            onRemove={(family) => swapRemove(swapFor, family)}
-            onAddGym={(family) => swapAddGym(swapFor, family)}
-            onSkip={() => swapSkip(swapFor)}
-            onLater={() => swapLater(swapFor)}
-            returnFocusRef={moreButton}
-          />
-        ) : null}
-        <GymsToastView />
-        <GymPicker
-          open={pickerOpen}
-          ask={returned ?? picker.ask}
-          onClose={closePicker}
-          gyms={pickerGyms}
-          selected={draft.gymClientId}
-          today={draft.localDate}
-          anchor={anchor}
-          onPick={pickGym}
-          onAdd={addGym}
-        />
-        <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
-          <ReadinessFlow onDone={() => setReadinessOpen(false)} />
-        </Modal>
+          </View>
+        ) : (
+          <View testID="gym-column" style={{ flex: 1 }}>
+            {/* Every card and row is a direct child of the content container, so
+                maintainVisibleContentPosition keeps what's on screen in place when a card above it
+                collapses (the list advancing after a rest never yanks it). */}
+            <ScrollView
+              testID="gym-day-list"
+              {...cardScrollProps}
+              keyboardShouldPersistTaps="handled"
+              maintainVisibleContentPosition={MAINTAIN_POSITION}
+              contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: dockRoom + 48 }, column]}
+            >
+              {gymSection}
+              <StopSignsRow />
+              {warmupRow}
+              {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
+                  exercise is expanded (gym density A); the others are one row each. A slot not possible
+                  here (or skipped for this session) is its own collapsed row. */}
+              {order.map((slot) => {
+                const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                return skippedRow(exIdx) ?? (slot === expanded ? card : exerciseRow(exIdx));
+              })}
+              {finisherRow}
+              {finishBlock}
+            </ScrollView>
+            {restDock}
+          </View>
+        )}
       </View>
-    </SheetHost>
+
+      <StopSignsSheet
+        open={firstStops}
+        onClose={() => {
+          markStopSignsSeen();
+          setFirstStops(false);
+        }}
+      />
+      {alerts.sheet}
+      <AdaptiveSheet
+        open={moreFor !== null}
+        onClose={closeMore}
+        cover="bottom"
+        inner="anchored"
+        anchor={moreFor?.anchor}
+        title={moreName}
+        testID={`more-menu-${moreFor?.slot ?? 'none'}`}
+        returnFocusRef={moreButton}
+      >
+        {moreFor ? (
+          <View style={{ gap: 8 }}>
+            <MenuItem
+              testID={`swap-open-${moreFor.slot}`}
+              icon="swap_horiz"
+              text={copy['lift.more.swap']}
+              hint={copy['lift.more.swap.a11y.hint']}
+              onPress={() => moreSwap(moreFor.slot)}
+            />
+            <MenuItem
+              testID={`more-later-${moreFor.slot}`}
+              icon="schedule"
+              text={copy['lift.more.later']}
+              hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
+              onPress={() => moreLater(moreFor.slot)}
+            />
+            <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
+      {swapFor ? (
+        <SwapSheet
+          key={swapFor}
+          slot={swapFor}
+          draft={draft}
+          gymName={gym ? gym.name : null}
+          onClose={closeSwap}
+          onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
+          onRemove={(family) => swapRemove(swapFor, family)}
+          onAddGym={(family) => swapAddGym(swapFor, family)}
+          onSkip={() => swapSkip(swapFor)}
+          onLater={() => swapLater(swapFor)}
+          returnFocusRef={moreButton}
+        />
+      ) : null}
+      <GymsToastView />
+      <GymPicker
+        open={pickerOpen}
+        ask={returned ?? picker.ask}
+        onClose={closePicker}
+        gyms={pickerGyms}
+        selected={draft.gymClientId}
+        today={draft.localDate}
+        anchor={anchor}
+        onPick={pickGym}
+        onAdd={addGym}
+      />
+      <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
+        <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+      </Modal>
+    </View>
   );
 }
 

@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { AdaptiveSheet, SheetBackground, SheetHost } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet, SheetRoot } from '@/ui/AdaptiveSheet';
 import { useIsWide, WIDE_MIN_DP } from '@/ui/layout';
 import { SplitPane } from '@/ui/SplitPane';
 
@@ -205,67 +205,96 @@ describe('AdaptiveSheet', () => {
   });
 });
 
-describe('AdaptiveSheet is modal for screen readers', () => {
-  // A screen with a button behind its sheet: SheetHost scopes the sheets, SheetBackground hides.
-  function Screen({ initial = false }: { initial?: boolean }) {
+describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () => {
+  const hidden = { includeHiddenElements: true };
+  // The app's content behind every sheet (the root host's own wrapper).
+  const app = () => screen.getByTestId('sheet-root-content', hidden);
+  const rooted = (ui: React.ReactElement) => wrap(<SheetRoot>{ui}</SheetRoot>);
+
+  // A screen with a button behind its sheet, and no sheet wiring of its own.
+  function Screen({ initial = false, inner = 'side' as 'side' | 'anchored' | 'pane', modal }: { initial?: boolean; inner?: 'side' | 'anchored' | 'pane'; modal?: boolean }) {
     const [open, setOpen] = useState(initial);
     return (
-      <SheetHost>
-        <View style={{ flex: 1 }}>
-          <SheetBackground testID="bg" style={{ flex: 1 }}>
-            <Pressable testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
-          </SheetBackground>
-          <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="side" title="Choose" testID="s">
-            <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
-          </AdaptiveSheet>
-        </View>
-      </SheetHost>
+      <View style={{ flex: 1 }}>
+        <Pressable testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
+        <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner={inner} title="Choose" testID="s" modal={modal}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
+          <Counter />
+        </AdaptiveSheet>
+      </View>
     );
   }
-  const bg = () => screen.getByTestId('bg', { includeHiddenElements: true });
 
   it.each([
-    ['bottom sheet at 360', 360],
-    ['side sheet at 752', 752],
-  ])('the %s hides what is behind it while open, and only then', async (_name, width) => {
+    ['bottom sheet at 360', 360, 'side'],
+    ['side sheet at 752', 752, 'side'],
+    ['anchored menu at 752', 752, 'anchored'],
+  ] as const)('the %s hides everything behind it while open, and only then', async (_name, width, inner) => {
     setDims({ width });
-    await wrap(<Screen />);
-    expect(bg().props.importantForAccessibility).toBe('auto');
-    expect(bg().props.accessibilityElementsHidden).toBe(false);
+    await rooted(<Screen inner={inner} />);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(app().props.accessibilityElementsHidden).toBe(false);
+    expect(screen.queryByTestId('sheet-root-layer', hidden)).toBeNull();
     expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Options' }));
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(bg().props.accessibilityElementsHidden).toBe(true);
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.accessibilityElementsHidden).toBe(true);
     // A screen reader reaches the sheet, not the screen behind it.
     expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Done' })).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Choose' })).toBeOnTheScreen();
+    // The sheet is drawn by the host, above the app; an invisible stand-in keeps its place.
+    expect(screen.getByTestId('sheet-root-layer')).toContainElement(screen.getByTestId('s-panel'));
+    expect(app()).not.toContainElement(screen.getByTestId('s-panel', hidden));
+    const standIn = screen.getByTestId('s-standin', hidden);
+    expect(app()).toContainElement(standIn);
+    expect(standIn.props.pointerEvents).toBe('none');
+    expect(standIn.props.importantForAccessibility).toBe('no-hide-descendants');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
-    expect(bg().props.importantForAccessibility).toBe('auto');
+    expect(app().props.importantForAccessibility).toBe('auto');
     expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('sheet-root-layer', hidden)).toBeNull();
+    expect(screen.queryByTestId('s-standin', hidden)).toBeNull();
   });
 
-  it('the background stays hidden across a fold while the sheet is open, and after an unmount it shows again', async () => {
-    await wrap(<Screen initial />);
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+  it("across a fold the app stays hidden and the sheet's children keep their state", async () => {
+    await rooted(<Screen initial />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Count 0' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
     await act(async () => setDims({ width: 752 }));
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByText('Count 1')).toBeOnTheScreen();
     await act(async () => setDims({ width: 360 }));
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByText('Count 1')).toBeOnTheScreen();
   });
 
-  it('two sheets: the background shows again only when both have closed', async () => {
+  it('a pane sheet at 752 is not modal (the list beside it stays reachable); on the cover it is', async () => {
+    setDims({ width: 752 });
+    await rooted(<Screen initial inner="pane" />);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Count 0' }));
+    // Folded: the same sheet is a bottom sheet over the list, and modal; its state is kept.
+    await act(async () => setDims({ width: 360 }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByText('Count 1')).toBeOnTheScreen();
+    await act(async () => setDims({ width: 752 }));
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByText('Count 1')).toBeOnTheScreen();
+  });
+
+  it('stacked sheets: only the top one is reachable, then the one under it, then the app', async () => {
     function Two() {
-      const [a, setA] = useState(true);
-      const [b, setB] = useState(true);
+      const [a, setA] = useState(false);
+      const [b, setB] = useState(false);
       return (
-        <SheetHost>
-          <SheetBackground testID="bg" style={{ flex: 1 }}>
-            <Text>Behind</Text>
-          </SheetBackground>
-          <AdaptiveSheet open={a} onClose={() => setA(false)} cover="bottom" inner="side" title="A" testID="a">
+        <View style={{ flex: 1 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open A" onPress={() => setA(true)} />
+          <AdaptiveSheet open={a} onClose={() => setA(false)} cover="bottom" inner="pane" title="A" testID="a">
+            <Pressable accessibilityRole="button" accessibilityLabel="Open B" onPress={() => setB(true)} />
             <Pressable accessibilityRole="button" accessibilityLabel="Close A" onPress={() => setA(false)} />
           </AdaptiveSheet>
           {b ? (
@@ -273,31 +302,87 @@ describe('AdaptiveSheet is modal for screen readers', () => {
               <Pressable accessibilityRole="button" accessibilityLabel="Close B" onPress={() => setB(false)} />
             </AdaptiveSheet>
           ) : null}
-        </SheetHost>
+        </View>
       );
     }
-    await wrap(<Two />);
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
-    // B unmounts (rather than closing): it still lets go of the background.
+    await rooted(<Two />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Open A' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Open B' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByRole('button', { name: 'Close B' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Close A' })).toBeNull();
+    expect(screen.queryByRole('header', { name: 'A' })).toBeNull();
+    // B unmounts (rather than closing): A is reachable again, the app still isn't.
     await fireEvent.press(screen.getByRole('button', { name: 'Close B' }));
-    expect(bg().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screen.getByRole('button', { name: 'Close A' })).toBeOnTheScreen();
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
     await fireEvent.press(screen.getByRole('button', { name: 'Close A' }));
-    expect(bg().props.importantForAccessibility).toBe('auto');
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Open A' })).toBeOnTheScreen();
   });
 
-  it('without a SheetHost a sheet still opens and closes (nothing is hidden)', async () => {
-    await wrap(
-      <View style={{ flex: 1 }}>
-        <SheetBackground testID="bg">
-          <Text>Behind</Text>
-        </SheetBackground>
-        <AdaptiveSheet open onClose={() => undefined} cover="bottom" inner="side" title="Lone" testID="s">
-          <Text>Inside</Text>
+  it('a sheet opened from inside another sheet is on top of it', async () => {
+    function Nested() {
+      const [inner, setInner] = useState(false);
+      return (
+        <AdaptiveSheet open onClose={() => undefined} cover="bottom" inner="side" title="Outer" testID="outer">
+          <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => setInner(true)} />
+          <AdaptiveSheet open={inner} onClose={() => setInner(false)} cover="bottom" inner="side" title="Inner" testID="inner">
+            <Pressable accessibilityRole="button" accessibilityLabel="Back out" onPress={() => setInner(false)} />
+          </AdaptiveSheet>
         </AdaptiveSheet>
-      </View>,
-    );
-    expect(bg().props.importantForAccessibility).toBe('auto');
-    expect(screen.getByText('Inside')).toBeOnTheScreen();
+      );
+    }
+    await rooted(<Nested />);
+    await fireEvent.press(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getAllByTestId('sheet-root-layer', hidden)).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Back out' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back out' }));
+    expect(screen.getByRole('button', { name: 'More' })).toBeOnTheScreen();
+  });
+
+  it('opt-out: modal={false} renders in place and hides nothing', async () => {
+    await rooted(<Screen initial modal={false} />);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.queryByTestId('sheet-root-layer', hidden)).toBeNull();
+    expect(screen.queryByTestId('s-standin', hidden)).toBeNull();
+    expect(app()).toContainElement(screen.getByTestId('s-panel'));
+    expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeOnTheScreen();
+  });
+
+  it('without a SheetRoot a sheet still opens and closes in place (nothing is hidden)', async () => {
+    await wrap(<Screen initial />);
+    expect(screen.queryByTestId('sheet-root-content', hidden)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByTestId('s-panel')).toBeNull();
+  });
+
+  it('the host draws the sheet over the area its stand-in measures (no visual change)', async () => {
+    // Jest's views don't measure (one shared mock); give the host and the stand-in boxes, as a
+    // two-pane screen whose right pane starts at x 316 under a 40 dp header would.
+    const probe = React.createRef<React.ComponentRef<typeof View>>();
+    await wrap(<View ref={probe} />);
+    const measureInWindow = probe.current!.measureInWindow as unknown as jest.Mock;
+    const boxes: Record<string, number[]> = { 's-standin': [316, 40, 436, 795] };
+    measureInWindow.mockImplementation(function (this: { props?: { testID?: string } }, cb: (...box: number[]) => void) {
+      cb(...(boxes[this.props?.testID ?? ''] ?? [0, 0, 752, 835]));
+    });
+    try {
+      setDims({ width: 752, height: 835 });
+      await rooted(<Screen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Options' }));
+      expect(measureInWindow).toHaveBeenCalled();
+      const layer = StyleSheet.flatten(screen.getByTestId('sheet-root-layer').props.style);
+      expect(layer).toMatchObject({ position: 'absolute', top: 40, left: 316, right: 0, bottom: 0 });
+      // The panel inside is styled exactly as it was in place.
+      expect(StyleSheet.flatten(screen.getByTestId('s-panel').props.style)).toMatchObject({ position: 'absolute', top: 0, right: 0, bottom: 0, width: 360 });
+    } finally {
+      measureInWindow.mockReset();
+    }
   });
 
   it('focus moves to the title on open and back to the opener on close', async () => {
@@ -307,20 +392,17 @@ describe('AdaptiveSheet is modal for screen readers', () => {
       const [open, setOpen] = useState(false);
       const opener = React.useRef<React.ComponentRef<typeof View>>(null);
       return (
-        <SheetHost>
-          <SheetBackground style={{ flex: 1 }}>
-            <Pressable ref={opener} testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
-          </SheetBackground>
+        <View style={{ flex: 1 }}>
+          <Pressable ref={opener} testID="opener" accessibilityRole="button" accessibilityLabel="Options" onPress={() => setOpen(true)} />
           <AdaptiveSheet open={open} onClose={() => setOpen(false)} cover="bottom" inner="side" title="Choose" testID="s" returnFocusRef={opener}>
             <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => setOpen(false)} />
           </AdaptiveSheet>
-        </SheetHost>
+        </View>
       );
     }
     try {
-      await wrap(<WithReturn />);
-      const opener = screen.getByTestId('opener');
-      await fireEvent.press(opener);
+      await rooted(<WithReturn />);
+      await fireEvent.press(screen.getByTestId('opener'));
       await wait();
       expect(focus).toHaveBeenCalledTimes(1);
       expect(focus.mock.calls[0][1]).toBe('focus');
@@ -333,6 +415,22 @@ describe('AdaptiveSheet is modal for screen readers', () => {
       expect(focus).toHaveBeenCalledTimes(2);
       expect(focus.mock.calls[1][1]).toBe('focus');
       expect(target(1)).toBe('opener');
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it('no opener: closing moves no focus and nothing breaks', async () => {
+    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
+    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    try {
+      await rooted(<Screen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Options' }));
+      await wait();
+      await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+      await wait();
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
     } finally {
       focus.mockRestore();
     }
