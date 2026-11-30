@@ -18,11 +18,13 @@
  *    kept as pulled so an edit never drops it); a known family is still checked. A
  *    `monthlyCost` needs a `currency` in the same write (the server's 400
  *    `currency_required`; the shared schema leaves it to the route, docs/contracts/gym.md).
+ *  - daily steps: the shared DailyStepsInput, strict (steps 0–100,000, the two sources).
  *  - check-ins: the shared CheckInInput, strict (weekOf a Monday, the bounded JSON, the
  *    if-then event shape). An update replaces `ifThenEvents` whole (a PUT does).
  */
 import {
   CheckInInput,
+  DailyStepsInput,
   DayOffInput,
   EquipmentProfile,
   GymInput,
@@ -58,6 +60,7 @@ const DayOffCreate = DayOffInput.strict();
 /** A PUT replaces `sets` / `cardio` whole (docs/contracts/gym.md), so updates send full arrays. */
 const WorkoutSessionCreate = WorkoutSessionInput.strict();
 const CheckInCreate = CheckInInput.strict();
+const DailyStepsCreate = DailyStepsInput.strict();
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -84,6 +87,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   gyms: { create: GymCreate, update: GymUpdate },
   workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
   check_ins: { create: CheckInCreate, update: updateOf(CheckInCreate) },
+  daily_steps: { create: DailyStepsCreate, update: updateOf(DailyStepsCreate) },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

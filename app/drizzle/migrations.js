@@ -8,6 +8,7 @@ import m0003 from './0003_session_gym_client_id.sql';
 import m0004 from './0004_rekey_map.sql';
 import m0005 from './0005_incline_feedback.sql';
 import m0006 from './0006_check_ins.sql';
+import m0007 from './0007_daily_steps.sql';
 
   export default {
     journal,
@@ -18,7 +19,8 @@ m0002,
 m0003,
 m0004,
 m0005,
-m0006
+m0006,
+m0007
     }
   }
   

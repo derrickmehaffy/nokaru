@@ -88,6 +88,12 @@ const DevSeedRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/checkin/DevSeedRows') as typeof import('@/features/checkin/DevSeedRows')).DevSeedRows
   : null;
 
+/** Health Connect sample steps (L2): __DEV__ only and required lazily, like the check-in seed. */
+const DevStepsRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/health/DevStepsRows') as typeof import('@/features/health/DevStepsRows')).DevStepsRows
+  : null;
+
 export function DeveloperScreen() {
   const { t } = useTheme();
   const router = useRouter();
@@ -316,6 +322,12 @@ export function DeveloperScreen() {
       {DevSeedRows ? (
         <Section title="Check-in">
           <DevSeedRows />
+        </Section>
+      ) : null}
+
+      {DevStepsRows ? (
+        <Section title="Health Connect">
+          <DevStepsRows />
         </Section>
       ) : null}
 
