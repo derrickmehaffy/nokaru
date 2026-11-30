@@ -13,6 +13,7 @@ import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
+import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { ownerMiddleware } from './middlewares/document/owner';
@@ -39,6 +40,7 @@ export default {
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
+    strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
   },
 
