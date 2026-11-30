@@ -636,8 +636,8 @@
           "portion": "1 scoop",
           "quantity": 1,
           "unit": "scoop",
-          "calories": 120,
-          "proteinG": 24
+          "calories": 110,
+          "proteinG": 22.0
         },
         "quantity": 1.5,
         "unit": "scoop"
@@ -648,8 +648,8 @@
         "portion": "1 scoop",
         "quantity": 1.5,
         "unit": "scoop",
-        "calories": 180,
-        "proteinG": 36.0
+        "calories": 165,
+        "proteinG": 33.0
       }
     },
     {
@@ -659,8 +659,8 @@
           "portion": "1 scoop",
           "quantity": 1,
           "unit": "scoop",
-          "calories": 120,
-          "proteinG": 24
+          "calories": 110,
+          "proteinG": 22.0
         },
         "quantity": 30,
         "unit": "g"

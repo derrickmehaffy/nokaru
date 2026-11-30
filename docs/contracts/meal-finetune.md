@@ -53,6 +53,7 @@ type Unit =
 
 **`quantity` and `unit`**
 - They are sent together or not at all; one without the other is **400**.
+- Either can be `null` on an update to clear it. Leaving them out on an update follows §E.
 - The app sets them, either parsed from the portion or typed by the user. The estimator does not
   fill them in v1.3.
 
@@ -147,6 +148,21 @@ stored **with no model call**, so a retried `PUT` costs nothing.
 - the stored items and totals are kept;
 - the correction stays stored, so "Retry" can send it again.
 
+**Never logged in full.** The correction text is food and health text the user typed, so neither
+the server nor the app ever writes it in full outside the entry itself. That covers:
+- logs;
+- error messages and `error.details`;
+- the AI usage ledger;
+- crash reports and the console.
+
+At most they record its **length** and a **hash** (SHA-256, first 12 hex characters). This is the
+same rule as for `description`.
+
+**Tests:**
+- the server's correction tests spy on `strapi.log` and on the ledger row, and assert that the text
+  never appears, including on a model failure and on a 400;
+- the app's outbox and sync tests assert the same for the console when the op fails.
+
 ## D. Saved meals ("My usuals")
 
 - When items are sent, the totals are recomputed from them, as on meal entries.
@@ -157,7 +173,49 @@ stored **with no model call**, so a retried `PUT` costs nothing.
 - Items accept the new `MealItem` fields from §B.
 - The app's "My usuals" list ranks by `useCount`, then `lastUsedAt`.
 
-## E. Not in v1.3
+## E. Compatibility with the 1.2.x app
+
+The change is additive on the wire. 1.2.x parses `MealItem` with a plain `z.object`, which drops
+unknown keys, so it reads entries that carry `quantity`, `unit`, `fixed` and `correction` without
+error. 1.2.x never sends `correction`.
+
+**Item edits that leave out the new fields.** A 1.2.x device, or any client, can send `items`
+without `quantity`, `unit` or `fixed`. On a `PUT` to a meal entry or a saved meal, the server
+merges each sent item with a stored one:
+- **Matching:** a sent item matches the first stored item, not already matched, with the **same
+  `name` and `portion`** (trimmed, exact).
+- **`quantity` and `unit`:**
+  - when the sent item leaves them out, they are kept from the match;
+  - with no match (a new row, or a changed name or portion), they are cleared, because a changed
+    portion makes the old quantity a wrong base;
+  - when the sent item includes them (or `null` to clear), what was sent wins.
+- **`fixed`:**
+  - when the sent item leaves it out and its `calories` and `proteinG` equal the match's, the
+    match's `fixed` is kept, so a label row stays `label`;
+  - when they differ, the row becomes `fixed: "hand"`, an ordinary hand edit;
+  - with no match it stays unset;
+  - when the sent item includes `fixed` (or `null`), what was sent wins.
+
+**`restaurantPortion: true` on a label entry.** This is now **400 `label_exact`**, where before it
+was a silent no-op. A 1.2.x device with a stale copy can still send it; this is accepted.
+1.2.1's sync treats a 400 as invalid, marks the op failed and moves on, so nothing stalls, and
+1.3.0 replaces 1.2.x.
+
+**Tests (server, with FS1/FS2):**
+1. A `PUT` with items that leave out `quantity` and `unit`, with the same name and portion, keeps
+   them.
+2. The same with a changed portion clears them.
+3. The same with a changed name clears them.
+4. A reordered list matches by name and portion, not by position.
+5. A duplicate name and portion matches in order, each stored item at most once.
+6. A `fixed: "label"` row sent with the same numbers stays `label`.
+7. The same row sent with a changed calories or protein becomes `fixed: "hand"`.
+8. Explicit `quantity: null` / `unit: null` / `fixed: null` clears them.
+9. The same rules apply on a saved-meal `PUT`.
+10. `restaurantPortion: true` on a label entry is 400 `label_exact`, with no model call and no ledger
+    row.
+
+## F. Not in v1.3
 
 - **Label photo for this flow:** `POST /api/estimate/photo` with `mode=label` already returns the
   numbers that would prefill the §A sheet. It comes after the freeze, with the camera work.
