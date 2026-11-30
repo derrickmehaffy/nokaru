@@ -42,7 +42,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
-import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, markAutoSteps, type StepsChange } from './stepsTarget';
+import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
@@ -97,9 +97,16 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   /** The profile change and its answer go together; the answer is recorded once the change is saved (PM ruling). */
   // One save at a time: a double tap must not send two changes (state updates too late for that)
   const inFlight = useRef(false);
-  /** Resolves true when the change was queued (sent, pending or refused), false when nothing was. */
-  const change = async (which: ChangeCard, patch: ProfilePatch, answer: PendingCheckIn): Promise<boolean> => {
-    if (inFlight.current) return false;
+  /**
+   * Resolves with what happened: 'skipped' when another save was in flight (nothing tried), else
+   * queueProfileChange's outcome ('failed': tried, but it couldn't even be stored).
+   */
+  const change = async (
+    which: ChangeCard,
+    patch: ProfilePatch,
+    answer: PendingCheckIn,
+  ): Promise<'skipped' | Awaited<ReturnType<typeof queueProfileChange>>> => {
+    if (inFlight.current) return 'skipped';
     inFlight.current = true;
     setBusy(true);
     let outcome: Awaited<ReturnType<typeof queueProfileChange>> = 'failed';
@@ -110,7 +117,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       setBusy(false);
     }
     setFailed(outcome === 'failed' || outcome === 'invalid' ? which : null);
-    return outcome !== 'failed';
+    return outcome;
   };
 
   const acceptFast = () => {
@@ -166,12 +173,18 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   useEffect(() => {
     if (!toApply || !week.stepsAutoReady || autoBusy.current || busy || !canTryAutoSteps(week.weekOf)) return;
     autoBusy.current = true;
+    // Counted for this run at once (a remounted sheet must not start a second try meanwhile)
+    noteAutoStepsTried(week.weekOf);
     const queued =
       toApply.kind === 'baselineSet'
         ? change('steps', { stepsTarget: toApply.n }, stepsAnswer(stepsChangeFor.baseline(toApply.n)))
         : change('steps', { stepsTarget: toApply.to }, stepsAnswer(stepsChangeFor.raise(toApply.from, toApply.to)));
-    void queued.then((ok) => {
-      if (ok) markAutoSteps(week.weekOf);
+    void queued.then((outcome) => {
+      // Every try that reached queueProfileChange counts for this run (one try per run, even when it
+      // couldn't be stored); one skipped for a save in flight doesn't. The device marker is set
+      // only once something was queued
+      if (outcome === 'skipped') forgetAutoStepsTry(week.weekOf);
+      else if (outcome !== 'failed') markAutoSteps(week.weekOf);
       autoBusy.current = false;
     });
   });

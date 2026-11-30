@@ -26,13 +26,13 @@ import { checkinCopy } from '@/features/checkin/copy';
 import { completeCheckIn, findCheckIn, saveCheckIn } from '@/features/checkin/data';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { buildCheckInWeek, checkInStepsSource, resetCheckInWeekCache } from '@/features/checkin/model';
-import { applyStepsAtCheckIn, clearStepsAutoMarks, resetStepsTries, stepsView } from '@/features/checkin/stepsTarget';
+import { applyStepsAtCheckIn, canTryAutoSteps, clearStepsAutoMarks, resetStepsTries, stepsView } from '@/features/checkin/stepsTarget';
 import { saveDaySteps } from '@/features/health/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { PROFILE_SERVER_AT_KEY, setProfile, useProfile } from '@/state/profile';
-import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { clearProfilePatch, PROFILE_PATCH_SEQ_KEY, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -499,5 +499,38 @@ describe('the steps card at the check-in', () => {
     steps(15, 28, 6040);
     await openSheet();
     await waitFor(() => expect(puts().some((p) => p.stepsTarget === 6000)).toBe(true));
+  });
+
+  it("a change that can't even be stored (kv write fails) is tried once this run, not on every render", async () => {
+    const realSet = Storage.setItemSync.bind(Storage);
+    let attempts = 0;
+    const kv = jest.spyOn(Storage, 'setItemSync').mockImplementation((key: string, value: Parameters<typeof Storage.setItemSync>[1]) => {
+      if (key === PROFILE_PATCH_SEQ_KEY) {
+        attempts += 1;
+        throw new Error('disk full');
+      }
+      realSet(key, value);
+    });
+    try {
+      useProfile.setState({ profile: { ...SAM, stepsTarget: 6000 } });
+      steps(15, 28, 6500);
+      await openSheet();
+      await waitFor(() => expect(attempts).toBe(1));
+      // More renders: new data for the week, twice
+      for (const n of [29, 30]) {
+        await act(async () => {
+          saveDaySteps(db, { localDate: day(n), steps: 100, source: 'manual' });
+          await Promise.resolve();
+        });
+      }
+      expect(attempts).toBe(1);
+      expect(puts()).toHaveLength(0);
+      // Nothing was queued, so the week's device marker isn't set: a restart tries again
+      expect(canTryAutoSteps(MONDAY)).toBe(false);
+      resetStepsTries();
+      expect(canTryAutoSteps(MONDAY)).toBe(true);
+    } finally {
+      kv.mockRestore();
+    }
   });
 });

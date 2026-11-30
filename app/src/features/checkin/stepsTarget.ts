@@ -141,6 +141,16 @@ export function markAutoSteps(weekOf: string): void {
   }
 }
 
+/** A try reached the profile patch (even one that couldn't be stored): not again this run. */
+export function noteAutoStepsTried(weekOf: string): void {
+  tried.add(weekOf);
+}
+
+/** A try that never reached the profile patch (another save was in flight): it may run again. */
+export function forgetAutoStepsTry(weekOf: string): void {
+  tried.delete(weekOf);
+}
+
 /** Forgets this run's memory only (tests: an app restart). */
 export function resetStepsTries(): void {
   tried.clear();
