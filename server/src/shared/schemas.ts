@@ -456,6 +456,11 @@ const ProfileBase = z.object({
   /** Recipe documentIds, at most 500 (the stored JSON stays small) */
   favoriteRecipes: z.array(DocumentId).max(500).optional(),
   /**
+   * Recipes the user marked "Not for me" (REC-04): documentIds, at most 500. The app hides them from
+   * the library and restores them from Settings. Left out of a PUT: unchanged.
+   */
+  hiddenRecipes: z.array(DocumentId).max(500).optional(),
+  /**
    * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
    * calorie cut and never raises steps on its own. Left out of a write: unchanged.
    */
@@ -526,6 +531,8 @@ export const Profile = ProfileFields.extend({
   medicationMode: z.boolean().optional(),
   medicationStartDate: LocalDate.nullable().optional(),
   favoriteRecipes: z.array(DocumentId),
+  /** Always sent by the server; optional so fixtures from before REC-04 still compile. */
+  hiddenRecipes: z.array(DocumentId).optional(),
   updatedAt: IsoDateTime,
   /**
    * The Monday (`weekOf`) of the week the steps target last changed from one value to another; the

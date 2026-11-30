@@ -97,3 +97,41 @@ it('favoriteRecipes: at most 500, on PATCH and PUT alike', async () => {
   expect((await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, favoriteRecipes: ids(501) })).status).toBe(400);
   expect((await profileOf(token)).favoriteRecipes).toHaveLength(500);
 });
+
+describe('hiddenRecipes ("Not for me", REC-04)', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `recipe-${i}`);
+
+  it('is [] by default, set by PATCH (duplicates removed), and restored by PATCHing a shorter list', async () => {
+    const { token } = await member();
+    expect((await profileOf(token)).hiddenRecipes).toEqual([]);
+    expect((await patch(token, { hiddenRecipes: ['recipe-1', 'recipe-2', 'recipe-1'] })).status).toBe(200);
+    expect((await profileOf(token)).hiddenRecipes).toEqual(['recipe-1', 'recipe-2']);
+    expect((await patch(token, { hiddenRecipes: ['recipe-2'] })).status).toBe(200);
+    expect((await profileOf(token)).hiddenRecipes).toEqual(['recipe-2']);
+  });
+
+  it('at most 500 valid ids, on PATCH and PUT alike', async () => {
+    const { token } = await member();
+    expect((await patch(token, { hiddenRecipes: ids(500) })).status).toBe(200);
+    expect((await patch(token, { hiddenRecipes: ids(501) })).status).toBe(400);
+    expect((await patch(token, { hiddenRecipes: 'recipe-1' })).status).toBe(400);
+    expect((await patch(token, { hiddenRecipes: ['x'.repeat(65)] })).status).toBe(400); // DocumentId: 1 to 64 characters
+    expect((await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, hiddenRecipes: ids(501) })).status).toBe(400);
+  });
+
+  it('a PUT that leaves it out keeps it (an older app never wipes the list); a PUT that sends it replaces it', async () => {
+    const { token } = await member();
+    await patch(token, { hiddenRecipes: ['recipe-7'] });
+    expect((await request().put('/api/me/profile').set(as(token)).send(profileInput)).status).toBe(200);
+    expect((await profileOf(token)).hiddenRecipes).toEqual(['recipe-7']);
+    expect((await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, hiddenRecipes: [] })).status).toBe(200);
+    expect((await profileOf(token)).hiddenRecipes).toEqual([]);
+  });
+
+  it('is the user’s own: another user’s profile is untouched', async () => {
+    const a = await member();
+    const b = await member();
+    await patch(a.token, { hiddenRecipes: ['recipe-3'] });
+    expect((await profileOf(b.token)).hiddenRecipes).toEqual([]);
+  });
+});
