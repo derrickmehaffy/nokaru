@@ -185,3 +185,32 @@ describe('a manual calorie target (A17)', () => {
     expect(useProfile.getState().profile?.calorieTarget).toBeNull();
   });
 });
+
+describe('the medication row', () => {
+  const row = () => screen.queryByRole('button', { name: new RegExp(`^${checkinCopy['med.title']}`) });
+
+  it('is hidden while MEDICATION_MODE_ENABLED is false, even when the profile has medicationMode', async () => {
+    serverProfile = { ...BASE, medicationMode: false, medicationStartDate: null };
+    await openSettings();
+    expect(row()).toBeNull();
+    expect(screen.queryByText(checkinCopy['med.title'])).toBeNull();
+  });
+
+  it('with the flag on: hidden until the server profile has medicationMode', async () => {
+    mockFlags.med = true;
+    await openSettings();
+    expect(row()).toBeNull();
+  });
+
+  it('with the flag on and medicationMode on the profile: shown; turning it on saves through the profile patch and shows med.on.note', async () => {
+    mockFlags.med = true;
+    serverProfile = { ...BASE, medicationMode: false, medicationStartDate: null };
+    await openSettings();
+    expect(row()).toBeOnTheScreen();
+    expect(screen.getByText(checkinCopy['med.help'])).toBeOnTheScreen();
+    await fireEvent.press(row()!);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ medicationMode: true, medicationStartDate: '2026-11-28' });
+    expect(screen.getByText(checkinCopy['med.on.note'])).toBeOnTheScreen();
+  });
+});

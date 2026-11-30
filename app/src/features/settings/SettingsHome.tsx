@@ -20,6 +20,7 @@ import { gymsCopy } from '@/features/gyms/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
+import { MedicationRow, medicationRowShown } from './MedicationRow';
 import { saveCalorieTarget } from './targets';
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { cfmt, checkinCopy } from '@/features/checkin/copy';
@@ -207,6 +208,10 @@ export function SettingsHome() {
         <Text accessibilityLiveRegion="polite" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
           {targetNote}
         </Text>
+      ) : null}
+
+      {medicationRowShown(me && me !== 'offline' ? me.profile : null) ? (
+        <MedicationRow db={db} profile={(changePending ? cached : me && me !== 'offline' ? me.profile : cached) as Record<string, unknown> | null} />
       ) : null}
 
       <Section title="Food">

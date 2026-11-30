@@ -9,7 +9,7 @@ import { clampManualTarget, type FormulaBasis } from '@nokaru/shared';
 import type { Db } from '@/data/db';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { useNetwork } from '@/state/network';
-import { queueProfilePatch } from '@/state/profilePatch';
+import { queueProfilePatch, type ProfilePatch } from '@/state/profilePatch';
 
 export interface CalorieSave {
   /** What was saved: the clamped target, or null for the computed one. */
@@ -17,7 +17,7 @@ export interface CalorieSave {
   /** The floor applied (`target.clamped`). */
   clamped: boolean;
   /** 'sent', 'pending' (kept on the phone), 'invalid' (refused: nothing saved) or 'failed' (not stored). */
-  result: 'sent' | 'pending' | 'invalid' | 'failed';
+  result: SaveResult;
 }
 
 /** The typed text as a whole number of kcal in the ProfileInput's range, or null. */
@@ -28,20 +28,27 @@ export function parseCalories(text: string): number | null {
   return n >= 1 && n <= 6000 ? n : null;
 }
 
-export async function saveCalorieTarget(db: Db | null, requested: number | null, basis: FormulaBasis): Promise<CalorieSave> {
-  const { target, clamped } = requested === null ? { target: null, clamped: false } : clampManualTarget({ formulaBasis: basis, requested });
+export type SaveResult = 'sent' | 'pending' | 'invalid' | 'failed';
+
+/** Queues a profile change (shown at once) and sends it now when online; otherwise sync sends it. */
+export async function saveProfileChange(db: Db | null, patch: ProfilePatch): Promise<SaveResult> {
   try {
-    queueProfilePatch({ calorieTarget: target });
+    queueProfilePatch(patch);
   } catch (e) {
-    console.warn('settings: could not store the calorie target', e);
-    return { target, clamped, result: 'failed' };
+    console.warn('settings: could not store the profile change', e);
+    return 'failed';
   }
-  if (useNetwork.getState().online === false) return { target, clamped, result: 'pending' };
+  if (useNetwork.getState().online === false) return 'pending';
   try {
     const r = await flushProfileNow(db);
-    return { target, clamped, result: r.result === 'sent' ? 'sent' : r.result === 'invalid' ? 'invalid' : 'pending' };
+    return r.result === 'sent' ? 'sent' : r.result === 'invalid' ? 'invalid' : 'pending';
   } catch (e) {
-    console.warn('settings: the calorie target is kept for the next sync', e);
-    return { target, clamped, result: 'pending' };
+    console.warn('settings: the profile change is kept for the next sync', e);
+    return 'pending';
   }
+}
+
+export async function saveCalorieTarget(db: Db | null, requested: number | null, basis: FormulaBasis): Promise<CalorieSave> {
+  const { target, clamped } = requested === null ? { target: null, clamped: false } : clampManualTarget({ formulaBasis: basis, requested });
+  return { target, clamped, result: await saveProfileChange(db, { calorieTarget: target }) };
 }
