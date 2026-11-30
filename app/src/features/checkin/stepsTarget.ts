@@ -113,7 +113,7 @@ export function tryOnce(weekOf: string, view: { kind: string; n?: number; to?: n
   tried.add(key);
   return true;
 }
-/** Tests: forget the tries. */
+/** Forget the tries: an account wipe (auth/accountDeviceState.ts), and tests. */
 export function resetStepsTries(): void {
   tried.clear();
 }
