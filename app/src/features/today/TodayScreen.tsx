@@ -12,6 +12,7 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { historyCopy } from '@/features/history/copy';
 import { CheckInBanner, useCheckInBanner } from '@/features/checkin/CheckInBanner';
 import { checkinCopy } from '@/features/checkin/copy';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
@@ -194,9 +195,9 @@ export function TodayScreen() {
   const pendingDelete = usePendingDelete((s) => s.clientId);
   useEffect(() => {
     if (!pendingDelete) return;
-    const id = usePendingDelete.getState().take();
+    const id = usePendingDelete.getState().take(localDate, true);
     if (id) removeRef.current(id);
-  }, [pendingDelete]);
+  }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
   if (yesterdayDinner) {
@@ -285,7 +286,13 @@ export function TodayScreen() {
       <ScreenHeader
         title="Today"
         eyebrow={dateLabel(now(), tz)}
-        right={<DayMenu isDayOff={isDayOff} onToggleDayOff={() => setDayOff(!isDayOff)} />}
+        right={
+          <DayMenu
+            isDayOff={isDayOff}
+            onToggleDayOff={() => setDayOff(!isDayOff)}
+            extra={[{ key: 'history', icon: 'history', title: historyCopy['menu.anotherDay'], onPress: () => router.push('/history' as Href) }]}
+          />
+        }
       />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
