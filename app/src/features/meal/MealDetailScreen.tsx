@@ -30,8 +30,11 @@ import {
   isLabelExact,
   labelDraftFrom,
   labelPreview,
+  EATEN_CHOICES,
   MAX_SERVINGS,
+  parseEatenPercent,
   parseLabelDraft,
+  setEaten,
   servingsInput,
   type LabelDraft,
   clearStash,
@@ -208,6 +211,8 @@ function MealEditor({
   // "Use the label numbers": the sheet's draft while it is open (null = closed).
   const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
   const labelExact = isLabelExact(meal);
+  // "How much did you eat?": a choice waiting for a yes (it replaces unsaved edits).
+  const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
   const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
   const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
@@ -281,6 +286,21 @@ function MealEditor({
       console.warn('meal: could not clear the label', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+
+  const applyEaten = (fraction: number) => {
+    setPendingEaten(null);
+    setError(null);
+    setEdit(null);
+    setEaten(db, meal, fraction).catch((e: unknown) => {
+      console.warn('meal: could not change how much was eaten', e);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+  const chooseEaten = (fraction: number) => {
+    if (Math.abs(fraction - meal.servings) < 0.005) return;
+    if (edit !== null) setPendingEaten(fraction);
+    else applyEaten(fraction);
   };
 
   const save = async () => {
@@ -460,6 +480,17 @@ function MealEditor({
           </Text>
         </View>
 
+        <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {pendingEaten != null ? (
+          <Confirm
+            message="Changing how much you ate replaces the changes you haven't saved."
+            confirm="Change it"
+            cancel="Keep editing"
+            onConfirm={() => applyEaten(pendingEaten)}
+            onCancel={() => setPendingEaten(null)}
+          />
+        ) : null}
+
         <LabelCard
           exact={labelExact}
           servings={meal.label?.servingsEaten ?? 1}
@@ -533,6 +564,70 @@ function MealEditor({
           <Button title="Save" busy={busy} onPress={() => void save()} />
         </View>
       </View>
+    </View>
+  );
+}
+
+const EATEN_LABEL: Record<number, string> = { 1: 'All', 0.75: '¾', 0.5: '½', 0.25: '¼' };
+const EATEN_A11Y: Record<number, string> = { 1: 'All of it', 0.75: 'Three quarters', 0.5: 'Half', 0.25: 'A quarter' };
+
+/**
+ * "How much did you eat?" (meal-finetune.md §H): All, ¾, ½, ¼ or Other (a percent). Each choice
+ * scales every item and the totals from the full meal, on the device.
+ */
+function EatenCard({ servings, onChoose }: { servings: number; onChoose: (fraction: number) => void }) {
+  const { t } = useTheme();
+  const preset = EATEN_CHOICES.find((c) => Math.abs(c - servings) < 0.005);
+  const [other, setOther] = useState<string | null>(preset == null ? String(Math.round(servings * 100)) : null);
+  const otherOn = other != null;
+  const apply = () => {
+    const f = other == null ? null : parseEatenPercent(other);
+    if (f != null) onChoose(f);
+  };
+  return (
+    <View testID="eaten-card" style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+        How much did you eat?
+      </Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="How much did you eat?" style={styles.slots}>
+        {EATEN_CHOICES.map((c) => {
+          const on = !otherOn && preset === c;
+          return (
+            <Pressable
+              key={c}
+              accessibilityRole="radio"
+              accessibilityLabel={EATEN_A11Y[c]}
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                setOther(null);
+                onChoose(c);
+              }}
+              style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+            >
+              {on ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+              <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{EATEN_LABEL[c]}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityLabel="Other amount, in percent"
+          accessibilityState={{ checked: otherOn }}
+          onPress={() => setOther(String(Math.round(servings * 100)))}
+          style={[styles.slot, { backgroundColor: otherOn ? t.accent : t.surface2 }]}
+        >
+          {otherOn ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+          <Text style={[label, { fontFamily: fonts.body600, color: otherOn ? t.onAccent : t.text }]}>Other</Text>
+        </Pressable>
+      </View>
+      {otherOn ? (
+        <View style={styles.itemRow}>
+          <Text style={[body, { color: t.text, flex: 1 }]}>Percent eaten</Text>
+          <NumberCell label="Percent eaten" value={other} onChange={(v) => setOther(v.replace(/[^0-9]/g, '').slice(0, 3))} integer />
+          <Button variant="secondary" title="Apply" onPress={apply} />
+        </View>
+      ) : null}
+      <Text style={[caption, { color: t.muted }]}>Scales every item. Change it any time; it always works from the whole meal.</Text>
     </View>
   );
 }

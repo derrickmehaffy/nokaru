@@ -240,3 +240,27 @@ was a silent no-op. A 1.2.x device with a stale copy can still send it; this is 
 - **Label photo for this flow:** `POST /api/estimate/photo` with `mode=label` already returns the
   numbers that would prefill the §A sheet. It comes after the freeze, with the camera work.
 - **The estimator filling `quantity` and `unit`:** that needs a prompt change and a golden-set check.
+
+## H. How much was eaten (app only, no server change)
+
+"How much did you eat?" (All, ¾, ½, ¼, or another percent) sets the meal entry's existing
+**`servings`** to the part eaten: 1, 0.75, 0.5, 0.25, or 0.01–1. The app has always sent 1 before.
+
+**On the device, in one update, with no model call:**
+- **With items:** every item is scaled from the whole meal. Calories round half-up to a whole
+  number, protein to 0.1 g. The update is `{ servings, items, calories, proteinG }`, an ordinary
+  hand edit.
+- **With totals only:** `{ servings, calories, proteinG }`.
+- **A label-exact meal:** `{ servings, label }`, where the label's `servingsEaten` is scaled.
+  The server recomputes the exact numbers, so the meal stays label-exact.
+- **A meal still being estimated:** `{ servings }` only. The server's estimate multiplies by
+  `servings`, as it always has.
+
+**Never compounding:** a new choice always scales from the whole meal. The app keeps the whole
+meal's numbers on the device, and when it has none it divides the meal by its current `servings`.
+So ½ then ¼ gives ¼, and All gives back the whole meal.
+
+**Re-estimates keep the part eaten:** the estimator multiplies every re-estimate by `servings`.
+That covers a restaurant portion and a correction.
+
+The meal row shows "½ eaten", "¾ eaten", "¼ eaten" or "60% eaten" while `servings` is below 1.
