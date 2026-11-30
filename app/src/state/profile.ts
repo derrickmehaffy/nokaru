@@ -63,9 +63,12 @@ export const useProfile = create<ProfileStore>()(() => ({ profile: read() }));
 
 /**
  * Stores a profile the server answered with, the pending patch (if any) on top. Ignores (keeps the
- * old one) when it doesn't parse.
+ * old one) when it doesn't parse. `fromServer`: a real read of the server's profile (/api/me, the
+ * setup save, a refusal's fresh GET): stamps PROFILE_SERVER_AT_KEY. Our own saves (a queued patch,
+ * its acknowledgement, the dev seed) don't, so they never re-block the check-in's automatic steps
+ * change.
  */
-export function setProfile(raw: unknown): void {
+export function setProfile(raw: unknown, opts: { fromServer?: boolean } = {}): void {
   if (raw == null) return;
   const parsed = Profile.safeParse(raw);
   if (!parsed.success) {
@@ -75,7 +78,7 @@ export function setProfile(raw: unknown): void {
   const profile = withPending(parsed.data);
   useProfile.setState({ profile });
   try {
-    Storage.setItemSync(PROFILE_SERVER_AT_KEY, nowIso());
+    if (opts.fromServer) Storage.setItemSync(PROFILE_SERVER_AT_KEY, nowIso());
     Storage.setItemSync(PROFILE_KEY, JSON.stringify(profile));
   } catch (e) {
     console.warn('profile: could not cache the profile', e);

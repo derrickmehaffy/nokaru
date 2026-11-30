@@ -31,7 +31,7 @@ import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { PROFILE_SERVER_AT_KEY, setProfile, useProfile } from '@/state/profile';
-import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -419,7 +419,7 @@ describe('the steps card at the check-in', () => {
   it('a pull older than the profile is not enough: the profile may carry a change whose row is not pulled yet', async () => {
     db.delete(syncState).run();
     pulled('2026-11-01T00:00:00.000Z');
-    setProfile({ ...SAM, stepsTarget: 6000 }); // the server's copy, loaded at 12:00
+    setProfile({ ...SAM, stepsTarget: 6000 }, { fromServer: true }); // the server's copy, loaded at 12:00
     steps(15, 28, 6500);
     await openSheet();
     await act(async () => undefined);
@@ -456,5 +456,16 @@ describe('the steps card at the check-in', () => {
       meHold = null;
     });
     await waitFor(() => expect(puts().map((p) => p.stepsTarget)).toContain(7000));
+  });
+
+  it('a local save after the pull (our own queued change) does not re-block the automatic change', async () => {
+    // Pulled at T (beforeEach); a calorie change is queued here at T+2 min, offline
+    setClock(() => local(MONDAY) + 120_000);
+    useNetwork.setState({ online: false });
+    queueProfilePatch({ calorieTarget: 1700 });
+    useNetwork.setState({ online: true });
+    steps(15, 28, 6040);
+    await openSheet();
+    await waitFor(() => expect(puts().some((p) => p.stepsTarget === 6000)).toBe(true));
   });
 });

@@ -254,7 +254,7 @@ function refuse(sent: PatchRecord, fresh: Profile | null, issues: unknown[]): Pr
   }
   useProfilePatch.setState({ rejected: { issues, checkIns: sent.checkIns } });
   // The server's copy, with what survived on top (state/profile.ts)
-  if (fresh) setProfile(fresh);
+  if (fresh) setProfile(fresh, { fromServer: true });
   return { result: 'invalid', issues, seq: sent.seq };
 }
 
