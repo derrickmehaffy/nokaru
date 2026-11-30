@@ -453,8 +453,8 @@ const ProfileBase = z.object({
   units: z.enum(['imperial', 'metric']),
   timezone: TimeZone,
   theme: z.enum(['dark', 'light', 'system']),
-  /** Recipe documentIds */
-  favoriteRecipes: z.array(DocumentId).optional(),
+  /** Recipe documentIds, at most 500 (the stored JSON stays small) */
+  favoriteRecipes: z.array(DocumentId).max(500).optional(),
   /**
    * Medication mode (phase 2 S-CI3, spec §8.5): the check-in uses prescriber wording, offers no
    * calorie cut and never raises steps on its own. Left out of a write: unchanged.

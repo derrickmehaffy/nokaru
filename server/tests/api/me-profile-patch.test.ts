@@ -88,3 +88,12 @@ it('a profile that is not set up yet: 409 profile_not_set_up (use PUT first); Pe
   const pending = await createUser({ role: 'Pending' });
   expect((await patch(pending.token, { theme: 'light' })).status).toBe(403);
 });
+
+it('favoriteRecipes: at most 500, on PATCH and PUT alike', async () => {
+  const { token } = await member();
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `recipe-${i}`);
+  expect((await patch(token, { favoriteRecipes: ids(500) })).status).toBe(200);
+  expect((await patch(token, { favoriteRecipes: ids(501) })).status).toBe(400);
+  expect((await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, favoriteRecipes: ids(501) })).status).toBe(400);
+  expect((await profileOf(token)).favoriteRecipes).toHaveLength(500);
+});
