@@ -47,8 +47,9 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
   `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
   "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
-  `restaurantPortion: true` re-estimates (server group D). A hand edit of the totals sets
-  `estimateExact: false`.
+  `restaurantPortion: true` re-estimates (server group D), once: a retried or concurrent update
+  that sends it again finds it already on and doesn't call the model again. A hand edit of the
+  totals sets `estimateExact: false`.
 - **Label entries** (phase 1b, [`photo.md`](photo.md#label-entries)). A meal entry with a `label`
   is exact: the server sets its one item and its totals from the label, `source: "label"` and
   `estimateExact: true`, and never estimates it. A `PUT` with a new `label` (a change of
