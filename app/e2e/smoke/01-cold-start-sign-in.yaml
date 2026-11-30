@@ -1,5 +1,5 @@
 # Cold start from a cleared app, sign in, land on Today.
-appId: app.nokaru
+appId: ${APP_ID}
 name: Cold start, sign in, Today
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:

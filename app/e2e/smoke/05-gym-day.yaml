@@ -1,7 +1,7 @@
 # A gym day: swap the first lift, put the next one off with "Do later", then Finish.
 # A first-time account answers the readiness check (all clear, a healthy test user) and picks the
 # big-box gym first. Works whichever lifts today's session has.
-appId: app.nokaru
+appId: ${APP_ID}
 name: Gym day with a swap, a Do later and Finish
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:

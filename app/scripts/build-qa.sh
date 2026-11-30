@@ -9,8 +9,11 @@
 # dev client.
 #
 # Environment:
-#   QA_SERVER_URL   the server as the emulator sees it (default http://10.0.2.2:1337). Only
-#                   localhost, 127.0.0.1 or 10.0.2.2: the build refuses anything else.
+#   QA_SERVER_URL   the server as the emulator sees it (default http://127.0.0.1:1337, which
+#                   smoke.sh forwards to this computer with `adb reverse`). Only localhost,
+#                   127.0.0.1 or 10.0.2.2: the build refuses anything else. Prefer loopback: from
+#                   Android 17 (API 37) an app needs ACCESS_LOCAL_NETWORK to reach 10.0.2.2, and
+#                   the qa build, like the release, doesn't ask for it.
 #   QA_GRADLE_HOME  the Gradle user home for this build (default ~/.gradle-nokaru-qa). Not
 #                   ~/.gradle: a qa build refuses to run where the upload key's NOKARU_UPLOAD_*
 #                   properties are, and ~/.gradle/gradle.properties is where they live. Its
@@ -20,7 +23,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$here/.." && pwd)"
-server="${QA_SERVER_URL:-http://10.0.2.2:1337}"
+server="${QA_SERVER_URL:-http://127.0.0.1:1337}"
 gradle_home="${QA_GRADLE_HOME:-$HOME/.gradle-nokaru-qa}"
 
 fail() {

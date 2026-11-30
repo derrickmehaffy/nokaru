@@ -1,6 +1,6 @@
 # Open the weekly check-in on the dev seed's sample weeks (development builds only), then remove
 # the seed. The seed is local only (no sync); see features/checkin/devSeed.ts.
-appId: app.nokaru
+appId: ${APP_ID}
 name: Check-in with the dev seed
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:

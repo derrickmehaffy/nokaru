@@ -1,6 +1,6 @@
 # Log a meal and give it numbers by hand (the local server has no AI key, so the estimate
 # fails and the meal waits for numbers), then see it on Today.
-appId: app.nokaru
+appId: ${APP_ID}
 name: Log a meal with manual numbers
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:
