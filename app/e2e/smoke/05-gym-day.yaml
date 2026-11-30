@@ -1,4 +1,4 @@
-# A gym day: swap the first lift, put the next one off with "Do later", then Finish.
+# A gym day: swap the first lift, put the next one off with "Do later", then Finish and its review.
 # A first-time account answers the readiness check (all clear, a healthy test user) and picks the
 # big-box gym first. Works whichever lifts today's session has.
 appId: ${APP_ID}
@@ -131,7 +131,7 @@ tags:
     element: "${output.lift} · later"
     direction: DOWN
     timeout: 20000
-# Finish now (sets left: confirm), then the summary
+# Finish now (sets left: confirm), then the session's review (it replaces the gym day)
 - scrollUntilVisible:
     element:
       id: "finish-save"
@@ -145,8 +145,14 @@ tags:
       - tapOn: "(FINISH|Finish)"
 - extendedWaitUntil:
     visible:
-      id: "gym-summary"
+      id: "session-review"
     timeout: 20000
-- assertVisible: "Session saved"
+- assertVisible:
+    id: "session-review-totals"
+- assertVisible: "Swapped from .*"
+- scrollUntilVisible:
+    element:
+      id: "session-review-done"
+    direction: DOWN
 - tapOn:
-    id: "summary-done"
+    id: "session-review-done"
