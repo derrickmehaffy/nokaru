@@ -31,6 +31,8 @@ commit on `main` from now on has a valid type.
   its own. To override the title, add the label you want; to go back to the title's, remove yours.
 - **A title edit updates the labels:** `fix(app)` → `feat(server)` swaps `semver:patch` and
   `area:app` for `semver:minor` and `area:server`.
+- **A label with no `labeled` event** (rare: events can be missing) counts as the bot's, except a
+  `semver:*` label that differs from the title's: that one counts as set by hand, and wins.
 - **An invalid title changes nothing.** The `pr-title` check says what to fix.
 - **Fork PRs are skipped.** Their token is read-only; the PM adds the labels by hand.
 - The script runs from the PR's **base** commit, so a PR can't change the code that holds the
