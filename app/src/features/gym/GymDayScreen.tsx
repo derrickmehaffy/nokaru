@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
   Modal,
@@ -619,6 +619,7 @@ function GymDay({
         />
       ) : null}
       <ScrollView
+        testID="gym-day-list"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}
       >
@@ -1011,6 +1012,8 @@ function MachineCard({
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
+  const weightRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [editingWeight, setEditingWeight] = useState(false);
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
   const stacked = useWindowDimensions().fontScale > 1.3;
   const name = swap ? swap.name : e.name;
@@ -1102,32 +1105,48 @@ function MachineCard({
           onMinus={() => onStepWeight(-1)}
           onPlus={() => onStepWeight(1)}
         >
-          <TextInput
-            testID={`weight-${e.id}`}
-            accessibilityLabel={`${e.name} weight in ${draft.unit}`}
-            value={draft.weightText}
-            onChangeText={(raw) => {
-              const { text, capped } = sanitizeWeightText(raw);
-              setCapNote(capped);
-              onWeightText(text);
+          {/* An Android text field keeps a drag that starts on it, so the list wouldn't scroll from
+              here. Until it's tapped, the field takes no touches: they land on this Pressable, which
+              hands a drag to the list and turns a tap into editing. */}
+          <Pressable
+            testID={`weight-tap-${e.id}`}
+            accessible={false}
+            onPress={() => {
+              setEditingWeight(true);
+              weightRef.current?.focus();
             }}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor={t.muted}
-            maxFontSizeMultiplier={1.6}
-            style={[
-              headline,
-              {
-                color: t.text,
-                minHeight: GYM_TARGET,
-                minWidth: 72,
-                textAlign: 'center',
-                backgroundColor: t.surface2,
-                borderRadius: radii.md,
-                paddingHorizontal: 8,
-              },
-            ]}
-          />
+          >
+            <TextInput
+              ref={weightRef}
+              testID={`weight-${e.id}`}
+              pointerEvents={editingWeight ? 'auto' : 'none'}
+              onFocus={() => setEditingWeight(true)}
+              onBlur={() => setEditingWeight(false)}
+              accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+              value={draft.weightText}
+              onChangeText={(raw) => {
+                const { text, capped } = sanitizeWeightText(raw);
+                setCapNote(capped);
+                onWeightText(text);
+              }}
+              keyboardType="decimal-pad"
+              placeholder="0"
+              placeholderTextColor={t.muted}
+              maxFontSizeMultiplier={1.6}
+              style={[
+                headline,
+                {
+                  color: t.text,
+                  minHeight: GYM_TARGET,
+                  minWidth: 72,
+                  textAlign: 'center',
+                  backgroundColor: t.surface2,
+                  borderRadius: radii.md,
+                  paddingHorizontal: 8,
+                },
+              ]}
+            />
+          </Pressable>
         </Stepper>
       </View>
       {capNote ? (

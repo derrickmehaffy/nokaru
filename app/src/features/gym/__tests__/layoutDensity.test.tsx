@@ -253,3 +253,34 @@ describe('C. one compact row per set, and the weight in one row', () => {
     expect(flat(input).minHeight).toBeGreaterThanOrEqual(56);
   });
 });
+
+describe('the weight lets a drag scroll the list', () => {
+  it.each([
+    ['cover 360', COVER],
+    ['inner 752', INNER],
+  ] as const)('at %s a drag that starts on the weight reaches the list; a tap edits it', async (_name, size) => {
+    setDims({ ...size, fontScale: 1 });
+    await openDay();
+    const input = screen.getByTestId('weight-chest-press');
+    // Not editing: the field takes no touches itself (an Android text field keeps a drag that
+    // starts on it), so the touch lands on its tap target, a Pressable that hands a drag to the
+    // ScrollView.
+    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('none');
+    const tap = screen.getByTestId('weight-tap-chest-press');
+    between(input, tap); // the field sits inside its tap target
+    expect(tap.props.onResponderTerminationRequest?.()).toBe(true);
+    expect(tap.props.onStartShouldSetResponder?.()).toBe(true);
+    // The list itself still scrolls from there (the ScrollView is the tap target's ancestor).
+    const list = screen.getByTestId('gym-day-list');
+    between(tap, list);
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 400 } } });
+    // A tap makes it the field (focused, takes touches) and leaving it hands touches back.
+    await fireEvent.press(tap);
+    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('auto');
+    await fireEvent(input, 'blur');
+    expect(flat(input).pointerEvents ?? input.props.pointerEvents).toBe('none');
+    // Typing still edits the weight, as before.
+    await fireEvent.changeText(input, '42.5');
+    expect(screen.getByTestId('weight-chest-press').props.value).toBe('42.5');
+  });
+});
