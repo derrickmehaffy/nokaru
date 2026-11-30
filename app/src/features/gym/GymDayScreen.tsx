@@ -1169,7 +1169,10 @@ function ExerciseRow({
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt('lift.row.a11y', { machine: name, status })}
+        accessibilityLabel={fmt('lift.row.a11y', {
+          machine: swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name,
+          status,
+        })}
         accessibilityState={{ expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({
@@ -1300,6 +1303,9 @@ function MachineCard({
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
   const stacked = useWindowDimensions().fontScale > 1.3;
   const name = swap ? swap.name : e.name;
+  // Controls are named for the exercise shown; the header also says which machine was planned
+  // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
+  const instead = fmt('lift.swap.instead', { machine: e.name });
   // The user's own open/close, for the exercise it was made on (a swap starts from its own default).
   const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : !seen;
@@ -1315,6 +1321,7 @@ function MachineCard({
         <Text
           testID={`name-${e.id}`}
           accessibilityRole="header"
+          accessibilityLabel={swap ? `${name}, ${instead}` : undefined}
           style={[headline, { color: t.text, flex: 1 }]}
         >
           {name}
@@ -1339,7 +1346,7 @@ function MachineCard({
           <Icon name="more_horiz" color={t.text} />
         </Pressable>
       </View>
-      {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
+      {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       <Muted>{target}</Muted>
       {last ? (
         <Muted testID={`last-${e.id}`}>
@@ -1394,8 +1401,8 @@ function MachineCard({
         </Text>
         <Stepper
           compact
-          minusLabel={`${e.name} weight down`}
-          plusLabel={`${e.name} weight up`}
+          minusLabel={`${name} weight down`}
+          plusLabel={`${name} weight up`}
           onMinus={() => onStepWeight(-1)}
           onPlus={() => onStepWeight(1)}
         >
@@ -1418,7 +1425,7 @@ function MachineCard({
                 testID={`weight-${e.id}`}
                 onFocus={() => setEditingWeight(true)}
                 onBlur={() => setEditingWeight(false)}
-                accessibilityLabel={`${e.name} weight in ${draft.unit}`}
+                accessibilityLabel={`${name} weight in ${draft.unit}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
@@ -1500,7 +1507,7 @@ function MachineCard({
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
               label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-              accessibilityLabel={`${e.name} ${setName}`}
+              accessibilityLabel={`${name} ${setName}`}
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />

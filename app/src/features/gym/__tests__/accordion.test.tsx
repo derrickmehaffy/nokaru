@@ -315,3 +315,41 @@ describe('F. warm-up and finisher as rows', () => {
     expect(loadDraft()!.warmup.doneMinutes).toBe(5);
   });
 });
+
+describe('screen-reader labels after a swap', () => {
+  it('controls name the exercise shown; the header and the row also name the machine planned', async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('more-leg-press'));
+    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+    const shown = 'Goblet squat to a bench';
+    const instead = fmt('lift.swap.instead', { machine: 'Leg press' });
+    // The header says both, as the visible "Instead of Leg press" line under it does.
+    expect(screen.getByTestId('swapped-leg-press')).toHaveTextContent(instead);
+    expect(screen.getByTestId('name-leg-press').props.accessibilityLabel).toBe(`${shown}, ${instead}`);
+    // Every control names the exercise shown, never the machine planned.
+    const controls = [
+      screen.getByTestId('weight-leg-press').props.accessibilityLabel,
+      screen.getByTestId('toggle-leg-press-0').props.accessibilityLabel,
+      screen.getByTestId('toggle-leg-press-1').props.accessibilityLabel,
+      screen.getByTestId('more-leg-press').props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight down`).props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight up`).props.accessibilityLabel,
+    ];
+    expect(controls).toEqual([
+      `${shown} weight in lb`,
+      `${shown} ${copy['lift.warmupSet']}`,
+      `${shown} ${fmt('lift.set', { n: 1 })}`,
+      fmt('lift.more.a11y', { machine: shown }),
+      `${shown} weight down`,
+      `${shown} weight up`,
+    ]);
+    for (const l of controls) expect(l).not.toMatch(/Leg press/);
+    // Collapsed, the row says both too.
+    await expand('chest-press');
+    expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
+      fmt('lift.row.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
+    );
+    expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
+  });
+});
