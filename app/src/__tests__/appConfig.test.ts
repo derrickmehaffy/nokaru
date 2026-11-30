@@ -66,10 +66,15 @@ describe('SEC-018: blocked permissions', () => {
 
   it('SEC-060: blocks what expo-screen-capture merges for its screenshot listener (the app only sets FLAG_SECURE)', () => {
     const config = loadConfig();
-    for (const p of ['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES', 'android.permission.DETECT_SCREEN_CAPTURE']) {
+    for (const p of ['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES']) {
       expect(config.android?.blockedPermissions).toContain(p);
       expect((config.android?.permissions ?? []).includes(p)).toBe(false);
     }
+  });
+
+  it('SEC-060b: keeps DETECT_SCREEN_CAPTURE, which expo-screen-capture needs to load on Android 14+', () => {
+    // The module registers its capture callback when it loads; blocked, that throws at start-up.
+    expect(loadConfig().android?.blockedPermissions).not.toContain('android.permission.DETECT_SCREEN_CAPTURE');
   });
 
   it('never asks for them either', () => {
