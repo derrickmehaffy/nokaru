@@ -4,6 +4,7 @@ import { defaultConfig, validateConfig, type McpPluginConfig } from './config';
 import mcp from './controllers/mcp';
 import oauth from './controllers/oauth';
 import { mcpBodyLimit } from './middlewares/mcp-body';
+import { requirePublicUrl } from './middlewares/require-public-url';
 import { revokeOnStanding } from './middlewares/revoke-on-standing';
 import { wellKnown } from './middlewares/well-known';
 import routes, { pluginConfig } from './routes';
@@ -45,6 +46,8 @@ export default {
   services: { audit, tokens, clients, grants, oauth: oauthService, maintenance, registry, sharing },
   routes,
   register({ strapi }: { strapi: Core.Strapi }) {
+    // SEC-055: in production without an https PUBLIC_URL, every connector route answers 503
+    strapi.server.use(requirePublicUrl(pluginConfig, strapi.log) as never);
     // The discovery documents live at the site root, outside /api
     strapi.server.use(wellKnown(pluginConfig) as never);
     // Before the body parser: an MCP body over 64 KB is refused unread (SEC-030)

@@ -192,6 +192,8 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
   const fields = { ...req.params, csrf: csrfToken(ctx) };
   const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
   if (!user) return send(ctx, signInPage(tr(), `${authorizePath}/sign-in`, fields, config.resourceName, error));
+  // Two-step sign-in is on and this session skipped it: sign in again, with the code this time
+  if (user.needsSecondFactor) return send(ctx, signInPage(tr(), `${authorizePath}/sign-in`, fields, config.resourceName, error ?? 'signIn.secondFactor'));
   if (!user.mayGrant) return send(ctx, pendingPage(tr(), config.resourceName));
   const redirect = new URL(req.redirectUri);
   const toLoopback = isLoopback(req.redirectUri);
@@ -290,7 +292,7 @@ export default () => ({
     const { req } = parsed;
     const { issuer } = endpoints(pluginConfig(), ctx.origin);
     const user = await svc('grants').currentUser(str(ctx.request.headers.cookie));
-    if (!user) return showStep(ctx, req);
+    if (!user || user.needsSecondFactor) return showStep(ctx, req);
     if (!user.mayGrant) return send(ctx, pendingPage(tr(), pluginConfig().resourceName));
     ctx.set('Cache-Control', 'no-store');
     if (form.decision !== 'allow') {

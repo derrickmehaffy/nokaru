@@ -1,13 +1,14 @@
 # Deploying the Claude connector (MCP)
 
-The connector is the `end-users-mcp` plugin. It needs **no new secret**: its tokens are random
+The connector is the `end-users-mcp` plugin. It needs **no new secret**, but `PUBLIC_URL` must be set: its tokens are random
 values stored hashed, and it signs nothing. It reuses the server's own settings.
 
 ## What the owner sets in Strapi Cloud (Variables tab)
 
 | Variable | Value | Needed? |
 |---|---|---|
-| `PUBLIC_URL` | `https://api.nokaru.app` | **Yes, if it isn't already that.** The issuer, the MCP resource URL and the allowed Host/Origin all come from it. With the `…strapiapp.com` address the connector still works, but on that address only. |
+| `PUBLIC_URL` | `https://api.nokaru.app` | **Required.** The issuer, the MCP resource URL and the allowed Host/Origin all come from it. In production, without an https `PUBLIC_URL`, every connector route answers **503** and the server logs an error once. The rest of the API keeps working (SEC-055). |
+| `PROXY_MAX_IPS` | the real number of proxy hops in front of Strapi on Cloud | **Required for correct client IPs** (SEC-002): the per-IP limits on the OAuth endpoints and the sign-in page key on it. Set it to the measured hop count; until it's measured, leave the current value. |
 | `MCP_ALLOWED_CLIENT_ID_HOSTS` | leave unset (default `claude.ai`) | No. Claude's client metadata document is on `claude.ai`. Only add a host if another client must connect. |
 | `MCP_PRIVACY_POLICY_URL` | leave unset (default `https://nokaru.app/privacy#connector`) | No. |
 

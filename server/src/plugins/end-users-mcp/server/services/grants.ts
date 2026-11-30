@@ -18,6 +18,11 @@ export interface SignedInUser {
   documentId: string;
   /** Not banned, and holds a role that may connect apps (config.allowedRoles). */
   mayGrant: boolean;
+  /**
+   * Two-step sign-in is on, but this session didn't pass it (an emailed code, say). Checked here,
+   * not left to the global middleware: such a session never reaches consent.
+   */
+  needsSecondFactor: boolean;
 }
 
 /**
@@ -44,13 +49,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const key = String(session.userId);
       const user = (await strapi.db.query(USER).findOne({ where: /^\d+$/.test(key) ? { id: Number(key) } : { documentId: key }, select: ['id', 'documentId'] })) as { id: number; documentId: string } | null;
       if (!user) return null;
-      // A user with two-step sign-in on consents only from a session that passed it (SEC-041b):
-      // one made by an emailed code or a link alone is treated as not signed in here
+      // A user with two-step sign-in on consents only from a session that passed it (SEC-041b)
+      let needsSecondFactor = false;
       if (session.passedSecondFactor !== true) {
         const row = (await strapi.db.query(USER).findOne({ where: { id: user.id }, select: ['twoFactorEnabled'] })) as { twoFactorEnabled?: boolean | null } | null;
-        if (row?.twoFactorEnabled === true) return null;
+        needsSecondFactor = row?.twoFactorEnabled === true;
       }
-      return { id: user.id, documentId: user.documentId, mayGrant: await inGoodStanding(strapi, user.documentId, pluginConfig().allowedRoles) };
+      return { id: user.id, documentId: user.documentId, mayGrant: await inGoodStanding(strapi, user.documentId, pluginConfig().allowedRoles), needsSecondFactor };
     },
 
     /** Email and password sign-in through end-users (its lockout and policies apply). Answers the Set-Cookie values, or why not. */

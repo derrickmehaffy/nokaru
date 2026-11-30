@@ -241,17 +241,19 @@ describe('the authorization flow with a client ID metadata document', () => {
       expect(reused.status).toBe(400);
     });
 
-    it('a session that skipped the second factor is treated as signed out (sign-in page, not consent)', async () => {
+    it('a session that skipped the second factor gets the sign-in page with a two-step notice, never consent', async () => {
       const user = await createUser({ role: 'Member' });
       const params = authorizeParams(pkce().challenge);
       const { jar } = await toConsent(user.email, params);
       // Two-step sign-in turned on after this password-only session was made
       await getStrapi().db.query('plugin::end-users.user').update({ where: { documentId: user.documentId }, data: { twoFactorEnabled: true } });
       const res = await get(`${BASE}/authorize?${new URLSearchParams(params)}`).set('Cookie', jar.header);
-      expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/html/);
-      expect(res.text).toContain('Sign in');
+      expect(res.text).toContain('Two-step sign-in is on for this account. Sign in again');
       expect(res.text).not.toContain('Let claude.ai use');
+      // Posting the consent form anyway gives no code
+      const allow = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(res.text), decision: 'allow' });
+      expect(allow.headers.location ?? '').not.toContain('code=');
     });
   });
 

@@ -28,6 +28,7 @@ export const COPY = {
   'signIn.submit': 'Sign in',
   'signIn.missing': 'Enter your email and password.',
   'signIn.badCredentials': 'Email or password is incorrect.',
+  'signIn.secondFactor': 'Two-step sign-in is on for this account. Sign in again with your password, then your code.',
   'signIn.tooMany': 'Too many sign-in attempts. Wait a minute, then try again.',
   // Other pages
   'pending.title': 'Your account is waiting for approval',
