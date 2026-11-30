@@ -846,7 +846,7 @@ function GymDay({
                 testID="gym-day-list"
                 keyboardShouldPersistTaps="handled"
                 style={{ width: LIST_PANE_DP, flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: 24 }}
+                contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
               >
                 {gymSection}
                 <StopSignsRow />
@@ -864,7 +864,7 @@ function GymDay({
                   key={expanded ?? 'none'}
                   testID="gym-pane-scroll"
                   keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: 24 }}
+                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: PANE_BOTTOM + insets.bottom }}
                 >
                   {card}
                   {finishBlock}
@@ -1028,6 +1028,8 @@ const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
 /** The two-pane gym day (gym density H): the list pane's width and the gap to the exercise pane. */
 export const LIST_PANE_DP = 300;
 const PANE_GAP = 16;
+/** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
+const PANE_BOTTOM = 24;
 
 /** m:ss left of a countdown, ticking on its own (the screen around it doesn't re-render). */
 function Countdown({ testID, endAt, style, accessibilityLabel }: {
@@ -1155,9 +1157,20 @@ function CardioRow({
           accessibilityLabel={text}
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((o) => !o)}
-          // Never narrower than 140 dp: the countdown, Stop and Mark done wrap under the words instead
-          // of squeezing them until a word breaks ("Warm-up" did, while running on the cover).
-          style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 140, minHeight: GYM_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          // Never narrower than 140 dp per unit of font scale: the countdown, Stop and Mark done wrap
+          // under the words instead of squeezing them until a word breaks ("Warm-up" did, while running
+          // on the cover, and at 200% in the 300 dp list pane). PixelRatio, not the window hook, as in
+          // the rest bar.
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 140,
+            minWidth: 140 * PixelRatio.getFontScale(),
+            minHeight: GYM_TARGET,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+          }}
         >
           {done ? <Icon name="check_circle" filled color={t.accent} /> : null}
           <Text style={[body, { fontFamily: fonts.body600, color: t.text, flexShrink: 1 }]}>{text}</Text>

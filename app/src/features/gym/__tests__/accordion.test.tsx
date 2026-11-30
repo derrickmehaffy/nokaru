@@ -311,8 +311,9 @@ describe('F. warm-up and finisher as rows', () => {
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     expect(screen.getByTestId('warmup-card-remaining').props.children).toBe('5:00');
     expect(screen.getByTestId('warmup-card-stop')).toBeOnTheScreen();
-    // The words keep at least 140 dp, so the controls wrap under them rather than break a word.
-    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ minWidth: 140 });
+    // The words keep at least 140 dp per unit of font scale, so the controls wrap under them rather
+    // than break a word.
+    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ minWidth: 140 * PixelRatio.getFontScale() });
     await advance(5 * 60_000 + 500);
     const warm = screen.getByTestId('warmup-card');
     expect(within(warm).getByText(fmt('warmup.row.done', { min: 5 }))).toBeOnTheScreen();

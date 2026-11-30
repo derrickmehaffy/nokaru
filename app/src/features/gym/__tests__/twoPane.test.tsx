@@ -4,7 +4,7 @@
  * save under it; one column on the cover, as in PR 2. A fold or unfold mid-session keeps the draft
  * and the selection. The sheets hide the gym day from screen readers while open.
  */
-import { StyleSheet } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -250,8 +250,12 @@ describe('H. two panes at 752', () => {
 
   it('at 200% text: two panes, nothing clipped, and each pane scrolls on its own', async () => {
     setDims({ ...INNER, fontScale: 2 });
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
     await openDay();
     await finishSlot('leg-press');
+    // The warm-up and finisher words keep 140 dp per unit of font scale, so in the 300 dp list their
+    // buttons go under them instead of breaking "Warm-up" mid-word (seen on the emulator).
+    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).minWidth).toBe(280);
     const panes = screen.getByTestId('gym-panes');
     expectNoClipping(panes);
     const list = screen.getByTestId('gym-day-list');
