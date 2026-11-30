@@ -154,6 +154,10 @@ stored **with no model call**, so a retried `PUT` costs nothing.
 - the existing restaurant-portion check (`current.label` in `meal-estimate`) moves to
   `estimateExact` too;
 - the user can still clear the label with `label: null`, which also makes the entry non-exact.
+- when the server re-estimates such an entry (a correction or a restaurant portion), it sets
+  `source: "ai"` and keeps `estimateExact: false`. The `label` stays stored.
+- **The app shows "From label" only while `estimateExact` is true**, never from `label` or `source`
+  alone.
 
 **Failure** (from the model, the daily limit or the budget) behaves as a re-estimate does today:
 - `estimateStatus: "failed"` with `estimateError`;

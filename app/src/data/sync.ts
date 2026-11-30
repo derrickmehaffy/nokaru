@@ -81,12 +81,9 @@ export const PULL_PAGE_SIZE = 200;
  * Local columns the server doesn't have. They are never requested in `fields[]`, never
  * sent in bodies (the server answers 400 "Invalid key" for unknown attributes), and a
  * pulled or acked row never overwrites them.
- *  - meal `label`: arrives on the server with camera capture (roadmap 1b); remove the
- *    entry then;
  *  - session `gymClientId`: device-only for good (refs.ts REF_KEEP_COLUMNS, backfill).
  */
 export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
-  meal_entries: ['label'],
   workout_sessions: ['gymClientId'],
 };
 
