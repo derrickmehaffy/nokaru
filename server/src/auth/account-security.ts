@@ -26,6 +26,7 @@ import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
 const BASE32_PREFIX = 'base32:';
@@ -396,6 +397,13 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           await spendCode(ctx, userId, bodyOf(ctx).code);
           codeCheckedFor.set(ctx.context, userId);
         }),
+      },
+      {
+        // The approval link only works in the app. Opened in a browser (no session) it is refused,
+        // and the refusal redirects to its callbackURL: always the website's open-in-app page, whatever
+        // the client sent. The app opens the link with the token only, so it gets JSON as before
+        matcher: (c) => c.path === PATHS.changeEmail,
+        handler: createAuthMiddleware(async (ctx) => ({ context: { body: { ...bodyOf(ctx), callbackURL: OPEN_IN_APP_URL } } })),
       },
       {
         // Change-email approval links work once (QA 1)
