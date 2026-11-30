@@ -119,6 +119,33 @@ describe('"You’re in", once, when an account is approved', () => {
     expect(await subjects(user.email, before)).toEqual([]);
   });
 
+  it('the admin plugin’s approve (inside a transaction): sent once, after the commit', async () => {
+    const user = await createUser({ role: 'Pending' });
+    const before = emailCount(user.email);
+    const out = await getStrapi().plugin('nokaru-admin').service('signups').approve(1, user.documentId);
+    expect(out.result).toBe('ok');
+    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+  });
+
+  it('the admin plugin’s approve that rolls back (the audit write fails): nothing is sent', async () => {
+    const user = await createUser({ role: 'Pending' });
+    const audit = getStrapi().plugin('nokaru-admin').service('audit');
+    const original = audit.record;
+    audit.record = async () => {
+      throw new Error('audit down');
+    };
+    const before = emailCount(user.email);
+    try {
+      await expect(getStrapi().plugin('nokaru-admin').service('signups').approve(1, user.documentId)).rejects.toThrow('audit down');
+    } finally {
+      audit.record = original;
+    }
+    expect(await subjects(user.email, before)).toEqual([]);
+    // The role change rolled back too, so the marker is unclaimed: a later approval still sends it
+    await getStrapi().plugin('nokaru-admin').service('signups').approve(1, user.documentId);
+    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+  });
+
   it('nothing to an unverified address (the email greets by name)', async () => {
     const email = newAddress();
     await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
