@@ -87,6 +87,55 @@ export default tseslint.config(
     },
   },
   {
+    // The Nokaru admin UI (security, on #161): user data is rendered as React text only, and no link
+    // or navigation is built from anything. A link's target is a plain string literal, never an
+    // expression, so `<NavLink style={(a) => …} to={x}>` is caught as well as `href={x}`.
+    // tests/lint/nokaru-admin-ui.test.ts proves each case on fixtures.
+    files: ['src/plugins/nokaru-admin/admin/**/*.{ts,tsx,js,jsx}'],
+    // JSX in .js and .jsx too, so the rules below see it there (security, on #191)
+    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        // Any attribute that loads or navigates to a URL: a plain string literal only
+        {
+          selector: 'JSXAttribute[name.name=/^(to|href|src|srcDoc|action|formAction|data|poster|xlinkHref)$/] > JSXExpressionContainer',
+          message: 'Admin links and URLs are plain string literals: no `to={…}`, `href={…}`, `src={…}` and the like.',
+        },
+        { selector: "JSXAttribute[name.type='JSXNamespacedName'][name.name.name='href'] > JSXExpressionContainer", message: 'Admin links are plain string literals: no `xlink:href={…}`.' },
+        { selector: 'JSXSpreadAttribute', message: 'No spread props in the admin UI: a spread could carry a link target.' },
+        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: 'The admin UI renders React text only.' },
+        { selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]', message: 'The admin UI renders React text only.' },
+        { selector: 'MemberExpression[computed=true][property.value=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]', message: 'The admin UI renders React text only.' },
+        { selector: "MemberExpression[computed=true][property.type='TemplateLiteral'][property.quasis.0.value.raw=/HTML/]", message: 'The admin UI renders React text only.' },
+        // An object key, so Object.assign(el, { innerHTML }) and the like are refused too
+        { selector: 'Property[key.name=/^(innerHTML|outerHTML)$/], Property[key.value=/^(innerHTML|outerHTML)$/]', message: 'The admin UI renders React text only.' },
+        // Elements made or changed outside JSX would get round the attribute rules
+        {
+          selector: 'CallExpression[callee.property.name=/^(createElement|cloneElement)$/], CallExpression[callee.name=/^(createElement|cloneElement)$/]',
+          message: 'Use JSX, so the link rules apply: no createElement or cloneElement.',
+        },
+        { selector: "Identifier[name='useNavigate']", message: 'No programmatic navigation in the admin UI: use a literal link.' },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['location', 'window', 'document', 'open', 'globalThis', 'self', 'top', 'parent', 'frames', 'Reflect'].map((name) => ({
+          name,
+          message: 'The admin UI renders through React only: no browser globals for navigation or the DOM.',
+        })),
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'react/jsx-runtime', message: 'Use JSX, so the link rules apply.' },
+            { name: 'react/jsx-dev-runtime', message: 'Use JSX, so the link rules apply.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['providers/**/*.js', 'src/plugins/*/strapi-server.js'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
