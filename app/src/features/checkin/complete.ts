@@ -131,17 +131,21 @@ export function undoAnswer(week: CheckInWeekModel): PendingCheckIn {
  * Writes answers that waited for the profile patch, once it was acknowledged
  * (state/profilePatch.ts onSent). The answer goes over the week's row; a week with no row yet gets
  * the rest of the row as it was when the answer was given. Writing the same answer twice changes
- * nothing (a re-sent patch after a kill). One answer failing never blocks the others.
+ * nothing (a re-sent patch after a kill). One answer failing never blocks the others; the ones
+ * that failed are returned, and the patch keeps them for the next flush (FU3 review 2).
  */
-export function recordPendingCheckIns(db: Db, answers: readonly PendingCheckIn[]): void {
+export function recordPendingCheckIns(db: Db, answers: readonly PendingCheckIn[]): PendingCheckIn[] {
+  const failed: PendingCheckIn[] = [];
   for (const a of answers) {
     try {
       const write = findCheckIn(db, a.weekOf) ? { ...a.answer, weekOf: a.weekOf } : { ...a.base, ...a.answer, weekOf: a.weekOf };
       save(db, write as CheckInWrite);
     } catch (e) {
-      console.warn('checkin: could not record an answer that waited for the profile', e);
+      console.warn('checkin: could not record an answer that waited for the profile; kept for the next flush', e);
+      failed.push(a);
     }
   }
+  return failed;
 }
 
 /** Done: completes the week (offline-safe), with the `checkIn` event first in the list. */

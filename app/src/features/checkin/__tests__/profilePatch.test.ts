@@ -358,8 +358,7 @@ describe('queue and flush', () => {
 });
 
 describe('review fixes', () => {
-  // WIP (FU3 review 2): red until the fix lands; flip back to it() with the fix
-  it.failing('an answer that fails to record after the PUT is kept, and the next flush re-sends and records it (finding 2)', async () => {
+  it('an answer that fails to record after the PUT is kept, and the next flush re-sends and records it (finding 2)', async () => {
     jest.spyOn(checkinData, 'saveCheckIn').mockImplementationOnce(() => {
       throw new Error('disk busy');
     });

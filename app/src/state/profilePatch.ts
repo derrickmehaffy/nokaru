@@ -185,9 +185,11 @@ export interface ProfileFlushDetail {
 export interface ProfileFlushOptions {
   /**
    * Called once the PUT is acknowledged and before the patch is cleared, with what was sent:
-   * records its check-in answers. Without it the answers stay queued for a flush that has one.
+   * records its check-in answers and returns the ones that failed, which stay queued (the next
+   * flush PUTs again, idempotently, and retries them). Without it the answers stay queued for a
+   * flush that has one.
    */
-  onSent?: (sent: PatchRecord) => void;
+  onSent?: (sent: PatchRecord) => PendingCheckIn[] | void;
 }
 
 /** Keep the patch and say why (a non-ApiError is a bug or an abort: it propagates). */
@@ -212,11 +214,14 @@ function refuse(sent: PatchRecord, fresh: Profile | null, issues: unknown[]): Pr
   return { result: 'invalid', issues };
 }
 
-/** After an acknowledged PUT: drop what was sent, keep a change queued meanwhile. */
-function clearSent(sent: PatchRecord, recorded: boolean): void {
+/**
+ * After an acknowledged PUT: drop what was sent, keep a change queued meanwhile and the answers
+ * that failed to record (`failed`).
+ */
+function clearSent(sent: PatchRecord, recorded: boolean, failed: readonly PendingCheckIn[]): void {
   const now = readRecord();
   if (!now) return;
-  const left = recorded ? now.checkIns.slice(sent.checkIns.length) : now.checkIns;
+  const left = recorded ? [...failed, ...now.checkIns.slice(sent.checkIns.length)] : now.checkIns;
   try {
     if (now.seq === sent.seq) write(left.length ? { ...now, patch: {}, checkIns: left } : null);
     // A newer change arrived while this one was on the wire: it holds the newer values, keep it
@@ -260,8 +265,8 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
   const answered = Profile.safeParse(raw);
   const guess = fresh ? Profile.safeParse({ ...fresh, ...body.data }) : null;
   const profile = answered.success ? answered.data : guess?.success ? guess.data : null;
-  opts.onSent?.(rec);
-  clearSent(rec, opts.onSent !== undefined);
+  const failed = opts.onSent?.(rec) ?? [];
+  clearSent(rec, opts.onSent !== undefined, failed);
   if (profile) setProfile(profile);
   return { result: 'sent', profile };
 }
