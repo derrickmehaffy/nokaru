@@ -21,6 +21,9 @@ export const SEMVER_LABELS = ['semver:major', 'semver:minor', 'semver:patch'];
 /** The login GitHub shows for labels added with a workflow's GITHUB_TOKEN. */
 export const BOT_LOGIN = 'github-actions[bot]';
 
+/** A subject may start with an all-caps acronym of 2 to 5 letters, then a non-letter or the end. */
+export const ACRONYM_START = /^[A-Z]{2,5}(?![A-Za-z])/;
+
 const HEADER = /^([a-z]+)(?:\(([^()]*)\))?(!)?: (.*)$/s;
 
 /**
@@ -50,7 +53,9 @@ export function parseTitle(raw) {
   }
   if (!subject || /^\s/.test(subject)) errors.push('Write the subject after exactly one space following the colon.');
   else {
-    if (/^[A-Z]/.test(subject)) errors.push('Start the subject with a lowercase letter.');
+    if (/^[A-Z]/.test(subject) && !ACRONYM_START.test(subject)) {
+      errors.push('Start the subject with a lowercase letter, or with an acronym of 2 to 5 capitals (`APK`, `MCP`).');
+    }
     if (/\.$/.test(subject)) errors.push('Drop the full stop at the end of the subject.');
   }
 
@@ -90,10 +95,17 @@ export const isManaged = (name) =>
  * What to change. `current` is the PR's labels; `addedBy` maps a label name to the login that last
  * added it (from the PR's events). A label someone added by hand is theirs: it is never removed, and
  * a hand-set `semver:*` label stops this workflow from adding or keeping any other `semver:*`.
+ *
+ * A label with no `labeled` event (events can be missing, e.g. a label set when the PR was opened
+ * from the API) counts as the bot's, except a `semver:*` label that differs from the one the title
+ * asks for: that one counts as set by hand, so it is kept and wins.
  * Answers `{ add, remove }`.
  */
 export function planLabels({ current, addedBy, desired }) {
-  const byHand = (name) => (addedBy[name] ?? BOT_LOGIN) !== BOT_LOGIN;
+  const byHand = (name) => {
+    if (name in addedBy) return addedBy[name] !== BOT_LOGIN;
+    return SEMVER_LABELS.includes(name) && name !== desired.semver;
+  };
   const humanSemver = current.some((l) => SEMVER_LABELS.includes(l) && byHand(l));
   const want = new Set(desired.labels.filter((l) => !(humanSemver && SEMVER_LABELS.includes(l))));
 
