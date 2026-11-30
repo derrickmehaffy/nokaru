@@ -101,6 +101,12 @@ export interface GymDraft {
    * pre-filled higher than last time's this session (a swap's included). Absent: false.
    */
   holdIncrease?: true;
+  /**
+   * The weights were pre-filled from the progression's suggestion (startWeight), so the card
+   * explains today's number. Absent in a draft started before that (it pre-filled last time's
+   * weight): the card keeps the "Next time" hint.
+   */
+  suggested?: true;
 }
 
 /** What the slot is done as this session: its swap's name when swapped, else the machine's. */
@@ -242,6 +248,7 @@ export function createDraft(args: {
     warmup: idleTimer(),
     finisher: idleTimer(),
     rest: null,
+    suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
   };
 }
@@ -493,6 +500,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
       rest: isRest(raw.rest) ? raw.rest : null,
       holdIncrease: raw.holdIncrease === true ? true : undefined,
+      suggested: raw.suggested === true ? true : undefined,
     };
   }
 

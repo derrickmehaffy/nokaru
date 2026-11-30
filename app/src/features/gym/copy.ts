@@ -167,6 +167,12 @@ export const copy = {
   // start light (the weight field keeps last time's weight then).
   'hint.startLight': 'Same as last time: your readiness check said start light',
   'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
+  // App copy, pending PM confirmation: in place of the hint when the weight field started at the
+  // suggestion, so the line explains today's number ({step}: the change, "5 lb"; {weight}: today's).
+  'lift.today.addWeight': 'Up {step} from last time: 12 on every set',
+  'lift.today.backOff': 'Down to {weight}: under 8 reps after the last increase',
+  'lift.today.reduceAssist': '{step} less help: 12 on every set',
+  'lift.today.backOff.assist': 'Back to {weight} of help: under 8 reps after the last change',
   // Bodyweight and band: no weight is ever suggested.
   'hint.repsTo12': 'Next time: aim for 12 on every set',
   'hint.harder': 'Next time: make it a little harder',

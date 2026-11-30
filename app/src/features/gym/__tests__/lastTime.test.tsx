@@ -98,9 +98,10 @@ describe('lastWeights at a gym', () => {
     const hint = hintFor(at.here!);
     expect(hint.type).not.toBe('firstTime');
     await expand('leg-press');
-    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(
-      fmt(hint.copyKey, { nextWeight: 'nextWeight' in hint ? `${hint.nextWeight} ${hint.unit}` : '' }),
-    );
+    // The field started at the suggestion, so the line explains today's number from these sets.
+    expect(hint.type).toBe('addWeight');
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('105');
+    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(fmt('lift.today.addWeight', { step: '5 lb' }));
   });
 
   it('otherwise it gets the last sets at any gym and the line reads "Last time: 90 lb × 12 at {gym}"', async () => {
@@ -188,9 +189,14 @@ describe('lastWeights at a gym', () => {
 });
 
 describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym first, then the newest anywhere)', () => {
-  /** The hint the screen should show for last sets of `weight` lb × `reps`, built independently of the screen's source. */
+  /**
+   * The line the screen should show for last sets of `weight` lb × `reps`, built independently of
+   * the screen's source: an increase the field started at explains today's number, anything else
+   * keeps the "Next time" hint.
+   */
   const hintText = (weight: number, reps: number[]) => {
     const h = hintFor({ weight, unit: 'lb', reps, sequenceNo: 1, sets: legPress(weight, reps), previousTop: null });
+    if (h.type === 'addWeight') return fmt('lift.today.addWeight', { step: `${h.nextWeight - weight} lb` });
     return fmt(h.copyKey, {
       nextWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
       prevWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
@@ -201,29 +207,34 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
     last: String(lastLine().props.children),
     hint: String(screen.getByTestId('hint-leg-press').props.children),
   });
-  /** A at 100 × 15 (older), B "Hotel" at 60 × 15 (newer): the two gyms disagree on purpose. */
+  /**
+   * A at 100 × 15 (older: an increase, so the line explains today's 105), B "Hotel" at 60 × 10
+   * (newer: same weight, so the "Next time" hint): the two gyms disagree on purpose.
+   */
   function twoGyms(defaultIs: 'a' | 'c') {
     const a = gym('Downtown', defaultIs === 'a');
     const b = gym('Hotel');
     const c = gym('Riverside', defaultIs === 'c');
     train(a, legPress(100, [15]));
-    train(b, legPress(60, [15]));
-    expect(hintText(100, [15])).not.toBe(hintText(60, [15]));
+    train(b, legPress(60, [10]));
+    expect(hintText(100, [15])).not.toBe(hintText(60, [10]));
     return { a, b, c };
   }
 
   it("at gym A, all three show A's last sets, not the newer ones from B", async () => {
     twoGyms('a');
     await openDay();
-    // The pre-fill is the hint's suggestion (+5 lb), so the field and the hint agree.
+    // The pre-fill is the suggestion (+5 lb), and the line says why today's number is 105.
     expect(shown()).toEqual({ weight: '105', last: 'Last time: 100 lb × 15', hint: hintText(100, [15]) });
-    expect(hintText(100, [15])).toBe('Next time: try 105 lb');
+    expect(hintText(100, [15])).toBe('Up 5 lb from last time: 12 on every set');
+    // Not 12 on every set: the same weight, and the "Next time" hint as before.
+    expect(hintText(60, [10])).toBe('Next time: same weight, aim for 12 on every set');
   });
 
   it('at a new gym C, all three show the newest anywhere, labelled with its gym', async () => {
     twoGyms('c');
     await openDay();
-    expect(shown()).toEqual({ weight: '65', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 10 at Hotel', hint: hintText(60, [10]) });
   });
 
   it('changing the session gym from A to C before a set moves the untouched pre-fill with "Last time" and the hint', async () => {
@@ -233,7 +244,7 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
     await fireEvent.press(screen.getByTestId('gym-chip'));
     await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));
     await fireEvent.press(screen.getByTestId('gym-usefor-session'));
-    expect(shown()).toEqual({ weight: '65', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 10 at Hotel', hint: hintText(60, [10]) });
   });
 
   it('a weight the user typed is kept across a gym change', async () => {
@@ -245,6 +256,6 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
     await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));
     await fireEvent.press(screen.getByTestId('gym-usefor-session'));
     expect(shown().weight).toBe('110');
-    expect(shown().last).toBe('Last time: 60 lb × 15 at Hotel');
+    expect(shown().last).toBe('Last time: 60 lb × 10 at Hotel');
   });
 });

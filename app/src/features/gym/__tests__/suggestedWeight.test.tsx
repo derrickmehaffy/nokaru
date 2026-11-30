@@ -1,8 +1,8 @@
 /**
- * (c) On the gym day: a new session's weight field starts at the suggestion the card's hint shows,
- * with "Last time" and the hint kept on the card (why the number changed). A start-light readiness
- * result keeps last time's weight and says so in place of the increase. A resumed draft keeps its
- * weights. And the screen reader never hears "lb" or "kg": every spoken label says pounds or
+ * (c) On the gym day: a new session's weight field starts at the progression's suggestion. "Last
+ * time" stays, and when the field started at a changed weight, a line explains today's number in
+ * place of the "Next time" hint. A start-light readiness result keeps last time's weight and says
+ * so in place of the increase. A resumed draft keeps its weights. And the screen reader never hears "lb" or "kg": every spoken label says pounds or
  * kilograms (QA on #210), while the visible text is unchanged.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -108,12 +108,58 @@ async function openDay() {
 const weightOf = (slot: string) => screen.getByTestId(`weight-${slot}`).props.value as string;
 
 describe('the weight field starts at the suggestion', () => {
-  it('12 on every set: last time + 5 lb, with "Last time" and the hint still on the card', async () => {
+  /** The line under "Last time": what it shows, and what a screen reader says. */
+  const line = (slot: string) => {
+    const el = screen.getByTestId(`hint-${slot}`);
+    return { shown: String(el.props.children), said: el.props.accessibilityLabel as string };
+  };
+
+  it('12 on every set: last time + 5 lb, and the line says why today is 105', async () => {
     train(sets('leg-press', 100, [12, 12]));
     await openDay();
     expect(weightOf('leg-press')).toBe('105');
     expect(screen.getByTestId('last-leg-press')).toHaveTextContent('Last time: 100 lb × 12/12');
-    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent('Next time: try 105 lb');
+    expect(line('leg-press')).toEqual({ shown: 'Up 5 lb from last time: 12 on every set', said: 'Up 5 pounds from last time: 12 on every set' });
+    expect(screen.queryByText(/Next time/)).toBeNull();
+  });
+
+  it('back-off: down to the earlier weight, and the line says why', async () => {
+    train(sets('leg-press', 85, [12, 12]));
+    train(sets('leg-press', 90, [7, 6]));
+    await openDay();
+    expect(weightOf('leg-press')).toBe('85');
+    expect(line('leg-press')).toEqual({
+      shown: 'Down to 85 lb: under 8 reps after the last increase',
+      said: 'Down to 85 pounds: under 8 reps after the last increase',
+    });
+  });
+
+  it('assisted: one step less help, and the line says why', async () => {
+    train([{ exerciseId: 'lat-pulldown', swapId: 'assisted-pullup', setIndex: 1, warmup: false, weight: 30, unit: 'lb', reps: 12, done: true }]);
+    await openDay();
+    await fireEvent.press(screen.getByTestId('row-lat-pulldown'));
+    expect(weightOf('lat-pulldown')).toBe('25');
+    expect(line('lat-pulldown')).toEqual({ shown: '5 lb less help: 12 on every set', said: '5 pounds less help: 12 on every set' });
+  });
+
+  it('no change (not 12 on every set): last time\'s weight and the "Next time" hint, as before', async () => {
+    train(sets('leg-press', 100, [12, 10]));
+    await openDay();
+    expect(weightOf('leg-press')).toBe('100');
+    expect(line('leg-press').shown).toBe('Next time: same weight, aim for 12 on every set');
+  });
+
+  it('a small weight where a step is over 10% (repsTo15): last time\'s weight and the "Next time" hint', async () => {
+    train(sets('leg-press', 40, [12, 12]));
+    await openDay();
+    expect(weightOf('leg-press')).toBe('40');
+    expect(line('leg-press').shown).toBe('Next time: same weight, aim for 15 reps');
+  });
+
+  it('first time: a blank field and no line', async () => {
+    await openDay();
+    expect(weightOf('leg-press')).toBe('');
+    expect(screen.queryByTestId('hint-leg-press')).toBeNull();
   });
 
   it('this gym\'s history wins over a newer session at another gym', async () => {
@@ -129,7 +175,8 @@ describe('the weight field starts at the suggestion', () => {
     train(sets('leg-press', 41, [12, 12], 'kg'));
     await openDay();
     expect(weightOf('leg-press')).toBe('42.5');
-    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent('Next time: try 42.5 kg');
+    // 41 to 42.5 is a step of 1.5 on the grid.
+    expect(line('leg-press')).toEqual({ shown: 'Up 1.5 kg from last time: 12 on every set', said: 'Up 1.5 kilograms from last time: 12 on every set' });
   });
 
   it.each<ReadinessTier>(['caution', 'hold'])('a %s readiness result: last time\'s weight, and the hint says why', async (tier) => {
@@ -155,13 +202,14 @@ describe('the weight field starts at the suggestion', () => {
   it('Resume: an existing draft keeps the weights it has', async () => {
     train(sets('leg-press', 100, [12, 12]));
     await openDay();
-    const d = loadDraft()!;
+    const { suggested: _suggested, ...d } = loadDraft()!;
     await act(async () => screen.unmount());
-    // A draft from before this change: last time's weight, no holdIncrease.
+    // A draft from before this change: last time's weight, no holdIncrease and no `suggested`.
     saveDraft({ ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], weightText: '100' } } });
     await openDay();
     expect(weightOf('leg-press')).toBe('100');
-    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent('Next time: try 105 lb');
+    // It didn't start at the suggestion, so the card keeps the "Next time" hint.
+    expect(line('leg-press').shown).toBe('Next time: try 105 lb');
   });
 });
 
@@ -231,6 +279,8 @@ describe('spoken units: never "lb" or "kg" in what the screen reader says', () =
       `Chest press weight up ${unit === 'lb' ? 5 : 2.5} ${word}`,
       `Chest press weight down ${unit === 'lb' ? 5 : 2.5} ${word}`,
       `Weight · ${word}`,
+      // Today's starting weight, explained (chest press: 12 on every set last time).
+      `Up ${unit === 'lb' ? 5 : 2.5} ${word} from last time: 12 on every set`,
     ]));
     // The done rows (week 1: one set each) say their weight in words.
     for (const row of ['Leg press', 'Seated row']) expect(said.some((s) => s.startsWith(`${row}, 1 of 1 · `) && s.includes(word))).toBe(true);

@@ -25,7 +25,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -988,6 +988,7 @@ function GymDay({
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
         holdIncrease={draft.holdIncrease === true}
+        suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
@@ -1620,6 +1621,7 @@ function MachineCard({
   last,
   atGym,
   holdIncrease = false,
+  suggested = false,
   onWeightText,
   onStepWeight,
   onStepReps,
@@ -1649,6 +1651,8 @@ function MachineCard({
   atGym: string | null;
   /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
   holdIncrease?: boolean;
+  /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
+  suggested?: boolean;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
   /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
@@ -1669,9 +1673,19 @@ function MachineCard({
   const hint = hintFor(last, variantId);
   // The weight field started at last time's weight instead of this increase: say so, in its place.
   const heldBack = holdIncrease && raisesWeight(hint);
+  const assisted = exerciseLoad(variantId) === 'assisted';
   const hintText = (spoken: boolean) => {
-    if (heldBack) return copy[exerciseLoad(variantId) === 'assisted' ? 'hint.startLight.assist' : 'hint.startLight'];
-    const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
+    const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
+    if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+    // The field started at this suggestion: say why today's number is what it is.
+    if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
+      const step = weight(Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100, hint.unit);
+      const today = weight(hint.nextWeight, hint.unit);
+      if (hint.type === 'addWeight') return fmt('lift.today.addWeight', { step });
+      if (hint.type === 'reduceAssist') return fmt('lift.today.reduceAssist', { step });
+      return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
+    }
+    const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
     return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
   };
   const target =
