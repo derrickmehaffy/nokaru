@@ -156,7 +156,7 @@ export const NOKARU_EMAILS: NokaruEmailDefinition[] = [
     description:
       'A one-time code by email. The type (sign-in, email-verification, forget-password, change-email) is declared for an edited copy; the default fits every type.',
     variables: ['appName', 'email', secret('otp'), 'type', 'expiresIn'],
-    subject: 'Your {{ appName }} sign-in code',
+    subject: 'Your {{ appName }} code',
     content: {
       kind: 'code',
       preheader: 'Enter it in the app to continue.',

@@ -59,7 +59,7 @@ describe('the plugin’s emails use Nokaru’s templates', () => {
     expect(res.status).toBe(200);
     const mail = await latestEmail(user.email, { after: before });
     // No code in the subject (lock screens show it); the code is in the body
-    expect(mail.subject).toBe('Your Nokaru sign-in code');
+    expect(mail.subject).toBe('Your Nokaru code');
     expect(mail.subject).not.toMatch(/\d{6}/);
     expect(mail.text).toMatch(/\b\d{6}\b/);
     expect(mail.text).toContain('10 minutes');
