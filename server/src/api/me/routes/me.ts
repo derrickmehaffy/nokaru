@@ -55,5 +55,30 @@ export default {
         ],
       },
     },
+    // Settings › Connected apps (the Claude connector): Members only
+    { method: 'GET', path: '/me/connected-apps', handler: 'connected-apps.list', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'PUT', path: '/me/mcp-sharing', handler: 'connected-apps.setSharing', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'DELETE', path: '/me/connected-apps/:id', handler: 'connected-apps.revoke', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'POST', path: '/me/connected-apps/revoke-all', handler: 'connected-apps.revokeAll', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
   ],
 };

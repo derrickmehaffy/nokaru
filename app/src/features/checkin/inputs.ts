@@ -24,6 +24,7 @@ import {
   lossRateExact,
   proteinDayFor,
   proteinDays,
+  stepRamp,
   trackingDay,
   type CheckInDecisionInput,
   type IfThenEvent,
@@ -407,6 +408,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     }
   }
 
+  const rampResult = ramp ? stepRamp(ramp) : null;
   const plans = replayPlans(past);
   const activeAreas: PlanArea[] = plans.filter((p) => p.status === 'pending' || p.status === 'active').map((p) => p.area);
   const loggedDays = loggedIn(n);
@@ -432,6 +434,12 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       prev7AvgKcal: avgKcal(n - 1),
       lastTargetChangeDay: th.lastTargetChangeDay,
       lastDeclineDay: th.lastDeclineDay,
+      // A33: the shared decision offers more steps only when this week's ramp holds and the 2-week
+      // average reaches the target. With no ramp (no target yet, no steps source) both are left
+      // out, and no steps option is offered.
+      ...(rampResult
+        ? { stepRampAction: rampResult.action, stepsTwoWeekAvg: 'twoWeekAvg' in rampResult ? rampResult.twoWeekAvg : null }
+        : {}),
     },
     steps: { baseline, ramp },
     stats: {

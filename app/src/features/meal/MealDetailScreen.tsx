@@ -99,8 +99,8 @@ export function MealDetailScreen({ clientId }: { clientId: string }) {
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const remove = (id: string) => {
-    // Today runs the deferred delete with Undo (the same flow as its long-press).
-    usePendingDelete.getState().request(id);
+    // The day's screen (Today, or a past day in History) runs the deferred delete with Undo.
+    usePendingDelete.getState().request(id, meal?.localDate ?? null);
     leave();
   };
 
