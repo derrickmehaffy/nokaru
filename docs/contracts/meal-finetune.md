@@ -236,3 +236,60 @@ was a silent no-op. A 1.2.x device with a stale copy can still send it; this is 
 - **Label photo for this flow:** `POST /api/estimate/photo` with `mode=label` already returns the
   numbers that would prefill the §A sheet. It comes after the freeze, with the camera work.
 - **The estimator filling `quantity` and `unit`:** that needs a prompt change and a golden-set check.
+
+## G. Leftovers (v1.3.0, additive)
+
+Status: **draft, for the PM's and the photo session's yes**.
+
+A leftover is the uneaten part of a meal, saved to log later with one tap. It is offered for 3
+days. It is a saved meal with two new optional fields, so it syncs, exports and deletes like one.
+
+| Field | Type | Rules |
+|---|---|---|
+| `kind` | `usual` or `leftover`, or null/absent | absent or null means `usual`, which covers every row from before. **Fixed at create:** ignored on update, like `clientId` |
+| `expiresAt` | ISO datetime, or null | a leftover only (with `usual` it is **400**). On create it defaults to the server's time + 72 h, and a later value is lowered to that. An earlier value, even one already past (an offline create synced late), is kept. **Fixed at create**, ignored on update |
+
+Everything else is as for a saved meal: `name`, `description`, `items` (with §B's fields), the
+totals rule and the §E merge.
+
+**Caps**
+- The 200 cap (`MAX_SAVED_MEALS`) counts **usual** saved meals only.
+- Leftovers have their own cap: **20** live leftovers that haven't expired (`MAX_LEFTOVERS`). The
+  next create is **400 `too_many_leftovers`**. An expired one doesn't count, even before it is
+  swept.
+
+**Expiry.** A leftover past its `expiresAt` is **tombstoned**: `deletedAt` is set and `updatedAt`
+moves, so the next pull carries it. Two things do it:
+- the owner's own reads of `/api/saved-meals` (the list and a single row) sweep that owner's expired
+  leftovers first, so a pull never returns a live expired one;
+- a daily job at 03:37 UTC sweeps every owner's (in `config/cron-tasks.ts`).
+
+The app also hides a leftover once `expiresAt` has passed, even offline.
+
+**Logging one.** A meal entry created with `source: "saved"` that names the caller's own live
+leftover:
+- **does not** count a use: no `useCount` or `lastUsedAt` change, so "My usuals" ranks usuals
+  only;
+- **uses it up:** the leftover is tombstoned in the same transaction (*decision to confirm*: the
+  other option keeps it until it expires, so it can be logged in parts).
+
+A 409 duplicate, another user's id and a tombstoned id change nothing, as in §D.
+
+**"My usuals"** lists `kind` usual (or null) only. Leftovers get their own short list, soonest
+`expiresAt` first.
+
+**1.2.x** doesn't know `kind`. It shows a leftover as an ordinary saved meal until it expires and
+is tombstoned. This is accepted, since 1.3.0 replaces 1.2.x.
+
+**Tests (server):**
+1. Creating a leftover defaults `expiresAt` to +72 h and lowers a later one. A past one is kept
+   and swept on the next read.
+2. `expiresAt` with `usual` is 400. `kind` and `expiresAt` are ignored on update.
+3. A pre-existing row (no `kind`) reads as a usual, and the shared schema parses it.
+4. Caps: the 21st live leftover is 400 `too_many_leftovers`. Leftovers don't count toward 200, and
+   usuals don't count toward 20. Expired leftovers don't count toward 20.
+5. A read sweeps only the caller's expired leftovers (never another user's, never a usual). The
+   pull then carries the tombstone.
+6. The daily job sweeps every owner's expired leftovers and nothing else.
+7. Logging a leftover doesn't count a use, and uses it up. A 409 duplicate, a foreign id or a
+   tombstoned id changes nothing.
