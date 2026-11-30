@@ -228,6 +228,13 @@ Statements that are true of the server today:
 Don't promise backups are purged at once. That depends on the hosting provider's backup policy,
 which isn't documented here.
 
+## Sessions keep no IP address
+
+A sign-in session stores no IP address (`ipAddress` is always `null`, in the database and in
+`list-sessions`). Expired sessions are deleted daily (SEC-046). The privacy policy can say: a
+session keeps the device (from the app's User-Agent) and when it was created and last used, until
+it expires (7 days, refreshed while the app is used), and is deleted within a day after.
+
 ## Phase 4: account security (server P4-1)
 
 Passkeys and magic links are still not used. The session list and revoke routes come in P4-2.
@@ -262,7 +269,3 @@ A link opened in a browser instead of the app still works, but the app's session
 - Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.
 - The sign-in `verify-totp` and `verify-backup-code`: 10 per 15 minutes per address, plus the lockout.
 
-### Sessions keep no IP
-
-A session stores no IP address (`ipAddress` is always null), and expired sessions are deleted
-daily.

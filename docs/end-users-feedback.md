@@ -488,17 +488,20 @@ that PR.
   `server/src/middlewares/two-factor-required.ts` refuses any session that skipped it.
 - **Acceptance test:** an email-code sign-in for a 2FA user gives no usable session.
 
-## EU-027: No option to keep the IP out of session records
+## EU-027: No option to keep the IP out of session records, and no purge of expired sessions
 
-- **Upstream location:** Better Auth's session `ipAddress`, filled on every session create.
-- **Observed:** each session stores the client IP, kept until the session is deleted. Better Auth
-  deletes an expired session only when it is presented again, so an abandoned session's IP stays
-  for good. Rate limiting reads the request's address, not the session's.
+- **Upstream location:** Better Auth's session `ipAddress`, filled on every session create; expired
+  sessions are deleted only when presented again (`api/routes/session.mjs`).
+- **Observed:** each session stores the client IP, kept until the session is deleted, and an
+  abandoned session (a lost or reset phone) is never deleted. So its IP stays for good. Nothing reads
+  it back: rate limiting reads the request's own address. `list-sessions` also returns it.
 - **Expected:** an option not to store it (or to store a truncated form), and a scheduled purge of
   expired sessions.
-- **Nokaru workaround:** a `databaseHooks.session` hook in the project plugin nulls `ipAddress`, and
-  a daily cron deletes expired sessions (`server/src/lib/session-purge.ts`).
-- **Acceptance test:** no session row has an IP after a sign-in.
+- **Nokaru workaround:** a project Better Auth plugin (`server/src/auth/session-privacy.ts`) whose
+  `databaseHooks.session` hooks null `ipAddress`; a daily cron (`server/src/lib/session-purge.ts`)
+  deletes expired sessions; a one-off migration nulled the stored ones.
+- **Acceptance test:** no session row has an IP after a sign-in; an expired session is gone within a
+  day.
 
 ---
 

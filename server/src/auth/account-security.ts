@@ -14,7 +14,7 @@
  *   valid code, the new session is deleted and the answer is 403 `PASSWORD_SIGN_IN_REQUIRED`.
  * - **Enrolment ends every other session** (SEC-042), as a password change does, and the user's
  *   connected apps (MCP grants, once that lands).
- * - **No IP in session records** (SEC-046): `ipAddress` is never stored.
+ * (Sessions keeping no IP address, SEC-046, is src/auth/session-privacy.ts.)
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -210,22 +210,6 @@ const signedInUserId = async (ctx: HookContext): Promise<string | null> => {
 
 export const accountSecurity = (): BetterAuthPlugin => ({
   id: 'nokaru-account-security',
-
-  init() {
-    return {
-      options: {
-        databaseHooks: {
-          session: {
-            // SEC-046: the session's IP is never kept (rate limits read the request's own address)
-            create: { before: async (session: Plain) => ({ data: { ...session, ipAddress: null } }) },
-            update: {
-              before: async (session: Plain) => ('ipAddress' in session ? { data: { ...session, ipAddress: null } } : undefined),
-            },
-          },
-        },
-      },
-    };
-  },
 
   hooks: {
     before: [

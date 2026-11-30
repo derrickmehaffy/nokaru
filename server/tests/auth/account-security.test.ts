@@ -1,12 +1,11 @@
 /**
  * Phase 4 (P4-1) account security against the real end-users plugin: two-factor enrolment, the
  * sign-in challenge as the app makes it, the code required to turn it off, the email-code sign-in
- * refusal (SEC-041), sessions after enrolment (SEC-042), per-user limits (SEC-043), trusted devices
- * (SEC-045), no IP in sessions and the expired-session purge (SEC-046).
+ * refusal (SEC-041), sessions after enrolment (SEC-042), per-user limits (SEC-043) and trusted
+ * devices (SEC-045). Sessions keeping no IP (SEC-046) is tests/auth/session-privacy.test.ts.
  */
 import { base32Decode, hotp } from '../../src/auth/account-security';
 import { routePath } from '../../src/middlewares/two-factor-required';
-import { purgeExpiredSessions } from '../../src/lib/session-purge';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -225,23 +224,6 @@ describe('per-user hourly limits (SEC-043)', () => {
     expect((await ask(b.token, 0)).status).toBe(200);
   });
 
-});
-
-describe('sessions keep no IP, and expired ones are purged (SEC-046)', () => {
-  it('a new session stores no ipAddress', async () => {
-    const user = await createUser({ role: 'Member' });
-    expect((await rowOf(user.token))?.ipAddress ?? null).toBeNull();
-  });
-
-  it('the daily purge deletes expired sessions and keeps live ones', async () => {
-    const user = await createUser({ role: 'Member' });
-    const live = await rowOf(user.token);
-    await getStrapi().db.query(SESSION).update({ where: { id: live.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
-    const keep = await createUser({ role: 'Member' });
-    expect(await purgeExpiredSessions(getStrapi())).toBeGreaterThanOrEqual(1);
-    expect(await rowOf(user.token)).toBeNull();
-    expect(await rowOf(keep.token)).not.toBeNull();
-  });
 });
 
 describe('settings pinned at start', () => {
