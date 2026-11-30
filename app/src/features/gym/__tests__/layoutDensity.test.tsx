@@ -305,8 +305,9 @@ describe('the weight lets a drag scroll the list', () => {
     between(field, tap); // the field sits inside its tap target
     expect(tap.props.onResponderTerminationRequest?.()).toBe(true);
     expect(tap.props.onStartShouldSetResponder?.()).toBe(true);
-    // The list itself still scrolls from there (the ScrollView is the tap target's ancestor).
-    const list = screen.getByTestId('gym-day-list');
+    // The list itself still scrolls from there (the ScrollView is the tap target's ancestor). On the
+    // inner screen the card is in the right pane, which scrolls on its own (gym density H).
+    const list = screen.getByTestId(size === INNER ? 'gym-pane-scroll' : 'gym-day-list');
     between(tap, list);
     await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 400 } } });
     // A tap makes it the field (focused, takes touches) and leaving it hands touches back.
