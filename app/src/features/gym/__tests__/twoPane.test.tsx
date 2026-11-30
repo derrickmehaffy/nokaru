@@ -213,7 +213,7 @@ describe('H. two panes at 752', () => {
     expect(paneShows()).toBe('chest-press');
   });
 
-  it('a manual selection is kept until the next advance', async () => {
+  it('a row tap is Start now: kept through rests, and once finished the day\'s order takes over', async () => {
     await openDay();
     await finishSlot('leg-press');
     // During the rest: the user picks another row; the rest ending doesn't take it away.
@@ -221,14 +221,14 @@ describe('H. two panes at 752', () => {
     expect(paneShows()).toBe('seated-leg-curl');
     await advance(91_000);
     expect(paneShows()).toBe('seated-leg-curl');
-    // Picked again after the rest: still kept until its own sets advance it.
+    // Started after the rest: kept until its own sets are done.
     await fireEvent.press(screen.getByTestId('row-lat-pulldown'));
     expect(paneShows()).toBe('lat-pulldown');
     await finishSlot('lat-pulldown');
     expect(paneShows()).toBe('lat-pulldown');
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
-    // The advance: to what the bar named next after lat pulldown.
-    expect(paneShows()).toBe('seated-leg-curl');
+    // Lat pulldown is finished, so the day's order is current again: chest press (Start now).
+    expect(paneShows()).toBe('chest-press');
   });
 
   it('the ⋯ menu and the swap side sheet hide the gym day from screen readers; the side sheet covers the right pane, not the list', async () => {
@@ -291,7 +291,9 @@ describe('the cover keeps one column', () => {
     expect(screen.queryByTestId('row-leg-press')).toBeNull();
     const row = screen.getByTestId('row-chest-press');
     expect(row.props.accessibilityState).toEqual({ expanded: false });
-    expect(screen.getByTestId('row-chevron-chest-press', hidden)).toBeOnTheScreen();
+    // A row with a set left is Start now: its cue replaces the expand chevron.
+    expect(screen.getByTestId('row-start-chest-press', hidden)).toBeOnTheScreen();
+    expect(screen.queryByTestId('row-chevron-chest-press', hidden)).toBeNull();
   });
 });
 
