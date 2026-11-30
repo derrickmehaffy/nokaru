@@ -10,7 +10,7 @@
  * sheet mounted together still compute it once.
  */
 import { useSyncExternalStore } from 'react';
-import { isNull } from 'drizzle-orm';
+import { and, isNull, sql } from 'drizzle-orm';
 import {
   checkInDecision,
   computeTargets,
@@ -28,6 +28,8 @@ import {
 import type { Db } from '@/data/db';
 import { subscribeTableChanges, type TableName } from '@/data/live';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { workoutSessions } from '@/features/gym/schema';
+import { gyms } from '@/features/gyms/schema';
 import { dailyStepsSource } from '@/features/health/data';
 import { readHealthState, useHealthState } from '@/features/health/healthState';
 import { dailySteps } from '@/features/health/schema';
@@ -46,6 +48,8 @@ export interface CheckInWeekModel {
   medicationMode: boolean;
   /** Whether a steps source exists (Health Connect, PR 13): no steps lines without one. */
   hasSteps: boolean;
+  /** Whether the user has a gym plan to speak of ({@link hasGymPlan}): the gym-session cue needs one. */
+  hasGym: boolean;
   targets: { calories: number; proteinG: number; tdee: number; proteinDayG: number };
   inputs: CheckInInputs;
   /** The exact rate the decision used. */
@@ -92,6 +96,28 @@ export function checkInStepsSource(db: Db): StepsSource | null {
 
 /** Medication mode as the app reads it: off until its Settings toggle ships (flags.ts). */
 export const medicationModeOf = (p: Profile | null): boolean => MEDICATION_MODE_ENABLED && p?.medicationMode === true;
+
+/**
+ * A gym plan to speak of (QA, PR 16 follow-up): a strength session ever logged (a done working
+ * set, not deleted) or a saved gym. Without one the check-in never offers the "After my gym
+ * session" cue. Two narrow EXISTS queries, never a table read.
+ */
+export function hasGymPlan(db: Db): boolean {
+  const gym = db.select({ one: sql<number>`1` }).from(gyms).where(isNull(gyms.deletedAt)).limit(1).all();
+  if (gym.length > 0) return true;
+  const strength = db
+    .select({ one: sql<number>`1` })
+    .from(workoutSessions)
+    .where(
+      and(
+        isNull(workoutSessions.deletedAt),
+        sql`exists (select 1 from json_each(${workoutSessions.sets}) where json_extract(value, '$.done') = 1 and coalesce(json_extract(value, '$.warmup'), 0) = 0)`,
+      ),
+    )
+    .limit(1)
+    .all();
+  return strength.length > 0;
+}
 
 /**
  * The due week's check-in, or null: no profile, not due (before the first complete week, or
@@ -150,6 +176,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       profile,
       medicationMode,
       hasSteps: steps !== null,
+      hasGym: hasGymPlan(db),
       targets: { calories: daily.calories, proteinG: daily.proteinG, tdee, proteinDayG: proteinDayFor(daily.proteinG) },
       inputs,
       rate: input.rate as LossRateResult,
@@ -173,7 +200,15 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
 }
 
 /** The tables the check-in reads: a change to any of them is a new data version. */
-export const CHECKIN_TABLES: readonly TableName[] = ['check_ins', 'meal_entries', 'weight_entries', 'day_offs', 'workout_sessions', 'daily_steps'];
+export const CHECKIN_TABLES: readonly TableName[] = [
+  'check_ins',
+  'meal_entries',
+  'weight_entries',
+  'day_offs',
+  'workout_sessions',
+  'gyms',
+  'daily_steps',
+];
 
 let cache: {
   db: Db;
