@@ -17,6 +17,9 @@ on:
       - app/package-lock.json
       - app/scripts/ci-launch-gate.sh
       - app/scripts/release-smoke.sh
+      - app/scripts/release-smoke.selftest.sh
+      - app/scripts/adb-emu.sh
+      - app/scripts/adb-emu.selftest.sh
       - .github/workflows/release-launch-gate.yml
       - .github/workflows/release-apk.yml
 
@@ -62,6 +65,13 @@ jobs:
             fi
           done
           echo "EXPO_PUBLIC_GIT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # The gate scripts' own tests (stub adb, no device): adb-emu.sh refuses anything but an
+      # emulator, and release-smoke.sh's exit codes are what the verdict below relies on
+      - name: Gate script self-tests
+        run: |
+          bash scripts/adb-emu.selftest.sh
+          bash scripts/release-smoke.selftest.sh
 
       - run: npm ci --no-audit --no-fund
 

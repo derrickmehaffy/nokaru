@@ -11,8 +11,8 @@
 # first (a different signature can't install over it), so the emulator's local app data is lost.
 #
 # Exit codes: 0 the app cold-started and is running; 3 it crashed or died at start-up (the
-# verdict); 4 the APK didn't install (its own failure, e.g. a bad signature or parse error);
-# anything else the check itself couldn't run (no emulator, …).
+# verdict); 4 the APK didn't install (adb said "Failure [INSTALL_…]": a bad signature, parse or
+# SDK error); anything else the check itself couldn't run (5: no emulator or an adb error, …).
 set -euo pipefail
 
 APK="${1:?usage: release-smoke.sh <signed-release.apk>}"
@@ -25,9 +25,17 @@ adb_emu="$here/adb-emu.sh"
 
 "$adb_emu" uninstall "$PKG" >/dev/null 2>&1 || true
 if ! out="$("$adb_emu" install "$APK" 2>&1)"; then
-  echo "release-smoke: FAIL, the APK didn't install:" >&2
+  # Exit 4 only for a real install failure (adb's "Failure [INSTALL_…]"). Anything else (no
+  # emulator, adb-emu.sh refusing, the device going away) means the check couldn't run: exit 5, so
+  # the CI gate records no result and retries.
+  if grep -q 'Failure \[INSTALL_' <<<"$out"; then
+    echo "release-smoke: FAIL, the APK didn't install:" >&2
+    tail -5 <<<"$out" >&2
+    exit 4
+  fi
+  echo "release-smoke: couldn't install (no emulator or adb error), the check didn't run:" >&2
   tail -5 <<<"$out" >&2
-  exit 4
+  exit 5
 fi
 "$adb_emu" logcat -c -b all
 "$adb_emu" shell am force-stop "$PKG"
