@@ -79,6 +79,11 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
     },
   },
+  // The "Nokaru" admin area: sign-up approval (N1), then stats, account tools and notices
+  'nokaru-admin': {
+    enabled: true,
+    resolve: './src/plugins/nokaru-admin',
+  },
   // Temporary admin-only diagnostics (GET /admin-debug/xff); removed once PROXY_MAX_IPS is set
   'nokaru-ops': {
     enabled: true,
