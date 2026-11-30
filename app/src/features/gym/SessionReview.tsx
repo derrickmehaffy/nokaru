@@ -108,8 +108,8 @@ function Item({ item, n }: { item: ReviewItem; n: number }) {
         style={[styles.card, styles.row, { backgroundColor: t.surface }]}
       >
         <Text style={[label, { color: t.muted, width: 22 }]}>{n}</Text>
-        <Text style={[label, { color: t.muted, flex: 1, textDecorationLine: 'line-through' }]}>{item.name}</Text>
-        <Icon name="block" size={18} color={t.muted} />
+        <Text style={[label, { color: t.muted, flex: 1 }]}>{item.name}</Text>
+        {/* In words, muted: no icon or colour (as the gym day's "not possible here" line) */}
         <Text style={[caption, { color: t.muted }]}>{reviewCopy.skipped}</Text>
       </View>
     );

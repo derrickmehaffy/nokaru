@@ -12,6 +12,7 @@ import { PRESETS } from '@nokaru/shared';
 import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import GymDayRoute from '@/app/gym/day';
+import SessionReviewRoute from '@/app/history/session/[clientId]';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
 import GymsLayout from '@/app/settings/gyms/_layout';
@@ -123,6 +124,7 @@ const routes = {
   '(tabs)/_layout': TabsLayout,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
+  'history/session/[clientId]': SessionReviewRoute,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
   'settings/gyms/add': AddGymRoute,
@@ -239,7 +241,7 @@ describe('Busy right now', () => {
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    await fireEvent.press(await screen.findByTestId('session-review-done'));
     expect(screen).toHavePathname('/move');
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()).toMatchObject({ sequenceNo: 2, busy: [] });
@@ -254,7 +256,7 @@ describe('Busy right now', () => {
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    await fireEvent.press(await screen.findByTestId('session-review-done'));
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()?.exercises['chest-press']).toMatchObject({ exercise: 'db-bench', status: 'lastUsed' });
     await expand('chest-press');
@@ -375,8 +377,11 @@ describe('no options left', () => {
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(screen.getByTestId('summary-skipped')).toHaveTextContent('4 lifts not possible here');
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    // The review lists the 4 slots with nothing done here (3 not possible at home, and the skipped one)
+    await screen.findByTestId('session-review');
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(4);
+    expect(screen.getByTestId('review-skipped-leg-press')).toHaveTextContent(/Skipped$/);
+    await fireEvent.press(screen.getByTestId('session-review-done'));
     // For this session only: the next one does the box squat again.
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ exercise: 'box-squat-bw' });
