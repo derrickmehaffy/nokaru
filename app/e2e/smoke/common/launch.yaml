@@ -14,11 +14,13 @@ appId: ${APP_ID}
     when:
       visible: "Development Build"
     commands:
+      # Always METRO_URL, typed in: the launcher lists a Metro it finds by its LAN address, not
+      # METRO_URL. The URL box shows at once when it found none, else after "New development server".
       - runFlow:
           when:
-            visible: ".*127\\.0\\.0\\.1:8084.*"
+            visible: "New development server"
           commands:
-            - tapOn: ".*127\\.0\\.0\\.1:8084.*"
+            - tapOn: "New development server"
       - runFlow:
           when:
             visible: "Connect"
@@ -68,3 +70,15 @@ appId: ${APP_ID}
     visible: "(Sign in|Today)"
     timeout: 60000
 - assertNotVisible: "Tools"
+# A dev client or qa build must talk to the LOCAL server (smoke.sh sets LOCAL_SERVER): the DEV
+# pill names its host. Without it the bundle may be on Nokaru Cloud, and a sign-in or a write
+# would reach production (QA on #188).
+- runFlow:
+    when:
+      true: ${LOCAL_SERVER == 'true'}
+    commands:
+      # A dev build with no server set (#195) says so in the pill: never run on that
+      - assertNotVisible: ".*No server set.*"
+      - assertVisible:
+          id: "dev-pill"
+          text: "Developer server (localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2)(:[0-9]+)?"

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 
 import { BrandMark } from '@/auth/ui/kit';
 import { TAPS_TO_UNLOCK, tapToast, useDevOptions } from '@/state/devOptions';
-import { hostOf, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
+import { hostOf, isNoServer, NO_SERVER_LABEL, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
@@ -56,7 +56,11 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
           chevron={false}
           accessibilityLabel={`Version ${version}, build ${buildCommit()}`}
         />
-        <Row icon="dns" title="Server" sub={`Connected to ${hostOf(resolveServerUrl(stored))}`} />
+        <Row
+          icon="dns"
+          title="Server"
+          sub={isNoServer(resolveServerUrl(stored)) ? NO_SERVER_LABEL : `Connected to ${hostOf(resolveServerUrl(stored))}`}
+        />
         <Row
           icon="description"
           title="Open-source licences"

@@ -108,3 +108,31 @@ it('only flows tagged writes change data, and the release launch flow is read-on
   expect(launch).toMatch(/- read-only/);
   expect(launch).not.toMatch(/writes|signed-in|inputText|sign-in\.yaml/);
 });
+
+it('a dev client connects to METRO_URL on any port (QA on #188: the launcher lists Metro by its LAN address)', () => {
+  const launch = read('e2e/smoke/common/launch.yaml');
+  expect(launch).not.toMatch(/8084\.\*/);
+  expect(launch).toMatch(/visible: "New development server"\n\s+commands:\n\s+- tapOn: "New development server"/);
+  expect(launch.indexOf('tapOn: "New development server"')).toBeLessThan(launch.indexOf('inputText: ${METRO_URL'));
+});
+
+it('a dev-client run talks to a local server only: smoke.sh checks it, and the app shows it before any sign-in (PM ruling on #188)', () => {
+  const sh = read('scripts/smoke.sh');
+  expect(sh).toMatch(/http:\/\/localhost:\* \| http:\/\/127\.0\.0\.1:\* \| http:\/\/10\.0\.2\.2:\*/);
+  expect(sh).toContain('set EXPO_PUBLIC_SERVER_URL to the local server Metro was started with');
+  expect(sh).toContain('-e LOCAL_SERVER="$local_server"');
+  // The check comes before Maestro runs
+  expect(sh.indexOf('local_server=true')).toBeLessThan(sh.indexOf('"$maestro" --device'));
+  const pill = /when:\n\s+true: \$\{LOCAL_SERVER == 'true'\}\n\s+commands:\n.*\n\s+- assertNotVisible: "\.\*No server set\.\*"\n\s+- assertVisible:\n\s+id: "dev-pill"\n\s+text: "Developer server \(localhost\|127\\\\\.0\\\\\.0\\\\\.1\|10\\\\\.0\\\\\.2\\\\\.2\)\(:\[0-9\]\+\)\?"/;
+  expect(read('e2e/smoke/common/launch.yaml')).toMatch(pill);
+  const signIn = read('e2e/smoke/common/sign-in.yaml');
+  expect(signIn).toMatch(pill);
+  expect(signIn.indexOf('dev-pill')).toBeLessThan(signIn.indexOf('login-email'));
+});
+
+it('--apk replaces a dev client of another signature, and needs no local server (QA on #188)', () => {
+  const sh = read('scripts/smoke.sh');
+  expect(sh).toContain('*INSTALL_FAILED_UPDATE_INCOMPATIBLE*)');
+  expect(sh).toContain('"$adb_emu" uninstall "$app_id"');
+  expect(sh).toContain('[ -n "$apk" ] && [ "$qa" = 0 ] && needs_server=0');
+});

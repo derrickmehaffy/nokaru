@@ -28,6 +28,11 @@
 #                     app reaches it as 10.0.2.2 from the emulator.
 #   METRO_URL         for a dev client: Metro as the emulator sees it (default
 #                     http://127.0.0.1:8084, forwarded with `adb reverse`). A release build ignores it.
+#   EXPO_PUBLIC_SERVER_URL
+#                     for a dev client: the server Metro's bundle talks to, exactly as Metro was
+#                     started with it (e.g. http://10.0.2.2:1337). It must be a local host, or the
+#                     run is refused: a bundle without it talks to Nokaru Cloud. The launch flow
+#                     also checks the app's DEV pill names a local host before any sign-in.
 #   MAESTRO           the Maestro CLI (default `maestro` on PATH).
 #   ANDROID_HOME      the Android SDK, for aapt2 with --apk (default ~/Android/Sdk).
 #   SMOKE_OUTPUT      where Maestro writes its report and debug output (default a new temp dir,
@@ -88,11 +93,10 @@ fi
 # 2. The local Strapi. Starting it is opt-in, and only once admin autoOpen is off: a development
 #    `strapi start` otherwise opens the admin in the owner's browser. `strapi start` runs the
 #    built config, so both the source and dist/ must say so (build first if dist is missing).
-# (Not needed for the signed-out release checks: a release APK talks only to its own server.)
+# (Not needed for a release APK, which talks only to Nokaru Cloud, nor for a qa APK with no account.)
 needs_server=1
-[ -n "$apk" ] && { [ -z "${SMOKE_EMAIL:-}" ] || [ -z "${SMOKE_PASSWORD:-}" ]; } && needs_server=0
-# (A release APK's account is on the live server, so there's no local one to check.)
 [ -n "$apk" ] && [ "$qa" = 0 ] && needs_server=0
+[ "$qa" = 1 ] && { [ -z "${SMOKE_EMAIL:-}" ] || [ -z "${SMOKE_PASSWORD:-}" ]; } && needs_server=0
 if [ "$needs_server" = 1 ] && ! curl -fsS -o /dev/null "$server/_health"; then
   [ "$start_strapi" = 1 ] || fail "no Strapi at $server (start it, or pass --start-strapi)"
   grep -q "autoOpen: false" "$repo/server/config/admin.ts" ||
@@ -110,6 +114,20 @@ if [ "$needs_server" = 1 ] && ! curl -fsS -o /dev/null "$server/_health"; then
   done
   curl -fsS -o /dev/null "$server/_health" || fail "Strapi didn't come up at $server"
 fi
+
+# A dev client's bundle must talk to a local server, never Nokaru Cloud (PM ruling on #188): its
+# server is EXPO_PUBLIC_SERVER_URL as Metro was started with it. The flows check the app's DEV pill too.
+local_server=false
+if [ -z "$apk" ]; then
+  case "${EXPO_PUBLIC_SERVER_URL:-}" in
+    http://localhost:* | http://127.0.0.1:* | http://10.0.2.2:* | http://localhost | http://127.0.0.1 | http://10.0.2.2) ;;
+    *) fail "set EXPO_PUBLIC_SERVER_URL to the local server Metro was started with (e.g. http://10.0.2.2:1337), not '${EXPO_PUBLIC_SERVER_URL:-}'" ;;
+  esac
+  local_server=true
+fi
+# The qa APK's server is built in (build-qa.sh refuses anything but a local host): the flows
+# check its DEV pill all the same
+[ "$qa" = 1 ] && local_server=true
 
 # 3. The test account (not needed for the signed-out release checks) and Maestro.
 signed_in=1
@@ -130,7 +148,17 @@ if ADB_EMU_SERIAL="$serial" "$adb_emu" shell pm list packages "$other" | tr -d '
   fail "$other is installed on $serial too: both answer nokaru:// links. Uninstall it first (adb-emu.sh uninstall $other)"
 fi
 if [ -n "$apk" ]; then
-  ADB_EMU_SERIAL="$serial" "$adb_emu" install -r "$apk" >/dev/null || fail "couldn't install $apk"
+  # Over the debug-signed dev client, a release-signed APK fails with
+  # INSTALL_FAILED_UPDATE_INCOMPATIBLE: uninstall it first (an emulator; its data can go)
+  if ! result="$(ADB_EMU_SERIAL="$serial" "$adb_emu" install -r "$apk" 2>&1)"; then
+    case "$result" in
+      *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
+        echo "smoke: the installed $app_id has another signature (the dev client?): uninstalling it from $serial"
+        ADB_EMU_SERIAL="$serial" "$adb_emu" uninstall "$app_id" >/dev/null || fail "couldn't uninstall $app_id"
+        ADB_EMU_SERIAL="$serial" "$adb_emu" install "$apk" >/dev/null || fail "couldn't install $apk" ;;
+      *) fail "couldn't install $apk: $(echo "$result" | tail -1)" ;;
+    esac
+  fi
   if [ "$qa" = 1 ]; then
     # The qa APK reaches the local server over loopback (build-qa.sh's default): forward
     # SMOKE_SERVER's port. From Android 17 it can't reach 10.0.2.2 (no ACCESS_LOCAL_NETWORK).
@@ -193,5 +221,6 @@ fi
 export MAESTRO_CLI_NO_ANALYTICS=1
 "$maestro" --device "$serial" test \
   -e APP_ID="$app_id" -e SMOKE_EMAIL="${SMOKE_EMAIL:-}" -e SMOKE_PASSWORD="${SMOKE_PASSWORD:-}" -e METRO_URL="$metro" \
+  -e LOCAL_SERVER="$local_server" \
   --format junit --output "$out/report.xml" --debug-output "$out" \
   "${flows[@]}"

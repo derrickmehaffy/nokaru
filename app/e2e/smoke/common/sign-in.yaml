@@ -4,6 +4,18 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: "Sign in"
     timeout: 60000
+# A dev client or qa build must talk to the LOCAL server (smoke.sh sets LOCAL_SERVER): the DEV
+# pill names its host. Without it the bundle may be on Nokaru Cloud, and a sign-in or a write
+# would reach production (QA on #188).
+- runFlow:
+    when:
+      true: ${LOCAL_SERVER == 'true'}
+    commands:
+      # A dev build with no server set (#195) says so in the pill: never run on that
+      - assertNotVisible: ".*No server set.*"
+      - assertVisible:
+          id: "dev-pill"
+          text: "Developer server (localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2)(:[0-9]+)?"
 - tapOn:
     id: "login-email"
 - inputText: ${SMOKE_EMAIL}

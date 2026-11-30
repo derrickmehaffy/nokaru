@@ -125,9 +125,12 @@ describe('1. the guard stays authoritative', () => {
     expect(line).toContain('At prebuild, NOKARU_QA was set: it is a dev-only flag.');
   });
 
-  it('the release workflow fails on a qa flag or a qa build type, and qa refuses CI', () => {
-    expect(releaseApk).toMatch(/for flag in [^;]*\bNOKARU_QA\b[^;]*; do/);
-    expect(releaseApk).toContain("grep -q 'nokaru: qa build type' android/app/build.gradle");
+  it('the release workflows fail on a qa flag or a qa build type, and qa refuses CI', () => {
+    for (const name of ['release-apk.yml', 'release-launch-gate.yml']) {
+      const text = workflows.find((w) => w.name === name).text;
+      expect([name, /for flag in [^;]*\bNOKARU_QA\b[^;]*; do/.test(text)]).toEqual([name, true]);
+      expect([name, text.includes("grep -q 'nokaru: qa build type' android/app/build.gradle")]).toEqual([name, true]);
+    }
     expect(qaGraph).toContain("if (System.getenv('CI') != null || System.getenv('GITHUB_ACTIONS') != null)");
     const script = fs.readFileSync(path.join(__dirname, '../../scripts/build-qa.sh'), 'utf8');
     expect(script).toContain('qa builds are local only, never in CI');
@@ -277,9 +280,11 @@ describe('6. never published', () => {
       .map((l) => ({ name: w.name, line: l.trim() })),
   );
 
-  it('release-apk builds exactly assembleRelease, and no workflow runs Gradle otherwise', () => {
+  it('the release builds (release-apk, and the launch gate that mirrors it) are exactly assembleRelease, and no workflow runs Gradle otherwise', () => {
+    const line = 'run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true';
     expect(gradlewLines).toEqual([
-      { name: 'release-apk.yml', line: 'run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true' },
+      { name: 'release-apk.yml', line },
+      { name: 'release-launch-gate.yml', line },
     ]);
   });
 

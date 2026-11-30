@@ -40,12 +40,14 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     permissions:
       contents: read
     outputs:
       version: ${{ steps.config.outputs.version }}
       version_code: ${{ steps.config.outputs.version_code }}
+      # The unsigned APK's sha256, checked by `sign` before it signs
+      apk_sha256: ${{ steps.unsigned.outputs.sha256 }}
     defaults:
       run:
         working-directory: app
@@ -182,6 +184,7 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true
 
       - name: The unsigned APK
+        id: unsigned
         run: |
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           # The JS bundle carries the built commit (EXPO_PUBLIC_* are inlined as strings), so About
@@ -196,7 +199,9 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp "$apk" "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
-          sha256sum "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+          sha=$(sha256sum "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" | cut -d' ' -f1)
+          echo "sha256 $sha"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -204,6 +209,32 @@ jobs:
           path: ${{ runner.temp }}/unsigned/
           if-no-files-found: error
           retention-days: 1
+
+      # Launch gate (docs/release-checklist.md §6): cold-start the minified release APK on an
+      # emulator; a failure fails this job, so `sign` (which needs it) never signs an APK that
+      # crashes at start-up. It runs after the upload (security review of #194): the third-party
+      # emulator action never runs while the APK to be signed is still only on this disk, and
+      # `sign` checks the artifact's sha256 against this job's output. v1.2.0 shipped an R8
+      # start-up crash no debug build could show. A THROWAWAY copy is signed with a keystore made
+      # in the step (app/scripts/ci-launch-gate.sh); the unsigned APK above is untouched. No
+      # secret, no environment.
+      - name: Enable KVM for the emulator
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch gate (cold start on an emulator)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
 
   # The only job with the signing key. No checkout and no repository code: GitHub's own artifact
   # and attestation actions, and zipalign, apksigner and aapt2 from the runner's Android SDK.
@@ -224,6 +255,18 @@ jobs:
         with:
           name: nokaru-apk-unsigned
           path: ${{ runner.temp }}/unsigned
+
+      # The artifact is exactly the APK `build` made (its sha256 output, set before the launch gate)
+      - name: Verify the unsigned APK's sha256
+        env:
+          EXPECTED: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          actual=$(sha256sum "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" | cut -d' ' -f1)
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The unsigned APK's sha256 $actual is not the one build reported (${EXPECTED:-none})."
+            exit 1
+          fi
+          echo "sha256 verified: $actual"
 
       - name: Android build tools
         run: |

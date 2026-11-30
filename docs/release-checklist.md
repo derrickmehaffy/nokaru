@@ -50,7 +50,7 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
 - [ ] **No APK that declares a Health Connect permission ships until `https://nokaru.app/privacy/#health-connect` loads.** Health Connect lists the app and links to that page even before any in-app screen uses it, and Google requires the link to work.
 
 ## 6. Smoke test (emulator, guarded wrapper only)
-- [ ] Install with `app/scripts/adb-emu.sh install -r <apk>` on `emulator-5554`. The app launches with no FATAL in logcat.
+- [ ] **Hard gate, before publishing:** `app/scripts/release-smoke.sh <the signed release APK>` on `emulator-5554` must print `release-smoke: OK`. It installs, force-stops, **cold-starts** and checks the crash buffer. Only the release APK counts: it is minified by R8 and debug builds aren't (v1.2.0 crashed at start-up from an R8-stripped constructor that no debug build could show). CI enforces the same gate: `release-apk.yml`'s `build` job cold-starts a throwaway-signed copy of the unsigned APK on an emulator (`app/scripts/ci-launch-gate.sh`) before it can be uploaded, so `sign` never sees a crashing APK; `release-launch-gate.yml` runs it on PRs that change the app's native config. Run the script yourself on the signed APK if anything was rebuilt outside CI.
 - [ ] Settings › About shows the expected short commit SHA (not `dev`) and the server host `api.nokaru.app`. Either one wrong means an `EXPO_PUBLIC_*` variable didn't reach the bundle: rebuild.
 - [ ] Developer options › Test connection reaches `api.nokaru.app`, and the http presets are disabled.
 - [ ] At most one `@example.test` sign-up reaches "Check your email". Never create real-looking accounts on the live server.
@@ -73,8 +73,10 @@ Nine scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in C
 **Setup**
 - **Emulator:** the Fold emulator, through `app/scripts/adb-emu.sh`. The script refuses anything that isn't an emulator, so a real phone is never touched.
 - **App:** either of these.
-  - **A development build** from the release commit, with Metro (`METRO_URL`, default `http://127.0.0.1:8084`, forwarded with `adb reverse` when it's on this computer). All 8 flows run. Each launch closes the dev client's menu and turns off its floating Tools button, which can cover the app's own controls.
-  - **The release APK itself** (`--apk <file>`): minified, installed with `adb-emu.sh install -r`, no dev client, no Metro. This catches minification (R8) and launch crashes; v1.2.0 shipped one. A release APK talks only to `https://api.nokaru.app`, so **only read-only flows run** (PM ruling: no test writes on production):
+  - **A development build** from the release commit, with Metro (`METRO_URL`, default `http://127.0.0.1:8084`, forwarded with `adb reverse` when it's on this computer). All 9 flows run. Each launch closes the dev client's menu and turns off its floating Tools button, which can cover the app's own controls.
+    - **Start Metro against the local server:** `EXPO_PUBLIC_SERVER_URL=http://10.0.2.2:<port> EXPO_PUBLIC_ALLOW_DEV_HTTP=1 npx expo start --dev-client --port 8084`. Without `EXPO_PUBLIC_SERVER_URL` the bundle talks to Nokaru Cloud, and a sign-in or a write would reach production.
+    - Run `smoke.sh` with the **same** `EXPO_PUBLIC_SERVER_URL`: it refuses anything but localhost, 127.0.0.1 or 10.0.2.2. Before any sign-in, the launch flow also checks the app's **DEV · <host>** pill names a local host.
+  - **The release APK itself** (`--apk <file>`): minified, installed with `adb-emu.sh install -r`, no dev client, no Metro. Over a dev client (another signature), `smoke.sh` uninstalls `app.nokaru` from the emulator first, with its data. This catches minification (R8) and launch crashes; v1.2.0 shipped one. A release APK talks only to `https://api.nokaru.app`, so **only read-only flows run** (PM ruling: no test writes on production):
     - flows tagged `writes` or `dev-only` are skipped;
     - flows tagged `signed-in` are skipped too unless an account is given;
     - with no account (today: there's no production test account), that leaves **flow 09**, which needs no account and no local server.
@@ -92,14 +94,14 @@ Nine scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in C
 
 **Run**
 ```bash
-SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=http://127.0.0.1:1337 app/scripts/smoke.sh
+SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=http://127.0.0.1:1337 EXPO_PUBLIC_SERVER_URL=http://10.0.2.2:1337 app/scripts/smoke.sh
 ```
 - Add flow numbers to run just those, for example `app/scripts/smoke.sh 02 05`.
 - The release APK: `ADB_EMU_SERIAL=emulator-5554 app/scripts/smoke.sh --apk path/to/app-release.apk`. No account, no Strapi; flow 09 only.
 - The qa APK: `SMOKE_EMAIL=… SMOKE_PASSWORD=… SMOKE_SERVER=http://127.0.0.1:<port> app/scripts/smoke.sh --apk app/android/app/build/outputs/apk/qa/app-qa.apk`. Every flow but 06.
 - [ ] Flow 09 passes on the release APK itself, before hand-off.
 - Maestro's output goes to a temp dir outside the repo (or `SMOKE_OUTPUT`). **It records the test password**: delete it after the run, and never attach it to a PR or issue.
-- [ ] All 8 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
+- [ ] All 9 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
 
 ## 7. Hand-off
 - [ ] Put the APK at `app/dist/nokaru-<version>.apk` (git-ignored). Send the PM the path, sha256, signer check, manifest results and smoke-test results.

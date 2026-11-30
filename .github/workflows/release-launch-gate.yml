@@ -1,0 +1,102 @@
+name: release-launch-gate
+
+# The release launch gate on pull requests that change the app's native configuration: build the
+# minified release APK exactly as release-apk.yml's `build` job does (unsigned, no secret), then
+# cold-start a throwaway-signed copy on an emulator (app/scripts/ci-launch-gate.sh). v1.2.0 shipped
+# an R8 start-up crash that only a minified release APK could show, from a dependency change
+# (#121). Not a required check (it is path-filtered); release-apk.yml enforces the same gate before
+# any APK can be signed.
+
+on:
+  pull_request:
+    paths:
+      - app/app.config.ts
+      - app/plugins/**
+      - app/modules/**
+      - app/package.json
+      - app/package-lock.json
+      - app/scripts/ci-launch-gate.sh
+      - app/scripts/release-smoke.sh
+      - .github/workflows/release-launch-gate.yml
+      - .github/workflows/release-apk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-launch-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    defaults:
+      run:
+        working-directory: app
+    env:
+      # As in release-apk.yml: the release guard (app/plugins/withReleaseGuard.js) requires exactly
+      # this URL for a release build. The app never signs in during the gate.
+      EXPO_PUBLIC_SERVER_URL: https://api.nokaru.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Clean checkout (no .env files, no dev flags)
+        run: |
+          bash ../scripts/release/env-files.sh .
+          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE NOKARU_QA; do
+            if [ -n "${!flag+x}" ]; then
+              echo "::error::$flag is set: it is a dev-only flag."
+              exit 1
+            fi
+          done
+          echo "EXPO_PUBLIC_GIT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Prebuild
+        run: npx expo prebuild -p android --clean --no-install
+
+      # The qa build type (app/plugins/withQaBuildType.js) exists only in a local qa (NOKARU_QA)
+      # prebuild: a release prebuild must not have it
+      - name: No qa build type
+        run: |
+          if grep -q 'nokaru: qa build type' android/app/build.gradle; then
+            echo "::error::The release prebuild has the qa build type: NOKARU_QA must not be set."
+            exit 1
+          fi
+
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: assembleRelease (unsigned, minified)
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true
+
+      - name: Enable KVM for the emulator
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch gate (cold start on an emulator)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash app/scripts/ci-launch-gate.sh app/android/app/build/outputs/apk/release/app-release-unsigned.apk
