@@ -8,7 +8,7 @@ one and what to expect back.
 
 Only the latest release is supported. That means:
 
-- the newest APK on the [Releases](https://github.com/derrickmehaffy/nokaru/releases) page;
+- the newest APK, published on the [Releases](https://github.com/derrickmehaffy/nokaru/releases) page;
 - the server code on `main`;
 - the hosted services at api.nokaru.app and nokaru.app.
 
@@ -20,10 +20,11 @@ reporting it. Older releases don't get fixes: update the app instead.
 **Please don't report vulnerabilities in public issues, pull requests or
 discussions.**
 
-1. **Preferred:** use GitHub's private vulnerability reporting. Open the
-   repository's **Security** tab, then choose **Report a vulnerability**.
-   That opens a private advisory that only you and the owner can see.
-2. **Fallback:** if you can't use GitHub, email **security@nokaru.app**.
+Use GitHub's private vulnerability reporting: open the repository's
+**Security** tab, then choose **Report a vulnerability**. That opens a private
+advisory that only you and the owner can see.
+
+<!-- An email address for reports will be added here once email for nokaru.app is set up. -->
 
 ### What to include
 
@@ -63,10 +64,13 @@ default, and it can be shorter or longer by agreement.
 - the Android app (`app/`, package `app.nokaru`), including its deep links
   and its Health Connect integration;
 - the server code (`server/`) and the hosted API at **api.nokaru.app**,
-  including authentication, the per-user data it stores and the MCP
-  connector;
+  including authentication and the per-user data it stores;
+- the MCP connector for Claude and other clients (`/api/end-users-mcp/`) and
+  its OAuth endpoints. It's deployed but off until it's configured, and it's
+  in scope either way;
 - the website at **nokaru.app** (`site/`);
-- the repository's own build and release workflow (`.github/workflows/`).
+- the repository's CI and release workflows (`.github/workflows/`), including
+  the signed APK build and the published releases.
 
 If you self-host the server, vulnerabilities in Nokaru's code are in scope,
 but your own deployment and hosting configuration are yours to secure.
@@ -93,7 +97,8 @@ but your own deployment and hosting configuration are yours to secure.
 
 If you research in good faith and follow this policy, the owner will treat it
 as authorised. The owner won't pursue or support legal action against you for
-it, and will say so if anyone else asks. Good faith means that you:
+it, and will say so if anyone else asks. This can't bind third parties, such
+as the hosting provider or Google. Good faith means that you:
 
 - test only against your own accounts and data, and stop as soon as you reach
   anyone else's;
