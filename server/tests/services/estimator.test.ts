@@ -230,3 +230,51 @@ describe('no prompt carries sex, gender or the formula basis', () => {
     expect(Object.keys(input).sort()).toEqual(['description', 'restaurantPortion', 'servings']);
   });
 });
+
+describe('re-estimates with a correction and items (meal-finetune.md §C)', () => {
+  const burger = burgerEstimate.items[0];
+  const bar = { name: 'Protein bar', portion: '1 bar', calories: 200, proteinG: 20, quantity: 1, unit: 'piece' as const, fixed: 'label' as const };
+
+  it('the first estimate’s prompt is unchanged: no correction, no items → the original user turn', () => {
+    expect(userPrompt({ description: 'Toast', restaurantPortion: false })).toBe('Estimate this meal:\n\n<meal>\nToast\n</meal>');
+    expect(userPrompt({ description: 'Toast', restaurantPortion: false, items: [] })).toBe('Estimate this meal:\n\n<meal>\nToast\n</meal>');
+  });
+
+  it('the correction and the items go in data tags; the correction wins; the system prompt never changes', async () => {
+    const fake = fakeAnthropic({ kind: 'ok', output: burgerEstimate });
+    await createEstimator({ client: fake.client, model: 'm' }).estimate({ ...input, correction: 'it was a double', items: [burger, bar] });
+    const [call] = fake.calls;
+    expect(call.system).toBe(SYSTEM_PROMPT);
+    const turn = call.messages[0].content;
+    expect(turn).toContain('<correction>\nit was a double\n</correction>');
+    expect(turn).toMatch(/follow the correction/);
+    expect(turn).toContain('<items>\n- Cheeseburger | 1 burger, 1/4 lb patty | 480 kcal | 28 g protein\n- Protein bar | 1 bar | 200 kcal | 20 g protein | fixed\n</items>');
+    expect(turn).toMatch(/data from the user/);
+  });
+
+  it('servings above 1: the items are for the whole entry, and the model estimates one serving', () => {
+    expect(userPrompt({ description: 'Toast', restaurantPortion: false, items: [burger], servings: 2 })).toMatch(/2 servings; estimate one serving/);
+  });
+
+  it('fixed rows come back first, exactly as they were; a fixed row the model returned anyway is dropped', async () => {
+    const changedBar = { name: 'Protein bar', portion: '1 bar', calories: 999, proteinG: 1 };
+    const fake = fakeAnthropic({ kind: 'ok', output: { ...burgerEstimate, items: [changedBar, burger] } });
+    const r = await createEstimator({ client: fake.client, model: 'm' }).estimate({ ...input, servings: 2, items: [burger, bar], correction: 'x' });
+    expect(r.items).toEqual([bar, { ...burger, portion: `2 × ${burger.portion}`, calories: 960, proteinG: 56 }]);
+  });
+
+  it('an answer of only fixed rows is fine; with no fixed rows an empty answer still fails', async () => {
+    const empty = { ...burgerEstimate, items: [] };
+    const withFixed = await createEstimator({ client: fakeAnthropic({ kind: 'ok', output: empty }).client, model: 'm' }).estimate({ ...input, items: [bar] });
+    expect(withFixed).toMatchObject({ status: 'done', items: [bar] });
+    const without = await createEstimator({ client: fakeAnthropic({ kind: 'ok', output: empty }).client, model: 'm' }).estimate({ ...input, items: [burger] });
+    expect(without).toMatchObject({ status: 'failed', error: 'model' });
+  });
+
+  it('fixed rows plus the answer over 50 items → model_output_invalid', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...bar, name: `Bar ${i}` }));
+    const answer = { ...burgerEstimate, items: Array.from({ length: 21 }, (_, i) => ({ ...burger, name: `Item ${i}` })) };
+    const r = await createEstimator({ client: fakeAnthropic({ kind: 'ok', output: answer }).client, model: 'm' }).estimate({ ...input, items: many });
+    expect(r).toMatchObject({ status: 'failed', error: 'model_output_invalid' });
+  });
+});

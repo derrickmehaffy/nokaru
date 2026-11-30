@@ -1,8 +1,8 @@
 /**
- * `savedMeal` on a meal entry is a plain documentId string (docs/contracts/sync.md). The server never
- * reads through it: nothing about the saved meal it names is copied, leaked or changed, whoever owns
- * it. Any future read-through (use counts, a server-side "log again") must check the owner first;
- * these tests pin that it doesn't happen today.
+ * `savedMeal` on a meal entry is a plain documentId string (docs/contracts/sync.md). Nothing about
+ * the saved meal it names is copied into the entry or answered back, and a saved meal that isn't the
+ * caller's own live one is never changed. The one read-through, the use count for "My usuals"
+ * (document/saved-meal-use.ts, tested in saved-meal-use.test.ts), checks the owner first.
  */
 import { TYPES } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
