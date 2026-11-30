@@ -7,6 +7,7 @@ import { hostOf, isDefaultServer, resolveServerUrl, useServerUrl } from '@/state
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -166,6 +167,7 @@ export function Toast({ message, ms = 2500, onHide }: { message: string | null; 
     const timer = setTimeout(() => hide.current(), ms);
     return () => clearTimeout(timer);
   }, [message, ms]);
+  useAnnounceUnderSheet(message, message);
   if (!message) return null;
   return (
     <View pointerEvents="none" style={[styles.toastWrap, { bottom: insets.bottom + 24 }]}>

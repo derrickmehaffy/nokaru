@@ -25,6 +25,7 @@ import { deviceCurrency, firstWeekday, uses24hClock } from '@/features/gyms/loca
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -68,7 +69,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -462,5 +465,48 @@ describe('Gym detail', () => {
       expect(s.minHeight as number).toBeGreaterThanOrEqual(48);
     }
     expect(screen.getByText(/Renews Mar 10, 2027/)).toBeOnTheScreen();
+  });
+});
+
+describe('sheets are modal for screen readers by default (no screen wiring)', () => {
+  const hidden = { includeHiddenElements: true };
+  const app = () => screen.getByTestId('sheet-root-content', hidden);
+
+  it.each([
+    ['a bottom sheet on the cover', 360, 840],
+    ['a side sheet over the detail pane at 752', 752, 835],
+  ])('the delete-gym sheet, %s, hides everything behind it until Cancel', async (_name, width, height) => {
+    setDims({ width, height });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.accessibilityElementsHidden).toBe(true);
+    // A screen reader stays in the sheet: neither the detail nor (at 752) the list is reachable.
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    expect(screen.queryByTestId(`gym-row-${g.clientId}`)).toBeNull();
+    expect(screen.getByRole('header', { name: 'Downtown' })).toBeOnTheScreen();
+    const sheet = screen.getByTestId('gym-delete-panel');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('gym-delete-panel', hidden)).toBeNull();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
+    expect(row(g.clientId).deletedAt).toBeNull();
+  });
+
+  it('an editor in the right pane at 752 is not modal (the list beside it stays reachable); on the cover it is', async () => {
+    setDims({ width: 752, height: 835 });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a location' }));
+    expect(editor()).toBeOnTheScreen();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByTestId(`gym-row-${g.clientId}`)).toBeOnTheScreen();
+    await fireEvent.changeText(within(editor()).getByLabelText('Location'), 'By the river');
+    // Folded, the same editor is a bottom sheet over the detail: modal, with the text kept.
+    await act(async () => setDims({ width: 360, height: 840 }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(within(editor()).getByLabelText('Location').props.value).toBe('By the river');
   });
 });
