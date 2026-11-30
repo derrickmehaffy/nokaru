@@ -1,0 +1,26 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+{/* Where an email link lands when it's opened outside the app, e.g. approving an email change (#172).
+    The server sets callbackURL to /open-in-app/. Static: no scripts, and nothing reads the URL. */}
+<Base
+  title="Open this link in the app"
+  description="This link works only in the Nokaru app on your phone."
+  path="/open-in-app/"
+  noindex
+>
+  <section class="prose open-in-app">
+    <p class="label">Nokaru</p>
+    <h1>Open this link in the app.</h1>
+    <p>Open this link on your phone, in the Nokaru app.</p>
+    <p class="muted">If you didn't ask to change your email, you can ignore it; nothing changes.</p>
+    <p><a class="button" href="/#get">How to install Nokaru</a></p>
+  </section>
+</Base>
+
+<style>
+  .open-in-app {
+    padding-block: clamp(4rem, 12vw, 8rem);
+  }
+</style>
