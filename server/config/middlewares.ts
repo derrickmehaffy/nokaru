@@ -29,6 +29,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   'strapi::public',
   // EU-001: one constant body for every successful sign-up (no account enumeration)
   'global::sign-up-constant-body',
+  // SEC-041b: a user with two-factor on uses the API only from a session that passed it
+  'global::two-factor-required',
   'global::well-known',
 ];
 
