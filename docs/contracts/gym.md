@@ -88,52 +88,93 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 
 ## Health Connect workouts (proposed, phase 4; not built)
 
-> **Status: a proposal for the App session to review.** No fields exist until it's agreed (PM,
-> 2026-11-30). It's the server's half of spec §11's HC writes and write-side overlap rule.
-> Workouts only: weight and meal writes wait for the owner.
+> **Status: a proposal, reviewed by the App session ([#168 review](https://github.com/derrickmehaffy/nokaru/pull/168#issuecomment-7283290152)),
+> with the PM's decisions folded in (2026-11-30). Waiting on the owner's go/no-go.** No fields exist
+> until then. It's the server's half of spec §11's HC writes and write-side overlap rule. Workouts
+> only: weight and meal writes wait for the owner.
 
 **What stays on the device, with no server state:**
 - Our write to HC: `ExerciseSession`, `EXERCISE_TYPE_STRENGTH_TRAINING`, session-level only (start,
   end, title, notes), never calories or heart rate.
-- `clientRecordId = clientId` and a local `clientRecordVersion`, so a retry upserts. HC is per
-  device, so the record and its version only ever live on the phone that wrote it.
-- The changes tokens and the "skip our own `dataOrigin`" rule.
+- `clientRecordId = clientId`, and `clientRecordVersion` **derived from the session's `updatedAt`**
+  (epoch ms). It only grows, survives a reinstall, and needs no counter on the device, so a retry or
+  an edit upserts. HC is per device, so the record only ever lives on the phone that wrote it.
+- The changes tokens, any "written" bookkeeping, and the "skip our own `dataOrigin`" rule. The tokens
+  and bookkeeping are **cleared in `clearAccountDeviceState()`** on sign-out or account switch, as for
+  steps. A second account on the same phone then never upserts or deletes the first one's records by
+  a reused id, and our own records are never linked, as our `dataOrigin` is skipped.
+- Reads happen in the foreground (no background HC permission), so matching runs when Nokaru opens
+  or syncs. A link can appear late, for example when a watch syncs to HC hours afterwards.
+
+**The overlap rule (PM).** Another app's `ExerciseSession` matches one of our workouts when their
+overlap is **more than 50% of the shorter of the two sessions**. A 70-minute watch session covering
+a 50-minute workout links. With several candidates (a watch that splits or pauses, a walk and a
+strength session), the one with the **largest overlap** wins, and only its calories are used.
+- **It was there first:** we don't write ours, and link.
+- **It arrived after:** the device deletes its own HC copy by `clientRecordId`, then links.
 
 **What the server would store, so every device agrees.** Two new optional fields on
 `workout-sessions`:
 
 | Field | Type | Rules |
 |---|---|---|
-| `linkedExternalId` | string 1–64, or null/absent | The HC record id of **another app's** `ExerciseSession` that this workout is linked to: the watch recorded the same gym session. Set when that session overlaps ours by **more than 50%**, whichever came first. If it was there before we wrote, we don't write ours and link. If it arrived after, the device deletes its own HC copy by `clientRecordId` and links. `null` unlinks. |
-| `externalCalories` | integer 0–5000, or null/absent | The workout calories from the linked session's window (`TotalCaloriesBurned`, as Samsung writes it). Shown on the workout and counted in the day's activity, instead of a second session. `null` when unlinked or unknown. |
+| `linkedExternalId` | string 1–64, or null/absent | The HC record id of **another app's** `ExerciseSession` that this workout is linked to: the watch recorded the same gym session (the overlap rule above). `null` unlinks. |
+| `externalCalories` | integer 0–5000, or null/absent | The calories the linked app recorded for that session's window. **Display-only in v1** (below). `null` when unlinked or unknown. |
+| `externalCaloriesKind` | `active` or `total`, or null/absent | Which figure `externalCalories` is, so it's labelled as such. Required with `externalCalories` (400 otherwise); null when that is null. |
 
+- **Calories are display-only in v1 (PM).** `externalCalories` never feeds the day's balance or
+  targets: HC's `TotalCaloriesBurned` includes basal energy (BMR), which the targets already count.
+  The device reads **`ActiveCaloriesBurned`** when the other app writes it, and falls back to
+  `TotalCaloriesBurned`, aggregated over the linked session's window and filtered to that app's
+  `dataOrigin` (so no other source is counted in). The workout shows it labelled ("312 active cal" or
+  "480 total cal, includes resting"). Counting exercise calories in the day would be a new spec rule,
+  not part of this.
 - **Writes:** set through the normal `PUT /api/workout-sessions/:documentId`, owner-only, by the
   device that saw the overlap. They're left out of an update that doesn't name them (as every
-  field), and both default to `null` on create. `externalCalories` without `linkedExternalId` is
-  **400** (a calorie figure must come from a linked session).
+  field), and default to `null` on create. `externalCalories` without `linkedExternalId` is **400**
+  (a calorie figure must come from a linked session).
 - **Validation:** `linkedExternalId` is an opaque string (`[A-Za-z0-9-]{1,64}`; HC ids are UUIDs),
   never a URL or free text. `externalCalories` is a whole number.
-- **Sync:** both fields ride the normal pull, so a second device shows the link and the calories
+- **Unlinking (PM): the device that can check.** After a local edit of our start or end times, or a
+  `getChanges` deletion of the linked record (some apps re-sync with new ids), that device sends
+  `PUT { linkedExternalId: null, externalCalories: null, externalCaloriesKind: null }`, writes our
+  own HC record again (same `clientRecordId`, a higher version), and re-matches. Devices without that
+  HC data keep what the server says.
+- **Sync:** the fields ride the normal pull, so a second device shows the link and the calories
   without reading HC itself. Last write wins, as for every other field.
 - **Dedupe across devices:** the link is by the other app's record id, so two devices that saw the
   same watch session store the same `linkedExternalId`. Nothing else needs a server rule.
+- **Deleting a workout:** the device that wrote our HC record deletes it by `clientRecordId`. Other
+  devices can't (HC is per device), and with `WRITE_EXERCISE` since revoked the HC copy stays.
 - **Account delete:** they go with the session (no change; they're fields on it).
-- **MCP** (`list_workouts`): `externalCalories` would be returned when the `gym` area is granted
-  (M7's area table). `linkedExternalId` isn't returned: it's an id from another app, of no use to
-  Claude.
-- **Shared schemas:** both are optional in `WorkoutSessionInput` and `WorkoutSession`, so older apps
-  and fixtures are unaffected.
+- **MCP** (`list_workouts`): `externalCalories` and its kind would be returned when the `gym` area is
+  granted (M7's area table). `linkedExternalId` isn't returned: it's an id from another app, of no
+  use to Claude.
+- **Shared schemas:** all three are optional in `WorkoutSessionInput` and `WorkoutSession`, so older
+  apps and fixtures are unaffected.
 
-**Open questions for the App session:**
-1. **Showing which app recorded it** ("Linked to Samsung Health"): that would need the other app's
-   package name. I'd store it only as a fixed list of known packages mapped to names on the device,
-   never the raw string. Wanted?
-2. **A watch session with no overlapping workout of ours** (an HC-only gym session): does the app
-   import it as a workout-session, or only show it from HC? If imported, it needs a
-   `source: 'health_connect'` and an `externalId` on `workout-sessions`, as `weight-entry` has. That's
-   a bigger change, separate from this.
-3. **Unlinking** when the overlap no longer holds (the user edits our times): the app's call, by
-   `PUT { linkedExternalId: null, externalCalories: null }`?
+**Showing which app (PM).** Never stored on the server. On the device that saw the link, a **fixed
+map** of known packages to names (Samsung Health, Google Fit, Fitbit, Garmin) gives "Linked to
+Samsung Health". Any other package, and every other device, shows "Linked to a workout from another
+app".
+
+**Out of scope: importing HC-only watch sessions (PM).** A watch session with no overlapping workout
+of ours is not imported and shows nothing in v1. A session with no sets doesn't fit progression,
+readiness, the weekly check-in or "Do later". It would need `source` and `externalId` on
+`workout-sessions` and its own dedupe and editing rules, so it's its own spec item later.
+
+**Permissions (owner work, outside the code).** New to the app, which has `READ_STEPS` only today:
+- `WRITE_EXERCISE`: our sessions;
+- `READ_EXERCISE`: other apps' sessions, for the overlap;
+- `READ_TOTAL_CALORIES_BURNED`, plus `READ_ACTIVE_CALORIES_BURNED` for the active figure.
+
+Each is its own toggle in HC, and the user may grant only some: with write only, the app writes and
+never links; with read only, it links and never writes. Each needs the in-app rationale, the **Play
+Console health-permissions declaration** and a **privacy-page update**, which are the owner's.
+
+**Size, on the owner's go:** app side M–L as 3 PRs (permissions and our writes; the changes reader,
+matcher and link PUT; the UI line and calories). Server side S: the three fields, validation, shared
+schemas, the MCP area, and tests.
 
 ## Gyms (per-user, "My gyms")
 
