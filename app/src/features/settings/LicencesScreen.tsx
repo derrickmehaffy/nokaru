@@ -1,5 +1,6 @@
 import { Linking, Pressable, StyleSheet, Text } from 'react-native';
 
+import { imageCredits } from '@/features/gym/images';
 import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, fonts, title } from '@/theme/type';
 import NOTICES from '../../../THIRD_PARTY_NOTICES.md';
@@ -9,11 +10,18 @@ export { NOTICES };
 
 const URL_RE = /https:\/\/[^\s)>\]]+/;
 
-/** THIRD_PARTY_NOTICES.md, bundled as a string, shown as plain text with tappable links. */
+/**
+ * THIRD_PARTY_NOTICES.md, bundled as a string, shown as plain text with tappable links, then the
+ * exercise drawings' credits (from assets/exercises/images.json, so they follow the drawing set).
+ */
 export function LicencesScreen() {
   const { t } = useTheme();
   // The screen header already says it: drop the document's own top heading.
-  const lines = NOTICES.split('\n').filter((l) => !/^#\s/.test(l));
+  const credits = imageCredits();
+  const lines = [
+    ...NOTICES.split('\n').filter((l) => !/^#\s/.test(l)),
+    ...(credits.length ? ['', '## Exercise drawings', ...credits.map((c) => `- ${c}`)] : []),
+  ];
   return (
     <SettingsScreen title="Open-source licences">
       {lines.map((line, i) => {

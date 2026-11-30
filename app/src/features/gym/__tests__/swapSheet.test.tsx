@@ -196,14 +196,15 @@ describe('the options', () => {
     expect(ids).toEqual(['swap-shoulder-press-db-shoulder-press', 'swap-shoulder-press-high-incline-db-press', 'swap-shoulder-press-standing-db-press']);
   });
 
-  it('each option shows its name, "Needs: {equipment}" and an image placeholder', async () => {
+  it('each option shows its name, "Needs: {equipment}" and its picture', async () => {
     addGym('Downtown', { isDefault: true });
     await openDay();
     const s = await openSwap('leg-press');
     const option = within(s).getByTestId('swap-leg-press-goblet-squat');
     expect(within(option).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(option).getByText('Needs: one dumbbell + bench')).toBeOnTheScreen();
-    expect(within(option).getByTestId('swap-image-goblet-squat-placeholder', { includeHiddenElements: true })).toBeTruthy();
+    // Its drawing (assets/exercises), or the placeholder for an exercise without one
+    expect(within(option).getByTestId('swap-image-goblet-squat-source', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText('Instead of Leg press')).toBeOnTheScreen();
   });
 });

@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "about": "One row per drawing: the imageIds it shows, its two frames (start, end) in this folder, and where it came from. A CI test checks every file here has a row. SVG frames become components through `npm run drawings` (sources.json pins them); WebP frames are listed in index.ts by `npm run images:index`.",
+  "images": [
+    {
+      "id": "ek-0003",
+      "title": "Seated Shoulder Press Machine",
+      "imageIds": [
+        "shoulder-press"
+      ],
+      "frames": [
+        "seated-shoulder-press-machine-1.webp",
+        "seated-shoulder-press-machine-2.webp"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/seated-shoulder-press-machine-1.png",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/seated-shoulder-press-machine-2.png"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "PNG converted to lossless WebP",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0012",
+      "title": "Dumbbell Shoulder Press",
+      "imageIds": [
+        "db-shoulder-press"
+      ],
+      "frames": [
+        "dumbbell-shoulder-press-1.webp",
+        "dumbbell-shoulder-press-2.webp"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/dumbbell-shoulder-press-1.png",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/dumbbell-shoulder-press-2.png"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "PNG converted to lossless WebP",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0025",
+      "title": "Seated Cable Rows",
+      "imageIds": [
+        "seated-row",
+        "cable-row"
+      ],
+      "frames": [
+        "0025-relaxation.svg",
+        "0025-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0025-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0025-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0031",
+      "title": "Incline Shoulder Press Dumbbell",
+      "imageIds": [
+        "high-incline-db-press"
+      ],
+      "frames": [
+        "0031-relaxation.svg",
+        "0031-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0031-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0031-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0038",
+      "title": "One Arm Dumbbell Shoulder Press",
+      "imageIds": [
+        "standing-db-press"
+      ],
+      "frames": [
+        "0038-relaxation.svg",
+        "0038-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0038-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0038-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0046",
+      "title": "Dumbbell Bent Arm Pullover",
+      "imageIds": [
+        "db-pullover"
+      ],
+      "frames": [
+        "0046-relaxation.svg",
+        "0046-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0046-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0046-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0055",
+      "title": "Bench Press Dumbbell",
+      "imageIds": [
+        "db-bench"
+      ],
+      "frames": [
+        "0055-relaxation.svg",
+        "0055-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0055-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0055-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0066",
+      "title": "Machine Bench Press",
+      "imageIds": [
+        "chest-press"
+      ],
+      "frames": [
+        "0066-relaxation.svg",
+        "0066-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0066-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0066-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0097",
+      "title": "Wide Grip Lat Pull Down",
+      "imageIds": [
+        "lat-pulldown"
+      ],
+      "frames": [
+        "wide-grip-lat-pull-down-1.webp",
+        "wide-grip-lat-pull-down-2.webp"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/wide-grip-lat-pull-down-1.png",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/src/images-web/wide-grip-lat-pull-down-2.png"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "PNG converted to lossless WebP",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0117",
+      "title": "Lying Leg Curl Machine",
+      "imageIds": [
+        "lying-leg-curl"
+      ],
+      "frames": [
+        "0117-relaxation.svg",
+        "0117-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0117-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0117-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0118",
+      "title": "Romanian Dead Lift",
+      "imageIds": [
+        "db-rdl"
+      ],
+      "frames": [
+        "0118-relaxation.svg",
+        "0118-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0118-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0118-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0119",
+      "title": "Seated Leg Curl",
+      "imageIds": [
+        "seated-leg-curl"
+      ],
+      "frames": [
+        "0119-relaxation.svg",
+        "0119-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0119-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0119-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0127",
+      "title": "Leg Press",
+      "imageIds": [
+        "leg-press"
+      ],
+      "frames": [
+        "0127-relaxation.svg",
+        "0127-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0127-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0127-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    },
+    {
+      "id": "ek-0136",
+      "title": "Squat to Bench with Dumbbells",
+      "imageIds": [
+        "goblet-squat"
+      ],
+      "frames": [
+        "0136-relaxation.svg",
+        "0136-tension.svg"
+      ],
+      "source": "everkinetic",
+      "sourceUrl": [
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0136-relaxation.svg",
+        "https://github.com/everkinetic/data/blob/6f3ce86eb79b17e7bbaf588b7960149725bc8fc7/dist/svg/0136-tension.svg"
+      ],
+      "author": "Everkinetic (everkinetic.com, Greg Priday)",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modified": "SVG converted to react-native-svg elements at build time",
+      "aiAssisted": false
+    }
+  ]
+}

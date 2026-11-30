@@ -1,20 +1,28 @@
 import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { EXERCISE_LIBRARY } from '@nokaru/shared';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { imageSourceFor, setImageSourcesForTests } from '@/features/gym/images';
+import { exerciseFrames, imageSourceFor, setImageSourcesForTests } from '@/features/gym/images';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { radii, tokens } from '@/theme/tokens';
-import { CARD_MAX_HEIGHT, ExerciseImage, THUMB_SIZE } from '@/ui/ExerciseImage';
+import { CARD_MAX_HEIGHT, DRAWING_BG, ExerciseImage, THUMB_SIZE } from '@/ui/ExerciseImage';
+import { DRAWINGS } from '@/features/gym/drawings';
 
 type Kind = 'strength' | 'cardio' | 'accessory';
 
+/** An imageId with no drawing (the Everkinetic set has none for it): the placeholder. */
+const NO_DRAWING = 'box-squat-bw';
+const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+
 async function renderImage(p: Partial<Parameters<typeof ExerciseImage>[0]> = {}) {
   await render(
-    <ThemeProvider>
-      <ExerciseImage imageId="leg-press" name="Leg press" testID="img" {...p} />
-    </ThemeProvider>,
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <ThemeProvider>
+        <ExerciseImage imageId={NO_DRAWING} name="Leg press" testID="img" {...p} />
+      </ThemeProvider>
+    </SafeAreaProvider>,
   );
   return screen.getByTestId('img', H);
 }
@@ -50,7 +58,7 @@ describe('ExerciseImage', () => {
   });
 
   it('renders the placeholder when no image is bundled for the imageId', async () => {
-    expect(imageSourceFor('leg-press')).toBeNull();
+    expect(imageSourceFor(NO_DRAWING)).toBeNull();
     await renderImage();
     expect(screen.getByTestId('img-placeholder', H)).toBeTruthy();
     expect(screen.queryByTestId('img-source', H)).toBeNull();
@@ -129,7 +137,9 @@ describe('ExerciseImage', () => {
           <ExerciseImage imageId={imageId} name={imageId} kind={kind} testID={`img-${imageId}`} />
         </ThemeProvider>,
       );
-      expect(screen.getByTestId(`img-${imageId}-placeholder`, H)).toBeTruthy();
+      // A drawing where the set has one, else the placeholder
+      const id = exerciseFrames(imageId) ? `img-${imageId}-source` : `img-${imageId}-placeholder`;
+      expect(screen.getByTestId(id, H)).toBeTruthy();
       await screen.unmount();
     }
   });
@@ -139,8 +149,51 @@ describe('ExerciseImage', () => {
     setImageSourcesForTests({ 'leg-press': src });
     expect(imageSourceFor('leg-press')).toBe(src);
     expect(imageSourceFor('chest-press')).toBeNull();
-    await renderImage({ size: 'card' });
+    await renderImage({ size: 'card', imageId: 'leg-press' });
     expect(screen.getByTestId('img-source', H).props.source).toEqual(src);
     expect(screen.queryByTestId('img-placeholder', H)).toBeNull();
+  });
+
+  it.each(['dark', 'light'] as const)(
+    'a drawing sits on a white tile in both themes, untinted (%s): the card shows start and end, the thumb the start',
+    async (scheme) => {
+      useSettings.setState({ themePreference: scheme });
+      const start = { uri: 'file:///fixtures/start.webp' };
+      const end = { uri: 'file:///fixtures/end.webp' };
+      setImageSourcesForTests({ 'leg-press': { start, end } });
+      const card = await renderImage({ size: 'card', imageId: 'leg-press' });
+      expect(flat(card.props.style).backgroundColor).toBe(DRAWING_BG);
+      expect(screen.getByTestId('img-source', H).props.source).toEqual(start);
+      expect(screen.getByTestId('img-source-end', H).props.source).toEqual(end);
+      for (const id of ['img-source', 'img-source-end']) expect(flat(screen.getByTestId(id, H).props.style).tintColor).toBeUndefined();
+      await screen.unmount();
+      const thumb = await renderImage({ size: 'thumb', imageId: 'leg-press' });
+      expect(flat(thumb.props.style).backgroundColor).toBe(DRAWING_BG);
+      expect(screen.getByTestId('img-source', H).props.source).toEqual(start);
+      expect(screen.queryByTestId('img-source-end', H)).toBeNull();
+    },
+  );
+
+  it('a thumb with a drawing is a button that opens start and end large, labelled; preview={false} keeps it a plain tile', async () => {
+    const root = await renderImage({ imageId: 'leg-press', name: 'Leg press' });
+    // The real bundled set: leg-press is a generated drawing (Everkinetic #0127)
+    expect(exerciseFrames('leg-press')).toEqual({
+      start: { kind: 'drawing', Drawing: DRAWINGS['0127-relaxation.svg'] },
+      end: { kind: 'drawing', Drawing: DRAWINGS['0127-tension.svg'] },
+    });
+    expect(root.props.accessible).toBe(false);
+    const open = screen.getByRole('button', { name: 'How Leg press moves: start and end' });
+    await fireEvent.press(open);
+    expect(screen.getByTestId('img-preview-start', H)).toBeTruthy();
+    expect(screen.getByTestId('img-preview-end', H)).toBeTruthy();
+    expect(screen.getByText('Start')).toBeTruthy();
+    expect(screen.getByText('End')).toBeTruthy();
+    await screen.unmount();
+    await renderImage({ imageId: 'leg-press', preview: false });
+    expect(screen.queryByTestId('img-open', H)).toBeNull();
+    // The placeholder never opens anything
+    await screen.unmount();
+    await renderImage();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

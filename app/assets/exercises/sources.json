@@ -1,0 +1,116 @@
+{
+  "about": "The SVG sources, byte for byte as published upstream. scripts/exercise-drawings.mjs refuses a file missing here or with another sha256.",
+  "commit": "6f3ce86eb79b17e7bbaf588b7960149725bc8fc7",
+  "sources": [
+    {
+      "file": "0025-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0025-relaxation.svg",
+      "sha256": "53dcd08b3979417d36ec09fb7a6db1740494e421078cfa7b87128e917ba0e5bf"
+    },
+    {
+      "file": "0025-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0025-tension.svg",
+      "sha256": "b3a3aaca0a119d567cc112850b19bfce10a2b9666b4d5db0cf8442702c9a57d6"
+    },
+    {
+      "file": "0031-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0031-relaxation.svg",
+      "sha256": "94fe8271bc261d216839daf98919ff149d6dc525c96aa1df4a80ac702572fc80"
+    },
+    {
+      "file": "0031-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0031-tension.svg",
+      "sha256": "d3c29330955751643b1a8d080e7e07a45aecbda3336ff4f3fd0b07d5f90e157b"
+    },
+    {
+      "file": "0038-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0038-relaxation.svg",
+      "sha256": "2de61c5f7ad20e6f7621ec9a70528fda5f9622831555f671cca8b8ecd32c7a72"
+    },
+    {
+      "file": "0038-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0038-tension.svg",
+      "sha256": "ee3c48ee639abe439ef7d000d11e7f55c24b9cc0cf428940752d12136b36caf5"
+    },
+    {
+      "file": "0046-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0046-relaxation.svg",
+      "sha256": "299130a1fd85ef1bdaec49433647928238152b2a94367b09fd2b7b46e2dcbf24"
+    },
+    {
+      "file": "0046-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0046-tension.svg",
+      "sha256": "78f832a8103cf2429e1234d7f9ef14ee2da3557df170835aa585e3a5617a5788"
+    },
+    {
+      "file": "0055-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0055-relaxation.svg",
+      "sha256": "4dde7a1d0292938d740c49448a336a9240cf75e4ec94694513580dc8e99e32ab"
+    },
+    {
+      "file": "0055-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0055-tension.svg",
+      "sha256": "85960f365edc3dbcb47357d5dce6f7f53d370feb0030abd4e3fcfefa3d75c82c"
+    },
+    {
+      "file": "0066-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0066-relaxation.svg",
+      "sha256": "c1e7905ef451418e2af8c057c4136c776f18c7fe3c3460b177b0b972410ba51c"
+    },
+    {
+      "file": "0066-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0066-tension.svg",
+      "sha256": "ffcbffa1e694aa194258b51e8a353fd78e22beb49b8547e2aa9a3ba3e95396c1"
+    },
+    {
+      "file": "0117-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0117-relaxation.svg",
+      "sha256": "d5362eeca1cc7f04ca7b988edb40eec52c5a2daf97bfdd4a3fb2471544680cdd"
+    },
+    {
+      "file": "0117-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0117-tension.svg",
+      "sha256": "7bb10ab2bfa058b2941671f709fca170822e7819ec8cf3142a862ee13fce8c4f"
+    },
+    {
+      "file": "0118-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0118-relaxation.svg",
+      "sha256": "a7c2c7418ba458e2776609595ea2cafd23aba4648c959b81b830f1836743bc04"
+    },
+    {
+      "file": "0118-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0118-tension.svg",
+      "sha256": "8664b9d36e2a34d07d211b5693ac3ba6c78effe8ef65eefe68ca98786586c4ab"
+    },
+    {
+      "file": "0119-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0119-relaxation.svg",
+      "sha256": "812b715ec31065069be1e5724777c8302ce3720ebcf2abb2817cc0cee61d3914"
+    },
+    {
+      "file": "0119-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0119-tension.svg",
+      "sha256": "59b102b5ae6f6d7807e6bf45cb7a299ad95dede220533491a9cf90520c7fbf11"
+    },
+    {
+      "file": "0127-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0127-relaxation.svg",
+      "sha256": "60d0ca21ed1af6adabe2ee2abbcd02aacf3054bed5f87445dfeb710a39d8d883"
+    },
+    {
+      "file": "0127-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0127-tension.svg",
+      "sha256": "8eef18a3dc3ba73338e73853a1a3aef73003aa5c760d0e5c74988fb67b7f2020"
+    },
+    {
+      "file": "0136-relaxation.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0136-relaxation.svg",
+      "sha256": "c59790d324bde05c397fa9cdc3fbfa4ecb47a7372db3625ef26db57aa603432f"
+    },
+    {
+      "file": "0136-tension.svg",
+      "upstream": "everkinetic/data@6f3ce86eb79b17e7bbaf588b7960149725bc8fc7:dist/svg/0136-tension.svg",
+      "sha256": "b174c60441d7151ac2a999a900717a9fbf5b28c3c476e5f568d3b0c0b80df1f3"
+    }
+  ]
+}

@@ -67,7 +67,9 @@
     "test:tz": "node scripts/test-tz.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "images:index": "node scripts/exercise-images-index.mjs",
+    "drawings": "node scripts/exercise-drawings.js"
   },
   "private": true,
   "engines": {
