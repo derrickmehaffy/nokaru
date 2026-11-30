@@ -320,6 +320,32 @@ describe('signing in with a second step', () => {
     for (const spy of log) for (const call of spy.mock.calls) expect(JSON.stringify(call)).not.toContain(cookieValue);
   });
 
+  it('a { twoFactorRedirect: true } answer always opens the code screen, never silent, never signed in without a token', async () => {
+    await signInWithPassword();
+    await waitFor(() => expect(screen).toHavePathname('/two-step'));
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBeUndefined();
+    expect(useAuth.getState().status).toBe('signedOut');
+    // Not treated as a sign-in: /api/me was never asked
+    expect(requests('GET', '/api/me')).toHaveLength(0);
+  });
+
+  it('a twoFactorRedirect with no challenge cookie is an error on Login, not a silent stay', async () => {
+    secure.__store.clear();
+    (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/api/auth/sign-in/email')
+        ? new Response(JSON.stringify({ twoFactorRedirect: true, twoFactorMethods: ['totp'] }), { status: 200 })
+        : server.fetch(input, init),
+    );
+    await renderRouter(routes, { initialUrl: '/login' });
+    await type('Email', SAM.email);
+    await type('Password', TEST_PASSWORD);
+    await press('Sign in');
+    expect(await screen.findByText('Something went wrong on the server. Try again in a moment.')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/login');
+    expect(secure.__store.get(AUTH_TOKEN_KEY)).toBeUndefined();
+    expect(useAuth.getState().status).toBe('signedOut');
+  });
+
   it('with a backup code: works once, then the deck’s backup line', async () => {
     await signInWithPassword();
     await fireEvent.press(await screen.findByRole('link', { name: securityCopy['signin.code.useBackup'] }));

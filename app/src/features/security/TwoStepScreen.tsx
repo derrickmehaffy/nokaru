@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import {
   confirmTwoStep,
@@ -45,6 +45,7 @@ const APP_CODE = /^\d{6}$/;
  */
 export function TwoStepScreen() {
   const { t } = useTheme();
+  const { height } = useWindowDimensions();
   const [step, setStep] = useState<Step>({ s: 'loading' });
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -316,13 +317,21 @@ export function TwoStepScreen() {
   const offReady = !!password && code.trim().length > 0;
   const sheet = confirmOff ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirmOff(false))}>
-      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-        {securityCopy['twoStep.off.confirm.title']}
-      </Text>
-      <Text style={[body, { color: t.muted }]}>{securityCopy['twoStep.off.confirm.body']}</Text>
-      {passwordField()}
-      {codeField(securityCopy['twoStep.code.label'], false, () => offReady && void turnOff())}
-      {errorLine}
+      {/* Large text: the confirm's words and fields scroll, so the buttons stay on screen */}
+      <ScrollView
+        testID="two-step-off-scroll"
+        style={{ maxHeight: Math.round(height * 0.55) }}
+        contentContainerStyle={{ gap: 14 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
+          {securityCopy['twoStep.off.confirm.title']}
+        </Text>
+        <Text style={[body, { color: t.muted }]}>{securityCopy['twoStep.off.confirm.body']}</Text>
+        {passwordField()}
+        {codeField(securityCopy['twoStep.code.label'], false, () => offReady && void turnOff())}
+        {errorLine}
+      </ScrollView>
       <View style={{ gap: 8 }}>
         <Button title={securityCopy['twoStep.off.submit']} disabled={!offReady} busy={busy} onPress={() => void turnOff()} />
         <Button
