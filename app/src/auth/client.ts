@@ -19,13 +19,14 @@
 import * as SecureStore from 'expo-secure-store';
 import { createAuthClient } from 'better-auth/react';
 
-import { AUTH_TOKEN_KEY, REQUEST_TIMEOUT_MS } from '../api/client';
+import { AUTH_TOKEN_KEY, reportTwoFactorRequired, REQUEST_TIMEOUT_MS, retryAfterOf, TWO_FACTOR_REQUIRED } from '../api/client';
 import { isAllowedServerUrl } from '../api/guardUrl';
+import { userAgent } from '../api/userAgent';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
 import { clearReminders } from '../features/reminders/notify';
-import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
+import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
 
 export { getMe };
 
@@ -43,6 +44,12 @@ export type AuthErrorKind =
   | 'weakPassword'
   | 'passwordTooLong'
   | 'invalidInput'
+  /** 403 PASSWORD_SIGN_IN_REQUIRED: an email-code sign-in for an account with two-step sign-in on. */
+  | 'passwordSignInRequired'
+  /** 403 TWO_FACTOR_REQUIRED: this session never passed the second step (the app signs out). */
+  | 'twoFactorRequired'
+  /** 429 TOO_MANY_ATTEMPTS: an hourly per-user limit; "try again later", never "a minute". */
+  | 'tryLater'
   /** The cross-account check couldn't read local state (fail closed). */
   | 'localCheck'
   | 'server';
@@ -51,19 +58,23 @@ export class AuthError extends Error {
   readonly kind: AuthErrorKind;
   readonly status?: number;
   readonly code?: string;
+  /** A 429's wait in seconds, when the server sent `Retry-After` / `X-Retry-After`. */
+  readonly retryAfterS?: number;
 
-  constructor(kind: AuthErrorKind, opts: { status?: number; code?: string } = {}) {
+  constructor(kind: AuthErrorKind, opts: { status?: number; code?: string; retryAfterS?: number } = {}) {
     super(`Auth error: ${kind}${opts.code ? ` (${opts.code})` : ''}`);
     this.name = 'AuthError';
     this.kind = kind;
     this.status = opts.status;
     this.code = opts.code;
+    this.retryAfterS = opts.retryAfterS;
   }
 }
 
 interface FetchError {
   status: number;
   code?: string;
+  retryAfterS?: number;
 }
 
 /**
@@ -72,10 +83,14 @@ interface FetchError {
  * says to treat unknown sign-in codes that way).
  */
 export function toAuthError(err: FetchError, { signIn = false }: { signIn?: boolean } = {}): AuthError {
-  const { status, code } = err;
-  const opts = { status, code };
-  if (status === 429) return new AuthError('rateLimited', opts);
+  const { status, code, retryAfterS } = err;
+  const opts = { status, code, retryAfterS };
+  if (status === 429) return new AuthError(code === 'TOO_MANY_ATTEMPTS' ? 'tryLater' : 'rateLimited', opts);
   switch (code) {
+    case 'PASSWORD_SIGN_IN_REQUIRED':
+      return new AuthError('passwordSignInRequired', opts);
+    case TWO_FACTOR_REQUIRED:
+      return new AuthError('twoFactorRequired', opts);
     case 'INVALID_EMAIL_OR_PASSWORD':
       return new AuthError('invalidCredentials', opts);
     case 'ACCOUNT_LOCKED':
@@ -107,6 +122,12 @@ function serverBase(): string {
 
 const originOf = (url: string) => /^(https?:\/\/[^/?#]+)/i.exec(url)?.[1].toLowerCase() ?? null;
 
+/**
+ * The wait of the last 429 guardedFetch saw (Better Auth's limiter sends `X-Retry-After`), read
+ * once by call(). Better Auth's error object carries no headers, so it is handed over here.
+ */
+let lastRetryAfterS: number | undefined;
+
 /** fetch for the auth client: timeout, offline → AuthError, and no redirects off the server. */
 async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const base = serverBase();
@@ -117,9 +138,12 @@ async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): P
   if (callerSignal?.aborted) controller.abort();
   else callerSignal?.addEventListener('abort', onAbort, { once: true });
   let res: Response;
+  // The app's User-Agent on every auth call too (the session list labels devices by it).
+  const headers = new Headers(init.headers);
+  headers.set('User-Agent', userAgent());
   try {
     // Read fetch at call time (not captured at client creation).
-    res = await globalThis.fetch(input, { ...init, redirect: 'manual', signal: controller.signal });
+    res = await globalThis.fetch(input, { ...init, headers, redirect: 'manual', signal: controller.signal });
   } catch {
     throw new AuthError('offline');
   } finally {
@@ -132,6 +156,7 @@ async function guardedFetch(input: RequestInfo | URL, init: RequestInit = {}): P
     res.status === 0 ||
     (!!res.url && (originOf(res.url) !== originOf(base) || !isAllowedServerUrl(res.url)));
   if (redirected) throw new AuthError('server', { status: res.status });
+  if (res.status === 429) lastRetryAfterS = retryAfterOf(res.headers);
   return res;
 }
 
@@ -175,6 +200,7 @@ async function call<T>(
   opts: { signIn?: boolean } = {},
 ): Promise<T | null> {
   let res: FetchResult<T>;
+  lastRetryAfterS = undefined;
   try {
     res = await fn(authClient());
   } catch (e) {
@@ -183,7 +209,13 @@ async function call<T>(
     console.warn('auth: unexpected client error', e);
     throw e;
   }
-  if (res.error) throw toAuthError(res.error, opts);
+  if (res.error) {
+    const retryAfterS = res.error.status === 429 ? lastRetryAfterS : undefined;
+    lastRetryAfterS = undefined;
+    // Under /api/auth the code is top-level: the gate signs out and shows sign-in with a note.
+    if (res.error.code === TWO_FACTOR_REQUIRED) reportTwoFactorRequired();
+    throw toAuthError({ ...res.error, retryAfterS }, opts);
+  }
   return res.data;
 }
 
@@ -229,7 +261,7 @@ export async function resendVerification(email: string): Promise<void> {
  * and so is the pending profile patch (PM ruling, deviating from plan L5): the account guard and
  * the server switch count it as one unsynced entry.
  */
-export async function signOut(): Promise<void> {
+export async function signOut(notice: AuthNotice = null): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
@@ -240,7 +272,7 @@ export async function signOut(): Promise<void> {
   } catch {
     // Offline or already invalid: signing out locally is what matters.
   }
-  await clearLocalSession();
+  await clearLocalSession(notice);
 }
 
 /** Send a 6-digit sign-in code. Answers the same for unknown addresses. */
