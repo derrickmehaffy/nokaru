@@ -62,8 +62,8 @@ publishes.
 5. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
    `release`.
 6. **The GitHub Release `vX.Y.Z` appears** with `nokaru-X.Y.Z.apk` and `nokaru-X.Y.Z.apk.sha256`.
-   Its body is the version's `CHANGELOG.md` section, verbatim, and the milestone `vX.Y.Z` is
-   closed. Then carry on with the checklist from
+   Its body is the version's `CHANGELOG.md` section, verbatim, plus a footer on checking the APK
+   (below). The milestone `vX.Y.Z` is closed. Then carry on with the checklist from
    section 4; the owner installs the APK.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the
@@ -141,7 +141,23 @@ release-prepare writes a **draft** from the PR titles: prefix removed, first let
 - **Security:** always just `Security hardening (#N)`. Never the issue, its ID (SEC-n) or any detail.
   The draft already does this.
 
-The GitHub Release body is the version's section **verbatim**, so what's merged is what's published.
+The GitHub Release body is the version's section **verbatim**, so what's merged is what's
+published. The only addition is a short footer on checking the download.
+
+## Checking a release APK
+
+Each release APK has a sha256 file and **SLSA build provenance**. `actions/attest-build-provenance`
+signs a statement, with GitHub's Sigstore identity, that this exact file was built by
+`release-apk.yml` from this repository at this commit.
+
+```bash
+sha256sum -c nokaru-X.Y.Z.apk.sha256
+gh attestation verify nokaru-X.Y.Z.apk --repo derrickmehaffy/nokaru
+```
+
+A file that wasn't built by the workflow, or was changed after it was built, fails the second
+check. The signer check (`apksigner`, against `NOKARU_SIGNER_SHA256`) is separate: it proves which
+key signed the file, and the build already runs it.
 
 ## What stops a release
 
@@ -195,7 +211,7 @@ The GitHub Release body is the version's section **verbatim**, so what's merged 
   |---|---|---|
   | release-prepare | `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` | push the branch, read labels and open the PR, the milestone, start the checks |
   | publish `check` | `contents: read` | |
-  | build | `contents: read` | plus the signing secrets, after approval |
+  | build | `contents: read`, `id-token: write`, `attestations: write` | plus the signing secrets, after approval; the last two only for build provenance |
   | publish `release` | `contents: write`, `issues: write` | the tag, the Release and closing the milestone; it holds no signing secret |
 
   Only people with write access can start a `workflow_dispatch`.
@@ -206,6 +222,11 @@ The GitHub Release body is the version's section **verbatim**, so what's merged 
   echoes them, and no step uses `set -x`.
 - **Untrusted text** (PR titles, commit subjects, inputs) reaches scripts only through `env:` or
   files, never inside a `${{ }}` in a `run:` script.
+- **Supply chain:**
+  - The Gradle wrapper that prebuild writes is validated (`gradle/actions/wrapper-validation`)
+    before Gradle runs.
+  - The APK gets build provenance (`actions/attest-build-provenance`). The build job, and the
+    publish job that calls it, add `id-token: write` and `attestations: write` for this alone.
 - **Actions** are pinned by full commit SHA. The release build installs from the lockfile
   (`npm ci`) with no dependency cache. The release scripts have no dependencies.
 - **Rotating** the signing key or a password: update the secret, and `NOKARU_SIGNER_SHA256` if the

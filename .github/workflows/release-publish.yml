@@ -60,8 +60,11 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.release == 'true'
+    # A reusable workflow gets no more than its caller grants: provenance needs these two
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/release-apk.yml
     with:
       version: ${{ needs.check.outputs.version }}
@@ -110,7 +113,13 @@ jobs:
           fi
           notes="$RUNNER_TEMP/notes.md"
           node scripts/release/cli.mjs notes --version "$VERSION" > "$notes"
-          # The Release body is the CHANGELOG section verbatim; the sha256 is its own asset
+          # The Release body is the CHANGELOG section verbatim, then a footer on checking the APK
+          {
+            echo
+            echo '---'
+            echo
+            echo "Check the download: \`sha256sum -c $APK.sha256\`, and its build provenance: \`gh attestation verify $APK --repo $GITHUB_REPOSITORY\`."
+          } >> "$notes"
           # --target creates the tag on this commit
           gh release create "$TAG" "$RUNNER_TEMP/out/$APK" "$RUNNER_TEMP/out/$APK.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nokaru $VERSION" --notes-file "$notes"
