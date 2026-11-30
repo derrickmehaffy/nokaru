@@ -313,6 +313,17 @@ export const accountSecurity = (): BetterAuthPlugin => ({
     ],
     after: [
       {
+        // SEC-056 follow-up: the password step of a two-step sign-in offers the authenticator only.
+        // Better Auth lists "otp" (an emailed code) whenever a sender is configured, and those
+        // endpoints are refused (TOTP_ONLY), so it isn't offered
+        matcher: (c) => c.path === '/sign-in/email' || c.path === '/sign-in/username',
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned as { twoFactorRedirect?: unknown; twoFactorMethods?: unknown } | undefined;
+          if (!returned || returned instanceof Response || returned.twoFactorRedirect !== true || !Array.isArray(returned.twoFactorMethods)) return;
+          return ctx.json({ ...returned, twoFactorMethods: returned.twoFactorMethods.filter((m) => m !== 'otp') });
+        }),
+      },
+      {
         // A new password (changed, or reset by email) disconnects the user's connected apps too, as
         // it ends their other sessions (PM, with SEC-042)
         matcher: (c) => c.path === PATHS.changePassword || c.path === PATHS.resetPassword,
