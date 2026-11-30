@@ -226,6 +226,38 @@ describe('the background check', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('Today focused but the app in the background (after Home): a new notice is still posted (QA on #140)', async () => {
+    // The banner follows AppState; capture its listener to play "back to the app" later
+    let onChange: ((s: string) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, fn) => {
+      onChange = fn as (s: string) => void;
+      return { remove: () => undefined } as never;
+    });
+    appState = 'background';
+    await render(
+      <ThemeProvider>
+        <NoticeBanner focused />
+      </ThemeProvider>,
+    );
+    // The background task refreshes in this same process (past the 15-minute throttle the banner's
+    // own refresh started): the invisible banner re-renders with the new notice
+    server.notices = [{ ...IMPORTANT, id: 'imp-9' }];
+    nowMs += 20 * 60_000;
+    expect(await runNoticesCheck()).toBe('posted');
+    expect(post.mock.calls.map(([r]) => r.content.data.id)).toEqual(['imp-9']);
+
+    // Back in the app with Today on screen: the next one shown there counts as seen
+    server.notices = [{ ...IMPORTANT, id: 'imp-9' }, { ...IMPORTANT, id: 'imp-10', startsAt: '2026-11-29T05:00:00.000Z' }];
+    nowMs += 60 * 60_000;
+    await act(async () => {
+      await refreshNotices({ force: true });
+    });
+    expect(useNotices.getState().notified.has('imp-10')).toBe(false);
+    appState = 'active';
+    await act(async () => onChange?.('active'));
+    await waitFor(() => expect(useNotices.getState().notified.has('imp-10')).toBe(true));
+  });
+
   it('a banner on a Today tab that is not on screen does not count as seen', async () => {
     server.notices = [IMPORTANT];
     appState = 'active';
