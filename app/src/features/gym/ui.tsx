@@ -282,10 +282,10 @@ export function StopSignsRow() {
   );
 }
 
-export function Muted({ children, testID }: { children: ReactNode; testID?: string }) {
+export function Muted({ children, testID, accessibilityLabel }: { children: ReactNode; testID?: string; accessibilityLabel?: string }) {
   const { t } = useTheme();
   return (
-    <Text testID={testID} style={[label, { color: t.muted }]}>
+    <Text testID={testID} accessibilityLabel={accessibilityLabel} style={[label, { color: t.muted }]}>
       {children}
     </Text>
   );

@@ -25,7 +25,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -97,10 +97,13 @@ import {
   formatWeight,
   weekLabel,
   SESSION_MINUTES,
+  spokenUnit,
+  spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
+import { hintFor, raisesWeight } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -112,7 +115,7 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { getReadiness, holdsIncrease, localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -152,6 +155,8 @@ export function initDraft(db: Db): GymDraft {
     gym,
     lastUsed: lastUsedBySlot(db, gym),
     last: nearestLast(lastWeights(db, { gym })),
+    // A readiness result that says start light: no increase is pre-filled (PM).
+    holdIncrease: holdsIncrease(getReadiness()),
   });
   saveDraft(draft);
   return draft;
@@ -982,6 +987,7 @@ function GymDay({
         setupSeen={seenSetup.has(cardVariant)}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
+        holdIncrease={draft.holdIncrease === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
@@ -1443,12 +1449,15 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
 
-/** The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band, or none typed. */
-function rowWeight(x: SlotDraft, variantId: string): string | null {
+/**
+ * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
+ * or none typed. `spoken`: as the screen reader says it ("90 pounds").
+ */
+function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | null {
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
   const n = parseWeight(x.weightText);
-  const w = `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
   // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
   if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
   return w;
@@ -1489,6 +1498,7 @@ function ExerciseRow({
   const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
   const weight = rowWeight(x, variantId);
+  const spokenW = rowWeight(x, variantId, true);
   // Sets added past the required ones ("+ 2nd set (optional)"). With any, a done or partial row
   // counts the required sets and names the added ones: "Leg press · 1 of 1 · +1 optional · 25 lb".
   const added = x.sets.filter((s) => !s.warmup && s.setIndex > requiredSets);
@@ -1500,21 +1510,24 @@ function ExerciseRow({
   const reqDone = optional ? doneN - added.filter((s) => s.done).length : doneN;
   // The selected row beside its card (two panes) says which set is up: "Leg press · set 1 of 2".
   const current = selected === true && state !== 'done';
-  const text = current
-    ? fmt('lift.row.current', { machine: name, n: Math.min(doneN + 1, sets), sets })
-    : state === 'next'
-      ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
-      : state === 'later'
-        ? fmt('lift.row.later', { machine: name })
-        : optional
-          ? weight
-            ? fmt('lift.row.optional', { machine: name, n: reqDone, sets, optional, weight })
-            : fmt('lift.row.optional.noWeight', { machine: name, n: reqDone, sets, optional })
-          : weight
-            ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
-            : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
-  // The screen reader hears the status without the name twice: "Leg press, 2 of 2 · 90 lb. Tap to open."
-  const status = text.slice(name.length + ' · '.length);
+  const rowText = (weight: string | null) =>
+    current
+      ? fmt('lift.row.current', { machine: name, n: Math.min(doneN + 1, sets), sets })
+      : state === 'next'
+        ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
+        : state === 'later'
+          ? fmt('lift.row.later', { machine: name })
+          : optional
+            ? weight
+              ? fmt('lift.row.optional', { machine: name, n: reqDone, sets, optional, weight })
+              : fmt('lift.row.optional.noWeight', { machine: name, n: reqDone, sets, optional })
+            : weight
+              ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
+              : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
+  const text = rowText(weight);
+  // The screen reader hears the status without the name twice, and the unit in words:
+  // "Leg press, 2 of 2 · 90 pounds. Tap to open."
+  const status = rowText(spokenW).slice(name.length + ' · '.length);
   const trailing = state === 'next' || state === 'later' ? weight : null;
   // One column: a chevron that expands the row in place. Two panes: the selected row is outlined and
   // points at its pane (an outline and an arrow, not colour alone); the others have no arrow.
@@ -1560,20 +1573,7 @@ function ExerciseRow({
   );
 }
 
-/**
- * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
- * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
- */
-export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
-  const unit = last?.unit ?? 'lb';
-  return progressionHint({
-    lastSessionSets: last ? last.sets : null,
-    increment: { value: weightStep(unit), unit },
-    previousTopWeight: last?.previousTop ?? null,
-    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
-    load: variantId ? exerciseLoad(variantId) : 'external',
-  });
-}
+export { hintFor } from './progress';
 
 /**
  * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
@@ -1598,13 +1598,14 @@ export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
  * "Last time" for this variant, by its load: a weight for external moves, help for assisted
  * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
  */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null): string {
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
   const reps = last.reps.map((r) => r ?? '–').join('/');
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band') {
     return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
   }
-  const w = `${formatWeight(last.weight)} ${last.unit}`;
+  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
+  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
   const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
   return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
 }
@@ -1618,6 +1619,7 @@ function MachineCard({
   setupSeen: seen,
   last,
   atGym,
+  holdIncrease = false,
   onWeightText,
   onStepWeight,
   onStepReps,
@@ -1645,6 +1647,8 @@ function MachineCard({
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
+  /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
+  holdIncrease?: boolean;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
   /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
@@ -1663,6 +1667,13 @@ function MachineCard({
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
   const hint = hintFor(last, variantId);
+  // The weight field started at last time's weight instead of this increase: say so, in its place.
+  const heldBack = holdIncrease && raisesWeight(hint);
+  const hintText = (spoken: boolean) => {
+    if (heldBack) return copy[exerciseLoad(variantId) === 'assisted' ? 'hint.startLight.assist' : 'hint.startLight'];
+    const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
+    return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
+  };
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -1736,18 +1747,15 @@ function MachineCard({
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       <Muted>{target}</Muted>
       {last ? (
-        <Muted testID={`last-${e.id}`}>
+        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
           {lastLine(last, variantId, atGym)}
         </Muted>
       ) : null}
       {hint && hint.type !== 'firstTime' ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
-          <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hintCopyKey(hint, variantId), {
-              nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-              prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-            })}
+          <Text testID={`hint-${e.id}`} accessibilityLabel={hintText(true)} style={[label, { color: t.text, flex: 1 }]}>
+            {hintText(false)}
           </Text>
         </View>
       ) : null}
@@ -1783,13 +1791,17 @@ function MachineCard({
 
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <Text style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}>
+        <Text
+          testID={`weight-label-${e.id}`}
+          accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+          style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
+        >
           {fmt('lift.weight', { unit: draft.unit })}
         </Text>
         <Stepper
           compact
-          minusLabel={`${name} weight down ${weightStepText(draft.unit)} ${draft.unit}`}
-          plusLabel={`${name} weight up ${weightStepText(draft.unit)} ${draft.unit}`}
+          minusLabel={`${name} weight down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          plusLabel={`${name} weight up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
           minusText={`−${weightStepText(draft.unit)}`}
           plusText={`+${weightStepText(draft.unit)}`}
           onMinus={() => onStepWeight(-1)}
@@ -1822,7 +1834,7 @@ function MachineCard({
                   setEditingWeight(false);
                   onWeightFocus?.(null);
                 }}
-                accessibilityLabel={`${name} weight in ${draft.unit}`}
+                accessibilityLabel={`${name} weight in ${spokenUnit(draft.unit)}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
@@ -1851,7 +1863,12 @@ function MachineCard({
         </Stepper>
       </View>
       {capNote ? (
-        <Muted testID={`weight-cap-${e.id}`}>{fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}</Muted>
+        <Muted
+          testID={`weight-cap-${e.id}`}
+          accessibilityLabel={fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: spokenUnit(draft.unit, MAX_WEIGHT) })}
+        >
+          {fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}
+        </Muted>
       ) : null}
 
       {draft.sets.map((s, i) => {

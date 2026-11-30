@@ -147,9 +147,10 @@ describe('lastWeights at a gym', () => {
     train(b, legPress(60, [12]));
     train(b, [{ exerciseId: 'chest-press', setIndex: 1, warmup: false, weight: 45, unit: 'lb', reps: 10, done: true }]);
     await openDay();
-    // Here: Downtown's 100, not Hotel's newer 60. Elsewhere: Hotel's chest press.
+    // Here: Downtown's 100 (12 on every set, so the suggestion 105), not Hotel's newer 60.
+    // Elsewhere: Hotel's chest press (10 reps: the same weight).
     await expand('leg-press');
-    expect(screen.getByTestId('weight-leg-press').props.value).toBe('100');
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('105');
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('45');
   });
@@ -214,23 +215,25 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
   it("at gym A, all three show A's last sets, not the newer ones from B", async () => {
     twoGyms('a');
     await openDay();
-    expect(shown()).toEqual({ weight: '100', last: 'Last time: 100 lb × 15', hint: hintText(100, [15]) });
+    // The pre-fill is the hint's suggestion (+5 lb), so the field and the hint agree.
+    expect(shown()).toEqual({ weight: '105', last: 'Last time: 100 lb × 15', hint: hintText(100, [15]) });
+    expect(hintText(100, [15])).toBe('Next time: try 105 lb');
   });
 
   it('at a new gym C, all three show the newest anywhere, labelled with its gym', async () => {
     twoGyms('c');
     await openDay();
-    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+    expect(shown()).toEqual({ weight: '65', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
   });
 
   it('changing the session gym from A to C before a set moves the untouched pre-fill with "Last time" and the hint', async () => {
     const { c } = twoGyms('a');
     await openDay();
-    expect(shown().weight).toBe('100');
+    expect(shown().weight).toBe('105');
     await fireEvent.press(screen.getByTestId('gym-chip'));
     await fireEvent.press(screen.getByTestId(`gym-pick-${c.clientId}`));
     await fireEvent.press(screen.getByTestId('gym-usefor-session'));
-    expect(shown()).toEqual({ weight: '60', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
+    expect(shown()).toEqual({ weight: '65', last: 'Last time: 60 lb × 15 at Hotel', hint: hintText(60, [15]) });
   });
 
   it('a weight the user typed is kept across a gym change', async () => {

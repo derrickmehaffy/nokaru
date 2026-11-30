@@ -595,7 +595,7 @@ describe('weight input and notifications', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('92.5');
     expect(screen.queryByTestId('weight-cap-chest-press')).toBeNull();
     // +5 from an off-grid 92.5 snaps up to the next plate (95), not 97.5 (owner's 1.2.1 feedback)
-    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 lb'));
+    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 pounds'));
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('95');
   });

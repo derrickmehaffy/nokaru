@@ -144,6 +144,13 @@ export const copy = {
   // App copy, PM-approved: {optional} above, once every added set is ticked.
   'lift.row.optional.countDone': '+{n} optional done',
 
+  // App copy, pending PM confirmation: the units as a screen reader says them (accessibility
+  // labels only; the visible text keeps "lb" and "kg").
+  'unit.lb.spoken': 'pounds',
+  'unit.lb.spoken.one': 'pound',
+  'unit.kg.spoken': 'kilograms',
+  'unit.kg.spoken.one': 'kilogram',
+
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
   'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
@@ -156,6 +163,10 @@ export const copy = {
   'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
   'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
   'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // App copy, pending PM confirmation: in place of an increase while the readiness result says
+  // start light (the weight field keeps last time's weight then).
+  'hint.startLight': 'Same as last time: your readiness check said start light',
+  'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
   // Bodyweight and band: no weight is ever suggested.
   'hint.repsTo12': 'Next time: aim for 12 on every set',
   'hint.harder': 'Next time: make it a little harder',
