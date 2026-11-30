@@ -39,8 +39,9 @@ const iso = (v: string | Date | null | undefined) => (v ? new Date(v).toISOStrin
  * Account tools (plan N4). The lookup is by **exact address** (trimmed, lower-cased), never a search
  * or a list, so it can't be used to enumerate accounts. The actions call the end-users plugin's own
  * services (and the connector's revoker), never its HTTP routes. Every lookup and action is audited by
- * the account's documentId. An action's audit row is written **before** the action, so an action whose
- * row can't be written never runs (fails closed); a row whose action then throws is marked `failed`.
+ * the account's documentId. An action's audit row is written **before** the action, as `started`, so
+ * an action whose row can't be written never runs (fails closed). It's then settled to `ok` or
+ * `failed`; if that write fails (or the server stops), the row honestly stays `started` (SEC-058).
  * (Not one transaction: the plugin's engine writes some of its state through its own connection, which
  * a transaction here would wait on, and on SQLite's single connection, forever.)
  *
@@ -123,13 +124,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         return { result: refusal };
       }
       // Throws (and nothing is done) when the audit row can't be written
-      const row = await record('ok');
+      const row = await record('started');
       try {
         await spec.run(user);
       } catch (error) {
-        await audit().markFailed(row.id);
+        // The action's own error is what the caller sees, even when the row can't be settled
+        await audit()
+          .settle(row.id, 'failed')
+          .catch((settleError: unknown) => strapi.log.warn(`[nokaru-admin] audit row ${row.id} stays "started": ${(settleError as Error)?.message}`));
         throw error;
       }
+      // Done: settle the row. If that write fails the action still happened, so the answer is a
+      // success and the row stays "started" (unknown outcome), never a false "failed"
+      await audit()
+        .settle(row.id, 'ok')
+        .catch((settleError: unknown) => strapi.log.warn(`[nokaru-admin] audit row ${row.id} stays "started": ${(settleError as Error)?.message}`));
       const after = await load({ documentId });
       return { result: 'ok', ...(after ? { account: await summary(after) } : {}) };
     },

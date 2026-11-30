@@ -34,7 +34,10 @@ happen. There are two ways to get that, and which one is used depends on how the
    Service, which joins the transaction.
 2. **Audit row first (accounts: sign-out, disconnect-apps, resend-verification, unlock, and the
    reads).** The row is written **before** the action, so if it can't be written nothing is done. If
-   the action then throws, the row is marked `failed`.
+   the action then throws, the row is marked `failed`. The row is written as **`started`** and settled
+   to `ok` or `failed` afterwards (SEC-058), so a crash, or a settle write that fails, leaves an honest
+   `started` (outcome unknown) rather than a false `ok`. The action's own error is always what the
+   caller sees.
    - Why not one transaction: end-users' engine writes some state through the **raw knex
      connection**, outside any transaction. Its lockout counter is one example, which `unlock`
      clears.

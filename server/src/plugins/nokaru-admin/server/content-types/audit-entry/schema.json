@@ -51,7 +51,8 @@
         "not_verified",
         "has_data",
         "already_verified",
-        "failed"
+        "failed",
+        "started"
       ],
       "required": true
     },
