@@ -151,6 +151,14 @@ function seedEverything(db: Db) {
   db.run(sql`insert into gyms (clientId, updatedAt, name, equipment) values ('gym1', ${NOW}, 'Northside', '{}')`);
   // A pending gym re-key names this account's gyms: wiped with them.
   db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', 'gym1', ${NOW})`);
+  // The device-only walk feedback (rating, pain) belongs to this account: wiped too.
+  db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, rating, recordedAt, localDate)
+    values ('g1', 5, 'hold', 25, 4, 'easy', ${NOW}, '2026-11-29')`);
+  // The weekly check-ins (synced, PR 15) are this account's too.
+  db.run(sql`insert into check_ins (clientId, updatedAt, weekOf, weekNo, stats, safety, ifThenEvents, adjustmentResponse, completedAt)
+    values ('k1', ${NOW}, '2026-11-23', 2, '{}', '[]', '[{"week":2,"type":"checkIn"}]', 'declined', ${NOW})`);
+  // Daily steps (synced, PR 13) are this account's too.
+  db.run(sql`insert into daily_steps (clientId, updatedAt, localDate, steps, source) values ('s1', ${NOW}, '2026-11-28', 4200, 'health_connect')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -332,7 +340,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -446,7 +454,7 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders', 'Connections']) {
+    for (const name of ['Security', 'Saved meals', 'Reminders']) {
       expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
     }
 

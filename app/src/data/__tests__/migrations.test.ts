@@ -1,8 +1,9 @@
 /**
  * Migrations are append-only: an APK is installed, so a new build must open the
  * database an older build left behind. 0000 and 0001 are pinned to their phase 1
- * bytes, 0002 and 0003 to their merged bytes (#64, #66); every later migration only
- * creates and adds.
+ * bytes, 0002 and 0003 to their merged bytes (#64, #66), 0004 to its bytes on the hygiene
+ * branch, 0005 to its bytes on the incline-walk branch (#78), 0006 to its merged bytes (#82);
+ * every later migration only creates and adds.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -26,12 +27,24 @@ const PINNED = {
   // origin/main at #66 (5413d6a): merged, so pinned too.
   '0003_session_gym_client_id.sql': '28f78901a95bad413017e436b81d0847e37d9fe27a48b3718c5c570b096938b2',
   'meta/0003_snapshot.json': '8500fe82fd1ad4f77f96354526312cb1755de2b3fc7f76a53b2d2d6ae0622f6f',
+  // The hygiene branch (b187c59), below this one in the stack: pinned too.
+  '0004_rekey_map.sql': '7ac04e66ad1b820becc80174ca2f3ce4fcdc82bbb86a64daa8745b8f51138574',
+  'meta/0004_snapshot.json': '8e29b04a4c6b95d474c40b6a8896febb4486532a3663d6807da31d455da94bf9',
+  // The incline-walk branch (#78), below this one in the stack (PM ruling): pinned too.
+  '0005_incline_feedback.sql': '797cae4fe437fd078552c81e026ea9e6d535416e58eda1339519c391fac1faea',
+  'meta/0005_snapshot.json': '2771cb59cb42f4937ebbdd4d66617902161bb565f2d2805d5330e7da45fc437b',
+  // origin/main at #82 (6400123): shipped, so pinned too (frozen).
+  '0006_check_ins.sql': '6a6a165c13581938f4662e8b2833d5d5004b541a9421c6907b116f601c346a54',
+  'meta/0006_snapshot.json': '5d1296afdd277553bdf40c09af0219912828b7f3cda98a190b88a94cbf0b5cd1',
 };
 const PINNED_JOURNAL = [
   { idx: 0, version: '6', when: 1795923282279, tag: '0000_sour_terrax', breakpoints: true },
   { idx: 1, version: '6', when: 1795934237652, tag: '0001_workout_sessions', breakpoints: true },
   { idx: 2, version: '6', when: 1795951472918, tag: '0002_gyms', breakpoints: true },
   { idx: 3, version: '6', when: 1795955131776, tag: '0003_session_gym_client_id', breakpoints: true },
+  { idx: 4, version: '6', when: 1795972743974, tag: '0004_rekey_map', breakpoints: true },
+  { idx: 5, version: '6', when: 1795982422015, tag: '0005_incline_feedback', breakpoints: true },
+  { idx: 6, version: '6', when: 1795985246329, tag: '0006_check_ins', breakpoints: true },
 ];
 
 const statements = (file: string) =>
@@ -58,15 +71,24 @@ function phase1Db() {
 }
 
 describe('migrations (append-only)', () => {
-  it('0000 to 0003 are unchanged since they merged (sha256 pinned)', () => {
+  it('0000 to 0006 are unchanged (sha256 pinned)', () => {
     for (const [file, digest] of Object.entries(PINNED)) expect([file, sha256(file)]).toEqual([file, digest]);
-    expect(readJournal().entries.slice(0, 4)).toEqual(PINNED_JOURNAL);
+    expect(readJournal().entries.slice(0, 7)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0004 in order and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0007 in order, 0007_daily_steps last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
-    expect(tags).toEqual(['0000_sour_terrax', '0001_workout_sessions', '0002_gyms', '0003_session_gym_client_id', '0004_rekey_map']);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4]);
+    expect(tags).toEqual([
+      '0000_sour_terrax',
+      '0001_workout_sessions',
+      '0002_gyms',
+      '0003_session_gym_client_id',
+      '0004_rekey_map',
+      '0005_incline_feedback',
+      '0006_check_ins',
+      '0007_daily_steps',
+    ]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -75,7 +97,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -95,6 +117,110 @@ describe('migrations (append-only)', () => {
     expect(statements('0004_rekey_map.sql')).toEqual([
       'CREATE TABLE `rekey_map` (\n\t`fromClientId` text PRIMARY KEY NOT NULL,\n\t`entity` text NOT NULL,\n\t`toClientId` text NOT NULL,\n\t`createdAt` text NOT NULL\n);',
     ]);
+  });
+
+  it('0005 is exactly the incline_feedback table and its index', () => {
+    expect(statements('0005_incline_feedback.sql')).toEqual([
+      'CREATE TABLE `incline_feedback` (\n\t`sessionClientId` text PRIMARY KEY NOT NULL,\n\t`planWeek` integer NOT NULL,\n\t`action` text NOT NULL,\n\t`durationMin` integer NOT NULL,\n\t`peakInclinePct` integer NOT NULL,\n\t`lastChange` text,\n\t`rating` text,\n\t`painOverADay` integer,\n\t`recordedAt` text NOT NULL,\n\t`localDate` text NOT NULL\n);',
+      'CREATE INDEX `incline_feedback_recordedAt_idx` ON `incline_feedback` (`recordedAt`);',
+    ]);
+  });
+
+  it('0006 is exactly the check_ins table and its live weekOf index', () => {
+    expect(statements('0006_check_ins.sql')).toEqual([
+      'CREATE TABLE `check_ins` (\n\t`clientId` text PRIMARY KEY NOT NULL,\n\t`documentId` text,\n\t`updatedAt` text NOT NULL,\n\t`deletedAt` text,\n\t`weekOf` text NOT NULL,\n\t`weekNo` integer NOT NULL,\n\t`stats` text,\n\t`safety` text,\n\t`suggestion` text,\n\t`suggestionResponse` text,\n\t`ifThenEvents` text,\n\t`adjustmentOffered` text,\n\t`adjustmentResponse` text,\n\t`stepsChange` text,\n\t`completedAt` text\n);',
+      'CREATE UNIQUE INDEX `check_ins_documentId_unique` ON `check_ins` (`documentId`);',
+      'CREATE UNIQUE INDEX `check_ins_weekOf_live_unique` ON `check_ins` (`weekOf`) WHERE "check_ins"."deletedAt" IS NULL;',
+    ]);
+  });
+
+  it('0007 is exactly the daily_steps table and its live localDate index', () => {
+    expect(statements('0007_daily_steps.sql')).toEqual([
+      'CREATE TABLE `daily_steps` (\n\t`clientId` text PRIMARY KEY NOT NULL,\n\t`documentId` text,\n\t`updatedAt` text NOT NULL,\n\t`deletedAt` text,\n\t`localDate` text NOT NULL,\n\t`steps` integer NOT NULL,\n\t`source` text NOT NULL\n);',
+      'CREATE UNIQUE INDEX `daily_steps_documentId_unique` ON `daily_steps` (`documentId`);',
+      'CREATE UNIQUE INDEX `daily_steps_localDate_live_unique` ON `daily_steps` (`localDate`) WHERE "daily_steps"."deletedAt" IS NULL;',
+    ]);
+  });
+
+  it('upgrading the previous database to 0007 creates daily_steps and keeps every earlier row', () => {
+    const h = memoryDbUpTo('0006_check_ins');
+    const GYM = 'a1000000-0000-4000-8000-000000000001';
+    h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source)
+      values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[]', 420, 24, 'text')`);
+    h.db.run(sql`insert into weight_entries (clientId, documentId, updatedAt, measuredAt, localDate, weightKg, source)
+      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 99.4, 'manual')`);
+    h.db.run(sql`insert into saved_meals (clientId, updatedAt, name, description, items, calories, proteinG)
+      values ('a4000000-0000-4000-8000-000000000001', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30)`);
+    h.db.run(sql`insert into day_offs (clientId, updatedAt, localDate, note) values ('a5000000-0000-4000-8000-000000000001', ${T}, '2026-11-27', 'Rest')`);
+    h.db.run(sql`insert into gyms (clientId, documentId, updatedAt, name, equipment, isDefault)
+      values (${GYM}, 'gdoc', ${T}, 'Northside Fitness', '{}', 1)`);
+    h.db.run(sql`insert into workout_sessions
+      (clientId, documentId, updatedAt, deletedAt, localDate, startedAt, endedAt, sequenceNo, planWeek, sets, cardio, notes, gymId, gymClientId)
+      values (${SESSION_ID}, 'doc1', ${T}, null, '2026-11-28', ${T}, ${T}, 13, 5, '[]', '[]', null, 'gdoc', ${GYM})`);
+    h.db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', ${GYM}, ${T})`);
+    h.db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, lastChange, rating, painOverADay, recordedAt, localDate)
+      values (${SESSION_ID}, 5, 'progress', 30, 4, 'time', 'easy', 0, ${T}, '2026-11-28')`);
+    h.db.run(sql`insert into check_ins (clientId, documentId, updatedAt, weekOf, weekNo, stats, safety, ifThenEvents, completedAt)
+      values ('a6000000-0000-4000-8000-000000000001', 'kdoc', ${T}, '2026-11-23', 2, '{}', '[]', '[{"week":2,"type":"checkIn"}]', ${T})`);
+    h.db.run(sql`insert into sync_state (entity, cursorUpdatedAt, cursorDocumentId, pulledAt) values ('check_ins', ${T}, 'kdoc', ${T})`);
+    h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
+      values ('check_ins', 'a6000000-0000-4000-8000-000000000001', 'update', '{"suggestionResponse":"skip"}', 0, 'pending', ${T})`);
+    const tables = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'gyms', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'sync_state', 'outbox'];
+    const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
+    for (const rows of before) expect(rows.length).toBeGreaterThan(0);
+    h.upgrade();
+    expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
+    expect(h.db.all(sql`select * from daily_steps`)).toEqual([]);
+  });
+
+  it('PM: upgrading a main-shaped 0004 database through 0005 and 0006 keeps every row, and check_ins starts empty', () => {
+    const h = memoryDbUpTo('0004_rekey_map');
+    const GYM = 'a1000000-0000-4000-8000-000000000001';
+    h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source)
+      values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[{"name":"Lentil soup","portion":"1 bowl","calories":420,"proteinG":24}]', 420, 24, 'text')`);
+    h.db.run(sql`insert into weight_entries (clientId, documentId, updatedAt, measuredAt, localDate, weightKg, source)
+      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 99.4, 'manual')`);
+    h.db.run(sql`insert into saved_meals (clientId, updatedAt, name, description, items, calories, proteinG)
+      values ('a4000000-0000-4000-8000-000000000001', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30)`);
+    h.db.run(sql`insert into day_offs (clientId, updatedAt, localDate, note) values ('a5000000-0000-4000-8000-000000000001', ${T}, '2026-11-27', 'Rest')`);
+    h.db.run(sql`insert into gyms (clientId, documentId, updatedAt, name, equipment, isDefault)
+      values (${GYM}, 'gdoc', ${T}, 'Northside Fitness', '{"treadmill":{"maxInclinePct":12}}', 1)`);
+    h.db.run(sql`insert into workout_sessions
+      (clientId, documentId, updatedAt, deletedAt, localDate, startedAt, endedAt, sequenceNo, planWeek, sets, cardio, notes, gymId, gymClientId)
+      values (${SESSION_ID}, 'doc1', ${T}, null, '2026-11-28', ${T}, ${T}, 13, 5, '[]', '[{"kind":"incline_walk","minutes":25,"inclinePct":4,"speed":3.1}]', null, 'gdoc', ${GYM})`);
+    h.db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', ${GYM}, ${T})`);
+    h.db.run(sql`insert into sync_state (entity, cursorUpdatedAt, cursorDocumentId, pulledAt) values ('gyms', ${T}, 'gdoc', ${T}), ('meal_entries', ${T}, 'mdoc', null)`);
+    h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
+      values ('gyms', ${GYM}, 'update', '{"name":"Northside"}', 0, 'pending', ${T}),
+             ('day_offs', 'a5000000-0000-4000-8000-000000000001', 'create', '{"localDate":"2026-11-27","note":"Rest"}', 3, 'failed', ${T})`);
+    // An APK with #78 (0005) in between: the walk feedback it wrote must survive 0006 too.
+    h.upgradeTo('0005_incline_feedback');
+    h.db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, lastChange, rating, painOverADay, recordedAt, localDate)
+      values (${SESSION_ID}, 5, 'progress', 30, 4, 'time', 'easy', 0, ${T}, '2026-11-28')`);
+    const tables = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'gyms', 'workout_sessions', 'rekey_map', 'sync_state', 'outbox', 'incline_feedback'];
+    const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
+    for (const rows of before) expect(rows.length).toBeGreaterThan(0);
+    h.upgrade();
+    expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
+    expect(h.db.all(sql`select * from check_ins`)).toEqual([]);
+  });
+
+  it('upgrading a 0004 database keeps every row and adds an empty incline_feedback', () => {
+    const h = memoryDbUpTo('0004_rekey_map');
+    h.db.run(sql`insert into gyms (clientId, documentId, updatedAt, name, equipment, isDefault)
+      values ('a1000000-0000-4000-8000-000000000001', 'gdoc', ${T}, 'Northside Fitness', '{"treadmill":{"maxInclinePct":12}}', 1)`);
+    h.db.run(sql`insert into workout_sessions
+      (clientId, documentId, updatedAt, deletedAt, localDate, startedAt, endedAt, sequenceNo, planWeek, sets, cardio, notes, gymId, gymClientId)
+      values (${SESSION_ID}, 'doc1', ${T}, null, '2026-11-28', ${T}, ${T}, 13, 5, '[]', '[{"kind":"incline_walk","minutes":25,"inclinePct":4,"speed":3.1}]', null, 'gdoc', 'a1000000-0000-4000-8000-000000000001')`);
+    h.db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', 'gym1', ${T})`);
+    h.db.run(sql`insert into sync_state (entity, cursorUpdatedAt, cursorDocumentId) values ('gyms', ${T}, 'gdoc')`);
+    h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
+      values ('gyms', 'a1000000-0000-4000-8000-000000000001', 'update', '{"name":"Northside"}', 0, 'pending', ${T})`);
+    const tables = ['workout_sessions', 'gyms', 'rekey_map', 'sync_state', 'outbox'];
+    const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
+    h.upgrade();
+    expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
+    expect(h.db.all(sql`select * from incline_feedback`)).toEqual([]);
   });
 
   it('upgrading a 0003 database keeps every row and adds an empty rekey_map', () => {

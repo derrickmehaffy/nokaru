@@ -20,23 +20,8 @@ export const EQUIP_GROUPS: { machines: EquipmentFamily[]; free: EquipmentFamily[
   cardio: ['bike', 'elliptical', 'treadmill'],
 };
 
-/** EQUIPMENT_FAMILIES names, shortened for display (brief §2.2). */
-export const FAMILY_LABELS: Record<EquipmentFamily, string> = {
-  'leg-press': 'Leg press machine',
-  'chest-press': 'Chest press machine',
-  'seated-row': 'Seated row machine',
-  'lat-pulldown': 'Lat pulldown machine',
-  'leg-curl': 'Leg curl machine',
-  'shoulder-press': 'Shoulder press machine',
-  'assisted-pullup': 'Assisted pull-up / dip machine',
-  cable: 'Cable station',
-  dumbbells: 'Dumbbells',
-  bench: 'Weight bench',
-  bands: 'Resistance bands',
-  bike: 'Exercise bike',
-  elliptical: 'Elliptical',
-  treadmill: 'Treadmill',
-};
+/** EQUIPMENT_FAMILIES in words: one naming source (equipmentNames.ts). */
+export { FAMILY_LABELS } from './equipmentNames';
 
 /** The families with an attribute row (brief §2.2). */
 export type AttrFamily = 'leg-curl' | 'dumbbells' | 'bench' | 'treadmill';

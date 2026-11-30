@@ -14,12 +14,17 @@ export type StepsBaselineResult =
   | { status: 'notEnoughData'; daysWithData: number };
 
 /**
- * A18: the starting steps target is the mean of the days with step data in weeks 1–2 (`null` is
- * no data), rounded to the nearest 100. It needs at least 7 such days. A baseline above the 8,000
- * cap is kept as it is (the ramp then holds at `atCap`).
+ * A18 (rolling, 1.1): the starting steps target is the mean of the days with step data in the last 2
+ * complete weeks, tracking days `7(n−2)+1`–`7n` for `completeWeeks` n (default 2: weeks 1–2),
+ * rounded to the nearest 100. `dailySteps` starts at tracking day 1 (`null` is no data); days
+ * outside the window don't count. It needs at least 7 days with data; when short, the next check-in
+ * tries again on its own last 2 weeks, so old gaps drop out. A baseline above the 8,000 cap is kept
+ * as it is (the ramp then holds at `atCap`).
  */
-export function stepsBaseline(input: { dailySteps: Array<number | null> }): StepsBaselineResult {
-  const days = input.dailySteps.filter((s): s is number => s !== null);
+export function stepsBaseline(input: { dailySteps: Array<number | null>; completeWeeks?: number }): StepsBaselineResult {
+  const n = input.completeWeeks ?? BASELINE_WEEKS;
+  const window = input.dailySteps.slice(Math.max(0, 7 * (n - BASELINE_WEEKS)), 7 * n);
+  const days = window.filter((s): s is number => s !== null);
   if (days.length < MIN_BASELINE_DAYS) return { status: 'notEnoughData', daysWithData: days.length };
   const mean = days.reduce((a, b) => a + b, 0) / days.length;
   return { status: 'ok', stepsTarget: roundToStep(mean, 100), daysWithData: days.length };

@@ -8,12 +8,27 @@
  * "Using {gym} until {date} · End trip". The chip opens the gym picker. While a session is
  * open (Resume), the chip shows that session's gym as plain text: it is changed in the
  * logger, before the first set.
+ *
+ * With the check-in reminder on (Settings › Gym, J2), a line under the chip says how you
+ * check in at that gym: "Check in: key fob".
+ *
+ * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
+ * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
+ * `move.recent.walk` in Recent sessions.
+ *
+ * While a walk is in progress (kv `gym.walk`), that card is its Resume card instead (QA #78
+ * follow-up): "Resume walk · {min} min left" (ticking), "Rate your walk" once it ended unrated,
+ * or "Unfinished walk from {date} · Finish or discard" when stale (incline.ts walkIsStale). It
+ * opens the walk screen on the draft. A strength draft is independent: its Resume stays in the
+ * main card, the walk's in the card below, so both can show at once.
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import { weekOf } from '@nokaru/shared';
 import { AppState, Pressable, Text, View } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { checkInReminderLine, useCheckInReminder } from '@/features/gyms/checkInReminder';
 import { gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, type GymRefLabel } from '@/features/gyms/data';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
@@ -21,6 +36,8 @@ import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
@@ -28,12 +45,28 @@ import { loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
+import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
+import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
+
+/** A bonus walk (or its no-treadmill finisher): a session with cardio and no sets. */
+const walkMinutes = (s: WorkoutSessionRow): number | null =>
+  s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
+
+/** The Recent sessions row for a session or a bonus walk. */
+function recentRow(s: WorkoutSessionRow): string {
+  const min = walkMinutes(s);
+  if (min !== null) {
+    const walk = s.cardio.some((c) => c.kind === 'incline_walk');
+    return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
+  }
+  return fmt('move.recent.row', { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') });
+}
 
 /** How often the card re-checks the date while it is open (a midnight rollover). */
 export const MOVE_DATE_CHECK_MS = 60_000;
@@ -43,7 +76,7 @@ export const MOVE_DATE_CHECK_MS = 60_000;
  * foreground and every minute, like Today's date. After midnight the chip then reads the
  * new day's pick and trip, matching what Start will use.
  */
-function useDeviceToday(): string {
+export function useDeviceToday(): string {
   const [today, setToday] = useState(() => localToday(clockNow()));
   useEffect(() => {
     const check = () => setToday(localToday(clockNow()));
@@ -57,6 +90,43 @@ function useDeviceToday(): string {
     };
   }, []);
   return today;
+}
+
+/** How often a walk-in-progress line re-reads the clock (it shows whole minutes). */
+export const WALK_CARD_TICK_MS = 15_000;
+
+/**
+ * The walk in progress (kv `gym.walk`) as Move and Today show it, or null. Re-read when
+ * `refreshKey` changes (focus: the walk screen saved or discarded it), when the app comes back
+ * to the foreground, and every WALK_CARD_TICK_MS while it runs unpaused.
+ */
+export function useWalkResume(refreshKey?: unknown): WalkResume | null {
+  const [tick, bump] = useReducer((n: number) => n + 1, 0);
+  // Explicit deps: the draft and the clock are read outside React state.
+  const state = useMemo(
+    () => walkResumeState(loadWalk(), clockNow()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey/tick are refresh keys
+    [refreshKey, tick],
+  );
+  const live = state?.kind === 'running' && !state.paused;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') bump();
+    });
+    const timer = live ? setInterval(bump, WALK_CARD_TICK_MS) : null;
+    return () => {
+      sub.remove();
+      if (timer) clearInterval(timer);
+    };
+  }, [live]);
+  return state;
+}
+
+/** The walk-in-progress line (Move's card, Today's line): the same words in both places. */
+export function walkResumeLine(w: WalkResume): string {
+  if (w.kind === 'stale') return fmt('move.walk.stale', { date: shortDate(w.localDate) });
+  if (w.kind === 'rate') return fmt('move.walk.rate', { min: w.min });
+  return fmt(w.paused ? 'move.walk.resume.paused' : 'move.walk.resume', { min: w.leftMin });
 }
 
 /**
@@ -81,44 +151,32 @@ export function chipWords(gym: Pick<GymRow, 'name'> | null, hours: string | null
   return hours ? `${at} · ${hours}` : at;
 }
 
-export function MoveSummary({
-  db,
-  onStart,
-  onAddGym,
-  refreshKey,
-  focused = true,
-}: {
-  db: Db;
-  onStart: () => void;
-  /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
-  onAddGym?: () => void;
-  /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
-  refreshKey?: unknown;
-  /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
-  focused?: boolean;
-}) {
-  const { t } = useTheme();
-  const readiness = useReadiness();
+/**
+ * The next session and its gym, as the Move card shows them (and the Today card, read-only):
+ * the session number, whether a draft is open (Resume), the live gyms, the gym the session is
+ * or would be at for `today` (the open draft's, else gymForSession: a "This session" pick,
+ * trip, default or most recent), the active trip, and the chip's words. Re-read when the
+ * sessions change, a gym is picked, or `refreshKey` changes.
+ */
+export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
   const version = useSessionsVersion();
-  // A picker choice: bumps the reads below (the trip is in device storage, not a store).
-  const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
   const choiceId = useGymChoice((s) => s.gymClientId);
   const choiceDate = useGymChoice((s) => s.forDate);
-  const today = useDeviceToday();
+  // A picker choice: bumps the reads below (the trip is in device storage, not a store).
+  const [gymTick, bumpGym] = useReducer((n: number) => n + 1, 0);
   // Fallback for a gym re-key whose follow-up is still pending (the root layout normally
   // catches up before any screen renders): outside render, then re-read the draft and trip.
   useEffect(() => {
     if (catchUpGymRekeys(db)) bumpGym();
   }, [db]);
   // Explicit deps: the React Compiler would otherwise memoize these reads on `db` alone.
-  const { next, recent, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
+  const { next, draft, gyms, gym, sessionGymLabel, trip } = useMemo(() => {
     const d = loadDraft();
     const n = nextSequenceNo(db);
     const all = listGyms(db);
     const open = d !== null && d.sequenceNo >= n;
     return {
       next: n,
-      recent: listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
       draft: d,
       gyms: all,
       gym: open ? findGym(db, d.gymClientId) : gymForSession(db, today),
@@ -129,6 +187,52 @@ export function MoveSummary({
   }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
   const resuming = draft !== null && draft.sequenceNo >= next;
   const hours = useHoursChipText(gym);
+  let chipText: string;
+  if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
+  else chipText = chipWords(gym, hours, gyms.length === 0 ? copy['session.gym.none'] : gymsCopy['gyms.none.label']);
+  return { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym };
+}
+
+export function MoveSummary({
+  db,
+  onStart,
+  onAddGym,
+  onWalk,
+  refreshKey,
+  focused = true,
+}: {
+  db: Db;
+  onStart: () => void;
+  /** The bonus incline walk card (from week 5): open the walk. No card without it. */
+  onWalk?: () => void;
+  /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
+  onAddGym?: () => void;
+  /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
+  refreshKey?: unknown;
+  /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
+  focused?: boolean;
+}) {
+  const { t } = useTheme();
+  const readiness = useReadiness();
+  const today = useDeviceToday();
+  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const recent = useMemo(
+    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
+    [db, version, refreshKey],
+  );
+  // Opt-in (Settings › Gym): how you check in at the session's gym (brief §1.8).
+  const reminderOn = useCheckInReminder();
+  const reminder = reminderOn ? checkInReminderLine(gym) : null;
+  const walk = useWalkResume(refreshKey);
+  // The walk's minutes at the gym a session would be at (the state's, with no treadmill there).
+  const bonus = useMemo(() => {
+    if (!onWalk || !bonusWalkOffered(weekOf(next).planWeek, db)) return null;
+    // The same gym as the walk screen (walkGymNow): an open session's gym wins.
+    const p = planWalk(db, { sequenceNo: next, equipment: walkGymNow(db).equipment });
+    return p.at.kind === 'walk' ? { min: p.at.durationMin } : { min: null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
+  }, [db, next, gym, onWalk, version, refreshKey]);
 
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
@@ -160,10 +264,6 @@ export function MoveSummary({
     saveTrip(null);
     bumpGym();
   };
-
-  let chipText: string;
-  if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
-  else chipText = chipWords(gym, hours, gyms.length === 0 ? copy['session.gym.none'] : gymsCopy['gyms.none.label']);
 
   let main;
   if (!readiness) {
@@ -200,6 +300,7 @@ export function MoveSummary({
           onPress={resuming ? undefined : () => setPicker({ open: true, ask: null })}
           onAnchor={setAnchor}
         />
+        {reminder ? <Muted testID="checkin-reminder">{reminder}</Muted> : null}
         {trip && !resuming ? <TripLine name={trip.gym.name} until={trip.trip.until} onEnd={endTrip} /> : null}
         <GymButton
           testID="move-start"
@@ -211,23 +312,27 @@ export function MoveSummary({
     );
   }
 
+  const cleared = readiness !== null && isCleared(readiness);
   return (
     <View style={{ gap: 12 }} testID="move-summary">
       <Card active>{main}</Card>
+      {onWalk && walk ? (
+        <WalkCard testID="move-walk-resume" text={walkResumeLine(walk)} active onPress={onWalk} />
+      ) : cleared && bonus !== null && onWalk ? (
+        <WalkCard
+          testID="move-bonus"
+          // No treadmill at this gym: the walk is the finisher, so no incline-walk minutes (QA #78).
+          text={bonus.min === null ? copy['gym.today.bonus.finisher'] : fmt('gym.today.bonus', { min: bonus.min })}
+          onPress={onWalk}
+        />
+      ) : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
       ) : (
         recent.map(({ s, gym: gymText }) => (
           <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
-            <Text style={[body, { color: t.text }]}>
-              {fmt('move.recent.row', {
-                n: s.sequenceNo,
-                date: shortDate(s.localDate),
-                sets: done(s),
-                setsWord: plural(done(s), 'set', 'sets'),
-              })}
-            </Text>
+            <Text style={[body, { color: t.text }]}>{recentRow(s)}</Text>
             <Muted testID="move-recent-gym">{gymText}</Muted>
           </View>
         ))
@@ -244,6 +349,39 @@ export function MoveSummary({
         onAdd={addGym}
       />
     </View>
+  );
+}
+
+/**
+ * The walk card: the bonus offer ("Optional: incline walk · ~{min} min"), or the walk in
+ * progress (`active`: outlined, and its words say Resume, so state isn't colour alone). The
+ * whole card opens the walk.
+ */
+function WalkCard({ testID, text, active = false, onPress }: { testID: string; text: string; active?: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        borderRadius: radii.lg,
+        padding: 16,
+        backgroundColor: t.surface,
+        borderWidth: active ? 2 : 0,
+        borderColor: t.accent,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name="directions_walk" color={t.accent} />
+      <Text style={[body, { color: t.text, flex: 1 }]}>{text}</Text>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
   );
 }
 

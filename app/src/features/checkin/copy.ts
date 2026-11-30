@@ -1,0 +1,147 @@
+/**
+ * Every check-in, target, steps, milestone, if-then and medication-mode string, keyed by the ids
+ * of docs/research/library/copy-deck-checkin.md, verbatim. `{n}` marks a variable; fill it with
+ * cfmt().
+ *
+ * - Keys the deck marks *(food deck)* (`safety.fast`, `safety.lowWeek`, `safety.help`) come from
+ *   the food copy (features/today/copy.ts) and are not written twice.
+ * - Where the deck lists sibling keys as "a / .b / .c", each label is its own key.
+ * - Keys marked "added" are not in the deck: action labels the deck shows only in its Actions
+ *   column, and the area examples of A31. They are listed in the PR's decisions.
+ * - `ifthen.dropped` has no copy (the plan just leaves the list), so it has no key.
+ */
+import { foodCopy } from '@/features/today/copy';
+
+export const checkinCopy = {
+  // Banner (Monday, Today)
+  'checkin.banner': 'Your week in review is ready',
+  'checkin.banner.safety': 'Your week in review · one thing to look at first',
+  'checkin.later': 'Later',
+  // added (K5): the sheet's closing action, and the line when an accepted change can't be saved
+  // (PM ruling: the online profile write; the offer stays open)
+  'checkin.done': 'Done',
+  'checkin.saveFailed': "Couldn't save the change. Try again when you're online.",
+
+  // Hero and stats
+  'checkin.title': 'Week {n}',
+  'checkin.hero.down': 'Trend down {w} this week',
+  'checkin.hero.up': 'Trend up {w} this week',
+  'checkin.hero.same': 'Trend about the same this week',
+  'checkin.hero.sub': '{w} since you started',
+  'checkin.stat.kcal': '{n} kcal a day on average',
+  'checkin.stat.protein': '{n} of {m} protein days',
+  'checkin.stat.steps': '{n} steps a day on average',
+  'checkin.stat.active': '{n} of 150 active minutes',
+  'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
+  'checkin.stat.logged': '{n} of 7 days logged',
+  'checkin.stat.noData': 'Nothing logged for this yet',
+  'checkin.rate.tooEarly': 'Your weekly rate shows from week 4, once the early water weight has settled.',
+  'checkin.rate.notEnough': 'Weigh in 4 or more days a week to see your rate. Any time of day works; mornings are steadiest.',
+  'checkin.rate.value': 'About {pct}% a week ({w} a week) over the last 3 weeks',
+
+  // Safety (always first; also a Today banner)
+  'safety.fast': foodCopy['safety.fast'],
+  'safety.fast.accepted': 'Target is now {n} kcal.',
+  'safety.fast.med': 'Fast loss is common on these medicines. Check your pace with your prescriber.',
+  'safety.doctor':
+    "At this pace, it's worth talking to your doctor. Losing this fast for weeks can raise the risk of gallstones.",
+  'safety.doctor.med': "At this pace, it's worth talking to your prescriber about how it's going.",
+  'safety.lowWeek': foodCopy['safety.lowWeek'],
+  'safety.lowIntake.doctor': "It's been low for two weeks. If that's what you're eating, please check in with your doctor.",
+  'safety.help': foodCopy['safety.help'],
+  // added: the safety cards' actions (the deck's Actions column)
+  'safety.fast.accept': 'Accept',
+  'safety.fast.notNow': 'Not now',
+  'safety.fast.undo': 'Undo',
+  'safety.ok': 'OK',
+
+  // Adaptive offer (from week 4)
+  'offer.slow': 'Your trend has been about flat for 3 weeks. Want a small change?',
+  'offer.slow.kcal': 'Eat {delta} less a day ({n} kcal)',
+  'offer.slow.kcal.floor': 'Lower to {n} kcal, the lowest Nokaru sets',
+  'offer.slow.steps': 'Add {delta} steps a day (target {n})',
+  'offer.slow.steps.note': "About the same effect, if you'd rather move than eat less",
+  'offer.slow.med.note': 'Calorie changes are off while medication mode is on.',
+  'offer.accept': 'Accept',
+  'offer.decline': 'No thanks',
+  'offer.later': 'Ask me next week',
+  // Deliberate deck deviation (PM, 2026-11-29): "4 weeks", matching shared A14 (the window must
+  // start after the change); the deck still says 3 until research updates it.
+  'offer.accepted.kcal': 'Target is now {n} kcal. Nokaru checks again in 4 weeks.',
+  'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 4 weeks.',
+  'offer.declined': 'No change. Nokaru will check again in 2 weeks.',
+  'offer.onTrack': 'Your pace is in the steady range. No change needed.',
+
+  // Targets: manual edit
+  'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
+  'target.saved': 'Target saved: {n} kcal.',
+
+  // Steps target
+  'steps.baseline': 'Building your baseline · day {n} of 14',
+  'steps.baseline.set': 'Your steps target starts at {n}, your own average.',
+  'steps.baseline.short': 'Not enough step data yet. Nokaru will set your target next week.',
+  'steps.raise': "You've been meeting {old} steps, so your target is now {n}.",
+  'steps.raise.undo': 'Keep {old}',
+  'steps.raise.undone': "Kept at {old}. Nokaru won't raise it for 2 weeks.",
+  'steps.raise.cap': "You're at 8,000 or more a day. The target stays here.",
+  'steps.stepBack': 'Steps have been well under {old} for 2 weeks. Set the target to {n}?',
+  'steps.stepBack.done': 'Steps target is now {n}.',
+  // added: the step-back offer's actions (the deck's Actions column)
+  'steps.stepBack.set': 'Set to {n}',
+  'steps.stepBack.keep': 'Keep {old}',
+
+  // Milestones (Progress)
+  'milestone.next': 'Next: {w}',
+  'milestone.reached': '{w} reached.',
+  'milestone.best': 'Best so far: {w}',
+  'milestone.fivePct': "5% of your starting weight. That's a meaningful change for health.",
+  'milestone.goal': 'Goal reached: {w}.',
+  'milestone.goalRange': 'At this pace, around {range}',
+
+  // If-then plans
+  'ifthen.title': 'One small plan for this week',
+  'ifthen.example': "After {cue}, I'll {action}.",
+  'ifthen.cue.edit': 'Change "{cue}"',
+  'ifthen.try': 'Try it',
+  'ifthen.another': 'Another',
+  'ifthen.skip': 'Skip',
+  'ifthen.added': 'Added. Nokaru will ask next week how it went.',
+  'ifthen.stick.q': 'Did "{plan}" stick?',
+  'ifthen.stick.yes': 'Yes',
+  'ifthen.stick.no': 'Not really',
+  'ifthen.stick.yes.done': 'Keeping it.',
+  'ifthen.barrier': 'Want a backup? "If {obstacle} gets in the way, I\'ll {action}."',
+  'ifthen.barrier.another': 'Or try a different plan',
+  // added (K5): the barrier version's starting obstacle (editable like the cue, `ifthen.cue.edit`)
+  'ifthen.barrier.obstacle': 'a busy day',
+  'ifthen.habit': '"{plan}" has been part of your week for 8 weeks. It\'s yours now.',
+  'ifthen.full': "You have 3 plans going. That's plenty for now.",
+  'ifthen.remove': 'Remove plan',
+  'ifthen.removed': 'Removed.',
+  // added (CP): the plan list, the plan menu's label, and Remove's confirm
+  'ifthen.plans': 'Your plans',
+  'ifthen.menu': 'Plan options for "{plan}"',
+  'ifthen.remove.confirm': 'Remove "{plan}"? Nokaru won\'t ask about it again.',
+  'ifthen.remove.yes': 'Remove',
+  'ifthen.remove.keep': 'Keep it',
+  // added: the area-specific suggestion examples (A31)
+  'ifthen.example.logging': "After I sit down to eat, I'll type what's on the plate.",
+  'ifthen.example.protein': "After my gym session, I'll have a shake.",
+  'ifthen.example.steps': "After lunch, I'll walk for 10 minutes.",
+  'ifthen.example.workouts': "After work on gym days, I'll go straight to the gym.",
+
+  // Medication mode (Settings, phase 3)
+  'med.title': 'Weight-loss medication',
+  'med.help':
+    'Turn this on if you take a GLP-1 or another weight-loss medicine. Nokaru keeps your floors, protein and gym plan, and stops suggesting eating less.',
+  'med.startDate': 'Started on',
+  'med.on.note': 'Protein and strength training help keep muscle while you lose weight.',
+  'med.off.note': 'Weight often returns after stopping. Keep logging and lifting, and the app will help you hold steady.',
+} as const;
+
+export type CheckinCopyKey = keyof typeof checkinCopy;
+
+/** Fill `{name}` placeholders; an unknown one is left as it is. */
+export function cfmt(key: CheckinCopyKey, vars: Record<string, string | number> = {}): string {
+  return checkinCopy[key].replace(/\{([^}]+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+}

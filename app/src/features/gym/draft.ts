@@ -106,22 +106,30 @@ export function slotName(d: GymDraft, slot: SlotId): string {
 const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
 
 /**
- * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now:
+ * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now.
+ * Only a slot with a set still to do is ever named (skipped ones, and ones whose sets are
+ * all done, are passed over):
  *  - `afterSlot` itself while it is still done this session and has a set to do;
- *  - else the next slot done this session in the day's order (skipped ones passed over).
+ *  - else the next such slot in the day's order;
+ *  - else, with nothing left after it, the first such slot before it (a slot left
+ *    behind while working out of order).
  * `afterIndex` is its place in the order when the rest started: a Do later since then
  * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
- * when nothing else is left).
+ * when nothing after that place is left).
  */
 export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
   const open = possibleSlots(d);
   const order = slotOrder(d);
   const at = order.indexOf(afterSlot);
+  const toDo = (s: SlotId) => s !== afterSlot && open.includes(s) && hasUnticked(d, s);
   const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
   const deferred = afterIndex !== undefined && at > afterIndex;
   if (stillHere && !deferred) return afterSlot;
   const from = deferred ? afterIndex : at + 1;
-  return order.slice(from).find((s) => s !== afterSlot && open.includes(s)) ?? (stillHere ? afterSlot : null);
+  const later = order.slice(from).find(toDo);
+  if (later) return later;
+  if (stillHere) return afterSlot;
+  return order.slice(0, from).find(toDo) ?? null;
 }
 
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */

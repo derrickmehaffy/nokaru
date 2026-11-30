@@ -42,8 +42,8 @@ const vectors = JSON.parse(
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 describe('the check-in vectors (checkin-vectors.json)', () => {
-  it('are the agreed set of 105', () => {
-    expect(vectors.version).toBe('1.0');
+  it('are the agreed set of 108 (v1.1)', () => {
+    expect(vectors.version).toBe('1.1');
     const counts = [
       vectors.lossRate,
       vectors.checkIn,
@@ -56,8 +56,8 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
       vectors.ifThen,
       vectors.suggestionArea,
     ].map((g) => g.length);
-    expect(counts).toEqual([16, 31, 7, 4, 17, 8, 2, 8, 7, 5]);
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(105);
+    expect(counts).toEqual([16, 31, 7, 7, 17, 8, 2, 8, 7, 5]);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(108);
   });
 
   it('CHECKIN_CONSTANTS equals the vectors constants', () => {
@@ -124,5 +124,23 @@ describe('stored if-then events (check-ins.ifThenEvents)', () => {
     for (const c of (vectors.ifThen as Array<{ steps: Array<{ event: unknown }> }>)) {
       for (const step of c.steps) expect(IfThenEventRecord.safeParse(step.event).success).toBe(true);
     }
+  });
+});
+
+/**
+ * The fixture is a verbatim copy of the research file. Where the research folder is available (the
+ * main checkout, or NOKARU_RESEARCH_DIR), any difference fails: copy a new version in deliberately,
+ * never by drift. In CI the folder is absent (git-ignored), so this is skipped there.
+ */
+describe('the fixture matches the research library', () => {
+  const candidates = [process.env.NOKARU_RESEARCH_DIR, path.join(__dirname, '..', '..', '..', 'docs', 'research', 'library')].filter(
+    (d): d is string => !!d,
+  );
+  const dir = candidates.find((d) => fs.existsSync(path.join(d, 'checkin-vectors.json')));
+
+  (dir ? it : it.skip)('checkin-vectors.json is unchanged', () => {
+    expect(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'checkin', 'checkin-vectors.json'), 'utf8')).toBe(
+      fs.readFileSync(path.join(dir!, 'checkin-vectors.json'), 'utf8'),
+    );
   });
 });
