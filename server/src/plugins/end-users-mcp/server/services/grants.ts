@@ -84,6 +84,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** Revokes one of the user's grants (by its documentId) and every token of it. False when it isn't theirs or is gone. */
+    // TODO(MCP + P4-1 #105): once both are merged, register a revoker of ALL the user's live grants
+    // with `connectedAppsRevokers` (server/src/auth/account-security.ts), so turning two-factor on
+    // and changing the password disconnect connected apps (security, SEC-042 follow-up). Guarded by
+    // server/tests/lib/mcp-grant-revoker.test.ts, which fails once both are on one branch.
     async revokeForUser(userId: number, grantDocumentId: string): Promise<boolean> {
       const grant = await strapi.db.query(GRANT).findOne({ where: { documentId: grantDocumentId, user: { id: userId }, revokedAt: null }, select: ['id'] });
       if (!grant) return false;
