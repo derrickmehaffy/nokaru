@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 
 import { getMe, signOut } from '@/auth/client';
 import type { MeResponse } from '@/auth/schemas';
@@ -17,6 +17,7 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
+import { claudeCopy } from '@/features/claudeAccess/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
@@ -240,7 +241,15 @@ export function SettingsHome() {
       </Section>
 
       <Section title="Connections">
-        <HealthConnectRow last />
+        <HealthConnectRow />
+        <Row
+          testID="claude-access-row"
+          icon="smart_toy"
+          title={claudeCopy['row.title']}
+          sub={claudeCopy['row.sub']}
+          onPress={() => router.push('/settings/claude' as Href)}
+          last
+        />
       </Section>
 
       <Section>
