@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
 import { acquireOwnerLock } from '../../lib/owner-lock';
-import { MAX_LEFTOVERS, MAX_SAVED_MEALS } from '../../shared/schemas';
+import { LEFTOVER_HOURS, MAX_LEFTOVERS, MAX_SAVED_MEALS } from '../../shared/schemas';
 
 const SAVED = 'api::saved-meal.saved-meal';
 
@@ -13,8 +13,10 @@ const present = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 /**
  * Document Service middleware: at most {@link MAX_SAVED_MEALS} live usual saved meals per owner, and
- * separately at most {@link MAX_LEFTOVERS} live leftovers that haven't expired (meal-finetune.md §G,
- * 400 `too_many_leftovers`). A create,
+ * separately at most {@link MAX_LEFTOVERS} leftovers **created in the last 72 h, whatever their state**
+ * (live, expired, used up or deleted), 400 `too_many_leftovers` (meal-finetune.md §G). Counting
+ * creations rather than live rows means a leftover sent already expired, or used up at once, can't
+ * be repeated without limit (security, Low on #230). A create,
  * or an update that brings a tombstoned one back (`deletedAt: null`), past the cap is 400
  * `too_many_saved_meals`; a tombstoned saved meal doesn't count. The count runs under a per-owner
  * lock held until the transaction ends (lib/owner-lock.ts), so concurrent creates can't count past
@@ -47,8 +49,10 @@ export const savedMealCapMiddleware =
         populate: { owner: { select: ['id'] } },
       })) as { deletedAt: string | null; kind: string | null; owner?: { id: number } | null } | null;
       if (!row || !present(row.deletedAt)) return next();
+      // Restoring a leftover creates nothing: it was counted when it was created
+      if (row.kind === 'leftover') return next();
       ownerId = row.owner?.id ?? null;
-      leftover = row.kind === 'leftover';
+      leftover = false;
     }
     if (ownerId === null) return next();
 
@@ -61,15 +65,13 @@ export const savedMealCapMiddleware =
         onRollback(release);
         const meta = strapi.db.metadata.get(SAVED);
         const { joinTable } = meta.attributes.owner as unknown as { joinTable: JoinTable };
-        let live = strapi.db
+        const owned = strapi.db
           .connection(meta.tableName)
           .transacting(trx)
-          .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, owner))
-          .whereNull('deleted_at');
-        // A leftover counts only until it expires, even before it is swept
-        live = leftover
-          ? live.where('kind', 'leftover').where('expires_at', '>', new Date())
-          : live.where((q) => q.whereNull('kind').orWhere('kind', 'usual'));
+          .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, owner));
+        const live = leftover
+          ? owned.where('kind', 'leftover').where('created_at', '>', new Date(Date.now() - LEFTOVER_HOURS * 60 * 60 * 1000))
+          : owned.whereNull('deleted_at').where((q) => q.whereNull('kind').orWhere('kind', 'usual'));
         const row = (await live.count({ live: '*' }).first()) as { live: number | string } | undefined;
         const max = leftover ? MAX_LEFTOVERS : MAX_SAVED_MEALS;
         if (Number(row?.live ?? 0) >= max) {

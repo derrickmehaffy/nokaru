@@ -78,28 +78,55 @@ describe('creating a leftover', () => {
   });
 });
 
-describe('4. caps: 20 live unexpired leftovers, apart from the 200 usuals', () => {
-  it('the 21st leftover is 400 too_many_leftovers; expired ones and usuals don’t count; leftovers don’t count toward 200', async () => {
+describe('4. caps: 20 leftovers created in the last 72 h (any state), apart from the 200 usuals', () => {
+  /** Logs a meal from a leftover, which uses it up. */
+  const useUp = (id: string, user: User) =>
+    request()
+      .post(meal.path)
+      .set(as(user.token))
+      .send({ data: { ...meal.input(), source: 'saved', savedMeal: id } });
+
+  it('expired, used-up and deleted leftovers all count: the 21st within 72 h is 400 too_many_leftovers', async () => {
     const user = await createUser({ role: 'Member' });
-    for (let i = 0; i < 3; i++) await expired(user);
-    for (let i = 0; i < MAX_LEFTOVERS; i++) expect((await leftover({}, user)).status).toBe(201);
-    const over = await leftover({}, user);
+    for (let i = 0; i < 7; i++) await expired(user);
+    for (let i = 0; i < 7; i++) await useUp((await leftover({}, user)).body.data.documentId, user);
+    for (let i = 0; i < 6; i++) {
+      const id = (await leftover({}, user)).body.data.documentId;
+      await request().put(`${PATH}/${id}`).set(as(user.token)).send({ data: { deletedAt: new Date().toISOString() } });
+    }
+    // The Low on #230: an already-expired leftover is accepted, but still counted
+    const over = await leftover({ expiresAt: new Date(Date.now() - H).toISOString() }, user);
     expect(over.status).toBe(400);
     expect(over.body.error.details.code).toBe('too_many_leftovers');
-    // Usuals are unaffected by 20 leftovers
+    expect((await leftover({}, user)).status).toBe(400);
+    // Restoring a deleted leftover creates nothing, so it is never refused
+    const [gone] = (await getStrapi().db.query(SAVED).findMany({ where: { owner: { documentId: user.documentId }, kind: 'leftover', deletedAt: { $notNull: true } }, limit: 1 })) as Array<{ documentId: string }>;
+    expect((await request().put(`${PATH}/${gone.documentId}`).set(as(user.token)).send({ data: { deletedAt: null } })).status).toBe(200);
+    // Usuals are unaffected
     expect((await request().post(PATH).set(as(user.token)).send({ data: saved.input() })).status).toBe(201);
+  });
 
-    // Up to 200 usuals: leftovers never count toward it; tombstoning a live leftover frees a place
+  it('leftovers created more than 72 h ago no longer count', async () => {
+    const user = await createUser({ role: 'Member' });
+    for (let i = 0; i < MAX_LEFTOVERS; i++) expect((await leftover({}, user)).status).toBe(201);
+    expect((await leftover({}, user)).status).toBe(400);
+    const ids = ((await getStrapi().db.query(SAVED).findMany({ where: { owner: { documentId: user.documentId }, kind: 'leftover' }, select: ['id'] })) as Array<{ id: number }>).map((r) => r.id);
+    const { tableName } = getStrapi().db.metadata.get(SAVED);
+    await getStrapi().db.connection(tableName).whereIn('id', ids.slice(0, 1)).update({ created_at: new Date(Date.now() - (LEFTOVER_HOURS * H + 60_000)) });
+    expect((await leftover({}, user)).status).toBe(201);
+    expect((await leftover({}, user)).status).toBe(400);
+  });
+
+  it('leftovers never count toward the 200 usuals', async () => {
+    const user = await createUser({ role: 'Member' });
+    for (let i = 0; i < 5; i++) await leftover({}, user);
     const owner = user.documentId;
-    const usuals = await getStrapi().db.query(SAVED).count({ where: { owner: { documentId: owner }, deletedAt: null, kind: null } });
-    for (let i = usuals; i < MAX_SAVED_MEALS; i++) {
+    for (let i = 0; i < MAX_SAVED_MEALS; i++) {
       await getStrapi()
         .documents(SAVED as never)
         .create({ data: { ...saved.input(), owner } } as never);
     }
     expect((await request().post(PATH).set(as(user.token)).send({ data: saved.input() })).body.error.details.code).toBe('too_many_saved_meals');
-    const [one] = (await getStrapi().db.query(SAVED).findMany({ where: { owner: { documentId: owner }, kind: 'leftover', deletedAt: null, expiresAt: { $gt: new Date().toISOString() } }, limit: 1 })) as Array<{ documentId: string }>;
-    await request().put(`${PATH}/${one.documentId}`).set(as(user.token)).send({ data: { deletedAt: new Date().toISOString() } });
     expect((await leftover({}, user)).status).toBe(201);
   });
 });
