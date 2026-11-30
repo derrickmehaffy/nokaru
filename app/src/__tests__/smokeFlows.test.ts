@@ -53,8 +53,8 @@ it('smoke.sh goes through adb-emu.sh, checks autoOpen before starting Strapi, an
 it('a built APK runs every flow but the dev-only ones, and a dev client forwards METRO_URL\'s port', () => {
   const sh = read('scripts/smoke.sh');
   expect(sh).toMatch(/"\$adb_emu" install -r "\$apk"/);
-  expect(sh).toMatch(/skip="dev-only,writes"/);
-  expect(sh).toMatch(/skip="\$skip,signed-in"/);
+  expect(sh).toMatch(/skip="dev-only writes"/);
+  expect(sh).toMatch(/skip="\$skip signed-in"/);
   expect(sh).toMatch(/reverse "tcp:\$\{metro_port:-8081\}"/);
   expect(sh).not.toMatch(/reverse tcp:8084/);
   const devOnly = fs

@@ -105,31 +105,48 @@ else
   esac
 fi
 
-# 5. The flows, on that serial only. With names given, just the flows that start with them.
+# 5. The flows, on that serial only. Everything runs in config.yaml's order; with names given, or
+#    with --apk (skipping writes and dev-only flows, and signed-in ones without an account), the
+#    chosen flow files are passed in file order instead (Maestro's flowsOrder can't skip flows).
+skip=""
+if [ -n "$apk" ]; then
+  skip="dev-only writes"
+  [ "$signed_in" = 1 ] || skip="$skip signed-in"
+fi
+has_skipped_tag() { # the flow's header (before ---) lists one of the skipped tags
+  local header; header="$(sed '/^---/q' "$1")"
+  for tag in $skip; do grep -qE "^  - $tag\$" <<<"$header" && return 0; done
+  return 1
+}
 flows=("$app/e2e/smoke")
-if [ "${#only[@]}" -gt 0 ]; then
+if [ "${#only[@]}" -gt 0 ] || [ -n "$skip" ]; then
   flows=()
-  for prefix in "${only[@]}"; do
-    for f in "$app"/e2e/smoke/"$prefix"*.yaml; do
-      [ -e "$f" ] && flows+=("$f")
+  prefixes=("${only[@]+"${only[@]}"}")
+  [ "${#prefixes[@]}" -gt 0 ] || prefixes=("")
+  for prefix in "${prefixes[@]}"; do
+    for f in "$app"/e2e/smoke/"$prefix"[0-9][0-9]-*.yaml "$app"/e2e/smoke/"$prefix"*.yaml; do
+      [ -e "$f" ] || continue
+      case "$(basename "$f")" in [0-9][0-9]-*.yaml) ;; *) continue ;; esac
+      has_skipped_tag "$f" && continue
+      case " ${flows[*]-} " in *" $f "*) continue ;; esac
+      flows+=("$f")
     done
   done
-  [ "${#flows[@]}" -gt 0 ] || fail "no flow matches: ${only[*]}"
+  [ "${#flows[@]}" -gt 0 ] || fail "no flow to run (${only[*]-all} after skipping: ${skip:-nothing})"
+  echo "smoke: flows: $(for f in "${flows[@]}"; do basename "$f" .yaml; done | tr '\n' ' ')"
 fi
 
 # Maestro's debug output records the -e values, the test password included: keep it out of the
 # repo (a temp dir, or SMOKE_OUTPUT) and never attach it anywhere public.
 out="${SMOKE_OUTPUT:-$(mktemp -d -t nokaru-smoke.XXXXXX)}"
 mkdir -p "$out"
-echo "smoke: Maestro output in $out (it contains the test password; delete it when done)"
-export MAESTRO_CLI_NO_ANALYTICS=1
-exclude=()
-if [ -n "$apk" ]; then
-  skip="dev-only,writes"
-  [ "$signed_in" = 1 ] || skip="$skip,signed-in"
-  exclude=(--exclude-tags "$skip")
+if [ "$signed_in" = 1 ]; then
+  echo "smoke: Maestro output in $out (it contains the test password; delete it when done)"
+else
+  echo "smoke: Maestro output in $out"
 fi
-"$maestro" --device "$serial" test ${exclude[@]+"${exclude[@]}"} \
+export MAESTRO_CLI_NO_ANALYTICS=1
+"$maestro" --device "$serial" test \
   -e SMOKE_EMAIL="${SMOKE_EMAIL:-}" -e SMOKE_PASSWORD="${SMOKE_PASSWORD:-}" -e METRO_URL="$metro" \
   --format junit --output "$out/report.xml" --debug-output "$out" \
   "${flows[@]}"
