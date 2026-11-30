@@ -13,19 +13,26 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
+const OURS: string[] = STATS_INDEXES.map((i) => i.name);
+
+/**
+ * The Stats indexes that exist, one entry per index. Only those two: the rest of the catalogue isn't
+ * this test's, and on Postgres other test files create and drop tables at the same time.
+ */
 const indexNames = async (): Promise<string[]> => {
   const knex = getStrapi().db.connection;
-  return getStrapi().db.dialect.client === 'sqlite'
-    ? ((await knex.raw("select name from sqlite_master where type = 'index'")) as Array<{ name: string }>).map((r) => r.name)
-    : ((await knex.raw('select indexname as name from pg_indexes')) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
+  const all =
+    getStrapi().db.dialect.client === 'sqlite'
+      ? ((await knex.raw("select name from sqlite_master where type = 'index'")) as Array<{ name: string }>).map((r) => r.name)
+      : ((await knex.raw('select indexname as name from pg_indexes where schemaname = current_schema()')) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
+  return all.filter((name) => OURS.includes(name)).sort();
 };
 
 it('a fresh database has both indexes after boot, from the bootstrap', async () => {
-  expect(await indexNames()).toEqual(expect.arrayContaining(STATS_INDEXES.map((i) => i.name)));
+  expect(await indexNames()).toEqual([...OURS].sort());
 });
 
 it('running it again changes nothing (IF NOT EXISTS)', async () => {
-  const before = (await indexNames()).sort();
   await ensureStatsIndexes(getStrapi());
-  expect((await indexNames()).sort()).toEqual(before);
+  expect(await indexNames()).toEqual([...OURS].sort());
 });

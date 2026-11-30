@@ -31,6 +31,7 @@ import { outbox } from '@/data/schema';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { openEmailLink } from '../api';
 import { securityCopy, sfmt } from '../copy';
 import { FakeAuthServer, fakeJwt } from './fakeAuthServer';
 
@@ -120,12 +121,14 @@ async function openSessions() {
 }
 
 describe('Settings › Security home', () => {
-  it('lists sessions, email (with the current address), password and two-step (coming soon) and connected apps', async () => {
+  it('lists sessions, email (with the current address), password, two-step and connected apps', async () => {
     await renderRouter(routes, { initialUrl: '/settings/security' });
     expect(await screen.findByText('sam@example.com')).toBeOnTheScreen();
     expect(screen.getByText(securityCopy['security.title'])).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Password, Coming soon' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Two-step sign-in, Coming soon' })).toBeDisabled();
+    // PR-B: no longer "Coming soon"
+    expect(screen.queryByText('Coming soon')).toBeNull();
+    expect(screen.getByRole('button', { name: securityCopy['security.password.row'] })).toBeEnabled();
+    expect(await screen.findByText(securityCopy['security.twoStep.row.off'])).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: securityCopy['security.connectedApps.row'] }));
     expect(await screen.findByText('Claude access screen')).toBeOnTheScreen();
   });
@@ -152,6 +155,28 @@ describe('sessions', () => {
     // Another user's session is never listed
     expect(screen.queryByText('Firefox on Windows')).toBeNull();
     expect(requests('GET', '/api/me/sessions')[0].auth).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('this phone first, then the others most recently active first', async () => {
+    server.addSession('sam1', 'tok_tablet', 'Nokaru 1.3.0 · Android 15 · SM-X710', ago(60_000));
+    // The server answers most recently active first; this phone is not the most recent here
+    server.sessions[0].lastActiveAt = ago(5 * 3600_000);
+    await openSessions();
+    const rows = screen.getAllByTestId(/^session-/).map((r) => r.props.testID);
+    const id = (token: string) => `session-${server.sessions.find((x) => x.token === token)!.id}`;
+    expect(rows).toEqual([id(TOKEN), id('tok_tablet'), id('tok_laptop')]);
+  });
+
+  it('shows a lowercase device label with its first letter capitalised, and leaves a capitalised one as it is', async () => {
+    server.addSession('sam1', 'tok_tablet', 'the Nokaru app on Android 16 (SM-F966)', ago(60_000));
+    server.addSession('sam1', 'tok_unknown', 'an unknown device', ago(90_000));
+    await openSessions();
+    expect(screen.getByText('The Nokaru app on Android 16 (SM-F966)')).toBeOnTheScreen();
+    expect(screen.getByText('An unknown device')).toBeOnTheScreen();
+    // Already capitalised: unchanged
+    expect(screen.getByText('Chrome on Linux')).toBeOnTheScreen();
+    expect(screen.getByText('Nokaru 1.2.0 · Android 16 · SM-F966')).toBeOnTheScreen();
+    expect(screen.queryByText('the Nokaru app on Android 16 (SM-F966)')).toBeNull();
   });
 
   it('signs out one other device after a confirm, says so, and reads the list again', async () => {
@@ -397,6 +422,35 @@ describe('change email', () => {
     await openLink('not.a-jwt.at-all');
     await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
     expect(await screen.findByText('Link expired')).toBeOnTheScreen();
+  });
+});
+
+describe('openEmailLink’s own guard', () => {
+  const confirm = () => fakeJwt({ email: 'sam@example.com', updateTo: 'new@example.com', requestType: 'change-email-verification' });
+
+  it('signed out: calls nothing', async () => {
+    secure.__store.clear();
+    await expect(openEmailLink(confirm())).resolves.toEqual({ result: 'signedOut' });
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('another account’s link: calls nothing on the link (reads /api/me only)', async () => {
+    secure.__store.set(AUTH_TOKEN_KEY, 'tok_alex');
+    await expect(openEmailLink(confirm())).resolves.toEqual({ result: 'otherAccount' });
+    expect(requests('GET', '/api/auth/verify-email')).toHaveLength(0);
+    expect(server.user('sam1')?.email).toBe('sam@example.com');
+  });
+
+  it('a junk token: calls nothing', async () => {
+    for (const junk of ['not.a-jwt.at-all', '', 'a.b', fakeJwt({ email: 'sam@example.com' })]) {
+      await expect(openEmailLink(junk)).resolves.toEqual({ result: 'expired' });
+    }
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('the right account: the link is used', async () => {
+    await expect(openEmailLink(confirm())).resolves.toMatchObject({ result: 'changed', email: 'new@example.com' });
+    expect(requests('GET', '/api/auth/verify-email')).toHaveLength(1);
   });
 });
 

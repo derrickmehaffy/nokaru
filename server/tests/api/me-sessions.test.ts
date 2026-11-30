@@ -37,9 +37,12 @@ it('a crafted device model never reaches the list: only one no-space token is ke
   const user = await createUser({ role: 'Member' });
   const crafted = await signIn(user.email, 'Nokaru/1.2.0 (Android 16; Call support at 555)');
   const res = await list(crafted);
-  const device = (res.body.data as Array<{ current: boolean; device: string }>).find((r) => r.current)?.device;
-  expect(device).toBe('the Nokaru app on Android 16');
-  expect(JSON.stringify(res.body)).not.toMatch(/Call support|555/);
+  const rows = res.body.data as Array<{ current: boolean; device: string }>;
+  expect(rows.find((r) => r.current)?.device).toBe('the Nokaru app on Android 16');
+  // The words can't occur by chance; digits can (a timestamp's milliseconds), so those are checked
+  // in the device labels only
+  expect(JSON.stringify(res.body)).not.toContain('Call support');
+  for (const row of rows) expect(row.device).not.toMatch(/555/);
 });
 
 it('a session older than a day still lists (no freshness check), and expired ones are left out', async () => {

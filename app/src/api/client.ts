@@ -115,6 +115,46 @@ function emit(listeners: Set<Listener>): void {
   }
 }
 
+/**
+ * Token swaps (contract, Phase 4): turning two-step sign-in on or off and changing the password
+ * answer with a new `set-auth-token`, and the old token answers 401 at once. While such a call is
+ * in flight every other request waits here, so none goes out with a token that is about to die;
+ * the swap stores the new token before it releases them.
+ */
+let tokenSwap: Promise<void> | null = null;
+const MAX_SWAP_WAITS = 1000;
+
+/** Resolves once no token swap is in flight (requests read the token only after this). */
+export async function settledTokenSwap(): Promise<void> {
+  for (let i = 0; tokenSwap; i++) {
+    if (i >= MAX_SWAP_WAITS) throw new Error('settledTokenSwap: too many swaps in a row');
+    await tokenSwap;
+  }
+}
+
+/**
+ * Runs `fn` with the current token while every other request waits. `fn` sends the call that
+ * rotates the session and stores the new token before it returns (or throws).
+ */
+export async function withTokenSwap<T>(fn: (token: string | null) => Promise<T>): Promise<T> {
+  await settledTokenSwap();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  tokenSwap = held;
+  try {
+    let token: string | null = null;
+    try {
+      token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+    } catch {
+      token = null;
+    }
+    return await fn(token);
+  } finally {
+    if (tokenSwap === held) tokenSwap = null;
+    release();
+  }
+}
+
 function baseUrl(): string {
   return resolveServerUrl();
 }
@@ -172,6 +212,8 @@ export async function apiFetch<T = unknown>(
      */
     handleAuthErrors?: boolean;
   } = {},
+  /** Internal: this is the one resend after a token swap race (see the 401 handling). */
+  retried = false,
 ): Promise<T> {
   const {
     schema,
@@ -192,7 +234,10 @@ export async function apiFetch<T = unknown>(
   if (rest.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  let sentToken: string | null = null;
   if (auth) {
+    // A token swap in flight: wait for the new token rather than send the old one.
+    await settledTokenSwap();
     let token: string | null = null;
     try {
       token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
@@ -200,6 +245,7 @@ export async function apiFetch<T = unknown>(
       console.warn('apiFetch: could not read auth token', e);
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    sentToken = token;
   } else {
     // Never forward a caller-supplied token on a public request either.
     headers.delete('Authorization');
@@ -267,6 +313,14 @@ export async function apiFetch<T = unknown>(
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
   }
   if (status === 401) {
+    // A race with a token swap: this request went out with the old token, and the stored one has
+    // changed since. That 401 says nothing about the session now: send it again once with the new
+    // token (the server refused it, so nothing was done), and never sign out for it.
+    const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY).catch(() => null);
+    if (sentToken && stored !== sentToken) {
+      if (stored && !retried) return apiFetch<T>(path, init, true);
+      throw new ApiError('unauthorized', { status, body });
+    }
     // The token is invalid or expired: forget it here, so no later request re-sends it.
     try {
       await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);

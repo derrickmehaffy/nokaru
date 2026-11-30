@@ -13,18 +13,19 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { fetchSessions, securityErrorMessage, signOutOtherSessions, signOutSession, type DeviceSession } from './api';
+import { displayDevice, fetchSessions, securityErrorMessage, signOutOtherSessions, signOutSession, type DeviceSession } from './api';
 import { securityCopy, sfmt } from './copy';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; sessions: DeviceSession[] };
 type Confirm = { kind: 'one'; session: DeviceSession } | { kind: 'self'; unsynced: number } | { kind: 'others' };
 
-const deviceName = (s: DeviceSession) => s.device.trim() || securityCopy['sessions.item.unknownDevice'];
+const deviceName = (s: DeviceSession) => displayDevice(s.device.trim()) || securityCopy['sessions.item.unknownDevice'];
 
 /**
  * Settings › Security › Where you're signed in (contract, Phase 4 › Sessions): every live session,
- * this phone first-marked, with Sign out on each and "Sign out everywhere else". Each sign-out asks
- * first and says what it does. This phone's own Sign out is the normal sign-out (outbox kept).
+ * this phone first, then the others most recently active first, with Sign out on each and
+ * "Sign out everywhere else". Each sign-out asks first and says what it does. This phone's own
+ * Sign out is the normal sign-out (outbox kept).
  * A 404 (already gone) just reads the list again; a 429 says to try again later.
  */
 export function SessionsScreen() {

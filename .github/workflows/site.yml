@@ -9,6 +9,11 @@ on:
     paths:
       - 'site/**'
       - '.github/workflows/site.yml'
+  # PRs run the build job only (astro build, then scripts/check-static.mjs); deploy stays main-only.
+  pull_request:
+    paths:
+      - 'site/**'
+      - '.github/workflows/site.yml'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +21,7 @@ permissions:
 
 # One deploy at a time; a newer push waits rather than cancelling a deploy in progress.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('site-pr-{0}', github.event.pull_request.number) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -41,6 +46,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
