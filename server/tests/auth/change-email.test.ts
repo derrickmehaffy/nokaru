@@ -3,6 +3,7 @@
  * approves, the new address confirms, the old address is told; other sessions end, this one stays.
  */
 import { signJWT } from 'better-auth/crypto';
+import { OPEN_IN_APP_URL } from '../../src/lib/site';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
@@ -14,7 +15,6 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
-/** The verify-email link in the newest mail to `to`, as the app's App Link handler gets it. */
 /** An approval token signed as Better Auth signs it, already expired. */
 const expiredApproval = async (email: string, updateTo: string) => {
   const secret = process.env.END_USERS_SECRET;
@@ -22,11 +22,12 @@ const expiredApproval = async (email: string, updateTo: string) => {
   return signJWT({ email: email.toLowerCase(), updateTo: updateTo.toLowerCase(), requestType: 'change-email-confirmation' }, secret, -60);
 };
 
+/** The verify-email link in the newest mail to `to`, as the app's App Link handler gets it. */
 const linkIn = async (to: string, after: number) => {
   const mail = await latestEmail(to, { after });
   const link = mail.links.find((l) => l.includes('/verify-email'));
   if (!link) throw new Error(`no verify-email link in "${mail.subject}"`);
-  return { mail, token: new URL(link).searchParams.get('token')! };
+  return { mail, link: new URL(link), token: new URL(link).searchParams.get('token')! };
 };
 
 it('current address approves, new address confirms, old address is told; other sessions end', async () => {
@@ -162,6 +163,29 @@ it('two taps at once: one goes on, one gets the expired-link answer', async () =
   await latestEmail(next, { after: 0 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(emailCount(next)).toBe(1);
+});
+
+it('the approval link opened in a browser (no session) lands on the website\u2019s open-in-app page', async () => {
+  const user = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  // Whatever callback the client sends, the link carries the open-in-app page
+  await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next, callbackURL: '/somewhere' });
+  const approve = await linkIn(user.email, oldBefore);
+  expect(approve.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_URL);
+
+  // The link exactly as emailed, opened by a browser
+  const browser = await request().get(approve.link.pathname + approve.link.search);
+  expect(browser.status).toBe(302);
+  expect(browser.headers.location).toBe(`${OPEN_IN_APP_URL}?error=SIGN_IN_REQUIRED`);
+  expect(browser.headers.location).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(emailCount(next)).toBe(0);
+
+  // The app (token only, with its Bearer) still gets JSON, and the link wasn't spent by the browser
+  const app = await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token));
+  expect(app.status).toBe(200);
+  expect(app.body).toEqual({ status: true });
 });
 
 it('an address that already has an account: the same answer, and no mail anywhere (no enumeration)', async () => {
