@@ -42,7 +42,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
-import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
+import { applyStepsAtCheckIn, slowOfferForStepsWeek, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
@@ -74,7 +74,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const [failed, setFailed] = useState<ChangeCard | null>(null);
   const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
 
-  const { decision, row, profile } = week;
+  const { row, profile } = week;
+  // The steps ramp's live decision, and the slow offer without "+3,000 steps" in a step-back week
+  const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
+  const decision = { ...week.decision, offer: slowOfferForStepsWeek(week.decision.offer, liveSteps) };
   const keys = decision.messages.map((m) => m.key);
   const fast = keys.includes('safety.fast') || keys.includes('safety.fast.med');
   const doctorAlone = !fast && (keys.includes('safety.doctor') || keys.includes('safety.doctor.med'));
@@ -153,7 +156,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const pendingSteps = pendingOf('steps');
   const offerSteps = (pendingOffer?.answer.stepsChange ?? null) as StepsChange | null;
   const stepsChange = (pendingSteps?.answer.stepsChange ?? offerSteps ?? row?.stepsChange ?? null) as StepsChange | null;
-  const stepsShown = week.hasSteps ? stepsView(applyStepsAtCheckIn({ inputs: week.inputs.steps }), stepsChange) : null;
+  const stepsShown = week.hasSteps ? stepsView(liveSteps, stepsChange) : null;
   const stepsAnswer = (sc: StepsChange): PendingCheckIn => ({ weekOf: week.weekOf, card: 'steps', base: stepsBase(week), answer: { stepsChange: sc } });
   // The baseline and the raise are applied without Accept (A18, A19): at most once per week on this
   // device (the week's marker, set only once it was queued), and only after a completed check_ins

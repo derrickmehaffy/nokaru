@@ -534,3 +534,26 @@ describe('the steps card at the check-in', () => {
     }
   });
 });
+
+describe('the slow offer in a step-back week (PM interim, finding D)', () => {
+  beforeEach(() => pulled());
+
+  it('a step-back week shows no "+3,000 steps" option in the slow offer', async () => {
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 8100 } });
+    steps(15, 28, 5000);
+    await openSheet();
+    expect(stepsCard().getByRole('button', { name: 'Set to 7,100' })).toBeOnTheScreen();
+    const offer = within(screen.getByTestId('card-offer'));
+    expect(offer.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(offer.queryByText(/^Add .* steps a day/)).toBeNull();
+  });
+
+  it('a normal slow week (target not met, no step back) still shows it', async () => {
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 7000 } });
+    steps(15, 28, 6500);
+    await openSheet();
+    expect(screen.queryByTestId('card-steps')).toBeNull();
+    const offer = within(screen.getByTestId('card-offer'));
+    expect(offer.getByText('Add 3,000 steps a day (target 10,000)')).toBeOnTheScreen();
+  });
+});
