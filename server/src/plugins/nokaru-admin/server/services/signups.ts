@@ -19,7 +19,7 @@ type UserRow = { id: number; documentId: string; email: string; name?: string | 
 export type Outcome = { documentId: string; result: AuditResult; roles?: string[] };
 
 /** The refusals, as HTTP: 404 for a user that isn't there, 409 for one that can't be changed. */
-export const STATUS: Record<AuditResult, number> = { ok: 200, not_found: 404, not_pending: 409, not_verified: 409, has_data: 409 };
+export const STATUS: Record<AuditResult, number> = { ok: 200, not_found: 404, not_pending: 409, not_verified: 409, has_data: 409, already_verified: 409, failed: 500 };
 
 const roleNames = (u: UserRow) => (u.roles ?? []).map((r) => r.name).sort();
 const isExactlyPending = (u: UserRow) => {

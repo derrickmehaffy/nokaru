@@ -10,6 +10,7 @@ import { pluginId } from '../pluginId';
 const PAGES = [
   { to: `/plugins/${pluginId}`, label: 'Sign-ups', end: true },
   { to: `/plugins/${pluginId}/stats`, label: 'Stats', end: false },
+  { to: `/plugins/${pluginId}/accounts`, label: 'Accounts', end: false },
 ] as const;
 
 export const PageNav = () => (
