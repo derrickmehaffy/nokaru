@@ -12,8 +12,9 @@
  * - **Hourly limits per user** (SEC-043): change-email and the 2FA changes, 5 per hour per user id.
  * - **No email-code sign-in for a 2FA user** (SEC-041a): it would skip the second factor. After a
  *   valid code, the new session is deleted and the answer is 403 `PASSWORD_SIGN_IN_REQUIRED`.
- * - **Enrolment ends every other session** (SEC-042), as a password change does, and the user's
- *   connected apps (MCP grants, once that lands).
+ * - **Enrolment ends every other session** (SEC-042), as a password change does. Enrolment and a
+ *   new password (changed or reset) also disconnect the user's connected apps: the MCP stack
+ *   registers its revoker with `connectedAppsRevokers` (a no-op until it does).
  * (Sessions keeping no IP address, SEC-046, is src/auth/session-privacy.ts.)
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -35,6 +36,8 @@ export const PATHS = {
   verifyTotp: '/two-factor/verify-totp',
   changeEmail: '/change-email',
   emailOtpSignIn: '/sign-in/email-otp',
+  changePassword: '/change-password',
+  resetPassword: '/reset-password',
 } as const;
 
 const VERIFY_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp']);
@@ -185,13 +188,24 @@ const spendCode = async (ctx: HookContext, userId: string, code: unknown) => {
   throw refuse('FORBIDDEN', 'INVALID_CODE', 'That code is not valid.');
 };
 
-/** Hook for the MCP stack (#44–#60): revoke the user's connected-app grants. A no-op until it lands. */
-export const connectedAppsRevokers: Array<(userId: string) => Promise<void>> = [];
+/**
+ * Revokers of a user's connected-app grants (the MCP stack, #44–#60, registers one): called when
+ * two-factor is turned on and when the password changes. A no-op while none is registered. Kept on
+ * a global key, not a module-local array: Strapi loads the compiled copy of this file (dist/), and a
+ * plugin or a test may load another copy, and every copy must see the same list.
+ */
+type Revoker = (userId: string) => Promise<void>;
+const REVOKERS = Symbol.for('nokaru.connectedAppsRevokers');
+const registry = globalThis as unknown as Record<symbol, Revoker[] | undefined>;
+export const connectedAppsRevokers: Revoker[] = (registry[REVOKERS] ??= []);
 const revokeConnectedApps = async (userId: string) => {
   for (const revoke of connectedAppsRevokers) await revoke(userId);
 };
 
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
+
+/** The user a password reset is for, read before Better Auth spends the reset token. */
+const resetFor = new WeakMap<object, string>();
 
 /**
  * Whether `password` is the user's, checked as `DELETE /api/me` does (the credential account and
@@ -270,8 +284,31 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           await spendCode(ctx, userId, bodyOf(ctx).code);
         }),
       },
+      {
+        // A reset has no session: note whose it is while the token is still there
+        matcher: (c) => c.path === PATHS.resetPassword,
+        handler: createAuthMiddleware(async (ctx) => {
+          const token = bodyOf(ctx).token ?? (ctx as { query?: Plain }).query?.token;
+          if (typeof token !== 'string' || token === '') return;
+          const verification = await ctx.context.internalAdapter.findVerificationValue(`reset-password:${token}`);
+          if (verification?.value) resetFor.set(ctx.context, verification.value);
+        }),
+      },
     ],
     after: [
+      {
+        // A new password (changed, or reset by email) disconnects the user's connected apps too, as
+        // it ends their other sessions (PM, with SEC-042)
+        matcher: (c) => c.path === PATHS.changePassword || c.path === PATHS.resetPassword,
+        handler: createAuthMiddleware(async (ctx) => {
+          const reset = resetFor.get(ctx.context);
+          resetFor.delete(ctx.context);
+          if (failed(ctx)) return;
+          const signedIn = (ctx.context.newSession ?? ctx.context.session) as SessionRef | null | undefined;
+          const userId = ctx.path === PATHS.resetPassword ? reset : signedIn?.user?.id;
+          if (userId) await revokeConnectedApps(userId);
+        }),
+      },
       {
         // SEC-041a: a 2FA user signs in with the password and the second factor, never by email code
         matcher: (c) => c.path === PATHS.emailOtpSignIn,

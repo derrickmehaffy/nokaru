@@ -4,7 +4,7 @@
  * refusal (SEC-041), sessions after enrolment (SEC-042), per-user limits (SEC-043) and trusted
  * devices (SEC-045). Sessions keeping no IP (SEC-046) is tests/auth/session-privacy.test.ts.
  */
-import { base32Decode, hotp } from '../../src/auth/account-security';
+import { base32Decode, connectedAppsRevokers, hotp } from '../../src/auth/account-security';
 import { routePath } from '../../src/middlewares/two-factor-required';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { emailCount, latestEmail } from '../helpers/mailbox';
@@ -221,6 +221,41 @@ describe('turning two-factor off, and new backup codes: the password and a code 
     const fresh = code(user.totpURI, 1);
     await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: fresh })).status).toBe(200);
+  });
+});
+
+describe('connected apps are disconnected by enrolment and by a new password', () => {
+  const revoked: string[] = [];
+  const revoker = async (userId: string) => {
+    revoked.push(userId);
+  };
+  beforeAll(() => connectedAppsRevokers.push(revoker));
+  afterAll(() => connectedAppsRevokers.splice(connectedAppsRevokers.indexOf(revoker), 1));
+
+  it('confirming enrolment calls the registered revokers', async () => {
+    const user = await enrolled();
+    expect(revoked).toContain(user.documentId);
+  });
+
+  it('changing the password calls them; a wrong current password does not', async () => {
+    const user = await createUser({ role: 'Member' });
+    const wrong = await request().post('/api/auth/change-password').set(as(user.token)).send({ currentPassword: 'not-it-9', newPassword: 'another-horse-battery-2' });
+    expect(wrong.status).toBeGreaterThanOrEqual(400);
+    expect(revoked).not.toContain(user.documentId);
+    const ok = await request().post('/api/auth/change-password').set(as(user.token)).send({ currentPassword: TEST_PASSWORD, newPassword: 'another-horse-battery-2' });
+    expect(ok.status).toBe(200);
+    expect(revoked).toContain(user.documentId);
+  });
+
+  it('a password reset by email calls them', async () => {
+    const user = await createUser({ role: 'Member' });
+    const before = emailCount(user.email);
+    await request().post('/api/auth/request-password-reset').send({ email: user.email });
+    const link = (await latestEmail(user.email, { after: before })).links.find((l) => l.includes('/reset-password/'))!;
+    const token = new URL(link).pathname.split('/').pop()!;
+    const reset = await request().post('/api/auth/reset-password').send({ token, newPassword: 'reset-horse-battery-3' });
+    expect(reset.status).toBe(200);
+    expect(revoked).toContain(user.documentId);
   });
 });
 
