@@ -6,6 +6,8 @@
  * - the gym's account state (readiness, draft, trip, …: features/gym/accountState.ts);
  * - the Health Connect connection and its sync state (features/health/healthState.ts). Sign-out
  *   clears that one too (auth/client.ts signOut): the next account must connect itself.
+ * - the reminders (features/reminders): scheduled ones cancelled, both off again. Sign-out
+ *   clears them too, so a signed-out phone never nudges.
  * - the check-in's automatic steps change marker per week (features/checkin/stepsTarget.ts, kv
  *   `checkin.stepsAuto`): the next account's own baseline or raise must not be skipped.
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
@@ -13,9 +15,11 @@
 import { clearGymAccountState } from '../features/gym/accountState';
 import { clearStepsAutoMarks } from '../features/checkin/stepsTarget';
 import { clearHealthConnection } from '../features/health/healthState';
+import { clearReminders } from '../features/reminders/notify';
 
 export function clearAccountDeviceState(): void {
   clearGymAccountState();
   clearHealthConnection();
+  clearReminders();
   clearStepsAutoMarks();
 }
