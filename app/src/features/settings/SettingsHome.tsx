@@ -18,6 +18,7 @@ import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { claudeCopy } from '@/features/claudeAccess/copy';
+import { securityCopy } from '@/features/security/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
@@ -187,7 +188,13 @@ export function SettingsHome() {
       </Section>
 
       <Section>
-        <ComingSoonRow icon="shield" title="Security" last />
+        <Row
+          testID="security-row"
+          icon="shield"
+          title={securityCopy['security.title']}
+          onPress={() => router.push('/settings/security' as Href)}
+          last
+        />
       </Section>
 
       <Section title="Daily targets">

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
+import { EmailChangeLink } from '../../features/security/EmailChangeLink';
+import { emailLinkInfo } from '../../features/security/emailLink';
 import { AuthError, resendVerification, verifyEmail, type AuthErrorKind } from '../client';
 import { looksLikeEmail } from '../password';
 import { useAuth } from '../state';
@@ -15,8 +17,16 @@ import { AuthScreen, Banner, BrandMark, Button, Field, TextLink, Title } from '.
  * password to sign in with. 401 INVALID_TOKEN → expired copy with a resend.
  */
 export default function VerifyEmail() {
-  const router = useRouter();
   const { token } = useLocalSearchParams<{ token?: string }>();
+  // The same link path serves a change of email (phase 4): its token's payload says which
+  // step. Read for display only; a sign-up link (or anything unreadable) keeps today's path.
+  const info = emailLinkInfo(typeof token === 'string' ? token : null);
+  if (token && info.kind !== 'signUp') return <EmailChangeLink token={token} info={info} />;
+  return <SignUpVerifyEmail token={token} />;
+}
+
+function SignUpVerifyEmail({ token }: { token?: string }) {
+  const router = useRouter();
   // SEC-019: a link only navigates. Any app can open a nokaru:// link, and an explicit
   // intent with an https URL looks just like a verified App Link, so every entry waits
   // for a tap on "Verify email" before the call.
