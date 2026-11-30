@@ -3,7 +3,9 @@ import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
 import { accountSecurity } from '../src/auth/account-security';
+import { emailSendLimits } from '../src/auth/email-send-limits';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
@@ -54,7 +56,15 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
-        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy(), accountSecurity()],
+        // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
+        plugins: [
+          emailOTP({ otpLength: 6, expiresIn: 600 }),
+          sessionPrivacy(),
+          accountSecurity(),
+          emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
+        ],
+        // The approval mail to the current address has its own template (EU-023)
+        user: { changeEmail: { sendChangeEmailConfirmation: sendChangeEmailApproval } },
       }),
     },
   },

@@ -40,7 +40,8 @@ node --test .github/scripts/*.test.mjs   # the PR title and label scripts
 ```
 
 - `npm run test:tz` (app and server) runs the date tests in several time zones. Run it when you
-  touch dates, days or week boundaries.
+  touch dates, days or week boundaries. The app's zones include America/Los_Angeles, behind UTC,
+  and CI also runs the whole app suite there (`app-tests-owner-tz`).
 - New behaviour comes with a test; a bug fix comes with a test that fails without it.
 - **Checks:** every PR runs `app-checks`, `server-checks` and `pr-title`. All three must pass
   before merging.

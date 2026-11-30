@@ -1,9 +1,11 @@
 import type { Core } from '@strapi/strapi';
 
+import { limitAuthSends } from './auth/email-send-limits';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { seedRecipes } from './bootstrap/seed-recipes';
+import { registerAccountEmails } from './emails/account-emails';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { nokaruTools } from './mcp-tools';
@@ -26,6 +28,8 @@ import {
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
+    // Account-security emails (phase 4): editable templates of the email plugin
+    registerAccountEmails(strapi);
     // Production refuses to start without a real email provider (the config itself tolerates it,
     // so that `strapi build` needs no runtime variables)
     assertEmailConfig();
@@ -39,6 +43,8 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // SEC-053: the daily ceiling on auth emails, counted at the real send
+    limitAuthSends(strapi);
     // The Claude connector's read-only tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));

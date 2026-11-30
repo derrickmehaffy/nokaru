@@ -163,6 +163,8 @@ async function openDay() {
 }
 const sheet = (slot: string) => screen.getByTestId(`swap-sheet-${slot}`);
 async function openSwap(slot: string) {
+  // Swap opens from the card's ⋯ menu (gym density E): ⋯, then Swap.
+  await fireEvent.press(screen.getByTestId(`more-${slot}`));
   await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
   return sheet(slot);
 }
@@ -454,8 +456,8 @@ describe('review fixes: logged sets are never lost', () => {
     await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
     expect(loadDraft()!.equipment).not.toHaveProperty('dumbbells');
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
-    // The gym chip is locked after a set.
-    await fireEvent.press(screen.getByTestId('gym-chip'));
+    // The gym is locked after a set (named in the header now, gym density G).
+    await fireEvent.press(screen.getByTestId('gym-header-gym'));
     expect(screen.getByTestId('gym-locked-hint')).toBeOnTheScreen();
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);

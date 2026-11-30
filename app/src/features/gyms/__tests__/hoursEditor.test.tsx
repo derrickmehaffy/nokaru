@@ -247,12 +247,15 @@ describe('Hours editor', () => {
   });
 
   it('open past midnight splits the hours into tomorrow, and says so when tomorrow is full', async () => {
-    const g = synced(addGym('Downtown', { hours: { fri: [iv('18:00', '23:00')], sat: [iv('08:00', '20:00')], sun: [iv('06:00', '07:00'), iv('08:00', '09:00'), iv('10:00', '11:00')] } }));
+    // Friday starts at 3–4 am so the close reaches 2 am in 8 steps (the stepper doesn't wrap past
+    // midnight; from a 6 pm opening it took 84, which crossed Jest's 5 s timeout under load).
+    const g = synced(addGym('Downtown', { hours: { fri: [iv('03:00', '04:00')], sat: [iv('08:00', '20:00')], sun: [iv('06:00', '07:00'), iv('08:00', '09:00'), iv('10:00', '11:00')] } }));
     await openHours(g);
-    await fireEvent.press(within(day('fri')).getByRole('button', { name: '6:00 pm – 11:00 pm' }));
+    await fireEvent.press(within(day('fri')).getByRole('button', { name: '3:00 am – 4:00 am' }));
     // Bring the close round to 2 am: the order error first, then the toggle fixes it.
     const close = screen.getByTestId('time-close');
-    for (let i = 0; i < 84; i++) await fireEvent.press(within(close).getByRole('button', { name: 'Earlier closing' }));
+    const earlier = within(close).getByRole('button', { name: 'Earlier closing' });
+    for (let i = 0; i < 8; i++) await fireEvent.press(earlier);
     expect(within(close).getByLabelText('Closes, 2:00 am')).toBeOnTheScreen();
     expect(within(day('fri')).getByText('Closing time needs to be after opening.')).toBeOnTheScreen();
     await fireEvent.press(within(day('fri')).getByRole('switch', { name: 'Open past midnight' }));
@@ -260,7 +263,7 @@ describe('Hours editor', () => {
     expect(within(day('sat')).getByRole('button', { name: '12:00 am – 2:00 am' })).toBeOnTheScreen();
     expect(disabled(saveButton())).toBe(false);
     await fireEvent.press(saveButton());
-    expect(row(g.clientId).hours).toMatchObject({ fri: [iv('18:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] });
+    expect(row(g.clientId).hours).toMatchObject({ fri: [iv('03:00', '24:00')], sat: [iv('00:00', '02:00'), iv('08:00', '20:00')] });
 
     // Saturday into a full Sunday is refused, in words.
     await openHours(g);

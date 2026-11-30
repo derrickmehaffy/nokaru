@@ -1,6 +1,6 @@
 /**
  * Gym state kept in kv storage that belongs to the signed-in account: the readiness
- * result (health-related), the in-progress draft and bonus walk, the stop-signs flag, the trip,
+ * result (health-related), the in-progress draft and bonus walk, the stop-signs and setup-seen flags, the trip,
  * the bands tip dismissals, the first-run gym step flag, and the in-memory "This session" gym pick. Cleared with
  * the local tables whenever another account's data is wiped (auth/accountGuard.ts,
  * features/settings/serverSwitch.ts), after the tables. Device-level keys (the notification permission
@@ -17,11 +17,12 @@ import { clearDraft } from './draft';
 import { TRIP_KEY } from './gymToday';
 import { WALK_KEY } from './incline';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
+import { SETUP_SEEN_KEY } from './setupSeen';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
   clearDraft();
-  for (const key of [STOP_SIGNS_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY]) {
+  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY]) {
     try {
       Storage.removeItemSync(key);
     } catch {
