@@ -145,7 +145,7 @@ export function ClaudeAccessScreen() {
               <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
                 {claudeCopy['empty.title']}
               </Text>
-              <Text style={[label, { color: t.muted }]}>{claudeCopy['empty.body']}</Text>
+              <Text style={[label, { color: t.muted }]}>{claudeCopy[connector.kind === 'off' ? 'empty.body.off' : 'empty.body']}</Text>
               {connector.kind === 'url' ? (
                 <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
                   {connector.url}
