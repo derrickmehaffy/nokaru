@@ -201,6 +201,12 @@ describe('turning two-factor off, and new backup codes: the password and a code 
     const next = code(user.totpURI, 1); // enrolment took the previous step
     const disable = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: next });
     expect(disable.status).toBe(200);
+    // Turning it off rotates the session: a new token, the old one is gone (the app swaps)
+    const rotated = disable.headers['set-auth-token'];
+    expect(rotated).toBeTruthy();
+    expect(rotated).not.toBe(user.token);
+    expect((await request().get('/api/me').set(as(rotated))).status).toBe(200);
+    expect((await request().get('/api/me').set(as(user.token))).status).toBe(401);
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(false);
   });
 
@@ -269,6 +275,15 @@ describe('per-user hourly limits (SEC-043)', () => {
     expect(sixth.status).toBe(429);
     expect(sixth.body.code).toBe('TOO_MANY_ATTEMPTS');
     expect((await ask(b.token, 0)).status).toBe(200);
+  });
+
+  it('the limit is per endpoint: a used-up change-email budget does not block two-factor', async () => {
+    const user = await createUser({ role: 'Member' });
+    for (let n = 0; n < 5; n++) {
+      await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: `budget+${n}-${Date.now()}@example.test` });
+    }
+    expect((await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: `budget-x-${Date.now()}@example.test` })).status).toBe(429);
+    expect((await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD })).status).toBe(200);
   });
 
 });

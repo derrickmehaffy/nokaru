@@ -66,3 +66,8 @@ export async function createUser({
 
 /** Headers for a request as this user. */
 export const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** Turns on the user's sharing consent for connected apps (MCP tests that issue tokens directly). */
+export const shareWithApps = async (documentId: string): Promise<void> => {
+  await getStrapi().plugin('end-users').service('profile').updateForUser(documentId, { data: { mcpSharing: true } });
+};
