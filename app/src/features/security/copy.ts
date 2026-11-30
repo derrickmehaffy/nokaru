@@ -8,8 +8,8 @@
  *  - Lockout and rate limit are separate messages; a limit shows the real wait only when the
  *    server sends one (`limit.wait`), else `limit.later`.
  *
- * Keys marked "PM copy needed" are not in the deck: drafted in the deck's tone, listed in the
- * PR for the PM to approve or replace.
+ * Keys commented "App copy, PM-approved" are not in the deck: drafted in the deck's tone for this
+ * PR and approved by the PM as written (2026-11-30).
  */
 export const securityCopy = {
   // Security home
@@ -37,10 +37,10 @@ export const securityCopy = {
   'sessions.signOutOthers.done': 'Signed out of {n} other devices.',
   'sessions.signOutOthers.doneOne': 'Signed out of 1 other device.',
   'sessions.none': "You're only signed in on this phone.",
-  // PM copy needed: the confirm before signing out one other device (rule 4: say it first)
+  // App copy, PM-approved: the confirm before signing out one other device (rule 4: say it first)
   'sessions.signOut.confirm.title': 'Sign out of {device}?',
   'sessions.signOut.confirm.body': 'That device will need to sign in again.',
-  // PM copy needed: a list that can't load, and its retry
+  // App copy, PM-approved: a list that can't load, and its retry
   'sessions.err.load': "Can't load where you're signed in right now.",
   'sessions.retry': 'Try again',
 
@@ -61,7 +61,7 @@ export const securityCopy = {
   'email.err.same': "That's already your email.",
   'email.err.invalid': 'Check the email address and try again.',
   'email.err.expired': 'That link has expired. Start the change again from Settings › Security.',
-  // PM copy needed: the email link screens before the tap (SEC-019: a link only navigates)
+  // App copy, PM-approved: the email link screens before the tap (SEC-019: a link only navigates)
   'email.link.approve.title': 'Approve the email change',
   'email.link.approve.body': 'Tap the button to approve changing your email address.',
   'email.link.approve.button': 'Approve change',
@@ -69,12 +69,12 @@ export const securityCopy = {
   'email.link.confirm.body': 'Tap the button to confirm your new email address.',
   'email.link.confirm.button': 'Confirm email',
   'email.link.working': 'One moment.',
-  // PM copy needed: a change-of-email link opened while signed out, or for another account
+  // App copy, PM-approved: a change-of-email link opened while signed out, or for another account
   'email.link.signedOut.title': 'Sign in to finish',
   'email.link.signedOut.body': 'Sign in on this phone, then open the link again.',
   'email.link.otherAccount.title': 'This link is for another account',
   'email.link.otherAccount.body': 'Sign in to the account that asked for the change, then open the link again.',
-  // PM copy needed: the button that leaves the link screen
+  // App copy, PM-approved: the button that leaves the link screen
   'email.link.done': 'Done',
 
   // Limits and general errors
@@ -85,7 +85,7 @@ export const securityCopy = {
 
   // Sign-in notes (the auth screens)
   'signin.emailCode.blocked': 'For your security, sign in with your password and authenticator code.',
-  // PM copy needed: signed out because this session never passed the second step
+  // App copy, PM-approved: signed out because this session never passed the second step
   'signin.twoStepRequired': 'Sign in again with your password and authenticator code.',
 } as const;
 
@@ -94,23 +94,3 @@ export type SecurityCopyKey = keyof typeof securityCopy;
 export const sfmt = (key: SecurityCopyKey, vars: Record<string, string | number>): string =>
   securityCopy[key].replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] === undefined ? '' : String(vars[k])));
 
-/** The keys drafted here (not in the deck), for the PR's "PM copy needed" list. */
-export const PM_COPY_NEEDED: readonly SecurityCopyKey[] = [
-  'sessions.signOut.confirm.title',
-  'sessions.signOut.confirm.body',
-  'sessions.err.load',
-  'sessions.retry',
-  'email.link.approve.title',
-  'email.link.approve.body',
-  'email.link.approve.button',
-  'email.link.confirm.title',
-  'email.link.confirm.body',
-  'email.link.confirm.button',
-  'email.link.working',
-  'email.link.signedOut.title',
-  'email.link.signedOut.body',
-  'email.link.otherAccount.title',
-  'email.link.otherAccount.body',
-  'email.link.done',
-  'signin.twoStepRequired',
-];
