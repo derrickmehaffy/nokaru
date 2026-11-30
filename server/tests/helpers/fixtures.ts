@@ -109,3 +109,19 @@ export const TYPES: TypeCase[] = [
     update: { steps: 7200 },
   },
 ];
+
+let keySeq = 0;
+const plusDays = (base: string, days: number) => new Date(Date.parse(`${base}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Overrides that give a type's input a key no other row uses, for types with one live row per owner
+ * and key (middlewares/document/live-key-unique.ts): a fresh `localDate` (day-off), `weekOf` (a
+ * Monday, check-in) or `externalId` (weight entry). Empty for the other types.
+ */
+export const freshKey = (name: string): Record<string, unknown> => {
+  keySeq += 1;
+  if (name === 'day-off') return { localDate: plusDays('2033-01-01', keySeq) };
+  if (name === 'check-in') return { weekOf: plusDays('2033-01-03', 7 * keySeq) };
+  if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
+  return {};
+};

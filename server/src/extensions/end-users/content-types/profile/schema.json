@@ -111,6 +111,10 @@
     "favoriteRecipes": {
       "type": "json"
     },
+    "mcpSharing": {
+      "type": "boolean",
+      "default": false
+    },
     "medicationMode": {
       "type": "boolean",
       "default": false

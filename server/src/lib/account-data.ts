@@ -10,7 +10,8 @@ export { TOMBSTONE_RETENTION_DAYS };
  * - every per-user type and the meal thumbnails: **hard-deleted**, tombstones included;
  * - the AI usage ledger: **kept, anonymised** (owner link and clientId removed), because the
  *   month's budget is the sum of its costs;
- * - the profile and the sign-in rows are the end-users plugin's (deleted with the user).
+ * - the profile and the sign-in rows are the end-users plugin's (deleted with the user);
+ * - the Claude connector's grants, codes and tokens: hard-deleted; its audit rows: kept, anonymised.
  */
 export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo'] as const;
 const USAGE = 'api::ai-usage.ai-usage';
@@ -58,6 +59,10 @@ export async function deleteAccountData(strapi: Core.Strapi, userId: number, trx
     await trx(usage.link).where(usage.owner, userId).delete();
   }
   done[USAGE] = usageIds.length;
+
+  // The Claude connector: grants, codes, tokens and families deleted; audit rows anonymised
+  const mcp = await strapi.plugin('end-users-mcp').service('maintenance').deleteUser(userId, trx);
+  for (const [key, value] of Object.entries(mcp as Record<string, number>)) done[`mcp.${key}`] = value;
   return done;
 }
 
