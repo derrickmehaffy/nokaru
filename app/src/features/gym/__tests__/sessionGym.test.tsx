@@ -440,14 +440,17 @@ describe('the logger', () => {
 
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    // Gym density G: once a set is logged the chip folds into the header's sub-line.
-    expect(screen.queryByTestId('gym-chip')).toBeNull();
-    const headerGym = () => screen.getByTestId('gym-header-gym');
-    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(/· At Hotel$/);
-    await fireEvent(headerGym(), 'longPress');
+    // Gym density G: once a set is logged the gym is fixed. On this visit the chip stays where it
+    // was, read-only (taking it out moved the list under the finger, task GD4); the header names
+    // it from the next visit (layoutDensity's G test).
+    const lockedChip = () => screen.getByTestId('gym-chip');
+    expect(chipText()).toHaveTextContent('At Hotel');
+    expect(lockedChip().props.accessibilityHint).toBe("The gym is set once you've logged a set.");
+    expect(screen.queryByTestId('gym-header-gym')).toBeNull();
+    await fireEvent(lockedChip(), 'longPress');
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent("The gym is set once you've logged a set.");
-    await fireEvent.press(headerGym());
+    await fireEvent.press(lockedChip());
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()?.gymClientId).toBe(h.clientId);
   });

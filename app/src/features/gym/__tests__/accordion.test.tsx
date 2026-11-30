@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -218,6 +218,31 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     const row = screen.getByTestId('row-leg-press');
     expect(within(row).getByText(fmt('lift.row.partial', { machine: 'Leg press', n: 1, sets: 1, weight: '90 lb' }))).toBeOnTheScreen();
     expect(within(row).queryByText('check_circle', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('QA: an assisted move done at 0 says "no help" on its row, never "0 lb of help"', async () => {
+    const view = await openDay();
+    await act(async () => view.unmount());
+    const d = loadDraft()!;
+    const x = d.exercises['lat-pulldown'];
+    saveDraft({
+      ...d,
+      exercises: {
+        ...d.exercises,
+        'lat-pulldown': { ...x, exercise: 'assisted-pullup', weightText: '0', sets: x.sets.map((st) => ({ ...st, done: true })) },
+      },
+    });
+    await openDay();
+    const row = screen.getByTestId('row-lat-pulldown');
+    const n = x.sets.filter((st) => !st.warmup).length;
+    const name = row.props.accessibilityLabel.split(',')[0];
+    expect(within(row).getByText(fmt('lift.row.done', { machine: name, n, sets: n, weight: copy['lift.help.none'] }))).toBeOnTheScreen();
+    expect(within(row).queryByText(/0 lb of help/)).toBeNull();
+    // Some help still reads "{weight} of help".
+    await act(async () => screen.unmount());
+    saveDraft({ ...loadDraft()!, exercises: { ...loadDraft()!.exercises, 'lat-pulldown': { ...loadDraft()!.exercises['lat-pulldown'], weightText: '20' } } });
+    await openDay();
+    expect(within(screen.getByTestId('row-lat-pulldown')).getByText(new RegExp(`· ${fmt('lift.help', { weight: '20 lb' })}$`))).toBeOnTheScreen();
   });
 
   it('keeps the visible content in place: maintainVisibleContentPosition, with every card a direct child', async () => {

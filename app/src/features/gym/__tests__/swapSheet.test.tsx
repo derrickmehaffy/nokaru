@@ -480,8 +480,8 @@ describe('review fixes: logged sets are never lost', () => {
     await fireEvent.press(within(s).getByRole('button', { name: 'Remove' }));
     expect(loadDraft()!.equipment).not.toHaveProperty('dumbbells');
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
-    // The gym is locked after a set (named in the header now, gym density G).
-    await fireEvent.press(screen.getByTestId('gym-header-gym'));
+    // The gym is locked after a set (gym density G; on this visit the chip stays where it was, read-only).
+    await fireEvent.press(screen.getByTestId('gym-chip'));
     expect(screen.getByTestId('gym-locked-hint')).toBeOnTheScreen();
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
