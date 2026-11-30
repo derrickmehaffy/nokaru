@@ -18,7 +18,8 @@ import {
   parseVersion,
   readAppConfig,
   releaseBump,
-  releaseSubjectVersion,
+  releaseBranch,
+  releaseGates,
   renderSection,
   updateChangelog,
   versionCodeFor,
@@ -66,11 +67,10 @@ describe('SemVer', () => {
     assert.equal(latestTag([]), null);
   });
 
-  it('releaseSubjectVersion reads only a strict release squash subject', () => {
-    assert.equal(releaseSubjectVersion('release: v1.2.0 (#94)'), '1.2.0');
-    assert.equal(releaseSubjectVersion('release: v1.2.0'), '1.2.0');
-    assert.equal(releaseSubjectVersion('release: v1.2.0 (#94)\n\n* release: v1.2.0'), '1.2.0');
-    for (const s of ['release: v1.2 (#94)', 'release: v1.2.0-rc.1 (#94)', 'app: release: v1.2.0 notes (#95)', '']) assert.equal(releaseSubjectVersion(s), null, s);
+  it('release branches are release/v + a release version', () => {
+    assert.equal(releaseBranch('1.2.0'), 'release/v1.2.0');
+    assert.throws(() => releaseBranch('1.2'), /Not a SemVer/);
+    assert.throws(() => releaseBranch('1.2.0-rc.1'), /Prereleases/);
   });
 });
 
@@ -119,6 +119,12 @@ describe('classify', () => {
       assert.equal(r.bump, bump, title);
       assert.equal(r.section, section, title);
       assert.equal(r.skip, false, title);
+    }
+  });
+
+  it('merge commits (a release branch merged back into main) are skipped', () => {
+    for (const t of ['Merge pull request #98 from derrickmehaffy/release/v1.2.0', "Merge branch 'main' into release/v1.2.0", "Merge remote-tracking branch 'origin/main' into ci/x"]) {
+      assert.equal(c(t).skip, true, t);
     }
   });
 
@@ -200,6 +206,38 @@ describe('the release', () => {
     assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 2, bump: 'huge', items: its }), /bump must be/);
     assert.throws(() => nextRelease({ current: '1.99.0', currentCode: 2, bump: 'minor', items: its }), /below 100/);
     assert.throws(() => nextRelease({ current: '1.1.0', currentCode: 20000, items: its }), /not higher than the current 20000/);
+  });
+});
+
+describe('publish gates', () => {
+  const green = [
+    { name: 'app-checks', status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z' },
+    { name: 'server-checks', status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z' },
+  ];
+  const approved = [{ body: 'QA: APPROVED\n\nAll good on 1a2b3c4.', createdAt: '2026-11-30T12:00:00Z' }];
+  const head = '2026-11-30T09:00:00Z';
+
+  it('green checks and a fresh QA: APPROVED pass', () => {
+    assert.deepEqual(releaseGates({ checkRuns: green, comments: approved, headCommittedAt: head }), []);
+  });
+
+  it('red, missing or running required checks refuse; the latest run of a check counts', () => {
+    const red = [green[0], { ...green[1], conclusion: 'failure' }];
+    assert.match(releaseGates({ checkRuns: red, comments: approved, headCommittedAt: head }).join(), /server-checks is failure/);
+    assert.match(releaseGates({ checkRuns: [green[0]], comments: approved, headCommittedAt: head }).join(), /server-checks has not run/);
+    const running = [green[0], { ...green[1], status: 'in_progress', conclusion: null }];
+    assert.match(releaseGates({ checkRuns: running, comments: approved, headCommittedAt: head }).join(), /still in_progress/);
+    const rerun = [...green, { ...green[1], conclusion: 'failure', startedAt: '2026-11-30T08:00:00Z' }]; // an older failure, then success
+    assert.deepEqual(releaseGates({ checkRuns: rerun, comments: approved, headCommittedAt: head }), []);
+  });
+
+  it('no QA verdict, a non-approval, or an approval of an older head refuses (publish before QA)', () => {
+    assert.match(releaseGates({ checkRuns: green, comments: [], headCommittedAt: head }).join(), /no QA verdict/);
+    const changes = [...approved, { body: 'QA: CHANGES REQUESTED\n\nnotes typo', createdAt: '2026-11-30T13:00:00Z' }];
+    assert.match(releaseGates({ checkRuns: green, comments: changes, headCommittedAt: head }).join(), /not QA: APPROVED/);
+    assert.match(releaseGates({ checkRuns: green, comments: approved, headCommittedAt: '2026-11-30T14:00:00Z' }).join(), /earlier head/);
+    const chatter = [...approved, { body: 'Looks fine to me', createdAt: '2026-11-30T15:00:00Z' }]; // not a verdict
+    assert.deepEqual(releaseGates({ checkRuns: green, comments: chatter, headCommittedAt: head }), []);
   });
 });
 
@@ -326,74 +364,111 @@ describe('cli (on a scratch git repo)', () => {
     assert.doesNotMatch(log, /First thing|Words|Version 1\.1\.0/);
   });
 
-  it('the first pipeline release after the hand-made v1.1.0 (tag at versionCode 2): prepare, then publish', () => {
+  const gates = (r, data) => {
+    const file = path.join(r.dir, 'gates.json');
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const GREEN = {
+    checkRuns: [
+      { name: 'app-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z' },
+      { name: 'server-checks', status: 'completed', conclusion: 'success', startedAt: '2099-01-01T00:00:00Z' },
+    ],
+    comments: [{ body: 'QA: APPROVED', createdAt: '2099-01-01T00:00:00Z' }],
+  };
+  /** What release-prepare does: bump on main's head, then commit that on release/vX.Y.Z. */
+  const cutRelease = (r, ...args) => {
+    const out = r.node('prepare', '--offline', ...args);
+    const version = /version=(\S+)/.exec(out)[1];
+    r.run('switch', '-q', '-c', `release/v${version}`);
+    r.run('add', '-A');
+    r.run('commit', '-q', '-m', `release: v${version}`);
+    r.run('switch', '-q', 'main');
+    return version;
+  };
+  const publish = (r, version, data = GREEN) =>
+    r.node('check-publish', '--version', version, '--branch', `release/v${version}`, '--gates-data', gates(r, data));
+
+  it('the first release after the hand-made v1.1.0 (tag at versionCode 2): cut from main, then publish its exact head', () => {
     const r = repo();
     r.commit('app: version 1.1.0 (versionCode 2) for the phase 2 test APK (#92)', { 'app/app.config.ts': r.config('1.1.0', 2) });
     r.run('tag', 'v1.1.0'); // lightweight, as on main
     r.commit('feat(server): optional IANA timeZone on daily steps (#90)');
     r.commit('ci(release): release workflows (#93)');
-    const out = r.node('prepare', '--offline');
-    assert.match(out, /version=1\.2\.0\nversion_code=10200/); // the new scheme starts above 2
-    const log = r.read('CHANGELOG.md');
-    assert.match(log, /## \[1\.2\.0\] - .*\n\n### Added\n\n- Optional IANA timeZone on daily steps \(#90\)\n/);
-    assert.match(log, /\[1\.2\.0\]: https:\/\/github\.com\/o\/r\/compare\/v1\.1\.0\.\.\.v1\.2\.0\n$/);
-    r.run('add', '-A');
-    r.run('commit', '-q', '-m', 'release: v1.2.0 (#98)');
-    assert.match(r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#98)'), /release=true\nversion=1\.2\.0\nversion_code=10200\ntag=v1\.2\.0/);
+    assert.equal(cutRelease(r), '1.2.0');
+    // main is untouched by the cut: still 1.1.0
+    assert.equal(readAppConfig(r.read('app/app.config.ts')).version, '1.1.0');
+    const sha = r.run('rev-parse', 'release/v1.2.0').trim();
+    const ok = publish(r, '1.2.0');
+    assert.match(ok, new RegExp(`version=1\\.2\\.0\\nversion_code=10200\\ntag=v1\\.2\\.0\\nsha=${sha}\\nbranch=release/v1\\.2\\.0`));
+    assert.match(r.node('notes', '--version', '1.2.0', '--ref', sha), /### Added\n\n- Optional IANA timeZone on daily steps \(#90\)/);
   });
 
-  it('prepare: labels from --pr-data decide the bump and can skip a PR', () => {
+  it('QA blocker: a feat that lands on main after the cut never gets into the release', () => {
     const r = repo();
     r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
-    r.commit('fix(app): looks like a fix (#2)');
-    r.commit('app: looks like a feature (#3)');
-    fs.writeFileSync(path.join(r.dir, 'prs.json'), JSON.stringify({ 2: { title: 'fix(app): looks like a fix', labels: ['semver:major'] }, 3: { title: 'app: looks like a feature', labels: ['changelog:skip'] } }));
-    assert.match(r.node('prepare', '--pr-data', 'prs.json'), /version=2\.0\.0\nversion_code=20000/);
-    const log = r.read('CHANGELOG.md');
-    assert.match(log, /### Breaking\n\n- Looks like a fix \(#2\)/);
-    assert.doesNotMatch(log, /looks like a feature/i);
-    assert.match(log, /\[2\.0\.0\]: https:\/\/github\.com\/o\/r\/compare\/v1\.1\.0\.\.\.v2\.0\.0/);
+    r.commit('fix(app): a fix (#2)');
+    cutRelease(r);
+    const releaseSha = r.run('rev-parse', 'release/v1.1.1').trim();
+    r.commit('feat(app): lands on main during the release (#3)');
+    const out = publish(r, '1.1.1');
+    assert.match(out, new RegExp(`sha=${releaseSha}`)); // the release branch's head, not main's
+    assert.notEqual(r.run('rev-parse', 'main').trim(), releaseSha);
+    assert.doesNotMatch(r.run('log', '--format=%s', releaseSha), /lands on main/);
   });
 
-  it('prepare: refuses with nothing to release, or a version behind the tag', () => {
+  it('publish refuses: no release branch, an existing tag, red CI, no QA approval', () => {
     const r = repo();
     r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
-    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: no commits/);
-    r.commit('docs: only docs (#2)');
-    r.commit('ci: and ci (#3)');
-    assert.throws(() => r.node('prepare', '--offline'), /Nothing to release: only docs/);
-    r.run('tag', 'v1.4.0');
-    r.commit('fix: later (#4)');
-    assert.throws(() => r.node('prepare', '--offline'), /lower than the latest tag v1\.4\.0/);
+    r.commit('fix(app): a fix (#2)');
+    assert.throws(() => publish(r, '1.1.1'), /no release\/v1\.1\.1 branch/);
+    cutRelease(r);
+    const red = { ...GREEN, checkRuns: [GREEN.checkRuns[0], { ...GREEN.checkRuns[1], conclusion: 'failure' }] };
+    assert.throws(() => publish(r, '1.1.1', red), /server-checks is failure/);
+    assert.throws(() => publish(r, '1.1.1', { ...GREEN, comments: [] }), /no QA verdict/);
+    assert.throws(() => publish(r, '1.1.1', { ...GREEN, comments: [{ body: 'QA: APPROVED', createdAt: '2000-01-01T00:00:00Z' }] }), /earlier head/);
+    assert.match(publish(r, '1.1.1'), /tag=v1\.1\.1/);
+    r.run('tag', 'v1.1.1', 'release/v1.1.1');
+    assert.throws(() => publish(r, '1.1.1'), /Tag v1\.1\.1 already exists/);
+    assert.throws(() => r.node('check-publish', '--version', '1.1', '--gates-data', 'x'), /MAJOR\.MINOR\.PATCH/);
   });
 
-  it('check-publish: a release squash publishes; anything else is a no-op; inconsistencies fail', () => {
-    const r = repo();
-    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
-    r.run('tag', 'v1.1.0');
-    r.commit('app: feature (#2)');
-    assert.match(r.node('check-publish', '--mode', 'push', '--subject', 'app: feature (#2)'), /release=false/);
-    r.node('prepare', '--offline');
-    r.run('add', '-A');
-    r.run('commit', '-q', '-m', 'release: v1.2.0 (#3)');
-    const ok = r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#3)');
-    assert.match(ok, /release=true\nversion=1\.2\.0\nversion_code=10200\ntag=v1\.2\.0/);
-    assert.throws(() => r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.3.0 (#3)'), /says v1\.3\.0/);
-    assert.equal(r.node('notes', '--version', '1.2.0'), '### Added\n\n- Feature (#2)\n');
-    r.run('tag', 'v1.2.0');
-    assert.throws(() => r.node('check-publish', '--mode', 'dispatch'), /already exists/);
-  });
-
-  it('check-publish: refuses a versionCode that is not the derived one, or not above the latest tag', () => {
+  it('publish refuses a release branch whose version or versionCode is wrong, or not above the latest tag', () => {
     const r = repo();
     r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
     r.run('tag', 'v1.1.0');
     const notes = '## [1.2.0] - d\n\n### Added\n\n- X (#2)\n';
-    r.commit('release: v1.2.0 (#2)', { 'app/app.config.ts': r.config('1.2.0', 10101), 'CHANGELOG.md': notes });
-    assert.throws(() => r.node('check-publish', '--mode', 'push', '--subject', 'release: v1.2.0 (#2)'), /1\.2\.0 needs 10200/);
-    r.commit('release: v1.2.0 (#3)', { 'app/app.config.ts': r.config('1.0.9', 10009) });
-    assert.throws(() => r.node('check-publish', '--mode', 'dispatch'), /not higher than the latest tag/);
+    r.run('switch', '-q', '-c', 'release/v1.2.0');
+    r.commit('release: v1.2.0', { 'app/app.config.ts': r.config('1.2.0', 10101), 'CHANGELOG.md': notes });
+    r.run('switch', '-q', 'main');
+    assert.throws(() => publish(r, '1.2.0'), /1\.2\.0 needs 10200/);
+    r.run('switch', '-q', 'release/v1.2.0');
+    r.commit('fix the code', { 'app/app.config.ts': r.config('1.3.0', 10300) });
+    r.run('switch', '-q', 'main');
+    assert.throws(() => publish(r, '1.2.0'), /app\.config on release\/v1\.2\.0 .* is 1\.3\.0, not 1\.2\.0/);
+  });
+
+  it('after the merge-back, the next prepare skips the merge commit and fixes already shipped on the release milestone', () => {
+    const r = repo();
+    r.commit('app: base (#1)', { 'app/app.config.ts': r.config('1.1.0', 10100) });
+    r.run('tag', 'v1.1.0');
+    r.commit('feat(app): a feature (#2)');
+    cutRelease(r);
+    r.commit('fix(app): a fix on main, cherry-picked into the release (#3)');
+    r.run('tag', 'v1.2.0', 'release/v1.2.0');
+    // Before the merge-back, main is behind the tag: prepare says so
+    assert.throws(() => r.node('prepare', '--offline'), /merge release\/v1\.2\.0 back into main first/);
+    r.run('merge', '--no-ff', '-q', '-m', 'Merge pull request #4 from derrickmehaffy/release/v1.2.0', 'release/v1.2.0');
+    r.commit('fix(app): a later fix (#5)');
+    fs.writeFileSync(path.join(r.dir, 'prs.json'), JSON.stringify({ 3: { title: 'fix(app): a fix on main, cherry-picked into the release', milestone: 'v1.2.0' }, 5: { title: 'fix(app): a later fix' } }));
+    const out = r.node('prepare', '--pr-data', 'prs.json');
+    assert.match(out, /Already released, left out: #3 \(v1\.2\.0\)/);
+    assert.match(out, /version=1\.2\.1\nversion_code=10201/);
+    assert.match(out, /prs=5\n/);
+    const section = r.read('release-notes.md');
+    assert.match(section, /- A later fix \(#5\)/);
+    assert.doesNotMatch(section, /cherry-picked|Merge pull request/);
   });
 });

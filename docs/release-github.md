@@ -5,9 +5,14 @@ account, App or personal token. Nobody's machine holds the signing key.
 
 | Workflow | Started by | What it does |
 |---|---|---|
-| `release-prepare.yml` | the PM: `gh workflow run` | Picks the next version from the PRs merged since the last release, sets `app/app.config.ts`, drafts the `CHANGELOG.md` section, opens the PR `release: vX.Y.Z` and starts its required checks |
-| `release-publish.yml` | merging that PR (squash) | Checks the release, builds it with `release-apk.yml`, then creates the tag `vX.Y.Z` and the GitHub Release |
-| `release-apk.yml` | `release-publish` (reusable), or a manual rebuild | Builds, signs and verifies the APK, after the owner approves the `release` environment |
+| `release-prepare.yml` | the PM: `gh workflow run` | Cuts **`release/vX.Y.Z` from main's head**, commits the version, the derived versionCode and the draft `CHANGELOG.md` section on it, opens the PR `release: vX.Y.Z` (→ main) as the review vehicle, and starts its required checks |
+| `release-publish.yml` | the PM, after QA approves: `gh workflow run` | Resolves `release/vX.Y.Z` to its **exact head commit** and checks it, builds it with `release-apk.yml`, then creates the tag `vX.Y.Z` **on that commit**, the GitHub Release, and closes the milestone |
+| `release-apk.yml` | `release-publish` (reusable), or a manual rebuild | Builds, signs and verifies the APK of the given commit, after the owner approves the `release` environment |
+
+**A release is cut from a release branch, a snapshot of main at that moment.** Main keeps moving
+during the release, but nothing merged there gets in unless it's cherry-picked into the branch.
+After publishing, the branch is merged back into main with a merge commit, so the tag is reachable
+from main.
 
 The **PM operates releases.** The owner touches only two things: the `release` environment
 approval (unless they remove the reviewer) and installing the APK.
@@ -39,38 +44,72 @@ publishes.
 
 ## Cutting a release (the PM)
 
-1. **When main is ready**, meaning everything that should ship is merged and CI is green:
+1. **Cut it when main is ready**, meaning everything that should ship is merged and CI is green:
    ```bash
    gh workflow run release-prepare.yml -f bump=auto
    gh run watch "$(gh run list --workflow release-prepare.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
-   To force a bump, use `-f bump=patch|minor|major`. For an exact version, add `-f version=1.4.0`;
-   it must be a higher `MAJOR.MINOR.PATCH`. If only docs, ci, chore or `changelog:skip` PRs came in,
-   the run stops with "Nothing to release".
-   The run also puts every PR merged since the last tag, and the release PR, on the milestone
-   `vX.Y.Z`, creating it if needed.
-2. **The PR `release: vX.Y.Z` appears,** opened by `github-actions[bot]`.
-   - It sets `version` and the derived `android.versionCode`, and adds the draft `CHANGELOG.md`
-     section.
-   - release-prepare starts `app-checks` and `server-checks` on it. Any later push runs them again
-     as usual.
-3. **Rewrite the notes** in `CHANGELOG.md` on that branch, as described in "Writing the notes"
-   below, then hand the PR to QA.
-4. **Merge it with squash, keeping the title `release: vX.Y.Z`.** The squash subject
-   (`release: vX.Y.Z (#N)`) is what starts `release-publish`. Merge nothing else in between: the
-   release is built from that exact commit.
-5. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
+   - To force a bump, use `-f bump=patch|minor|major`. For an exact version, add
+     `-f version=1.4.0`; it must be a higher `MAJOR.MINOR.PATCH`.
+   - If only docs, test, ci, chore, build, refactor or `changelog:skip` PRs came in, it stops with
+     "Nothing to release".
+   - It creates the branch **`release/vX.Y.Z` from main's head** and commits `version`, the derived
+     `android.versionCode` and the draft `CHANGELOG.md` section **on that branch**. Main is
+     untouched.
+   - It puts every PR merged since the last tag on the milestone `vX.Y.Z`, creating it if needed.
+   - It opens the PR **`release: vX.Y.Z`** (`release/vX.Y.Z` → main), opened by
+     `github-actions[bot]`, and starts `app-checks` and `server-checks` on the branch.
+2. **Don't merge the release PR yet.** It's the review vehicle.
+3. **Rewrite the notes** in `CHANGELOG.md` on the release branch, as commits on that branch (see
+   "Writing the notes"). That's the only direct change allowed on a release branch.
+4. **A fix found during the release lands on main first**, as a normal PR, squash-merged.
+   - Then cherry-pick it into the release branch with a PR into `release/vX.Y.Z`:
+     ```bash
+     git switch -c fix/1.2.0-cherry-pick origin/release/v1.2.0 && git cherry-pick -x <main sha>
+     gh pr create --base release/v1.2.0 --title "fix(app): … (cherry-pick #N)"
+     ```
+   - Put the main PR **and** the cherry-pick PR on milestone `vX.Y.Z`. The next release then knows
+     that fix has already shipped, and leaves it out of its notes.
+   - Nothing else is committed to a release branch: the `release branches` ruleset
+     ([repo-rulesets.md](repo-rulesets.md)) allows only Actions and admins to update it.
+5. **QA** reviews the release PR and posts `QA: APPROVED` **for its current head**. Any later push,
+   whether notes or a cherry-pick, needs a fresh approval: publish checks that the approval is
+   newer than the head commit.
+6. **Publish:**
+   ```bash
+   gh workflow run release-publish.yml -f version=X.Y.Z
+   ```
+   It resolves `release/vX.Y.Z` to an exact commit and refuses unless all of these hold there:
+   - app.config is `X.Y.Z` with the derived versionCode;
+   - the versionCode is above the latest tag's;
+   - `vX.Y.Z` doesn't exist yet;
+   - the CHANGELOG has the section;
+   - `app-checks` and `server-checks` are green on that commit;
+   - the latest QA verdict is `QA: APPROVED` and newer than that commit.
+
+   Then it builds **that commit**.
+7. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
    `release`.
-6. **The GitHub Release `vX.Y.Z` appears** with `nokaru-X.Y.Z.apk` and `nokaru-X.Y.Z.apk.sha256`.
-   Its body is the version's `CHANGELOG.md` section, verbatim, plus a footer on checking the APK
-   (below). The milestone `vX.Y.Z` is closed. Then carry on with the checklist from
+8. **The GitHub Release `vX.Y.Z` appears**, tagged on the release commit, with `nokaru-X.Y.Z.apk`
+   and `nokaru-X.Y.Z.apk.sha256`. Its body is the version's `CHANGELOG.md` section verbatim, plus a
+   footer on checking the APK. The milestone `vX.Y.Z` is closed. Carry on with the checklist from
    section 4; the owner installs the APK.
+9. **Merge the release PR into main with a merge commit, not a squash.** Release PRs are the one
+   exception to squash-only.
+   - The merge commit keeps the tagged commit, so the tag is reachable from main and the next
+     release counts from it.
+   - If main has moved and the merge conflicts (usually `app.config.ts` or `CHANGELOG.md`), resolve
+     it in the release PR before publishing, by merging main into the release branch. That's a new
+     head, so it needs QA again.
+   - The branch is deleted on merge; the tag keeps it.
+   - The next release-prepare refuses until this is done: main's version would be behind the tag.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the
-cause on main and run `gh workflow run release-publish.yml` (on main). It retries the release in
-app.config, provided nothing else was merged since. If something was, prepare a new release.
+cause (on main, then cherry-pick), get QA again, and run release-publish again. If the release
+branch moves while publish is running, the last job notices that the branch head isn't the built
+commit, and stops before tagging.
 
-**To rebuild a published version** (an artifact only, nothing published):
+**To rebuild a published version** (an artifact only, nothing published), once it's merged back:
 `gh workflow run release-apk.yml --ref vX.Y.Z`. To build main without releasing it:
 `gh workflow run release-apk.yml`.
 
@@ -117,8 +156,14 @@ each title into labels ([`release-labels.md`](release-labels.md)), and a label s
 The release takes the **highest** bump of the included PRs. The `bump` and `version` inputs can
 override it, but never turn "nothing to release" into a release.
 
-Before the first `v*` tag exists, "since the last release" means since the commit that last changed
-`version` in `app.config.ts`.
+**"Since the last release"** means the squash commits on main's first-parent line after the latest
+`vX.Y.Z` tag (v1.1.0, the hand-made one, to start with), with two exceptions:
+- **merge commits are skipped**: the merge-back of a release branch carries no change of its own;
+- **a PR already on a released milestone is skipped**: a fix that landed on main during a release
+  and was cherry-picked into it has already shipped, even though its main commit is after the tag.
+
+Before any `v*` tag exists, the range starts after the commit that last changed `version` in
+`app.config.ts`.
 
 **`versionCode` is derived, never typed:** `MAJOR*10000 + MINOR*100 + PATCH`, so 1.2.0 is 10200.
 - MINOR or PATCH of 100 or more is refused.
@@ -164,7 +209,8 @@ key signed the file, and the build already runs it.
 **release-prepare refuses when:**
 - it isn't run on main;
 - there's nothing to release;
-- app.config's version isn't strict SemVer, or is behind the last tag;
+- app.config's version isn't strict SemVer, or is behind the last tag (the last release branch
+  hasn't been merged back into main yet);
 - the override isn't a higher `MAJOR.MINOR.PATCH`;
 - MINOR or PATCH reaches 100;
 - the derived versionCode doesn't rise;
@@ -173,17 +219,23 @@ key signed the file, and the build already runs it.
 - `app.config.ts` doesn't have exactly one `version: '…'` line and one `versionCode: N` line.
 
 **release-publish refuses when:**
-- it isn't run on main;
-- the subject's version isn't app.config's version, or the version didn't change in that commit;
-- the version isn't strict SemVer;
-- the versionCode isn't the derived one;
+- it isn't run from main, or `version` isn't strict SemVer;
+- `release/vX.Y.Z` doesn't exist;
+- **on the branch's head commit:**
+  - app.config isn't `X.Y.Z`, or its versionCode isn't the derived one;
+  - the CHANGELOG section is missing or empty;
 - the tag already exists (checked again just before tagging);
 - the version or versionCode isn't higher than the latest tag's;
-- the CHANGELOG section is missing or empty;
+- `app-checks` or `server-checks` isn't green on that commit (missing, running or failed; the latest
+  run counts);
+- there isn't exactly one open release PR, or its latest `QA:` verdict isn't `QA: APPROVED`, or is
+  older than that commit;
+- the release branch has moved since the check (checked again just before tagging);
 - the build's version differs from the one checked.
 
 **release-apk (the build) refuses when:**
-- the commit isn't on main;
+- a release build's commit isn't exactly the head of `release/vX.Y.Z`, or a manual rebuild's commit
+  isn't on main;
 - there's a `.env*` file or a dev flag;
 - the version isn't strict SemVer, or (in a release) isn't the expected one or doesn't have the
   derived versionCode;

@@ -4,8 +4,10 @@ name: release-prepare
 #   gh workflow run release-prepare.yml -f bump=auto
 # It reads the PRs merged since the last v* tag (labels first, then title prefixes), picks the next
 # SemVer version, sets app/app.config.ts version and the derived versionCode, writes the draft
-# CHANGELOG.md section, and opens the PR "release: vX.Y.Z". Merging it (squash) starts
-# release-publish.yml.
+# CHANGELOG.md section on a new branch release/vX.Y.Z cut from main's head, and opens the PR
+# "release: vX.Y.Z" (release/vX.Y.Z → main) as the review vehicle. It is NOT merged to release:
+# once QA approves, the PM runs release-publish.yml, which tags the branch's exact head; then the
+# PM merges the branch into main with a merge commit.
 #
 # Only GITHUB_TOKEN, no long-lived credential. A PR opened with GITHUB_TOKEN starts no
 # pull_request workflows, so the required checks are started here with workflow_dispatch (the one
@@ -96,11 +98,16 @@ jobs:
           git push -q origin "$branch"
           body="$RUNNER_TEMP/pr-body.md"
           {
-            echo "Release **v$VERSION** (versionCode $CODE), drafted by release-prepare."
+            echo "Release **v$VERSION** (versionCode $CODE): the branch \`$branch\`, cut from main at $(git rev-parse --short HEAD^) by release-prepare."
             echo
-            echo "- **PM:** rewrite the draft notes in \`CHANGELOG.md\` in plain user-facing words before QA (docs/release-github.md, \"Writing the notes\"). The GitHub Release body is that section verbatim."
-            echo "- **Merge with squash, keeping the title \`$title\`.** That starts release-publish: the signed build (after the owner approves the \`release\` environment), the tag \`v$VERSION\` and the GitHub Release."
-            echo "- The required checks were started on this branch by release-prepare. A push to this PR (the notes edit) runs them again as usual."
+            echo "**Don't merge this yet.** It's the release's review vehicle (docs/release-github.md):"
+            echo "1. **PM:** rewrite the draft notes in \`CHANGELOG.md\` on this branch, in plain user-facing words. The GitHub Release body is that section verbatim."
+            echo "2. **Fixes** land on main first, then come here by a cherry-pick PR into \`$branch\`; put the main PR on milestone \`v$VERSION\` too. Nothing else is committed here."
+            echo "3. **QA** posts \`QA: APPROVED\` on this PR for its current head."
+            echo "4. **PM:** \`gh workflow run release-publish.yml -f version=$VERSION\`. It builds, signs and tags this branch's exact head (after the owner approves the \`release\` environment) and publishes the Release."
+            echo "5. **Then merge this PR with a merge commit (not squash)**, so the tag is reachable from main, and delete the branch."
+            echo
+            echo "The required checks were started on this branch by release-prepare; any later push runs them again."
             echo
             echo "## Draft notes"
             echo

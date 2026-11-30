@@ -24,6 +24,8 @@ export const SKIP_TYPES = ['docs', 'test', 'ci', 'chore', 'build', 'refactor', '
  */
 export const MINOR_TYPES = ['feat', 'app', 'server'];
 const FIX_TYPES = ['fix'];
+/** A merge commit's subject (a release branch merged back into main, or a branch merge). */
+const MERGE_COMMIT = /^Merge (pull request #\d+|branch |remote-tracking branch )/;
 const REMOVE_TYPES = ['revert'];
 
 /**
@@ -119,7 +121,11 @@ export const classify = ({ title, labels = [], pr = null }) => {
   const number = pr ?? p.pr;
   const names = labels.map((l) => String(typeof l === 'string' ? l : l.name).toLowerCase());
   const semver = BUMPS.filter((b) => names.includes(`semver:${b}`)).pop() ?? null;
-  const skip = names.includes('changelog:skip') || names.includes('release') || (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
+  const skip =
+    names.includes('changelog:skip') ||
+    names.includes('release') ||
+    MERGE_COMMIT.test(p.title) || // the merge-back of a release branch, or any other merge commit
+    (semver === null && p.type !== null && SKIP_TYPES.includes(p.type));
   let bump = semver;
   if (bump === null) bump = p.breaking ? 'major' : MINOR_TYPES.includes(p.type) ? 'minor' : 'patch';
 
@@ -246,10 +252,45 @@ export const writeAppConfig = (src, { version, versionCode }) => {
   return src.replace(VERSION_LINE, `$1${version}$3`).replace(CODE_LINE, `$1${versionCode}$3`);
 };
 
-/** The version in a release squash subject `release: vX.Y.Z` or `release: vX.Y.Z (#N)`, or null. */
-export const releaseSubjectVersion = (subject) => {
-  const m = /^release: v(\S+?)(?: \(#\d+\))?$/.exec(String(subject).split('\n')[0].trim());
-  return m && isReleaseVersion(m[1]) ? m[1] : null;
+/** The release branch for a version: `release/vX.Y.Z`. */
+export const releaseBranch = (version) => {
+  parseVersion(version);
+  return `release/v${version}`;
+};
+
+/** The checks branch protection requires on main; a release sha must have both green. */
+export const REQUIRED_CHECKS = ['app-checks', 'server-checks'];
+
+/**
+ * The GitHub-side gates before publishing a release sha, as a list of problems (empty = go):
+ * - every required check's latest run on that sha completed with success;
+ * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`) is
+ *   `QA: APPROVED`, posted after the sha was committed (an approval of an older head doesn't
+ *   count: the PM's notes edits need a fresh one).
+ * `checkRuns`: [{ name, status, conclusion, startedAt }]; `comments`: [{ body, createdAt }].
+ */
+export const releaseGates = ({ checkRuns = [], comments = [], headCommittedAt, required = REQUIRED_CHECKS }) => {
+  const problems = [];
+  for (const name of required) {
+    const runs = checkRuns.filter((r) => r.name === name).sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+    const latest = runs.pop();
+    if (!latest) problems.push(`${name} has not run on this commit.`);
+    else if (latest.status !== 'completed') problems.push(`${name} is still ${latest.status}.`);
+    else if (latest.conclusion !== 'success') problems.push(`${name} is ${latest.conclusion}.`);
+  }
+  const verdicts = comments
+    .filter((c) => /^QA:/.test(String(c.body).trimStart()))
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const verdict = verdicts.pop();
+  if (!verdict) problems.push('The release PR has no QA verdict.');
+  else {
+    const first = String(verdict.body).trimStart().split('\n')[0].trim();
+    if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
+    else if (headCommittedAt && Date.parse(verdict.createdAt) < Date.parse(headCommittedAt)) {
+      problems.push('QA approved an earlier head of the release branch; it needs a fresh QA: APPROVED for this commit.');
+    }
+  }
+  return problems;
 };
 
 /** The highest release tag (`vX.Y.Z`, strict SemVer) in a list, or null. */
