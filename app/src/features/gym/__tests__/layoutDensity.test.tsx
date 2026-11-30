@@ -399,10 +399,10 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
 });
 
 describe('G. the gym folds into the header once a set is logged', () => {
-  it.each(SIZES)('at %s: the chip until the first set, then "· At {gym}" in the header; a tap there says why it is set', async (_name, size, fontScale) => {
+  it.each(SIZES)('at %s: the chip until the first set; it stays put, read-only, for that visit, then "· At {gym}" in the header; a tap says why it is set', async (_name, size, fontScale) => {
     setDims({ ...size, fontScale });
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
-    await openDay();
+    const view = await openDay();
     const sub = fmt('gym.header.sub', { min: 50, n: 6, liftWord: 'lifts' });
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
     expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
@@ -410,6 +410,20 @@ describe('G. the gym folds into the header once a set is logged', () => {
 
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    // Task GD4: the first set doesn't take the chip out from under the finger (that moved every row
+    // up as the rest started). It stays where it was, read-only (no chevron; a tap says why).
+    const chip = screen.getByTestId('gym-chip');
+    expect(chip.props.accessibilityHint).toBe(copy['session.gym.locked']);
+    expect(within(chip).queryByText('expand_more', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
+    expect(screen.queryByTestId('gym-header-gym')).toBeNull();
+    await fireEvent.press(chip);
+    expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    await act(async () => view.unmount());
+
+    // The next visit opens with a set logged: the gym is named in the header (or tops the list at large text).
+    await openDay();
     expect(screen.queryByTestId('gym-chip')).toBeNull();
     const at = screen.getByTestId('gym-header-gym');
     if (fontScale > 1.3) {
@@ -424,7 +438,7 @@ describe('G. the gym folds into the header once a set is logged', () => {
     expect(at.props.accessibilityHint).toBe(copy['session.gym.locked']);
     expectNoClipping(at);
     expect(screen.queryByTestId('gym-locked-hint')).toBeNull();
-    await fireEvent.press(at);
+    await fireEvent.press(screen.getByTestId('gym-header-gym'));
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     // The stop-signs line stays, word for word.
@@ -436,3 +450,4 @@ describe('G. the gym folds into the header once a set is logged', () => {
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
   });
 });
+

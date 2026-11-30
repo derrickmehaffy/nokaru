@@ -182,14 +182,18 @@ describe('H. two panes at 752', () => {
     expect(screen.queryByTestId('weight-leg-press')).toBeNull();
   });
 
-  it('the rest bar sits at the top of the right pane; the ticked card stays and the pane moves on when the rest ends', async () => {
+  it('the rest bar is docked at the bottom of the right pane; the ticked card stays and the pane moves on when the rest ends', async () => {
     await openDay();
     await finishSlot('leg-press');
     const bar = screen.getByTestId('rest-panel');
     const pane = screen.getByTestId('gym-pane');
-    expect(isInside(bar, pane)).toBe(true);
-    expect((pane.children as El[])[0]).toBe(bar);
+    const dock = screen.getByTestId('rest-dock');
+    expect(isInside(bar, dock)).toBe(true);
+    expect(isInside(dock, pane)).toBe(true);
+    // Out of the pane's flow, at its bottom: the card above it never moves.
+    expect(flat(dock)).toMatchObject({ position: 'absolute', bottom: 0, left: 0, right: 0 });
     expect(isInside(bar, screen.getByTestId('gym-day-list'))).toBe(false);
+    expect(isInside(bar, screen.getByTestId('gym-pane-scroll'))).toBe(false);
     // No jump: leg press stays through the rest.
     await advance(60_000);
     expect(paneShows()).toBe('leg-press');

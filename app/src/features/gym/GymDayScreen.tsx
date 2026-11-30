@@ -8,6 +8,7 @@ import {
   Alert,
   type GestureResponderEvent,
   Keyboard,
+  type LayoutChangeEvent,
   Modal,
   PixelRatio,
   Pressable,
@@ -270,6 +271,17 @@ function GymDay({
   const largeText = fontScale > 1.3;
   const wide = width >= 600;
   const insets = useSafeAreaInsets();
+  // The rest bar is docked at the bottom, over the list (QA: a bar above the list pushed every row
+  // down under the finger when a rest started, and a tap meant for the next set unticked the last
+  // one). The list keeps room for it under its last item at all times, rested or not, so neither
+  // the rows nor the scroll's end move when a rest starts or ends. The room only ever grows: the
+  // dock's measured height replaces the estimate when it's taller, and is never given back.
+  const [dockMeasured, setDockMeasured] = useState(0);
+  const dockRoom = Math.max(restDockEstimate(fontScale, insets.bottom), dockMeasured);
+  const onDockLayout = useCallback((e: LayoutChangeEvent) => {
+    const h = Math.ceil(e.nativeEvent.layout.height);
+    setDockMeasured((m) => (h > m ? h : m));
+  }, []);
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
   // The session has its gym now: a "This session" pick is consumed (after render, since the
@@ -340,6 +352,12 @@ function GymDay({
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const [lockedHint, setLockedHint] = useState(false);
   const locked = hasLoggedSet(draft);
+  // The first set fixes the gym (gym density G). On a visit that opened before it, the chip keeps
+  // its place in the list, read-only, until the screen is next opened: taking it out under the
+  // finger moved every row up as the first rest started (task GD4). A visit that opens with a set
+  // already logged names the gym in the header, as before.
+  const [chipStays] = useState(() => !locked);
+  const chipInList = !locked || chipStays;
   // gymEdits: a Remove in the swap sheet edits the gym mid-visit, so the row is re-read.
   const [gymEdits, bumpGymEdits] = useState(0);
   const gym = useMemo(
@@ -677,12 +695,13 @@ function GymDay({
       : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) });
 
   // The session's gym: in the scrolling content, so large text never grows the fixed header. Once a
-  // set is logged the gym is fixed and named in the header instead (gym density G).
+  // set is logged the gym is fixed; from the next visit it's named in the header instead (gym
+  // density G; see chipStays).
   const gymSection =
-    locked && !largeText && !lockedHint ? null : (
+    !chipInList && !largeText && !lockedHint ? null : (
       <View style={{ gap: 8 }}>
-        {locked && largeText ? gymLine(headerGym) : null}
-        {locked ? null : (
+        {!chipInList && largeText ? gymLine(headerGym) : null}
+        {!chipInList ? null : (
           <GymChip
             text={gymChipText}
             locked={locked}
@@ -724,7 +743,27 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
-  const restBar = draft.rest ? <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane={wide} /> : null;
+  // Out of the list's flow: absolutely placed at the bottom of the screen (the right pane at 600 dp
+  // and up), above the navigation bar's inset, over the end of the list.
+  const restDock = draft.rest ? (
+    <View
+      testID="rest-dock"
+      onLayout={onDockLayout}
+      style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        paddingTop: DOCK_PAD,
+        paddingBottom: DOCK_PAD + insets.bottom,
+        backgroundColor: t.gymBg,
+      }}
+    >
+      <View style={wide ? null : column}>
+        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane={wide} />
+      </View>
+    </View>
+  ) : null;
   const finishBlock = (
     <>
       <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
@@ -829,7 +868,7 @@ function GymDay({
               <Text accessibilityRole="header" testID="gym-header" style={[headline, { color: t.text }]}>
                 {headerText}
               </Text>
-              {locked && !largeText ? (
+              {locked && !chipInList && !largeText ? (
                 gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
               ) : (
                 <Muted testID="gym-header-sub">{headerSub}</Muted>
@@ -858,22 +897,22 @@ function GymDay({
                 {finisherRow}
               </ScrollView>
               <View testID="gym-pane" style={{ flex: 1 }}>
-                {restBar}
-                {/* A new selection starts at the top of the pane (keyed on it). */}
+                {/* A new selection starts at the top of the pane (keyed on it). Room for the rest dock
+                    under Finish and save at all times, so a rest never moves the card. */}
                 <ScrollView
                   key={expanded ?? 'none'}
                   testID="gym-pane-scroll"
                   keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: PANE_BOTTOM + insets.bottom }}
+                  contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
                 >
                   {card}
                   {finishBlock}
                 </ScrollView>
+                {restDock}
               </View>
             </View>
           ) : (
-            <>
-              {restBar}
+            <View testID="gym-column" style={{ flex: 1 }}>
               {/* Every card and row is a direct child of the content container, so
                   maintainVisibleContentPosition keeps what's on screen in place when a card above it
                   collapses (the list advancing after a rest never yanks it). */}
@@ -881,7 +920,7 @@ function GymDay({
                 testID="gym-day-list"
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
-                contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: 48 }, column]}
+                contentContainerStyle={[{ padding: 16, gap: 8, paddingBottom: dockRoom + 48 }, column]}
               >
                 {gymSection}
                 <StopSignsRow />
@@ -896,7 +935,8 @@ function GymDay({
                 {finisherRow}
                 {finishBlock}
               </ScrollView>
-            </>
+              {restDock}
+            </View>
           )}
         </SheetBackground>
 
@@ -1030,6 +1070,22 @@ export const LIST_PANE_DP = 300;
 const PANE_GAP = 16;
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
+/** The rest dock's padding above and below the bar (the bottom inset is added under it). */
+const DOCK_PAD = 8;
+
+/**
+ * Room the list keeps under its last item for the rest dock, before the dock has been measured:
+ * the bar's border and padding, the 88 pt time (capped at 1.6×), the buttons under it and, at
+ * large text, the words under the time too; then the dock's own padding and the bottom inset.
+ * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
+ */
+export function restDockEstimate(fontScale: number, bottomInset: number): number {
+  const large = fontScale > 1.3;
+  const time = 96 * Math.min(fontScale, 1.6);
+  const buttons = Math.max(GYM_TARGET, 24 * fontScale * (large ? 2 : 1) + 16);
+  const words = large ? 8 + 40 * fontScale * 1.5 : 0;
+  return Math.ceil(2 + 16 + time + 8 + buttons + words + 2 * DOCK_PAD + bottomInset);
+}
 
 /** m:ss left of a countdown, ticking on its own (the screen around it doesn't re-render). */
 function Countdown({ testID, endAt, style, accessibilityLabel }: {
@@ -1072,9 +1128,8 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
         borderColor: t.accentSoft,
         borderWidth: 1,
         borderRadius: radii.lg,
-        // At the top of the right pane (two panes) it lines up with the card under it.
-        marginHorizontal: inPane ? 0 : 8,
-        marginTop: inPane ? 12 : 8,
+        // Docked at the bottom: in the right pane (two panes) it lines up with the card above it.
+        marginHorizontal: inPane ? 0 : 16,
         paddingVertical: 8,
         paddingHorizontal: 12,
       }}
