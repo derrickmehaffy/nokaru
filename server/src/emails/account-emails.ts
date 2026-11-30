@@ -5,8 +5,10 @@
  * - `nokaru.change-email-approve`: to the CURRENT address, to approve a change of address. The
  *   end-users plugin sends its `change-email` template for this and for the confirmation to the new
  *   address alike, and its text only fits the second (EU-023).
- * - `nokaru.two-factor-enabled`, `nokaru.two-factor-disabled`, `nokaru.backup-codes-regenerated`:
- *   notices to the user's own address, so a change they didn't make doesn't go unnoticed.
+ * - `nokaru.two-factor-enabled`, `nokaru.two-factor-disabled`, `nokaru.backup-codes-regenerated`,
+ *   `nokaru.password-changed`: notices to the user's own address, so a change they didn't make
+ *   doesn't go unnoticed. The password notice has no link at all: it points to the app's own
+ *   "Forgot password", never to a link that could sign anyone in.
  * None of them carries the user's name (SEC-049): the account holder sets it, so whoever holds a
  * stolen session could put a convincing message above the real approval link. They greet "Hi,".
  */
@@ -14,7 +16,12 @@ import type { Core } from '@strapi/strapi';
 
 const secretLink = (name: string) => ({ name, secret: true, url: true });
 
-export type AccountEmail = 'change-email-approve' | 'two-factor-enabled' | 'two-factor-disabled' | 'backup-codes-regenerated';
+export type AccountEmail =
+  | 'change-email-approve'
+  | 'two-factor-enabled'
+  | 'two-factor-disabled'
+  | 'backup-codes-regenerated'
+  | 'password-changed';
 export const templateKey = (name: AccountEmail) => `nokaru.${name}`;
 
 const lines = (...l: string[]) => l;
@@ -60,6 +67,17 @@ const TEMPLATES: Array<{ name: AccountEmail; description: string; variables: Arr
     variables: ['appName'],
     subject: 'Two-factor authentication was turned off',
     body: lines('Hi,', 'Two-factor authentication was turned off for your {{ appName }} account.', NOT_YOU),
+  },
+  {
+    name: 'password-changed',
+    description: 'Sent when the password of an account is changed or reset. No link: it points to the normal password reset.',
+    variables: ['appName'],
+    subject: 'Your password was changed',
+    body: lines(
+      'Hi,',
+      'The password of your {{ appName }} account was just changed. You were signed out on your other devices, and connected apps (like Claude) were disconnected.',
+      "If this wasn't you, reset your password now: open {{ appName }}, choose Sign in, then \"Forgot password\".",
+    ),
   },
   {
     name: 'backup-codes-regenerated',

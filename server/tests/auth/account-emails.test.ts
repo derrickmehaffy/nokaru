@@ -123,3 +123,38 @@ describe('no user-controlled name in security emails (SEC-049)', () => {
     expect(bait(off)).toBe(false);
   });
 });
+
+describe('password changed', () => {
+  const noLink = (email: { text: string; html: string }) => !/https?:\/\//.test(email.text) && !/href=/.test(email.html);
+
+  it('a change of password sends the notice (no name, no link); a refused change sends nothing', async () => {
+    const user = await createUser({ role: 'Member', name: 'Sam https://evil.example' });
+    const count = emailCount(user.email);
+    const wrong = await request().post('/api/auth/change-password').set(as(user.token)).send({ currentPassword: 'not-it-12345', newPassword: 'new-horse-battery-5' });
+    expect(wrong.status).toBe(400);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(emailCount(user.email)).toBe(count);
+
+    const ok = await request().post('/api/auth/change-password').set(as(user.token)).send({ currentPassword: TEST_PASSWORD, newPassword: 'new-horse-battery-5' });
+    expect(ok.status).toBe(200);
+    const notice = await latestEmail(user.email, { after: count });
+    expect(notice.subject).toBe('Your password was changed');
+    expect(notice.text.startsWith('Hi,')).toBe(true);
+    expect(notice.text).toMatch(/Forgot password/);
+    expect(noLink(notice)).toBe(true);
+    expect(notice.text).not.toContain('evil.example');
+  });
+
+  it('a password reset by email sends it too', async () => {
+    const user = await createUser({ role: 'Member' });
+    const before = emailCount(user.email);
+    await request().post('/api/auth/request-password-reset').send({ email: user.email });
+    const link = (await latestEmail(user.email, { after: before })).links.find((l) => l.includes('/reset-password/'))!;
+    const afterResetMail = emailCount(user.email);
+    const reset = await request().post('/api/auth/reset-password').send({ token: new URL(link).pathname.split('/').pop(), newPassword: 'reset-horse-battery-6' });
+    expect(reset.status).toBe(200);
+    const notice = await latestEmail(user.email, { after: afterResetMail });
+    expect(notice.subject).toBe('Your password was changed');
+    expect(noLink(notice)).toBe(true);
+  });
+});

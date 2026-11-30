@@ -318,7 +318,10 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if (failed(ctx)) return;
           const signedIn = (ctx.context.newSession ?? ctx.context.session) as SessionRef | null | undefined;
           const userId = ctx.path === PATHS.resetPassword ? reset : signedIn?.user?.id;
-          if (userId) await revokeConnectedApps(userId);
+          if (!userId) return;
+          await revokeConnectedApps(userId);
+          // The account-takeover alarm (P4-3): sent after commit, on success only
+          await notify(userId, 'password-changed');
         }),
       },
       {
