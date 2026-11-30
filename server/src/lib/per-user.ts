@@ -28,5 +28,11 @@ export const perUserRouteConfig = (uid: PerUserUid) => {
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');
   if (uid === 'api::gym.gym') middlewares.push('global::gym-rules');
   if (uid === 'api::workout-session.workout-session') middlewares.push('global::session-gym');
+  if (uid === 'api::saved-meal.saved-meal') {
+    middlewares.push('global::saved-meal-rules');
+    // Expired leftovers are tombstoned before the owner reads (meal-finetune.md §G)
+    const reads = { middlewares: ['global::leftover-sweep'] };
+    return { create: { middlewares }, update: { middlewares }, find: reads, findOne: reads };
+  }
   return { create: { middlewares }, update: { middlewares } };
 };
