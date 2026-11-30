@@ -13,6 +13,10 @@
  *
  * Every sync pass (these triggers, Today's pull-to-refresh, Developer options) sends the pending
  * profile patch before the outbox (follow-up 3): registered here, at start-up.
+ *
+ * On foreground (and on mount when already active) the day's steps are read from Health Connect
+ * first (features/health/readSteps.ts), so the flush carries them; no other trigger reads Health
+ * Connect, and nothing reads it in the background in this phase. Not connected: the flush runs at once.
  */
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -25,6 +29,7 @@ import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
 import { onEnqueued } from './outbox';
 import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
+import { readStepsBeforeSync } from '../features/health/readSteps';
 
 setBeforeFlush((db, api, opts) => flushProfileChanges(db, api, opts.onForbidden));
 
@@ -36,7 +41,9 @@ export const RETRY_MAX_MS = 60_000;
 
 const isOnline = (s: NetworkState) => s.isConnected === true && s.isInternetReachable !== false;
 
-export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}): void {
+export type StepsReader = (db: Db) => Promise<void> | null;
+
+export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api; readSteps?: StepsReader } = {}): void {
   const optsRef = useRef(opts);
   useEffect(() => {
     optsRef.current = opts;
@@ -57,7 +64,7 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
       if (disposed) return;
       clearRetry();
       const gen = ++generation;
-      const { api = apiFetch, ...syncOpts } = optsRef.current;
+      const { api = apiFetch, readSteps: _reader, ...syncOpts } = optsRef.current;
       syncAll(db, api, syncOpts)
         .then((result) => {
           if (disposed || gen !== generation) return;
@@ -74,6 +81,20 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
         .catch((e: unknown) => console.warn('sync failed', e));
     };
 
+    /** Foreground: read steps from Health Connect, then flush (at once when there's nothing to read). */
+    const runForeground = () => {
+      if (disposed) return;
+      const reader = optsRef.current.readSteps ?? readStepsBeforeSync;
+      let pending: Promise<void> | null = null;
+      try {
+        pending = reader(db);
+      } catch (e) {
+        console.warn('sync: reading steps failed', e);
+      }
+      if (!pending) run();
+      else void pending.catch(() => undefined).then(run);
+    };
+
     let interval: ReturnType<typeof setInterval> | null = null;
     const startInterval = () => {
       interval ??= setInterval(run, FOREGROUND_INTERVAL_MS);
@@ -85,12 +106,12 @@ export function useSyncTriggers(db: Db, opts: SyncOptions & { api?: Api } = {}):
 
     if (AppState.currentState === 'active') {
       startInterval();
-      run();
+      runForeground();
     }
     const appSub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'active') {
         startInterval();
-        run();
+        runForeground();
       } else {
         stopInterval();
         clearRetry();

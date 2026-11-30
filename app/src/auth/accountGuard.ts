@@ -13,8 +13,8 @@ import type { Db } from '../data/db';
 import { hasLocalData, wipeTables } from '../data/localTables';
 import { outbox } from '../data/schema';
 import { resetSyncRuntime, withSyncStopped } from '../data/sync';
-import { clearGymAccountState } from '../features/gym/accountState';
 import { clearProfilePatch, pendingPatchCount } from '../state/profilePatch';
+import { clearAccountDeviceState } from './accountDeviceState';
 
 /** kv key for the documentId of the account whose data is on this device. */
 export const USER_ID_KEY = 'auth.userId';
@@ -61,7 +61,7 @@ export function readStoredUserId(): StoredUserId {
 async function wipe(db: Db, { includeOutbox }: { includeOutbox: boolean }): Promise<void> {
   await withSyncStopped(() => {
     wipeTables(db, { includeOutbox });
-    clearGymAccountState();
+    clearAccountDeviceState();
     clearProfilePatch();
     Storage.removeItemSync(START_SEEDED_KEY);
     resetSyncRuntime();

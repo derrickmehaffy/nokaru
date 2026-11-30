@@ -23,6 +23,7 @@ import { AUTH_TOKEN_KEY, REQUEST_TIMEOUT_MS } from '../api/client';
 import { isAllowedServerUrl } from '../api/guardUrl';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
+import { clearHealthConnection } from '../features/health/healthState';
 import { afterSignIn, clearLocalSession, type AuthStatus } from './state';
 
 export { getMe };
@@ -228,6 +229,9 @@ export async function resendVerification(email: string): Promise<void> {
  * the server switch count it as one unsynced entry.
  */
 export async function signOut(): Promise<void> {
+  // The Health Connect connection is this account's: the next account to sign in on this phone
+  // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
+  clearHealthConnection();
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {

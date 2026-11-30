@@ -114,6 +114,50 @@ describe('useSyncTriggers', () => {
     expect(mockSyncAll).toHaveBeenCalledTimes(1);
   });
 
+  it('reads steps before the flush on foreground (and on mount when active), never on other triggers', async () => {
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const readSteps = jest.fn(() => {
+      order.push('readSteps');
+      return new Promise<void>((r) => (release = r));
+    });
+    mockSyncAll.mockImplementation(() => {
+      order.push('syncAll');
+      return Promise.resolve({ sent: 0, remaining: 0 });
+    });
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api, readSteps }));
+    expect(order).toEqual(['readSteps']); // the flush waits for the read
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['readSteps', 'syncAll']);
+    expect(mockSyncAll).toHaveBeenLastCalledWith(db, api, {});
+
+    // An enqueue, a reconnect or the interval: no Health Connect read
+    mockEnqueued?.();
+    jest.advanceTimersByTime(ENQUEUE_DEBOUNCE_MS);
+    jest.advanceTimersByTime(FOREGROUND_INTERVAL_MS);
+    expect(readSteps).toHaveBeenCalledTimes(1);
+
+    // Back to the foreground: read again first
+    appListener?.('background');
+    appListener?.('active');
+    expect(readSteps).toHaveBeenCalledTimes(2);
+    release();
+    await unmount();
+    mockSyncAll.mockImplementation(() => Promise.resolve({ sent: 0, remaining: 0 }));
+  });
+
+  it('nothing to read (not connected): the foreground flush runs at once', async () => {
+    const readSteps = jest.fn(() => null);
+    const { unmount } = await renderHook(() => useSyncTriggers(db, { api, readSteps }));
+    appListener?.('active');
+    expect(readSteps).toHaveBeenCalledTimes(1);
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+
   it('syncs when the role becomes Member and when an expired session signs in again', async () => {
     const { unmount } = await renderHook(() => useSyncTriggers(db, { api }));
     expect(mockSyncAll).not.toHaveBeenCalled();
