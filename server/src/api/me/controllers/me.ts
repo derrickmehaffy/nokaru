@@ -4,7 +4,8 @@ import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
-import { ProfileInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { CALORIE_FLOOR } from '../../../shared/targets';
 
 type Ctx = {
   state: { user?: { documentId: string; name?: string | null; email: string; roles?: Array<{ name: string }> } };
@@ -89,6 +90,47 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       strapi.log.info('[account] an end user deleted their account');
       ctx.status = 204;
       ctx.body = null;
+    },
+
+    /**
+     * PATCH /api/me/profile (Member): only the fields sent, as is or in `{ data }`; the others keep
+     * their stored values (docs/contracts/profile.md). The profile must be set up (PUT) first.
+     */
+    async patchProfile(ctx: Ctx) {
+      const user = signedIn(ctx);
+      const raw = ctx.request.body as Record<string, unknown> | undefined;
+      const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
+
+      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      if (!parsed.success) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
+        });
+      }
+
+      const current = toProfile(await profiles().findForUser(user.documentId, { fields: PROFILE_READ_FIELDS }));
+      if (!current) {
+        throw createError(409, 'Set up the profile first (PUT /api/me/profile)', { details: { code: 'profile_not_set_up' } });
+      }
+
+      const patch = parsed.data as Record<string, unknown>;
+      // The floor, against the merged profile: a basis change can make the stored target too low
+      const basis = (patch.formulaBasis ?? current.formulaBasis) as keyof typeof CALORIE_FLOOR;
+      const target = 'calorieTarget' in patch ? (patch.calorieTarget as number | null) : current.calorieTarget;
+      if (target !== null && target !== undefined && target < CALORIE_FLOOR[basis]) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: [{ path: ['calorieTarget'], message: `Calorie target must be at least ${CALORIE_FLOOR[basis]}`, code: 'custom' }],
+        });
+      }
+
+      if (Object.keys(patch).length === 0) {
+        ctx.body = current;
+        return;
+      }
+      const data = Object.fromEntries(PROFILE_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
+      if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
+      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+      ctx.body = toProfile(row, { complete: true });
     },
 
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */

@@ -126,6 +126,17 @@ describe('withReleaseGuard', () => {
     expect(guard).toContain('no cache entry is ever stored for a release graph');
   });
 
+  it('allows an unsigned "CI signs afterwards" build only under CI and with no signing property set', () => {
+    expect(guard).toContain("if (project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true') {");
+    expect(guard).toContain("if (System.getenv('CI') != 'true') {");
+    expect(guard).toContain('NOKARU_UNSIGNED_RELEASE is for CI, which signs the APK in a separate job');
+    for (const p of ['NOKARU_UPLOAD_STORE_FILE', 'NOKARU_UPLOAD_STORE_PASSWORD', 'NOKARU_UPLOAD_KEY_ALIAS', 'NOKARU_UPLOAD_KEY_PASSWORD']) expect(guard).toContain(`'${p}'`);
+    expect(guard).toContain('An unsigned build must not have the signing key at hand');
+    // Inside the release-task branch, before the single throw
+    const branch = guard.slice(guard.indexOf('if (releaseTask != null)'));
+    expect(branch.indexOf('NOKARU_UNSIGNED_RELEASE')).toBeLessThan(branch.indexOf('throw new GradleException'));
+  });
+
   it('collects every problem into one GradleException', () => {
     expect(guard.match(/throw new GradleException/g)).toHaveLength(1);
     expect(guard).toContain('throw new GradleException("Release build refused:\\n - " + problems.join("\\n - "))');

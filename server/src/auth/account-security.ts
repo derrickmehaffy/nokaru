@@ -38,7 +38,16 @@ export const PATHS = {
   emailOtpSignIn: '/sign-in/email-otp',
   changePassword: '/change-password',
   resetPassword: '/reset-password',
+  sendOtp: '/two-factor/send-otp',
+  verifyOtp: '/two-factor/verify-otp',
 } as const;
+
+/**
+ * SEC-056: Nokaru's second factor is an authenticator app only, so the emailed-code endpoints are
+ * refused. Otherwise any session, even one that skipped the second factor, could send code after
+ * code to the account's own inbox (only Better Auth's per-IP limit applied).
+ */
+const EMAILED_CODE_PATHS = new Set<string>([PATHS.sendOtp, PATHS.verifyOtp]);
 
 const VERIFY_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp']);
 const CODE_PATHS = new Set<string>([PATHS.disable, PATHS.backupCodes]);
@@ -250,6 +259,13 @@ export const accountSecurity = (): BetterAuthPlugin => ({
           if ('trustDevice' in bodyOf(ctx)) {
             throw refuse('BAD_REQUEST', 'TRUST_DEVICE_NOT_SUPPORTED', 'Trusting a device is not supported.');
           }
+        }),
+      },
+      {
+        // SEC-056: no emailed two-factor codes, whoever asks
+        matcher: (c) => EMAILED_CODE_PATHS.has(c.path as string),
+        handler: createAuthMiddleware(async () => {
+          throw refuse('BAD_REQUEST', 'TOTP_ONLY', 'Two-factor uses an authenticator app.');
         }),
       },
       {

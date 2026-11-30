@@ -9,6 +9,8 @@ import { Stack } from 'expo-router';
 import { Text } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 import HealthRoute from '@/app/settings/health';
 import SettingsIndex from '@/app/settings/index';
@@ -22,6 +24,7 @@ import { deviceTimeZone } from '@/setup/profile';
 import { useSession } from '@/state/session';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { healthCopy } from '../copy';
 import { saveDaySteps } from '../data';
 import { setHcForTests, zonedMidnightIso, type HcStatus } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
@@ -126,13 +129,39 @@ describe('connect Health Connect', () => {
   it('Connect checks hcStatus; unavailable shows the Play Store hint and manual entry still works', async () => {
     const hc = fakeHc({ status: 'unavailable' });
     await renderRouter(routes, { initialUrl: '/settings/health' });
-    expect(await screen.findByText(/isn't on this phone/)).toBeOnTheScreen();
+    expect(await screen.findByText("Health Connect isn't on this phone yet. Get it from the Play Store to bring in your steps.")).toBeOnTheScreen();
     expect(hc.calls).toContain('hcStatus');
-    expect(screen.getByRole('button', { name: 'Open the Play Store' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Open Play Store' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Connect Health Connect' })).toBeNull();
     expect(hc.calls).not.toContain('requestStepsPermission');
     // Steps typed in by hand are still a valid day
     expect(saveDaySteps(mockDb, { localDate: '2026-11-28', steps: 3000, source: 'manual' }).source).toBe('manual');
+  });
+
+  it('the Connect screen says where steps go: the Nokaru account, never sold, never to Google or Samsung', async () => {
+    fakeHc();
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(
+      await screen.findByText("Steps are saved to your Nokaru account. They're never sold or used for ads, and never sent to Google or Samsung."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/your own server only/)).toBeNull();
+    // The button label stays (PM)
+    expect(screen.getByRole('button', { name: 'Connect Health Connect' })).toBeOnTheScreen();
+  });
+
+  it('the deck strings are in place, and no filled key is still marked "PM copy needed"', () => {
+    expect(healthCopy).toMatchObject({
+      'health.needsUpdate': 'Health Connect needs an update first. Then Nokaru can read your steps.',
+      'health.needsUpdate.cta': 'Update Health Connect',
+      'health.priority.body':
+        "In Health Connect, open the app priority for Steps and move Samsung Health to the top. Then steps from your phone and watch aren't counted twice.",
+      'health.revoked.short': 'Permission off',
+      'health.connect.body': "Samsung Health already counts them. Health Connect lets this app read them, so you don't type anything.",
+    });
+    // The app's copy uses straight apostrophes, as the deck does
+    for (const text of Object.values(healthCopy)) expect(text).not.toMatch(/[\u2018\u2019]/);
+    const source = readFileSync(join(__dirname, '..', 'copy.ts'), 'utf8');
+    expect(source).not.toMatch(/PM copy needed/);
   });
 
   it('granting READ_STEPS stores connectedAt on the device only', async () => {
@@ -153,7 +182,7 @@ describe('connect Health Connect', () => {
     fakeHc({ grant: false });
     await renderRouter(routes, { initialUrl: '/settings/health' });
     await fireEvent.press(await screen.findByRole('button', { name: 'Connect Health Connect' }));
-    expect(await screen.findByText(/didn't get permission/)).toBeOnTheScreen();
+    expect(await screen.findByText("Nokaru can't read your steps yet. You can connect any time in Settings › Health Connect.")).toBeOnTheScreen();
     expect(readHealthState().connectedAt).toBeNull();
   });
 
@@ -161,11 +190,11 @@ describe('connect Health Connect', () => {
     const hc = fakeHc();
     await renderRouter(routes, { initialUrl: '/settings/health' });
     await fireEvent.press(await screen.findByRole('button', { name: 'Connect Health Connect' }));
-    expect(await screen.findByText('Put Samsung Health first')).toBeOnTheScreen();
+    expect(await screen.findByText('Count your steps once')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Open Health Connect' }));
     expect(hc.calls).toContain('openHcSettings');
     await waitFor(() => expect(readHealthState().priorityHintSeen).toBe(true));
-    expect(screen.queryByText('Put Samsung Health first')).toBeNull();
+    expect(screen.queryByText('Count your steps once')).toBeNull();
     expect(screen.getByText(/^Connected/)).toBeOnTheScreen();
     // Asked once: stored on the device, so a later visit doesn't ask again (the Settings test opens
     // the screen with it stored and finds no ask)
@@ -177,7 +206,7 @@ describe('connect Health Connect', () => {
     saveDaySteps(mockDb, { localDate: '2026-11-27', steps: 6120, source: 'health_connect' });
     const hc = fakeHc({ granted: false });
     await renderRouter(routes, { initialUrl: '/settings/health' });
-    expect(await screen.findByText(/Permission is off/)).toBeOnTheScreen();
+    expect(await screen.findByText("Steps permission is off, so new steps won't come in. Days already saved stay.")).toBeOnTheScreen();
     expect(screen.getByLabelText('Steps today: not connected')).toBeOnTheScreen();
     expect(mockDb.select().from(dailySteps).all().map((r) => r.steps)).toEqual([6120]);
     await fireEvent.press(screen.getByRole('button', { name: 'Connect Health Connect' }));
@@ -197,7 +226,7 @@ describe('connect Health Connect', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Health Connect, Connected · synced 2:14 PM' }));
     expect(await screen.findByText('Connected · synced 2:14 PM')).toBeOnTheScreen();
-    expect(screen.queryByText('Put Samsung Health first')).toBeNull();
+    expect(screen.queryByText('Count your steps once')).toBeNull();
     await act(async () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
     });

@@ -6,6 +6,7 @@ import {
   CEILING_TEMPLATES,
   countable,
   EMAIL_SEND_PATHS,
+  emailSendLimits,
   everything,
   mailboxOf,
   normalizeAddress,
@@ -174,6 +175,18 @@ it('30 links per mailbox per day over plus variants; sign-in codes keep their ow
 });
 
 describe('the daily ceiling, at the real send (SEC-053)', () => {
+  it('is EMAIL_SEND_DAILY_CEILING (default 500), passed to the plugin by config/plugins.ts', () => {
+    expect(process.env.EMAIL_SEND_DAILY_CEILING).toBeUndefined();
+    expect(settings.dailyCeiling).toBe(500);
+    const before = settings.dailyCeiling;
+    try {
+      emailSendLimits({ dailyCeiling: 7 });
+      expect(settings.dailyCeiling).toBe(7);
+    } finally {
+      settings.dailyCeiling = before;
+    }
+  });
+
   it('covers only the emails sent to a typed address, never a two-step code or a security notice', () => {
     expect([...CEILING_TEMPLATES].sort()).toEqual(
       ['end-users.change-email', 'end-users.email-otp', 'end-users.magic-link', 'end-users.reset-password', 'end-users.verify-email']

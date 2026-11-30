@@ -11,9 +11,18 @@
 // Gradle reads them as project properties. If any is missing, every release
 // assemble/bundle/package task fails with a clear message. There is no
 // fallback to the debug keystore. Debug builds are unchanged.
+//
+// "CI signs afterwards" mode: -PNOKARU_UNSIGNED_RELEASE=true builds the release
+// APK unsigned (app-release-unsigned.apk) and needs none of the properties. The
+// release workflow builds that way, then signs in a separate job that alone holds
+// the key (SEC-039). The release guard allows this mode only under CI and with no
+// NOKARU_UPLOAD_* property set (withReleaseGuard.js).
 const { withAppBuildGradle } = require('expo/config-plugins');
 
 const MARKER = '// nokaru: release signing';
+const UNSIGNED_PROP = 'NOKARU_UNSIGNED_RELEASE';
+/** Groovy: is this the "CI signs afterwards" build? */
+const signLater = `(project.findProperty('${UNSIGNED_PROP}') == 'true')`;
 const PROPS = [
   'NOKARU_UPLOAD_STORE_FILE',
   'NOKARU_UPLOAD_STORE_PASSWORD',
@@ -38,7 +47,7 @@ gradle.taskGraph.whenReady { graph ->
         def n = t.name
         (n.startsWith('assemble') || n.startsWith('bundle') || n.startsWith('package')) && n.endsWith('Release')
     }
-    if (releaseTask != null) {
+    if (releaseTask != null && !${signLater}) {
         def missing = ${JSON.stringify(PROPS)}.findAll { !project.hasProperty(it) || !project.property(it) }
         if (!missing.isEmpty()) {
             throw new GradleException("Release signing is not configured: set " + missing.join(', ') +
@@ -67,7 +76,8 @@ function applyReleaseSigning(gradle) {
   if (!releaseTypeRe.test(out)) {
     throw new Error('withReleaseSigning: release buildType signingConfig not found in app/build.gradle');
   }
-  out = out.replace(releaseTypeRe, '$1signingConfig signingConfigs.release');
+  // Unsigned only in the "CI signs afterwards" mode; never the debug key
+  out = out.replace(releaseTypeRe, `$1signingConfig (${signLater} ? null : signingConfigs.release)`);
 
   // 3. Fail fast when the properties are missing.
   return out + failFast;
@@ -81,3 +91,4 @@ const withReleaseSigning = (config) =>
 
 module.exports = withReleaseSigning;
 module.exports.applyReleaseSigning = applyReleaseSigning;
+module.exports.UNSIGNED_PROP = UNSIGNED_PROP;

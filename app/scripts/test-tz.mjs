@@ -22,6 +22,8 @@ const RUNS = [
   ['Pacific/Auckland', 'src/features/checkin/__tests__/steps.test.ts'],
   ['America/New_York', 'src/features/health/__tests__/readSteps.test.ts'],
   ['Pacific/Auckland', 'src/features/health/__tests__/readSteps.test.ts'],
+  ['America/New_York', 'src/features/checkin/__tests__/targets.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/targets.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);

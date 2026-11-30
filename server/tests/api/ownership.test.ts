@@ -1,4 +1,4 @@
-import { TYPES } from '../helpers/fixtures';
+import { TYPES, freshKey } from '../helpers/fixtures';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
@@ -57,7 +57,7 @@ describe.each(TYPES)('$name', ({ name, path, input, update }) => {
     const created = await request()
       .post(path)
       .set(as(A.token))
-      .send({ data: { ...input(), owner: B.documentId } });
+      .send({ data: { ...input(), ...freshKey(name), owner: B.documentId } });
     expect(created.status).toBe(201);
     const ownerOf = async (documentId: string) =>
       ((await getStrapi().documents(uid as never).findOne({ documentId, populate: ["owner"] } as never)) as unknown as {

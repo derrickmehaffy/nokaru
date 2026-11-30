@@ -69,8 +69,8 @@ Owner: Server session. Changes go through the PM (roadmap §3).
   No session is created, and no `set-auth-token` or `set-cookie` is sent: email verification is
   required. A new address gets a verification email; an existing one gets nothing, and its password
   is unchanged. **The app must never read `user` (or anything else) from a sign-up answer.** It
-  shows "Check your email" on any 200. (The server replaces Better Auth's own body, which differs
-  between the two cases; see EU-001 in `docs/end-users-feedback.md`.)
+  shows "Check your email" on any 200. (The server sends this constant body itself, in place of
+  the engine's.)
 - **400** `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_WEAK` (minimum 8 characters, maximum 128), or
   `VALIDATION_ERROR` (for example a malformed email). Errors pass through as Better Auth sends them.
 - **429** when rate limited.
@@ -207,9 +207,8 @@ On the server's host (`PUBLIC_URL`), served by `/.well-known/assetlinks.json` (s
      transaction (`sync.md`, "Tombstones and deleted accounts"): every meal, weight, saved meal,
      day off, workout and meal photo; the AI usage rows are kept but anonymised; the plugin deletes
      the profile, sign-in methods and sessions.
-- **Better Auth's own `POST /api/auth/delete-user` stays disabled.** With no password, it deletes
-  any session younger than a day, so a stolen token alone could delete an account. `DELETE
-  /api/me` always asks for the password.
+- **Better Auth's own `POST /api/auth/delete-user` stays disabled.** Deleting an account always
+  goes through `DELETE /api/me`, which asks for the password.
 - **An account without a password** (a social sign-in only, not offered yet) can't use this
   endpoint; that will need a re-authentication flow when social sign-in arrives.
 
@@ -237,8 +236,21 @@ it expires (7 days, refreshed while the app is used), and is deleted within a da
 
 ## Phase 4: account security (server P4-1)
 
-Passkeys and magic links are still not used. The session list and revoke routes come in P4-2.
-Everything below uses Bearer, as above, unless it says otherwise.
+Passkeys and magic links are still not used. Everything below uses Bearer, as above, unless it
+says otherwise.
+
+### Sessions (P4-2, host routes; any signed-in user, Pending included)
+
+| Call | Answer |
+|---|---|
+| `GET /api/me/sessions` | `200 { data: [{ id, current, device, createdAt, lastActiveAt, expiresAt }] }`: live sessions only, most recently active first. `device` is plain text from the User-Agent, at most 80 characters (`"Nokaru 1.2.0 · Android 16 · SM-F966"`, `"Chrome on Linux"`, `"Nokaru app"`, `"Unknown device"`). No token and no IP. Works for a session of any age (Better Auth's own `list-sessions` answers 403 after a day). |
+| `DELETE /api/me/sessions/:id` | `204`: that session is signed out at once. Another user's id, an unknown one or junk → **404** alike. Your own current id is signing out. |
+| `POST /api/me/sessions/revoke-others` | `200 { revoked: n }`: every other session ends, this one stays. Connected apps (Claude) are **not** sessions and stay connected; the app says so ("Connected apps like Claude stay connected; manage them in Connected apps"). |
+
+- At most 30 calls a minute per user → 429 `too_many_requests`.
+- Signed out → 403, as for `/api/me` (EU-016).
+- **The app sends `User-Agent: Nokaru/<version> (Android <release>; <model>)`** on every request,
+  so its sessions get a useful label. React Native's default `okhttp/…` shows as "Nokaru app".
 
 ### Two-factor (an authenticator app only)
 
@@ -248,7 +260,7 @@ Everything below uses Bearer, as above, unless it says otherwise.
 | Sign-in | `POST sign-in/email` → `200 { twoFactorRedirect: true, twoFactorMethods }`, **no token**, and a `Set-Cookie: strapi.two_factor=…` (10 minutes). Then `POST two-factor/verify-totp { code }` or `POST two-factor/verify-backup-code { code }` **with `Cookie: strapi.two_factor=<value>` and `Origin: <the server's own origin>`**: the token is in `set-auth-token`. Without the Origin: 403 `MISSING_OR_NULL_ORIGIN`. Keep the cookie in memory only, and ignore the `strapi.session_token` cookie this answer also sets. A wrong code → 401; after 10 wrong codes the second factor is locked for 15 minutes (429). A backup code works once. |
 | No trusted devices | `trustDevice` on any `verify-*` → 400 `TRUST_DEVICE_NOT_SUPPORTED`. |
 | New backup codes | `POST two-factor/generate-backup-codes { password, code }` → `{ backupCodes }`; the old codes stop working. |
-| Turn off | `POST two-factor/disable { password, code }` → 200. `code` is a current authenticator code or an unused backup code. A missing, empty or non-string `code` → 400 `CODE_REQUIRED`; a wrong one → 403 `INVALID_CODE` (it counts towards the lockout); locked → 429 `ACCOUNT_TEMPORARILY_LOCKED`. |
+| Turn off | `POST two-factor/disable { password, code }` → 200, and a **new `set-auth-token`: switch to it**. Turning two-factor off rotates the session, so the old token answers 401 at once. `code` is a current authenticator code or an unused backup code. A missing, empty or non-string `code` → 400 `CODE_REQUIRED`; a wrong one → 403 `INVALID_CODE` (it counts towards the lockout); locked → 429 `ACCOUNT_TEMPORARILY_LOCKED`. |
 | Email-code sign-in | Refused for a user with two-factor on, after a valid code: 403 `PASSWORD_SIGN_IN_REQUIRED` (SEC-041). The app then shows the password sign-in. |
 | A session that skipped it | Any `/api` call from a session of a 2FA user that didn't pass the second factor → 403 `TWO_FACTOR_REQUIRED` (`{ code }` under `/api/auth`, `error.details.code` elsewhere). Sign-out and `get-session` still work. The app signs out and signs in again. |
 
@@ -302,8 +314,9 @@ A link opened in a browser instead of the app still works, but the app's session
   `sam+a@x` and `sam@x` share it.
 - **All of them together:** a daily ceiling on the emails **actually sent** to a typed address
   (verification, reset, change of email, sign-in code, magic link; `EMAIL_SEND_DAILY_CEILING`, 500
-  by default). Two-step codes, the "email changed" notice and the welcome are never dropped. Past it, an email is dropped and the server logs a
-  warning (no address in it); **the API answer doesn't change**. Calls for an address with no
+  by default). Two-step codes, the "email changed" notice and the welcome are never dropped. Past
+  it, an email is dropped and the server logs a warning (no address in it); **the API answer
+  doesn't change**. Calls for an address with no
   account send nothing, so they don't count toward it.
 - The 429 is the same whether or not the address has an account. The app shows "Too many
   requests: try again later" and never suggests whether the address exists.
@@ -312,6 +325,8 @@ A link opened in a browser instead of the app still works, but the app's session
   receives. The Users & Permissions send routes (`forgot-password`, `send-email-confirmation`,
   `local/register`) stay off.
 
-- Change email, enable, disable and new backup codes: **5 per hour per user** → 429 `TOO_MANY_ATTEMPTS`.
+- Change email, enable, disable and new backup codes: **5 per hour per user, for each endpoint
+  separately** (the budget is keyed by endpoint and user: using up change-email doesn't block
+  two-factor) → 429 `TOO_MANY_ATTEMPTS`.
 - The sign-in `verify-totp` and `verify-backup-code`: 10 per 15 minutes per address, plus the lockout.
 
