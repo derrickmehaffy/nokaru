@@ -298,8 +298,13 @@ describe('6. never published', () => {
 
   it('the release uploads only the release APK it signed', () => {
     expect(releaseApk).toContain('apk=android/app/build/outputs/apk/release/app-release-unsigned.apk');
-    const uploads = [...releaseApk.matchAll(/^\s+path: (.+)$/gm)].map((m) => m[1]);
-    expect(uploads).toEqual(['${{ runner.temp }}/unsigned/', '${{ runner.temp }}/unsigned', '${{ runner.temp }}/out/']);
+    // Only actions/upload-artifact steps publish anything; other steps' paths (actions/cache,
+    // download-artifact) are not uploads (QA on #199, after #206)
+    const steps = releaseApk.split(/^(?=\s+- (?:name|uses): )/m);
+    const uploadSteps = steps.filter((s) => /^\s+-?\s*uses: actions\/upload-artifact@/m.test(s));
+    expect(uploadSteps.length).toBe([...releaseApk.matchAll(/uses: actions\/upload-artifact@/g)].length);
+    const uploads = uploadSteps.map((s) => /^\s+path: (.+)$/m.exec(s)?.[1]);
+    expect(uploads).toEqual(['${{ runner.temp }}/unsigned/', '${{ runner.temp }}/out/']);
     const publish = workflows.find((w) => w.name === 'release-publish.yml').text;
     expect(publish).toMatch(/gh release create "\$TAG" "\$RUNNER_TEMP\/out\/\$APK" "\$RUNNER_TEMP\/out\/\$APK\.sha256"/);
   });
