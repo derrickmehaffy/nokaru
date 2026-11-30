@@ -114,5 +114,14 @@ const styles = StyleSheet.create({
   tagline: { fontFamily: fonts.numeral700, fontSize: 26, lineHeight: 30 },
   step: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: radii.md, borderWidth: 1, borderColor: 'transparent' },
   // Grows with large text instead of clipping its number (was a fixed 32 × 32)
-  stepNum: { minWidth: 32, minHeight: 32, paddingHorizontal: 6, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  stepNum: {
+    minWidth: 32,
+    minHeight: 32,
+    paddingHorizontal: 6,
+    // Its own size at the top of the step, not stretched to the step's height
+    alignSelf: 'flex-start',
+    borderRadius: radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

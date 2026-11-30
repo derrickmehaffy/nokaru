@@ -14,7 +14,7 @@ it('setup height inputs (ft, in) are at least 48 dp wide', () => {
 
 it('the sign-up step circle has a minimum size, not a fixed one', () => {
   const src = read('auth/ui/aside.tsx');
-  expect(src).toMatch(/stepNum: \{ minWidth: 32, minHeight: 32/);
+  expect(src).toMatch(/stepNum: \{\s+minWidth: 32,\s+minHeight: 32,[\s\S]{0,120}alignSelf: 'flex-start'/);
   expect(src).not.toMatch(/stepNum: \{ width: 32, height: 32/);
 });
 
