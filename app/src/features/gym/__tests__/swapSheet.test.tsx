@@ -163,6 +163,8 @@ async function openDay() {
 }
 const sheet = (slot: string) => screen.getByTestId(`swap-sheet-${slot}`);
 async function openSwap(slot: string) {
+  // Swap opens from the card's ⋯ menu (gym density E): ⋯, then Swap.
+  await fireEvent.press(screen.getByTestId(`more-${slot}`));
   await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
   return sheet(slot);
 }

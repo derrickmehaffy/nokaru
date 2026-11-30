@@ -60,6 +60,13 @@ async function openDay() {
   );
 }
 
+
+/** Swap now opens from the card's ⋯ menu (gym density E): ⋯, then Swap. */
+async function openSwapMenu(slot: string) {
+  await fireEvent.press(screen.getByTestId(`more-${slot}`));
+  await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
+}
+
 describe('Do later', () => {
   it('moves the slot after the last unfinished slot and keeps its sets', async () => {
     // Pure: with the shoulder press finished, the leg press goes after the leg curl.
@@ -72,7 +79,7 @@ describe('Do later', () => {
     // Through the sheet: a logged warm-up set stays with the slot.
     await openDay();
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
     expect(screen.queryByTestId('swap-sheet-leg-press')).toBeNull();
     expect(cardOrder()).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
@@ -83,7 +90,7 @@ describe('Do later', () => {
 
   it('the order survives a remount', async () => {
     const view = await openDay();
-    await fireEvent.press(screen.getByTestId('swap-open-chest-press'));
+    await openSwapMenu('chest-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-chest-press')).getByRole('button', { name: 'Do later' }));
     const order = cardOrder();
     expect(order.at(-1)).toBe('chest-press');
@@ -97,7 +104,7 @@ describe('Do later', () => {
   it("saved sets keep each slot's own setIndex order", async () => {
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openDay();
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
@@ -126,7 +133,7 @@ describe('Do later', () => {
 
   it('during a rest after Do later, "Next:" skips a slot whose sets are all done', async () => {
     await openDay();
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
     expect(cardOrder()).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
     const tickAll = async (slot: SlotId) => {

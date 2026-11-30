@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
+  type GestureResponderEvent,
   Modal,
   Pressable,
   ScrollView,
@@ -30,6 +31,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, headline, hero, label, title } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
@@ -61,6 +63,7 @@ import {
   sanitizeWeightText,
   saveDraft,
   setsLeft,
+  slotName,
   slotOrder,
   toSessionInput,
   type CardioTimer,
@@ -568,6 +571,19 @@ function GymDay({
     update((d) => doLater(d, slot));
   };
 
+  // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
+  const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
+  const closeMore = () => setMoreFor(null);
+  const moreSwap = (slot: SlotId) => {
+    closeMore();
+    setSwapFor(slot);
+  };
+  const moreLater = (slot: SlotId) => {
+    closeMore();
+    update((d) => doLater(d, slot));
+  };
+  const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
+
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
   if (saved) {
@@ -687,7 +703,7 @@ function GymDay({
                       return { ...x, weightText: formatWeight(nextW) };
                     })
                   }
-                  onOpenSwap={() => setSwapFor(e.slot)}
+                  onOpenMore={(anchor) => setMoreFor({ slot: e.slot, anchor })}
                   onStepReps={(setIdx, dir) =>
                     patchExercise(e.slot, (x) => ({
                       ...x,
@@ -748,6 +764,35 @@ function GymDay({
         }}
       />
       {alerts.sheet}
+      <AdaptiveSheet
+        open={moreFor !== null}
+        onClose={closeMore}
+        cover="bottom"
+        inner="anchored"
+        anchor={moreFor?.anchor}
+        title={moreName}
+        testID={`more-menu-${moreFor?.slot ?? 'none'}`}
+      >
+        {moreFor ? (
+          <View style={{ gap: 8 }}>
+            <MenuItem
+              testID={`swap-open-${moreFor.slot}`}
+              icon="swap_horiz"
+              text={copy['lift.more.swap']}
+              hint={copy['lift.more.swap.a11y.hint']}
+              onPress={() => moreSwap(moreFor.slot)}
+            />
+            <MenuItem
+              testID={`more-later-${moreFor.slot}`}
+              icon="schedule"
+              text={copy['lift.more.later']}
+              hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
+              onPress={() => moreLater(moreFor.slot)}
+            />
+            <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
       {swapFor ? (
         <SwapSheet
           key={swapFor}
@@ -782,6 +827,39 @@ function GymDay({
 }
 
 // --- pieces -------------------------------------------------------------------
+
+/** Where a press landed, in window coordinates (an anchored menu opens there on the inner screen). */
+const anchorOf = (ev?: GestureResponderEvent): Anchor | undefined =>
+  ev?.nativeEvent && typeof ev.nativeEvent.pageX === 'number' ? { x: ev.nativeEvent.pageX, y: ev.nativeEvent.pageY } : undefined;
+
+/** One ⋯ menu row: icon and words, a 56 dp target. */
+function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        minWidth: GYM_TARGET,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: radii.md,
+        backgroundColor: t.surface2,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name={icon} size={22} color={t.text} />
+      <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
+    </Pressable>
+  );
+}
 
 /**
  * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
@@ -980,7 +1058,7 @@ function MachineCard({
   onStepReps,
   onToggle,
   onAddSet,
-  onOpenSwap,
+  onOpenMore,
 }: {
   index: number;
   week: number;
@@ -992,7 +1070,8 @@ function MachineCard({
   atGym: string | null;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
-  onOpenSwap: () => void;
+  /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
+  onOpenMore: (anchor?: Anchor) => void;
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
@@ -1036,17 +1115,28 @@ function MachineCard({
         >
           {name}
         </Text>
+        <Pressable
+          testID={`more-${e.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={fmt('lift.more.a11y', { machine: name })}
+          onPress={(ev) => onOpenMore(anchorOf(ev))}
+          style={({ pressed }) => ({
+            width: GYM_TARGET,
+            height: GYM_TARGET,
+            minWidth: GYM_TARGET,
+            minHeight: GYM_TARGET,
+            borderRadius: radii.full,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: t.surface2,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Icon name="more_horiz" color={t.text} />
+        </Pressable>
       </View>
       {swap ? <Muted testID={`swapped-${e.id}`}>{fmt('lift.swap.instead', { machine: e.name })}</Muted> : null}
       <Muted>{target}</Muted>
-      <Pressable
-        testID={`swap-open-${e.id}`}
-        accessibilityRole="button"
-        onPress={onOpenSwap}
-        style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
-      >
-        <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['lift.swap']}</Text>
-      </Pressable>
       {last ? (
         <Muted testID={`last-${e.id}`}>
           {lastLine(last, variantId, atGym)}

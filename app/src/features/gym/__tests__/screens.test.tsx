@@ -142,6 +142,13 @@ async function answer(map: Record<string, 'yes' | 'no'>) {
   await fireEvent.press(screen.getByTestId('ready-submit'));
 }
 
+
+/** Swap now opens from the card's ⋯ menu (gym density E): ⋯, then Swap. */
+async function openSwapMenu(slot: string) {
+  await fireEvent.press(screen.getByTestId(`more-${slot}`));
+  await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
+}
+
 describe('ReadinessGate', () => {
   it('runs once: all no → result → full stop signs once → gym; never again after', async () => {
     const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
@@ -466,7 +473,7 @@ describe('swap sheet', () => {
     });
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('90');
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     expect(screen.getByTestId('swap-sheet-leg-press')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
     expect(screen.getByTestId('name-leg-press').props.children).toBe('Goblet squat to a bench');
@@ -497,7 +504,7 @@ describe('swap sheet', () => {
         expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
       }
       expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
-      await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+      await openSwapMenu('leg-press');
       await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
       expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
     } finally {
@@ -508,7 +515,7 @@ describe('swap sheet', () => {
   it('lists the swaps this gym can do', async () => {
     // No gym: the big-box plan, which has no resistance bands.
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await fireEvent.press(screen.getByTestId('swap-open-shoulder-press'));
+    await openSwapMenu('shoulder-press');
     for (const id of ['db-shoulder-press', 'high-incline-db-press', 'standing-db-press']) {
       expect(screen.getByTestId(`swap-shoulder-press-${id}`)).toBeTruthy();
     }
@@ -516,7 +523,7 @@ describe('swap sheet', () => {
     expect(screen.queryByTestId('swap-shoulder-press-machine')).toBeNull();
     expect(screen.queryByTestId('swap-shoulder-press-band-overhead-press')).toBeNull();
     await fireEvent.press(screen.getByTestId('swap-close'));
-    await fireEvent.press(screen.getByTestId('swap-open-lat-pulldown'));
+    await openSwapMenu('lat-pulldown');
     expect(screen.getByTestId('swap-lat-pulldown-db-pullover')).toBeTruthy();
     expect(screen.queryByTestId('swap-lat-pulldown-band-pulldown')).toBeNull();
   });
@@ -525,10 +532,10 @@ describe('swap sheet', () => {
     const db = createDb('memory');
     seed(db, 1, 95);
     await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(screen.getByTestId('swap-leg-press-box-squat-bw'));
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('');
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(screen.getByTestId('swap-leg-press-machine'));
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('95');
   });

@@ -12,7 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
-import { DRAFT_KEY } from '../draft';
+import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY, setupSeen } from '../setupSeen';
@@ -282,5 +282,64 @@ describe('the weight lets a drag scroll the list', () => {
     // Typing still edits the weight, as before.
     await fireEvent.changeText(input, '42.5');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('42.5');
+  });
+});
+
+describe('E. Swap and Do later in the card ⋯ menu', () => {
+  const openMore = async (slot: string) => {
+    await fireEvent.press(screen.getByTestId(`more-${slot}`));
+    return screen.getByTestId(`more-menu-${slot}-panel`);
+  };
+
+  it.each([
+    ['cover 360', COVER, 'bottom'],
+    ['inner 752', INNER, 'anchored'],
+  ] as const)('at %s ⋯ opens a menu whose Swap opens the swap sheet', async (_name, size, mode) => {
+    setDims({ ...size, fontScale: 1 });
+    await openDay();
+    // The old underlined link is gone; the ⋯ button has a name and a 56 dp target.
+    expect(screen.queryByText(copy['lift.swap'])).toBeNull();
+    const more = screen.getByTestId('more-chest-press');
+    expect(more.props.accessibilityLabel).toBe(fmt('lift.more.a11y', { machine: 'Chest press' }));
+    expectTarget(more);
+    const menu = await openMore('chest-press');
+    if (mode === 'anchored') expect(flat(menu).width).toBe(280);
+    else expect(flat(menu)).toMatchObject({ left: 0, right: 0, bottom: 0 });
+    const swap = within(menu).getByTestId('swap-open-chest-press');
+    expect(within(swap).getByText(copy['lift.more.swap'])).toBeOnTheScreen();
+    expect(swap.props.accessibilityHint).toBe(copy['lift.more.swap.a11y.hint']);
+    const later = within(menu).getByTestId('more-later-chest-press');
+    expect(within(later).getByText(copy['lift.more.later'])).toBeOnTheScreen();
+    expect(later.props.accessibilityHint).toBe(fmt('lift.more.later.a11y.hint', { machine: 'Chest press' }));
+    expectTarget(swap);
+    expectTarget(later);
+    await fireEvent.press(swap);
+    expect(screen.queryByTestId('more-menu-chest-press-panel')).toBeNull();
+    expect(screen.getAllByTestId('swap-sheet-chest-press').length).toBeGreaterThan(0);
+  });
+
+  it('Close menu closes it without a change', async () => {
+    await openDay();
+    const menu = await openMore('leg-press');
+    await fireEvent.press(within(menu).getByRole('button', { name: copy['lift.more.close'] }));
+    expect(screen.queryByTestId('more-menu-leg-press-panel')).toBeNull();
+    expect(loadDraft()?.order ?? null).toBeNull();
+  });
+
+  it('Do later in the menu moves the exercise to the end, as the swap sheet does', async () => {
+    await openDay();
+    const menu = await openMore('leg-press');
+    await fireEvent.press(within(menu).getByTestId('more-later-leg-press'));
+    expect(screen.queryByTestId('more-menu-leg-press-panel')).toBeNull();
+    const order = screen.getAllByTestId(/^machine-/).map((c) => String(c.props.testID).replace('machine-', ''));
+    expect(order).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
+  });
+
+  it('a logged set still locks the swap: the menu opens the sheet with Wait and Do later only', async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    const menu = await openMore('chest-press');
+    await fireEvent.press(within(menu).getByTestId('swap-open-chest-press'));
+    expect(screen.getByTestId('swap-logged')).toBeOnTheScreen();
   });
 });
