@@ -30,7 +30,6 @@ publishes.
   | `NOKARU_UPLOAD_STORE_PASSWORD` | secret | the keystore password |
   | `NOKARU_UPLOAD_KEY_PASSWORD` | secret | the key password |
   | `NOKARU_UPLOAD_KEY_ALIAS` | variable | the key alias |
-  | `EXPO_PUBLIC_SERVER_URL` | variable | must be `https://api.nokaru.app` (the guard enforces it) |
   | `NOKARU_SIGNER_SHA256` | variable | the certificate SHA-256 (colons and case don't matter) |
 
 - **Labels:** the release reads the labels defined in `.github/labels.yml`. `pr-labels` sets them
@@ -59,7 +58,8 @@ publishes.
 4. **Merge it with squash, keeping the title `release: vX.Y.Z`.** The squash subject
    (`release: vX.Y.Z (#N)`) is what starts `release-publish`. Merge nothing else in between: the
    release is built from that exact commit.
-5. **The owner approves the build:** Actions › the release-publish run › Review deployments ›
+5. **The owner approves the signing:** the unsigned build runs first. Then Actions › the
+   release-publish run › Review deployments ›
    `release`.
 6. **The GitHub Release `vX.Y.Z` appears** with `nokaru-X.Y.Z.apk` and `nokaru-X.Y.Z.apk.sha256`.
    Its body is the version's `CHANGELOG.md` section, verbatim, plus a footer on checking the APK
@@ -182,16 +182,20 @@ key signed the file, and the build already runs it.
 - the CHANGELOG section is missing or empty;
 - the build's version differs from the one checked.
 
-**release-apk (the build) refuses when:**
-- the commit isn't on main;
-- there's a `.env*` file or a dev flag;
-- the version isn't strict SemVer, or (in a release) isn't the expected one or doesn't have the
-  derived versionCode;
-- the release guard (`app/plugins/withReleaseGuard.js`) refuses the build: the server URL isn't
-  `https://api.nokaru.app`, a dev flag is set, or the configuration cache is on;
-- the signing properties are missing;
-- `apksigner` doesn't show exactly one signer with SHA-256 `NOKARU_SIGNER_SHA256`;
-- the APK's package, `versionCode` or `versionName` is wrong, or the APK is debuggable.
+**release-apk refuses when:**
+- **in `build`:**
+  - the commit isn't on main;
+  - there's a `.env*` file or a dev flag;
+  - the version isn't strict SemVer, or (in a release) isn't the expected one or doesn't have the
+    derived versionCode;
+  - the Gradle wrapper isn't a genuine Gradle release;
+  - the release guard (`app/plugins/withReleaseGuard.js`) refuses the build: the server URL isn't
+    `https://api.nokaru.app`, a dev flag is set, the configuration cache is on, the unsigned mode
+    is used outside CI, or a `NOKARU_UPLOAD_*` signing property is present;
+- **in `sign`:**
+  - the APK isn't aligned (4 bytes, 16 KB pages for native libraries);
+  - `apksigner` doesn't show exactly one signer with SHA-256 `NOKARU_SIGNER_SHA256`;
+  - the APK's package, `versionCode` or `versionName` is wrong, or the APK is debuggable.
 
 ## Security notes
 
@@ -203,30 +207,44 @@ key signed the file, and the build already runs it.
   - Pushes to the release branch by the PM (with their own login) start the usual `pull_request`
     runs.
 - **No PR builds of the release:** no workflow here runs on `pull_request` or `pull_request_target`.
-  The signing secrets reach only the build job, which runs from main (or a `v*` tag, for a rebuild)
-  inside the `release` environment.
+  The signing secrets reach only the `sign` job, which runs from main (or a `v*` tag, for a
+  rebuild) inside the `release` environment.
+- **The key never shares a job with third-party code (SEC-039).** release-apk has two jobs:
+  - **`build`** runs `npm ci` (with install scripts), Expo prebuild and Gradle. It builds an
+    **unsigned** APK (`-PNOKARU_UNSIGNED_RELEASE=true`, the "CI signs afterwards" mode of
+    `app/plugins/withReleaseSigning.js`) and has no secret and no environment. The release guard
+    allows that mode only under CI, and refuses it if any `NOKARU_UPLOAD_*` property is present.
+  - **`sign`** downloads the unsigned APK, then runs `zipalign` and `apksigner` from the runner's
+    Android SDK. It has no checkout and runs no repository code. It alone gets the keystore and the
+    passwords, then verifies the signer against `NOKARU_SIGNER_SHA256` and attests the signed APK.
+  - Local release builds are unchanged: signed by Gradle from `~/.gradle/gradle.properties`.
 - **Least privilege per job:** every workflow defaults to `{}` or read.
 
   | Job | Permissions | Why |
   |---|---|---|
   | release-prepare | `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` | push the branch, read labels and open the PR, the milestone, start the checks |
   | publish `check` | `contents: read` | |
-  | build | `contents: read`, `id-token: write`, `attestations: write` | plus the signing secrets, after approval; the last two only for build provenance |
+  | release-apk `build` | `contents: read` | no secrets, no environment |
+  | release-apk `sign` | `id-token: write`, `attestations: write` | plus the signing secrets, after approval; both permissions only for build provenance |
   | publish `release` | `contents: write`, `issues: write` | the tag, the Release and closing the milestone; it holds no signing secret |
 
   Only people with write access can start a `workflow_dispatch`.
-- **The keystore** is decoded under `umask 077` into `$RUNNER_TEMP`. It is deleted in an
-  `if: always()` step right after Gradle, and never goes into an artifact.
-- **The passwords** reach only the Gradle step, as `ORG_GRADLE_PROJECT_NOKARU_UPLOAD_*` environment
-  variables, which Gradle reads as the signing plugin's `NOKARU_UPLOAD_*` project properties. Nothing
-  echoes them, and no step uses `set -x`.
+- **The keystore** is decoded under `umask 077` into `$RUNNER_TEMP` in the `sign` job. It is
+  deleted in an `if: always()` step right after `apksigner`, and never goes into an artifact.
+- **The passwords** reach only the `apksigner sign` step, which reads them as
+  `--ks-pass env:STORE_PASSWORD` and `--key-pass env:KEY_PASSWORD`, never on its command line.
+  Nothing echoes them, and no step uses `set -x`.
+- **The `EXPO_PUBLIC_SERVER_URL` environment variable is no longer read.** The build job has no
+  environment, so it sets `https://api.nokaru.app` directly, the only URL the guard accepts. The
+  variable can be deleted.
 - **Untrusted text** (PR titles, commit subjects, inputs) reaches scripts only through `env:` or
   files, never inside a `${{ }}` in a `run:` script.
 - **Supply chain:**
   - The Gradle wrapper that prebuild writes is validated (`gradle/actions/wrapper-validation`)
     before Gradle runs.
-  - The APK gets build provenance (`actions/attest-build-provenance`). The build job, and the
-    publish job that calls it, add `id-token: write` and `attestations: write` for this alone.
+  - The signed APK gets build provenance (`actions/attest-build-provenance`) in `sign`. That job,
+    and the publish job that calls release-apk, add `id-token: write` and `attestations: write`
+    for this alone.
 - **Actions** are pinned by full commit SHA. The release build installs from the lockfile
   (`npm ci`) with no dependency cache. The release scripts have no dependencies.
 - **Rotating** the signing key or a password: update the secret, and `NOKARU_SIGNER_SHA256` if the
