@@ -3,6 +3,10 @@
 # big-box gym first. Works whichever lifts today's session has.
 appId: app.nokaru
 name: Gym day with a swap, a Do later and Finish
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
 ---
 - runFlow: common/launch.yaml
 - runFlow:

@@ -5,12 +5,19 @@
 #   SMOKE_EMAIL=… SMOKE_PASSWORD=… app/scripts/smoke.sh            # every flow
 #   SMOKE_EMAIL=… SMOKE_PASSWORD=… app/scripts/smoke.sh 03 05      # flows whose names start 03, 05
 #   app/scripts/smoke.sh --start-strapi …                           # also start the local Strapi
+#   app/scripts/smoke.sh --apk app-release.apk …                    # a built APK (no dev client)
+#
+# With --apk the APK is installed (adb-emu.sh install -r) and only read-only flows run: flows
+# tagged writes or dev-only are skipped (a release APK talks to the live server, and has no
+# Developer options), and so are signed-in ones unless SMOKE_EMAIL/SMOKE_PASSWORD are set. With
+# no account that leaves flow 09: cold start, sign-in screen, About and every shortcut, signed
+# out. Without --apk, every flow runs on the installed dev client (bundle from METRO_URL).
 #
 # Environment:
 #   ADB_EMU_SERIAL    the emulator (default emulator-5554, as adb-emu.sh). Only an emulator passes
 #                     adb-emu.sh's checks, so a real phone is never touched.
 #   SMOKE_EMAIL, SMOKE_PASSWORD
-#                     a local test account on that server (never a real one).
+#                     a test account on that server (never a real one). Required except with --apk.
 #   SMOKE_SERVER      the server as this computer sees it (default http://127.0.0.1:1337); the
 #                     app reaches it as 10.0.2.2 from the emulator.
 #   METRO_URL         for a dev client: Metro as the emulator sees it (default
@@ -29,14 +36,17 @@ server="${SMOKE_SERVER:-http://127.0.0.1:1337}"
 metro="${METRO_URL:-http://127.0.0.1:8084}"
 maestro="${MAESTRO:-maestro}"
 start_strapi=0
+apk=""
 only=()
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --start-strapi) start_strapi=1 ;;
-    -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
-    *) only+=("$arg") ;;
+    --apk) shift; apk="${1:-}"; [ -n "$apk" ] || { echo "smoke: --apk needs a file" >&2; exit 1; } ;;
+    -h | --help) sed -n '2,28p' "$0"; exit 0 ;;
+    *) only+=("$1") ;;
   esac
+  shift
 done
 
 fail() {
@@ -48,11 +58,18 @@ fail() {
 ADB_EMU_SERIAL="$serial" "$adb_emu" get-state >/dev/null || fail "no emulator at $serial (adb-emu.sh refused)"
 
 # 2. The local Strapi. Starting it is opt-in, and only once admin autoOpen is off: a development
-#    `strapi start` otherwise opens the admin in the owner's browser.
-if ! curl -fsS -o /dev/null "$server/_health"; then
+#    `strapi start` otherwise opens the admin in the owner's browser. `strapi start` runs the
+#    built config, so both the source and dist/ must say so (build first if dist is missing).
+# (Not needed for the signed-out release checks: a release APK talks only to its own server.)
+needs_server=1
+[ -n "$apk" ] && { [ -z "${SMOKE_EMAIL:-}" ] || [ -z "${SMOKE_PASSWORD:-}" ]; } && needs_server=0
+if [ "$needs_server" = 1 ] && ! curl -fsS -o /dev/null "$server/_health"; then
   [ "$start_strapi" = 1 ] || fail "no Strapi at $server (start it, or pass --start-strapi)"
   grep -q "autoOpen: false" "$repo/server/config/admin.ts" ||
     fail "server/config/admin.ts doesn't set autoOpen: false; not starting Strapi"
+  [ -f "$repo/server/dist/config/admin.js" ] || fail "server/dist is missing: run npm run build in server/ first"
+  grep -q "autoOpen: false" "$repo/server/dist/config/admin.js" ||
+    fail "server/dist/config/admin.js doesn't set autoOpen: false (stale build?): run npm run build in server/"
   echo "smoke: starting Strapi (logs in $repo/server/.tmp/smoke-strapi.log)"
   mkdir -p "$repo/server/.tmp"
   (cd "$repo/server" && NODE_ENV=development nohup npx strapi start >.tmp/smoke-strapi.log 2>&1 &)
@@ -63,14 +80,30 @@ if ! curl -fsS -o /dev/null "$server/_health"; then
   curl -fsS -o /dev/null "$server/_health" || fail "Strapi didn't come up at $server"
 fi
 
-# 3. The test account and Maestro.
-[ -n "${SMOKE_EMAIL:-}" ] && [ -n "${SMOKE_PASSWORD:-}" ] || fail "set SMOKE_EMAIL and SMOKE_PASSWORD (a local test account)"
+# 3. The test account (not needed for the signed-out release checks) and Maestro.
+signed_in=1
+if [ -z "${SMOKE_EMAIL:-}" ] || [ -z "${SMOKE_PASSWORD:-}" ]; then
+  [ -n "$apk" ] || fail "set SMOKE_EMAIL and SMOKE_PASSWORD (a local test account)"
+  signed_in=0
+  echo "smoke: no test account: only the signed-out flows run"
+fi
 command -v "$maestro" >/dev/null || fail "Maestro not found (set MAESTRO, or put maestro on PATH)"
 
 # 4. Awake and unlocked (folding the emulator locks it), and a dev client can reach Metro here.
 ADB_EMU_SERIAL="$serial" "$adb_emu" shell input keyevent KEYCODE_WAKEUP >/dev/null
 ADB_EMU_SERIAL="$serial" "$adb_emu" shell wm dismiss-keyguard >/dev/null
-ADB_EMU_SERIAL="$serial" "$adb_emu" reverse tcp:8084 tcp:8084 >/dev/null 2>&1 || true
+if [ -n "$apk" ]; then
+  [ -f "$apk" ] || fail "no APK at $apk"
+  ADB_EMU_SERIAL="$serial" "$adb_emu" install -r "$apk" >/dev/null || fail "couldn't install $apk"
+else
+  # A dev client on this computer's Metro: forward METRO_URL's port (only for a local Metro)
+  metro_host="$(echo "$metro" | sed -E 's#^[a-z]+://([^:/]+).*#\1#')"
+  metro_port="$(echo "$metro" | sed -nE 's#^[a-z]+://[^:/]+:([0-9]+).*#\1#p')"
+  case "$metro_host" in
+    127.0.0.1 | localhost)
+      ADB_EMU_SERIAL="$serial" "$adb_emu" reverse "tcp:${metro_port:-8081}" "tcp:${metro_port:-8081}" >/dev/null 2>&1 || true ;;
+  esac
+fi
 
 # 5. The flows, on that serial only. With names given, just the flows that start with them.
 flows=("$app/e2e/smoke")
@@ -90,7 +123,13 @@ out="${SMOKE_OUTPUT:-$(mktemp -d -t nokaru-smoke.XXXXXX)}"
 mkdir -p "$out"
 echo "smoke: Maestro output in $out (it contains the test password; delete it when done)"
 export MAESTRO_CLI_NO_ANALYTICS=1
-"$maestro" --device "$serial" test \
-  -e SMOKE_EMAIL="$SMOKE_EMAIL" -e SMOKE_PASSWORD="$SMOKE_PASSWORD" -e METRO_URL="$metro" \
+exclude=()
+if [ -n "$apk" ]; then
+  skip="dev-only,writes"
+  [ "$signed_in" = 1 ] || skip="$skip,signed-in"
+  exclude=(--exclude-tags "$skip")
+fi
+"$maestro" --device "$serial" test ${exclude[@]+"${exclude[@]}"} \
+  -e SMOKE_EMAIL="${SMOKE_EMAIL:-}" -e SMOKE_PASSWORD="${SMOKE_PASSWORD:-}" -e METRO_URL="$metro" \
   --format junit --output "$out/report.xml" --debug-output "$out" \
   "${flows[@]}"

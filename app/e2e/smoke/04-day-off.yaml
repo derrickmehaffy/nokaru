@@ -1,6 +1,12 @@
-# Mark today as a day off from the day menu, see the day-off line, then unmark it.
+# Mark today as a day off from the day menu, see the day-off line, then unmark it. The menu
+# button is tapped by its id (launch.yaml also turns off the dev client's floating Tools button,
+# which covered it on the Fold: QA on #188).
 appId: app.nokaru
 name: Mark a day off, then unmark it
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
 ---
 - runFlow: common/launch.yaml
 - runFlow:
@@ -13,15 +19,18 @@ name: Mark a day off, then unmark it
       visible:
         id: "day-off-line"
     commands:
-      - tapOn: "Day menu"
+      - tapOn:
+          id: "day-menu-button"
       - tapOn: "Not a day off"
-- tapOn: "Day menu"
+- tapOn:
+    id: "day-menu-button"
 - tapOn: "Mark as day off"
 - extendedWaitUntil:
     visible:
       id: "day-off-line"
     timeout: 10000
-- tapOn: "Day menu"
+- tapOn:
+    id: "day-menu-button"
 - tapOn: "Not a day off"
 - extendedWaitUntil:
     notVisible:

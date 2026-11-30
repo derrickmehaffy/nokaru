@@ -1,6 +1,10 @@
 # Log a weigh-in on Progress; it shows under Recent weigh-ins.
 appId: app.nokaru
 name: Log weight
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
 ---
 - runFlow: common/launch.yaml
 - runFlow:

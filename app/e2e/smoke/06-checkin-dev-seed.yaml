@@ -2,6 +2,11 @@
 # the seed. The seed is local only (no sync); see features/checkin/devSeed.ts.
 appId: app.nokaru
 name: Check-in with the dev seed
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - dev-only
+  - writes
+  - signed-in
 ---
 - runFlow: common/launch.yaml
 - runFlow:

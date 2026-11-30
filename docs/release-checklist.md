@@ -56,26 +56,33 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
 - [ ] At most one `@example.test` sign-up reaches "Check your email". Never create real-looking accounts on the live server.
 
 ## 6a. Release smoke flows (Maestro, emulator, local server)
-Eight scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in CI yet: run them by hand before each release, on the **release commit**. They take about 6 minutes.
+Nine scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in CI yet: run them by hand before each release, on the **release commit**. They take about 6 minutes.
 
-| Flow | Checks |
-|---|---|
-| 01 | Cold start from a cleared app, sign in, Today |
-| 02 | Log a meal and give it numbers by hand |
-| 03 | Log a weigh-in on Progress |
-| 04 | Mark today as a day off, then unmark it |
-| 05 | A gym day: swap the first lift, Do later on the next, Finish (answers the readiness check on a new account) |
-| 06 | The weekly check-in on the dev seed's sample weeks (then removes the seed) |
-| 07 | Settings › Claude access, empty state |
-| 08 | Each launcher shortcut's deep link (#118) |
+| Flow | Checks | Tags |
+|---|---|---|
+| 01 | Cold start from a cleared app, sign in, Today | signed-in |
+| 02 | Log a meal and give it numbers by hand | writes, signed-in |
+| 03 | Log a weigh-in on Progress | writes, signed-in |
+| 04 | Mark today as a day off, then unmark it | writes, signed-in |
+| 05 | A gym day: swap the first lift, Do later on the next, Finish (answers the readiness check on a new account) | writes, signed-in |
+| 06 | The weekly check-in on the dev seed's sample weeks (then removes the seed) | dev-only, writes, signed-in |
+| 07 | Settings › Claude access, empty state | signed-in |
+| 08 | Each launcher shortcut's deep link (#118), signed in | signed-in |
+| 09 | **Release launch, signed out:** cold start, the sign-in screen, About, and every shortcut link with the app running and from a stopped app | read-only |
 
 **Setup**
 - **Emulator:** the Fold emulator, through `app/scripts/adb-emu.sh`. The script refuses anything that isn't an emulator, so a real phone is never touched.
-- **App:** a **development build** from the release commit, with Metro on 8084. Flow 06 needs Developer options, which only development builds have; the release APK keeps its own checks in step 6.
+- **App:** either of these.
+  - **A development build** from the release commit, with Metro (`METRO_URL`, default `http://127.0.0.1:8084`, forwarded with `adb reverse` when it's on this computer). All 8 flows run. Each launch closes the dev client's menu and turns off its floating Tools button, which can cover the app's own controls.
+  - **The release APK itself** (`--apk <file>`): minified, installed with `adb-emu.sh install -r`, no dev client, no Metro. This catches minification (R8) and launch crashes; v1.2.0 shipped one. A release APK talks only to `https://api.nokaru.app`, so **only read-only flows run** (PM ruling: no test writes on production):
+    - flows tagged `writes` or `dev-only` are skipped;
+    - flows tagged `signed-in` are skipped too unless an account is given;
+    - with no account (today: there's no production test account), that leaves **flow 09**, which needs no account and no local server.
+    - A minified build that can point at a local server, so every flow can run minified, is a proposal with security (the `qa` build type on #188). Don't build one until it's agreed.
 - **Server:**
   - a local Strapi built from the same commit (`npm run build`, then `strapi start`);
   - `PUBLIC_URL` must be `http://localhost:<port>` or https, or the connector plugin won't start;
-  - `smoke.sh --start-strapi` starts it for you, only after checking that `server/config/admin.ts` has `autoOpen: false`.
+  - `smoke.sh --start-strapi` starts it for you. It first checks `autoOpen: false` in both `server/config/admin.ts` and the built `server/dist/config/admin.js`, which is what `strapi start` runs; with no `dist/`, build first.
 - **Account:** a local test account with **pounds** as its unit (flow 03 types a weight in lb). Never a real account. The server needs no AI key: flow 02 expects the estimate to fail, so it can add numbers by hand.
 - **Maestro:** Maestro CLI, from the official `mobile-dev-inc/maestro` GitHub release. Check `maestro.zip` against the release's `checksums_sha256.txt`.
 
@@ -84,6 +91,8 @@ Eight scripted flows in `app/e2e/smoke/`, run by `app/scripts/smoke.sh`. Not in 
 SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=http://127.0.0.1:1337 app/scripts/smoke.sh
 ```
 - Add flow numbers to run just those, for example `app/scripts/smoke.sh 02 05`.
+- The release APK: `ADB_EMU_SERIAL=emulator-5554 app/scripts/smoke.sh --apk path/to/app-release.apk`. No account, no Strapi; flow 09 only.
+- [ ] Flow 09 passes on the release APK itself, before hand-off.
 - Maestro's output goes to a temp dir outside the repo (or `SMOKE_OUTPUT`). **It records the test password**: delete it after the run, and never attach it to a PR or issue.
 - [ ] All 8 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
 
