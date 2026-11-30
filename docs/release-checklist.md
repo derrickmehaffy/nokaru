@@ -1,0 +1,60 @@
+# Nokaru Android release checklist
+
+Use this for every APK that goes to a real phone, including prototypes. The PM decides when an APK is built; the owner installs it.
+
+## 1. Source
+- [ ] Every PR that should ship is QA-approved and merged into `main`, and CI (`app-checks`) is green on `main`.
+- [ ] The build is made from a **clean checkout of `origin/main`**, never from a feature branch or a local merge. Record the commit SHA.
+- [ ] The server it talks to is live and on the matching `main`. `GET https://api.nokaru.app/api/health` answers `ok: true`, and its `commit` is the expected one or newer.
+- [ ] The server has every server change the app relies on. Phase 2 gyms need `6b46e82` (#34 workout-session.gymId, which includes #33 gyms) or newer: the server rejects unknown `fields[]`, so an older server fails every session save. If `/api/health` reports `commit: unknown`, confirm the deployed commit another way before building.
+
+## 2. Build
+- [ ] **Or release it on GitHub** (the usual way): the PM runs `release-prepare`, the release PR is merged, and the owner approves the build. That does sections 2 and 3 and publishes the APK as a GitHub Release ([`release-github.md`](release-github.md)). Then carry on at section 4 with that APK.
+- [ ] Build from a **clean checkout**: `app/.env.local` (or any `app/.env*.local`) must not exist, because Expo's bundler reads it directly. The release build now enforces this and the server URL and dev-flag checks below: it fails before bundling, with a message per problem (`app/plugins/withReleaseGuard.js`).
+- [ ] In the **same shell** that runs both prebuild and Gradle, `export EXPO_PUBLIC_SERVER_URL=https://api.nokaru.app` and `export EXPO_PUBLIC_GIT_SHA=<short sha>`. The JS bundle is built inside `assembleRelease`, so a variable set only for prebuild, or in another terminal, silently goes missing.
+- [ ] **No dev flags:** `NOKARU_ALLOW_DEV_HTTP`, `EXPO_PUBLIC_ALLOW_DEV_HTTP`, `NOKARU_DEV_CLIENT` and `NOKARU_HC_DEV_WRITE` are all unset.
+- [ ] **The Gradle configuration cache stays off** for release builds: no `--configuration-cache`, and no `org.gradle.configuration-cache=true`. The guard only runs when the task graph is built, so the release build enforces this too and refuses to start with the cache on.
+- [ ] `npx expo prebuild -p android --clean`, then `./gradlew assembleRelease`, in that shell.
+- [ ] Signing comes from the owner's `~/.gradle/gradle.properties` (`NOKARU_UPLOAD_*`). Nobody else reads or copies that file, and release builds never fall back to the debug key.
+
+- [ ] **Migrations are frozen once shipped.** A migration that has been in any APK installed on a real phone is never edited (not its SQL, snapshot or journal entry); any change goes in a new migration. Note in the hand-off which migrations this APK ships, so later PRs know which are frozen.
+
+## 3. Signer
+- [ ] Run `apksigner verify --print-certs <apk>`. The certificate SHA-256 must equal the owner's key:
+  `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
+- [ ] Record the APK's sha256, size, `versionName` and `versionCode`.
+
+## 4. Security manifest review
+Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
+- [ ] `android:debuggable` is absent or false.
+- [ ] `usesCleartextTraffic="false"`, and there is no network security config that allows cleartext.
+- [ ] `allowBackup="false"`.
+- [ ] The https App Link intent filter has `autoVerify="true"` for `api.nokaru.app`, with path prefixes `/api/auth/verify-email` and `/api/auth/reset-password/`. There is no `exp+nokaru` scheme.
+- [ ] No dev launcher or dev menu activities.
+- [ ] **Permissions** are only the expected set. Anything new needs a reason in the PR that added it:
+  - `INTERNET`
+  - `ACCESS_NETWORK_STATE`
+  - `ACCESS_WIFI_STATE`
+  - `POST_NOTIFICATIONS`
+  - `VIBRATE`
+  - `WAKE_LOCK`
+  - `RECEIVE_BOOT_COMPLETED`
+  - `SCHEDULE_EXACT_ALARM` (on-time rest alerts; user-granted)
+  - the app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `health.READ_STEPS`, once Health Connect ships (see section 5)
+
+  Never `USE_EXACT_ALARM`, `SYSTEM_ALERT_WINDOW`, storage, biometrics, FCM or launcher-badge permissions.
+- [ ] Run `pm get-app-links app.nokaru` on a test device after install. `api.nokaru.app` should show `verified`.
+
+## 5. Health Connect gate (hard gate)
+- [ ] **No APK that declares a Health Connect permission ships until `https://nokaru.app/privacy/#health-connect` loads.** Health Connect lists the app and links to that page even before any in-app screen uses it, and Google requires the link to work.
+
+## 6. Smoke test (emulator, guarded wrapper only)
+- [ ] Install with `app/scripts/adb-emu.sh install -r <apk>` on `emulator-5554`. The app launches with no FATAL in logcat.
+- [ ] Settings › About shows the expected short commit SHA (not `dev`) and the server host `api.nokaru.app`. Either one wrong means an `EXPO_PUBLIC_*` variable didn't reach the bundle: rebuild.
+- [ ] Developer options › Test connection reaches `api.nokaru.app`, and the http presets are disabled.
+- [ ] At most one `@example.test` sign-up reaches "Check your email". Never create real-looking accounts on the live server.
+
+## 7. Hand-off
+- [ ] Put the APK at `app/dist/nokaru-<version>.apk` (git-ignored). Send the PM the path, sha256, signer check, manifest results and smoke-test results.
+- [ ] **The owner installs it** on their own phone. Nobody else installs anything on the real device.

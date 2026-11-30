@@ -13,6 +13,13 @@ The library is **static and bundled**, and the server has no exercise type: it s
 app sends and doesn't check them against a list.
 - **Phase 2 (D6):** the single source is `EXERCISE_LIBRARY` in `@nokaru/shared`, generated verbatim
   from `docs/research/library/exercise-library.json`.
+- Every main exercise and swap also has `load`: `'external' | 'bodyweight' | 'band' | 'assisted'`
+  (type `ExerciseLoad`; `exerciseLoad(id)` looks one up). It is not in the research file:
+  `server/scripts/generate-exercise-library.mjs` derives it from the equipment families each
+  exercise needs in `gym-equipment.json`: bands → `band`; a counterweight-assisted machine →
+  `assisted` (the weight is help, so more is easier); nothing beyond the floor, a bench or a chair →
+  `bodyweight`; else `external`. The app uses it to leave out "(about half weight)" where it doesn't
+  apply.
 - The app switches from its own copy (`app/src/features/gym/library.json`) after the Monday APK.
 
 ## `workout-sessions` (per-user)
@@ -40,6 +47,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `endedAt` | ISO datetime, or null | null while the session is in progress. Not checked against `startedAt` |
 | `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar |
 | `planWeek` | integer 1–12 | the week of the 12-week plan. The app derives it from `sequenceNo` (3 sessions = 1 week); the server only checks the range |
+| `gymId` | documentId string ≤ 64, or null/absent | **phase 2:** the gym the session was at: the documentId of **one of the user's own gyms**. Another user's gym, an unknown id or a clientId is **400 `gym_not_found`** (`error.details.code`). So that offline sync never loses a workout, two cases are accepted: the user's own gym after it was deleted, and on update the `gymId` the session already has (even once that gym is purged). The app syncs gyms before sessions, so a new gym's documentId is known first. Optional, so older apps are unaffected |
 | `sets` | array of `WorkoutSet`, **at most 60** | defaults to `[]` |
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |
@@ -129,7 +137,15 @@ research vector is a test.
 | `weekOf(sequenceNo)` | `{ planWeek, rawWeek, slotInWeek, beyondPlan }` |
 | `setsFor({ planWeek, exercise, lighterWeek })` | `{ requiredSets, optionalSets, maxSets }`. A swap follows its slot |
 | `progressionHint({ lastSessionSets, increment, previousTopWeight })` | `firstTime`, `hold`, `backOff`, `repsTo15` or `addWeight`, with a copy key and the next weight in the increment's unit |
-| `inclineStep({ state, lastSession, planWeek, changedThisWeek })` | `locked`, `hold`, `progress`, `stepBack`, `repeat` or `maxed`, with the new duration and peak incline |
+| `inclineStep({ state, lastSession, planWeek, today, lastChangeDate, firstWalkDate, walksLogged, cap })` | `locked`, `hold`, `progress`, `stepBack`, `repeat` or `maxed`, with the new duration and peak incline. See the incline-walk notes below the table |
 | `selectExercise({ equipment, slot, busy, lastUsed })` | `{ exercise, status }`: `main`, `swap`, `lastUsed`, `skip` or `allBusy` |
 | `selectCardio({ equipment, kind })`, `inclineCap(equipment)` | the machine for a warm-up, finisher or incline walk |
 | `PRESETS`, `EQUIPMENT_FAMILIES`, `SLOTS`, `canDo` | the "My gym" toggles and presets |
+
+**Incline walk (`inclineStep`).**
+- **Dates:** `today`, `lastChangeDate` and `firstWalkDate` are the user's local `YYYY-MM-DD` (`localDateOf(date, timeZone)`).
+- **Unlock:** plan week ≥ 5, **or** at least 28 days since `firstWalkDate` **and** `walksLogged` ≥ 6.
+- **`lastSession`:** the last **structured** incline walk, or null before the first one. Never pass an easy walk from before the unlock, so the first decision after unlocking holds at the start.
+- **Step back:** hard, very hard, or pain over a day **always** steps back, even right after a change.
+- **Steps up:** at most one per 7 days since `lastChangeDate`. That is the date of the last `progress` **or** `stepBack`, so the app stores it after either.
+- **Fallback:** without `today`, the older `changedThisWeek` boolean decides.

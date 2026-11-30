@@ -1,0 +1,42 @@
+name: release-tools
+
+# The release scripts' unit tests (scripts/release) and actionlint on every workflow. Not a
+# required check, so it can filter by path.
+on:
+  pull_request:
+    paths:
+      - 'scripts/release/**'
+      - '.github/workflows/**'
+      - 'app/app.config.ts'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/release/**'
+      - '.github/workflows/**'
+      - 'app/app.config.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # No dependencies: node:test and the standard library only
+      - run: node --test 'scripts/release/*.test.mjs'
+      # actionlint pinned by version through the Go module proxy (checksummed by sum.golang.org);
+      # shellcheck comes with the runner image
+      - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - run: |
+          "$(go env GOPATH)/bin/actionlint"

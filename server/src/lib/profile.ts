@@ -16,6 +16,8 @@ export const PROFILE_FIELDS = [
   'timezone',
   'theme',
   'favoriteRecipes',
+  'medicationMode',
+  'medicationStartDate',
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId and updatedAt, nothing else. */
@@ -55,6 +57,8 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     timezone: row.timezone as string,
     theme: (row.theme as Profile['theme']) ?? 'dark',
     favoriteRecipes: Array.isArray(row.favoriteRecipes) ? (row.favoriteRecipes as string[]) : [],
+    medicationMode: row.medicationMode === true,
+    medicationStartDate: row.medicationStartDate ? day(row.medicationStartDate) : null,
     updatedAt: iso(row.updatedAt),
   };
 }

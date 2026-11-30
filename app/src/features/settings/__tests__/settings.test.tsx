@@ -29,7 +29,11 @@ import { DevServerFrame } from '@/features/settings/ui';
 import { buildCommit } from '@/features/settings/appInfo';
 import { DEV_OPTIONS_KEY, tapToast, useDevOptions } from '@/state/devOptions';
 import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/serverUrl';
+import { setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
+import { checkinCopy } from '@/features/checkin/copy';
+import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
@@ -148,6 +152,17 @@ function seedEverything(db: Db) {
   db.run(
     sql`insert into workout_sessions (clientId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio) values ('g1', ${NOW}, '2026-11-28', ${NOW}, 1, 1, '[]', '[]')`,
   );
+  db.run(sql`insert into gyms (clientId, updatedAt, name, equipment) values ('gym1', ${NOW}, 'Northside', '{}')`);
+  // A pending gym re-key names this account's gyms: wiped with them.
+  db.run(sql`insert into rekey_map (fromClientId, entity, toClientId, createdAt) values ('gym0', 'gyms', 'gym1', ${NOW})`);
+  // The device-only walk feedback (rating, pain) belongs to this account: wiped too.
+  db.run(sql`insert into incline_feedback (sessionClientId, planWeek, action, durationMin, peakInclinePct, rating, recordedAt, localDate)
+    values ('g1', 5, 'hold', 25, 4, 'easy', ${NOW}, '2026-11-29')`);
+  // The weekly check-ins (synced, PR 15) are this account's too.
+  db.run(sql`insert into check_ins (clientId, updatedAt, weekOf, weekNo, stats, safety, ifThenEvents, adjustmentResponse, completedAt)
+    values ('k1', ${NOW}, '2026-11-23', 2, '{}', '[]', '[{"week":2,"type":"checkIn"}]', 'declined', ${NOW})`);
+  // Daily steps (synced, PR 13) are this account's too.
+  db.run(sql`insert into daily_steps (clientId, updatedAt, localDate, steps, source) values ('s1', ${NOW}, '2026-11-28', 4200, 'health_connect')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -329,7 +344,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -443,7 +458,7 @@ describe('sign out', () => {
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
     expect(screen.getByText('1,830')).toBeOnTheScreen();
     expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders', 'Connections']) {
+    for (const name of ['Security', 'Saved meals', 'Reminders']) {
       expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
     }
 
@@ -455,6 +470,93 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('a profile change waiting to be saved (follow-up 3)', () => {
+  it("the pending note has its own Settings key; both keys read the PM's wording", () => {
+    const wording = "Saved on this phone. It'll be sent when Nokaru can reach the server.";
+    expect(settingsCopy['settings.savePending']).toBe(wording);
+    expect(checkinCopy['checkin.savePending']).toBe(wording);
+  });
+
+  const CACHED = {
+    ...PROFILE,
+    documentId: 'prof1',
+    updatedAt: NOW,
+    formulaBasis: 'male',
+    startDate: '2026-11-02',
+    stepsTarget: null,
+    units: 'metric',
+    theme: 'dark',
+    favoriteRecipes: [],
+  };
+  afterEach(() => {
+    clearProfilePatch();
+    useProfile.setState({ profile: null });
+  });
+
+  it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ calorieTarget: 1700 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    // The server's copy (computed 1,830) is not shown over the change
+    expect(screen.getByText('1,700')).toBeOnTheScreen();
+    expect(screen.queryByText('1,830')).toBeNull();
+    expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
+    // Protein didn't change: its usual sub-line
+    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+  });
+
+  it('a pending protein target notes the Protein row only (review 4)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ proteinTargetG: 160 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.getByText('160 g')).toBeOnTheScreen();
+    expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
+    expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
+  });
+
+  it('the sign-out confirm counts a pending change as an unsynced entry, and sign-out keeps it (PM ruling on L5)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ calorieTarget: 1700 });
+    Storage.setItemSync(USER_ID_KEY, 'sam1');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    expect(Storage.getItemSync(PROFILE_PATCH_KEY)).not.toBeNull();
+  });
+
+  it('a pending change to neither target (steps) adds no note (review 4)', async () => {
+    setProfile(CACHED);
+    queueProfilePatch({ stepsTarget: 9000 });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
+    expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
+    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+  });
+
+  it('offline with nothing pending: the cached targets, no note', async () => {
+    setProfile(CACHED);
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError('Network request failed');
+    });
+    try {
+      await renderRouter(routes, { initialUrl: '/settings' });
+      await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
+      expect(screen.getByText('1,830')).toBeOnTheScreen();
+      expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
+    } finally {
+      fetchMock.mockImplementation(original);
+    }
   });
 });
 

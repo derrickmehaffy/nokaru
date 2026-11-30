@@ -13,5 +13,14 @@ export default function GymDayRoute() {
   const router = useRouter();
   const focused = useIsFocused();
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/move'));
-  return <GymDayScreen db={db} onDone={leave} keepAwake={focused} />;
+  return (
+    <GymDayScreen
+      db={db}
+      onDone={leave}
+      keepAwake={focused}
+      focused={focused}
+      onAddGym={() => router.push('/settings/gyms/add')}
+      onOpenGymEquipment={(clientId) => router.push(`/settings/gyms/${clientId}/equipment`)}
+    />
+  );
 }
