@@ -7,6 +7,13 @@ import { z } from 'zod';
 
 import { apiFetch } from '@/api/client';
 
+/** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
+const demo: typeof import('./devDemo') | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('./devDemo') as typeof import('./devDemo'))
+  : null;
+const inDemo = () => !!demo && demo.isClaudeDemoOn();
+
 const ConnectedAppSchema = z.object({
   id: z.string().min(1),
   clientHost: z.string().min(1).max(253),
@@ -27,6 +34,7 @@ export interface ConnectedApps {
 
 /** GET /api/me/connected-apps: live grants, most recently used first. A malformed app is dropped. */
 export async function fetchConnectedApps(): Promise<ConnectedApps> {
+  if (demo && inDemo()) return demo.demoFetch();
   const body = await apiFetch('/api/me/connected-apps', { schema: ListSchema });
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
@@ -38,6 +46,7 @@ export async function fetchConnectedApps(): Promise<ConnectedApps> {
 
 /** PUT /api/me/mcp-sharing. Off revokes every grant and token at once (contract). */
 export async function setSharing(enabled: boolean): Promise<{ sharing: boolean; revoked: number }> {
+  if (demo && inDemo()) return demo.demoSetSharing(enabled);
   return apiFetch('/api/me/mcp-sharing', {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
@@ -47,11 +56,13 @@ export async function setSharing(enabled: boolean): Promise<{ sharing: boolean; 
 
 /** DELETE /api/me/connected-apps/:id: that app only; the others keep working. */
 export async function disconnectApp(id: string): Promise<void> {
+  if (demo && inDemo()) return demo.demoDisconnect(id);
   await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /** POST /api/me/connected-apps/revoke-all: every grant and token. */
 export async function disconnectAll(): Promise<{ revoked: number }> {
+  if (demo && inDemo()) return demo.demoDisconnectAll();
   return apiFetch('/api/me/connected-apps/revoke-all', {
     method: 'POST',
     schema: z.object({ revoked: z.number().int().nonnegative() }),

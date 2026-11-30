@@ -94,6 +94,12 @@ const DevStepsRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/health/DevStepsRows') as typeof import('@/features/health/DevStepsRows')).DevStepsRows
   : null;
 
+/** The Claude access demo (connected apps): __DEV__ only and required lazily, like the check-in seed. */
+const DevClaudeRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/claudeAccess/DevClaudeRows') as typeof import('@/features/claudeAccess/DevClaudeRows')).DevClaudeRows
+  : null;
+
 export function DeveloperScreen() {
   const { t } = useTheme();
   const router = useRouter();
@@ -329,6 +335,12 @@ export function DeveloperScreen() {
       {DevStepsRows ? (
         <Section title="Health Connect">
           <DevStepsRows />
+        </Section>
+      ) : null}
+
+      {DevClaudeRows ? (
+        <Section title="Claude access">
+          <DevClaudeRows />
         </Section>
       ) : null}
 
