@@ -109,6 +109,16 @@ gradle.taskGraph.whenReady { graph ->
             problems << (envFiles.sort().join(', ') + " exists: Expo's bundler reads it, so it can put dev config in the release bundle. " +
                 "Build from a clean checkout without it.")
         }
+        // "CI signs afterwards" (withReleaseSigning.js, SEC-039): only under CI, and with no key at hand
+        if (project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true') {
+            if (System.getenv('CI') != 'true') {
+                problems << "NOKARU_UNSIGNED_RELEASE is for CI, which signs the APK in a separate job (release-apk.yml). Build signed locally."
+            }
+            def keyProps = ['NOKARU_UPLOAD_STORE_FILE', 'NOKARU_UPLOAD_STORE_PASSWORD', 'NOKARU_UPLOAD_KEY_ALIAS', 'NOKARU_UPLOAD_KEY_PASSWORD'].findAll { project.hasProperty(it) }
+            if (!keyProps.isEmpty()) {
+                problems << ("An unsigned build must not have the signing key at hand, but " + keyProps.join(', ') + " is set.")
+            }
+        }
         if (!problems.isEmpty()) {
             throw new GradleException("Release build refused:\\n - " + problems.join("\\n - "))
         }

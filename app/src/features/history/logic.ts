@@ -73,10 +73,14 @@ export interface DayRow {
   spoken: string;
 }
 
-/** The kcal line of a logged day: "1,880 · on target", "2,070 · ~210 over", "1,720 · 140 under". */
-export function kcalLine(kcal: number, target: number | null, kcalKnown: boolean): string {
+/**
+ * The kcal line of a logged day: "1,880 · on target", "2,070 · ~210 over", "1,720 · 140 under".
+ * With a meal still unknown: "· estimating" while one is being estimated, else "· add numbers"
+ * (every unknown one failed to estimate: the meal needs its numbers typed; QA on #106).
+ */
+export function kcalLine(kcal: number, target: number | null, kcalKnown: boolean, estimating = true): string {
   const eaten = groupThousands(Math.round(kcal));
-  if (!kcalKnown) return `${eaten} so far · estimating`;
+  if (!kcalKnown) return `${eaten} so far · ${estimating ? 'estimating' : 'add numbers'}`;
   if (target == null) return `${eaten} kcal`;
   const s = heroState(Math.round(kcal), target);
   if (s.kind === 'at') return `${eaten} · on target`;
@@ -135,7 +139,7 @@ export function dayRow(
   }
   const main = isToday
     ? `${groupThousands(Math.round(meals.kcal))} so far`
-    : kcalLine(meals.kcal, target, meals.kcalKnown);
+    : kcalLine(meals.kcal, target, meals.kcalKnown, meals.estimating);
   const over = target != null && meals.kcalKnown && heroState(Math.round(meals.kcal), target).kind === 'over';
   const sub = [`${Math.round(meals.proteinG)} g protein`, ...extras].join(' · ');
   return {

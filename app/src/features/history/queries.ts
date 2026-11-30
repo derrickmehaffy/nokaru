@@ -18,6 +18,8 @@ export interface MealDayAggregate {
   proteinG: number;
   /** Every meal's calories are known (none still estimating or failed). */
   kcalKnown: boolean;
+  /** At least one meal is still being estimated (the rest of the unknown ones failed). */
+  estimating: boolean;
   /** Each meal's calories, oldest first (the row's segment bar). */
   segments: number[];
 }
@@ -26,7 +28,12 @@ export interface MealDayAggregate {
 export function mealDays(db: Db, from: string, to: string): MealDayAggregate[] {
   // The page's meals in eaten order; group_concat keeps that order in SQLite.
   const m = db
-    .select({ localDate: mealEntries.localDate, calories: mealEntries.calories, proteinG: mealEntries.proteinG })
+    .select({
+      localDate: mealEntries.localDate,
+      calories: mealEntries.calories,
+      proteinG: mealEntries.proteinG,
+      estimateStatus: mealEntries.estimateStatus,
+    })
     .from(mealEntries)
     .where(and(isNull(mealEntries.deletedAt), between(mealEntries.localDate, from, to)))
     .orderBy(asc(mealEntries.localDate), asc(mealEntries.eatenAt))
@@ -38,6 +45,7 @@ export function mealDays(db: Db, from: string, to: string): MealDayAggregate[] {
       kcal: sql<number>`coalesce(sum(${m.calories}), 0)`,
       proteinG: sql<number>`coalesce(sum(${m.proteinG}), 0)`,
       unknown: sql<number>`sum(case when ${m.calories} is null then 1 else 0 end)`,
+      estimatingCount: sql<number>`sum(case when ${m.calories} is null and ${m.estimateStatus} != 'failed' then 1 else 0 end)`,
       segments: sql<string | null>`group_concat(${m.calories}, ',')`,
     })
     .from(m)
@@ -50,6 +58,7 @@ export function mealDays(db: Db, from: string, to: string): MealDayAggregate[] {
     kcal: Number(r.kcal),
     proteinG: Number(r.proteinG),
     kcalKnown: Number(r.unknown) === 0,
+    estimating: Number(r.estimatingCount) > 0,
     segments: (r.segments ?? '')
       .split(',')
       .filter((x) => x !== '')

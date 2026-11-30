@@ -3,6 +3,7 @@
  * its day menu, and a delete from a past day's meal detail with its Undo on that day.
  */
 import { Stack } from 'expo-router';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
@@ -120,7 +121,7 @@ beforeEach(() => {
   useNetwork.setState({ online: true });
   useSession.setState({ role: 'Member', expired: false });
   usePendingDelete.setState({ clientId: null, localDate: null, claims: {} });
-  mockDims.value = { ...mockDims.value, width: 360 };
+  mockDims.value = { ...mockDims.value, width: 360, fontScale: 1 };
 });
 afterEach(() => {
   setClock(null);
@@ -164,6 +165,31 @@ describe('History list', () => {
     await fireEvent.press(screen.getByLabelText('Day menu'));
     await fireEvent.press(await screen.findByRole('menuitem', { name: 'Log for another day' }));
     expect(await screen.findByTestId('history-list')).toBeOnTheScreen();
+  });
+
+  it('at 200% font the status gets its own line under the date, never cut (QA on #106)', async () => {
+    await meal(WED, 1180, 48, '12:30');
+    for (const width of [360, 900]) {
+      mockDims.value = { ...mockDims.value, width, fontScale: 2 };
+      await renderRouter(routes, { initialUrl: '/history' });
+      await screen.findByTestId('history-list');
+      const tops = screen.getAllByTestId('history-row-top');
+      for (const top of tops) expect(StyleSheet.flatten(top.props.style).flexDirection).not.toBe('row');
+      for (const main of screen.getAllByTestId('history-row-main')) {
+        expect(main.props.numberOfLines).toBeUndefined();
+        expect(StyleSheet.flatten(main.props.style).textAlign).toBe('left');
+      }
+      expect(screen.getAllByText('Nothing logged').length).toBeGreaterThan(0);
+    }
+    mockDims.value = { ...mockDims.value, width: 360, fontScale: 1 };
+  });
+
+  it('at 100% the status sits on the date line, right-aligned, and still never truncates', async () => {
+    await renderRouter(routes, { initialUrl: '/history' });
+    await screen.findByTestId('history-list');
+    const top = screen.getAllByTestId('history-row-top')[0];
+    expect(StyleSheet.flatten(top.props.style).flexDirection).toBe('row');
+    expect(screen.getAllByTestId('history-row-main')[0].props.numberOfLines).toBeUndefined();
   });
 
   it('on the inner screen the list sits beside yesterday', async () => {
