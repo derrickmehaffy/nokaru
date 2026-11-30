@@ -90,7 +90,8 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
     // lists differ): a Health Connect day only ever rises, so they never undo each other's write.
     // A typed-in day is replaced; a missing day is created.
     if (before && before.source === 'health_connect' && steps <= before.steps) continue;
-    saveDaySteps(db, { localDate: d.localDate, steps, source: 'health_connect' });
+    // The zone the days were bucketed in (the phone's): stored on the row and sent with it
+    saveDaySteps(db, { localDate: d.localDate, steps, source: 'health_connect', timeZone: a.tz });
     daysWritten += 1;
   }
   // A completed read: Settings shows its time, and the next read only re-totals

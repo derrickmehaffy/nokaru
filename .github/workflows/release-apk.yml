@@ -103,12 +103,8 @@ jobs:
           echo "EXPO_PUBLIC_GIT_SHA=$head" >> "$GITHUB_ENV"
       - name: Clean checkout (no .env files, no dev flags)
         run: |
-          shopt -s nullglob
-          files=(.env .env*.local .env.production* .env.development*)
-          if (( ${#files[@]} )); then
-            echo "::error::app/ has ${files[*]}: Expo's bundler would read it."
-            exit 1
-          fi
+          # Only existing files count (scripts/release/env-files.sh, tested in release-tools)
+          bash ../scripts/release/env-files.sh .
           for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE; do
             if [ -n "${!flag+x}" ]; then
               echo "::error::$flag is set: it is a dev-only flag."

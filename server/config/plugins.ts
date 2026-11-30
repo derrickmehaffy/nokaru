@@ -4,6 +4,7 @@ import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
 import { accountSecurity } from '../src/auth/account-security';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
 
 const allowedMediaTypes = [
@@ -55,7 +56,20 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       auth: defineAuth({
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
         plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy(), accountSecurity()],
+        // The approval mail to the current address has its own template (EU-023)
+        user: { changeEmail: { sendChangeEmailConfirmation: sendChangeEmailApproval } },
       }),
+    },
+  },
+  // The Claude connector (spec §14). Client ID metadata documents are fetched only from these hosts.
+  'end-users-mcp': {
+    enabled: true,
+    resolve: './src/plugins/end-users-mcp',
+    config: {
+      publicUrl: env('PUBLIC_URL', ''),
+      allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
+      // Linked from the consent screen (https only)
+      privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
     },
   },
   // Temporary admin-only diagnostics (GET /admin-debug/xff); removed once PROXY_MAX_IPS is set

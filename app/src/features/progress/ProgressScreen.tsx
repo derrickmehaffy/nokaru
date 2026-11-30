@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { emaTrend } from '@nokaru/shared';
 import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -49,6 +50,8 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
+  // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
+  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
@@ -157,6 +160,7 @@ export function ProgressScreen() {
       <View style={styles.logRow}>
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
+            autoFocus={shortcutFocus}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             value={text}
             onChangeText={(v) => {

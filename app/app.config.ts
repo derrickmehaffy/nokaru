@@ -103,6 +103,9 @@ export const BLOCKED_PERMISSIONS = [
   // On-time rest alerts use SCHEDULE_EXACT_ALARM (user-granted, ANDROID_PERMISSIONS below).
   // Never USE_EXACT_ALARM: it is reserved for alarm-clock and calendar apps on Play.
   'android.permission.USE_EXACT_ALARM',
+  // Merged by WorkManager (expo-background-task) for expedited / long-running work, which the
+  // app never asks for: its background task is a plain periodic fetch.
+  'android.permission.FOREGROUND_SERVICE',
 ] as const;
 
 /**
@@ -142,6 +145,8 @@ const config: ExpoConfig = {
     './plugins/withReleaseSigning',
     './plugins/withReleaseGuard',
     './plugins/withNetworkSecurity',
+    // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
+    './plugins/withAppShortcuts',
     [
       'expo-splash-screen',
       {
