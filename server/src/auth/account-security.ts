@@ -194,6 +194,22 @@ const revokeConnectedApps = async (userId: string) => {
 const failed = (ctx: HookContext) => ctx.context.returned instanceof APIError;
 
 /**
+ * Whether `password` is the user's, checked as `DELETE /api/me` does (the credential account and
+ * the engine's verifier). Only to keep a wrong password from spending a code: Better Auth's own
+ * endpoint still does the check that counts.
+ */
+const passwordMatches = async (userId: string, password: unknown): Promise<boolean> => {
+  if (typeof password !== 'string' || password === '') return false;
+  const credential = (await strapi().db.query('plugin::end-users.account').findOne({
+    where: { userId, providerId: 'credential' },
+    select: ['password'],
+  })) as { password: string | null } | null;
+  if (!credential?.password) return false;
+  const engine = strapi().plugin('end-users').service('engine').get() as { verifyPassword(hash: string, plain: string): Promise<boolean> };
+  return engine.verifyPassword(credential.password, password);
+};
+
+/**
  * The signed-in user of the request, read as the Content API reads it (the end-users engine, from
  * the Bearer header or the session cookie). A before hook can run ahead of the bearer plugin's own
  * hook, which is what lets Better Auth's `getSessionFromCtx` see a Bearer token, so it isn't used.
@@ -249,6 +265,8 @@ export const accountSecurity = (): BetterAuthPlugin => ({
         handler: createAuthMiddleware(async (ctx) => {
           const userId = await signedInUserId(ctx);
           if (!userId) return;
+          // The password first: a wrong one leaves the code unspent (Better Auth then refuses it)
+          if (!(await passwordMatches(userId, bodyOf(ctx).password))) return;
           await spendCode(ctx, userId, bodyOf(ctx).code);
         }),
       },

@@ -204,11 +204,23 @@ describe('turning two-factor off, and new backup codes: the password and a code 
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(false);
   });
 
-  it('the wrong password is still refused by Better Auth, with a good code', async () => {
+  it('the wrong password is refused and does not spend the code: the same code then works', async () => {
     const user = await enrolled();
-    const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: code(user.totpURI, 1) });
+    const fresh = code(user.totpURI, 1);
+    const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(true);
+    const backup = await request().post('/api/auth/two-factor/generate-backup-codes').set(as(user.token)).send({ password: 'not-the-password-9', code: user.backupCodes[2] });
+    expect(backup.status).toBeGreaterThanOrEqual(400);
+    // Neither code was spent by the wrong password
+    expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: user.backupCodes[2] })).status).toBe(200);
+  });
+
+  it('a wrong password with a valid authenticator code leaves that code usable', async () => {
+    const user = await enrolled();
+    const fresh = code(user.totpURI, 1);
+    await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
+    expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: fresh })).status).toBe(200);
   });
 });
 
