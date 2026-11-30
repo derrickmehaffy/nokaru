@@ -317,6 +317,36 @@ change.
 
 ### Limits
 
+- **Emails to one address:** **3 per address per 15 minutes and 30 per address per day, for each
+  purpose**, whoever asks and from wherever → 429 `TOO_MANY_REQUESTS`. The purposes:
+  - **reset**, one budget shared by `request-password-reset`, `email-otp/request-password-reset`,
+    `forget-password/email-otp` and `email-otp/send-verification-otp` with
+    `type: "forget-password"` (or any `type` it doesn't know);
+  - **verify**: `sign-up/email`, `send-verification-email`, and the code send with
+    `type: "email-verification"`;
+  - **sign-in**: the code send with `type: "sign-in"`;
+  - **change of email**, counted on the new address.
+
+  An address over 254 characters is refused with 400 `INVALID_EMAIL`, so nothing is ever sent
+  uncounted. One without exactly one `@` gets the endpoint's own 400. The address is trimmed
+  and lower-cased; plus-addressing counts as a different address here.
+- **Emails to one inbox:** **30 links per day** (reset, verify, change of email) and, separately,
+  **30 sign-in codes per day**, so a flood of resets can't keep anyone from signing in. For this
+  count only, a `+suffix` is dropped, and for Gmail (`gmail.com`, `googlemail.com`) the dots too, so
+  `sam+a@x` and `sam@x` share it.
+- **All of them together:** a daily ceiling on the emails **actually sent** to a typed address
+  (verification, reset, change of email, sign-in code, magic link; `EMAIL_SEND_DAILY_CEILING`, 500
+  by default). Two-step codes, the "email changed" notice and the welcome are never dropped. Past
+  it, an email is dropped and the server logs a warning (no address in it); **the API answer
+  doesn't change**. Calls for an address with no
+  account send nothing, so they don't count toward it.
+- The 429 is the same whether or not the address has an account. The app shows "Too many
+  requests: try again later" and never suggests whether the address exists.
+- **The trade-off:** someone who knows an address can use up its budget for the day, and its owner
+  then waits (at most a day) for a reset or a code. That is the price of bounding what one inbox
+  receives. The Users & Permissions send routes (`forgot-password`, `send-email-confirmation`,
+  `local/register`) stay off.
+
 - Change email, enable, disable and new backup codes: **5 per hour per user, for each endpoint
   separately** (the budget is keyed by endpoint and user: using up change-email doesn't block
   two-factor) → 429 `TOO_MANY_ATTEMPTS`.
