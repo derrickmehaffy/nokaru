@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
 import type { EstimateResult, Estimator } from '../services/estimator';
+import { acquireOwnerLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
@@ -71,8 +72,29 @@ const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: '
  * conservative cost, which is then corrected to the real usage. A call the API refused before running
  * the model (400, 401, 403, 404) is corrected to zero; any other call that throws keeps the reserved
  * cost, since it may have been billed. Input that the schema would refuse is never sent to the model.
+ *
+ * A re-estimate runs once per trigger. Updates that could trigger one on the same entry run one at a
+ * time (a lock per entry, held until the update has been written), and each reads the stored row
+ * inside the lock: a retried or concurrent `restaurantPortion: true` finds it already on and goes to
+ * the controller without a model call. (A create is deduplicated by its clientId in the ledger
+ * instead.) The lock is per instance, like the ledger's: Strapi Cloud runs one.
  */
 export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
+  const estimateThenWrite = estimating(strapi);
+  return async (ctx: Ctx, next: () => Promise<void>) => {
+    const data = ctx.request.body?.data;
+    const reEstimates = ctx.request.method !== 'POST' && typeof data === 'object' && data?.restaurantPortion === true && !!ctx.params.id;
+    if (!reEstimates) return estimateThenWrite(ctx, next);
+    const release = await acquireOwnerLock(`${MEAL}:re-estimate:${ctx.params.id}`);
+    try {
+      return await estimateThenWrite(ctx, next);
+    } finally {
+      release();
+    }
+  };
+};
+
+const estimating = (strapi: Core.Strapi) => {
   return async (ctx: Ctx, next: () => Promise<void>) => {
     const data = ctx.request.body?.data;
     const userDocumentId = ctx.state.user?.documentId;
