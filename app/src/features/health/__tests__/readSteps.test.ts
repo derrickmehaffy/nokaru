@@ -149,6 +149,19 @@ describe('readStepsBeforeSync (foreground and Sync now)', () => {
     expect(readStepsBeforeSync(db)).toBeNull();
   });
 
+  it('single-flight: two concurrent calls share one read and make one read\'s worth of creates (review M3)', async () => {
+    const a = readStepsBeforeSync(db);
+    const b = readStepsBeforeSync(db);
+    expect(b).toBe(a);
+    await Promise.all([a, b]);
+    expect(calls).toHaveLength(1);
+    expect(listOps(db).filter((o) => o.op === 'create')).toHaveLength(30);
+    // Settled: the next call reads again
+    calls = [];
+    await readStepsBeforeSync(db);
+    expect(calls).toHaveLength(1);
+  });
+
   it('connected: reads, then stores lastSyncAt on the device', async () => {
     await readStepsBeforeSync(db);
     expect(readHealthState().lastSyncAt).toBe(NOW.toISOString());

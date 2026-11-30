@@ -97,10 +97,20 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
  * The read the sync triggers run before a foreground flush and Sync now. Null when there is
  * nothing to read (not connected, or the developer sample steps are here), so the caller can flush
  * at once; otherwise a promise that never rejects (readSteps records `lastSyncAt` after a read).
+ * Single-flight: a call while a read is running (a foreground and Sync now together) gets that
+ * read's promise instead of starting a second one.
  */
+let inFlight: Promise<void> | null = null;
+
 export function readStepsBeforeSync(db: Db): Promise<void> | null {
+  if (inFlight) return inFlight;
   if (!readHealthState().connectedAt || sampleStepsHere()) return null;
-  return readSteps(db, { now: new Date(clockNow()), tz: deviceTimeZone() })
+  const run = readSteps(db, { now: new Date(clockNow()), tz: deviceTimeZone() })
     .then(() => undefined)
-    .catch((e: unknown) => console.warn('health: reading steps failed', e));
+    .catch((e: unknown) => console.warn('health: reading steps failed', e))
+    .finally(() => {
+      if (inFlight === run) inFlight = null;
+    });
+  inFlight = run;
+  return run;
 }
