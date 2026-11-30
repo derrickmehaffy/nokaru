@@ -42,7 +42,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
-import { applyStepsAtCheckIn, slowOfferForStepsWeek, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
+import { applyStepsAtCheckIn, stepsChangeFor, stepsView, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
@@ -74,10 +74,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const [failed, setFailed] = useState<ChangeCard | null>(null);
   const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
 
-  const { row, profile } = week;
-  // The steps ramp's live decision, and the slow offer without "+3,000 steps" in a step-back week
+  const { decision, row, profile } = week;
+  // The steps ramp's live decision (the shared slow offer already sees the ramp, A33)
   const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
-  const decision = { ...week.decision, offer: slowOfferForStepsWeek(week.decision.offer, liveSteps) };
   const keys = decision.messages.map((m) => m.key);
   const fast = keys.includes('safety.fast') || keys.includes('safety.fast.med');
   const doctorAlone = !fast && (keys.includes('safety.doctor') || keys.includes('safety.doctor.med'));

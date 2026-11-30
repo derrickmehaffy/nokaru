@@ -535,10 +535,47 @@ describe('the steps card at the check-in', () => {
   });
 });
 
-describe('the slow offer in a step-back week (PM interim, finding D)', () => {
+describe('the slow offer gets the step ramp (shared A33)', () => {
   beforeEach(() => pulled());
+  const offerOf = (profile: Profile) =>
+    buildCheckInWeek(db, { today: MONDAY, profile, steps: checkInStepsSource(db) })!.decision.offer?.options.map((o) => o.kind) ?? [];
 
-  it('a step-back week shows no "+3,000 steps" option in the slow offer', async () => {
+  it('the decision input carries the ramp action and the 2-week average', () => {
+    steps(15, 28, 8500);
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: { ...SAM, stepsTarget: 8000 }, steps: checkInStepsSource(db) })!;
+    expect(week.inputs.decision).toMatchObject({ stepRampAction: 'hold', stepsTwoWeekAvg: 8500 });
+  });
+
+  it('a hold week with the average at or above the target offers increaseSteps', () => {
+    steps(15, 28, 8500);
+    expect(offerOf({ ...SAM, stepsTarget: 8000 })).toEqual(['decreaseKcal', 'increaseSteps']);
+  });
+
+  it('a step-back week offers none', () => {
+    steps(15, 28, 5000);
+    expect(offerOf({ ...SAM, stepsTarget: 8100 })).toEqual(['decreaseKcal']);
+  });
+
+  it('a raise week offers none', () => {
+    steps(15, 28, 6500);
+    expect(offerOf({ ...SAM, stepsTarget: 6000 })).toEqual(['decreaseKcal']);
+  });
+
+  it('a null average (too soon, or no steps source) offers none', () => {
+    // Last week's raise was kept back (Keep {old}): the ramp holds tooSoon, with no average, and it
+    // isn't a target change, so the slow offer still comes
+    completeCheckIn(db, { weekOf: day(22), weekNo: 3, stepsChange: { action: 'raise', from: 7000, to: 8000, undone: true } });
+    steps(15, 28, 9000);
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: { ...SAM, stepsTarget: 7000 }, steps: checkInStepsSource(db) })!;
+    expect(week.inputs.decision).toMatchObject({ stepRampAction: 'hold', stepsTwoWeekAvg: null });
+    expect(week.decision.offer?.options.map((o) => o.kind)).toEqual(['decreaseKcal']);
+    // No steps source at all: no ramp, no steps option
+    const none = buildCheckInWeek(db, { today: MONDAY, profile: { ...SAM, stepsTarget: 7000 }, steps: null })!;
+    expect(none.inputs.decision.stepsTwoWeekAvg ?? null).toBeNull();
+    expect(none.decision.offer?.options.map((o) => o.kind)).toEqual(['decreaseKcal']);
+  });
+
+  it('the step-back sheet still has no "+3,000 steps" option, and an at-cap week shows it', async () => {
     useProfile.setState({ profile: { ...SAM, stepsTarget: 8100 } });
     steps(15, 28, 5000);
     await openSheet();
@@ -546,14 +583,16 @@ describe('the slow offer in a step-back week (PM interim, finding D)', () => {
     const offer = within(screen.getByTestId('card-offer'));
     expect(offer.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
     expect(offer.queryByText(/^Add .* steps a day/)).toBeNull();
-  });
+    await act(async () => screen.unmount());
 
-  it('a normal slow week (target not met, no step back) still shows it', async () => {
-    useProfile.setState({ profile: { ...SAM, stepsTarget: 7000 } });
-    steps(15, 28, 6500);
+    resetCheckInWeekCache();
+    db = createMemoryDb();
+    setDbChangeSource(memoryChangeSource(db));
+    seedWeeks();
+    pulled();
+    useProfile.setState({ profile: { ...SAM, stepsTarget: 8000 } });
+    steps(15, 28, 8500);
     await openSheet();
-    expect(screen.queryByTestId('card-steps')).toBeNull();
-    const offer = within(screen.getByTestId('card-offer'));
-    expect(offer.getByText('Add 3,000 steps a day (target 10,000)')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('card-offer')).getByText('Add 3,000 steps a day (target 11,000)')).toBeOnTheScreen();
   });
 });

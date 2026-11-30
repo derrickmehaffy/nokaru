@@ -18,7 +18,7 @@
  * stored as the same change with `undone: true`, which also restarts the 2-week wait
  * (inputs.ts `targetHistory`: any `stepsChange` resets `weeksAtCurrentTarget`).
  */
-import { stepRamp, stepsBaseline, type CheckInDecision, type StepHoldReason } from '@nokaru/shared';
+import { stepRamp, stepsBaseline, type StepHoldReason } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
 import type { CheckInInputs } from './inputs';
@@ -164,16 +164,4 @@ export function clearStepsAutoMarks(): void {
   } catch {
     // nothing stored
   }
-}
-
-/**
- * PM interim ruling (finding D): in a step-back week the slow offer must not also suggest adding
- * steps. The shared decision doesn't see the ramp, so the app drops its `increaseSteps` option here
- * (and the whole offer when nothing is left).
- */
-// TODO(shared): remove once CheckInDecisionInput carries the ramp state and the shared decision never offers increaseSteps in a step-back week or when the 2-week steps average is under the target (server follow-up)
-export function slowOfferForStepsWeek(offer: CheckInDecision['offer'], steps: StepsAtCheckIn): CheckInDecision['offer'] {
-  if (!offer || steps.kind !== 'stepBackOffer') return offer;
-  const options = offer.options.filter((o) => o.kind !== 'increaseSteps');
-  return options.length > 0 ? { ...offer, options } : null;
 }
