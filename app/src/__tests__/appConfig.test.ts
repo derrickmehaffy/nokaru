@@ -2,6 +2,9 @@
  * SEC-018 / SEC-019 on the resolved Expo config (what prebuild writes to the
  * manifest). The prebuilt manifest itself is checked by hand, see the PR notes.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 import type { ExpoConfig } from 'expo/config';
 
 const ENV_KEYS = ['NOKARU_DEV_CLIENT', 'NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP'] as const;
@@ -64,17 +67,24 @@ describe('SEC-018: blocked permissions', () => {
     }
   });
 
-  it('SEC-060: blocks what expo-screen-capture merges for its screenshot listener (the app only sets FLAG_SECURE)', () => {
+  it('FS: blocks screenshot detection and photo reads (the app only sets FLAG_SECURE, which needs no permission)', () => {
     const config = loadConfig();
-    for (const p of ['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES']) {
+    for (const p of [
+      'android.permission.DETECT_SCREEN_CAPTURE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_EXTERNAL_STORAGE',
+    ]) {
       expect(config.android?.blockedPermissions).toContain(p);
       expect((config.android?.permissions ?? []).includes(p)).toBe(false);
     }
   });
 
-  it('SEC-060b: keeps DETECT_SCREEN_CAPTURE, which expo-screen-capture needs to load on Android 14+', () => {
-    // The module registers its capture callback when it loads; blocked, that throws at start-up.
-    expect(loadConfig().android?.blockedPermissions).not.toContain('android.permission.DETECT_SCREEN_CAPTURE');
+  it('FS: the local FLAG_SECURE module declares no permission, and expo-screen-capture is gone', () => {
+    const root = path.resolve(__dirname, '../..');
+    const manifest = fs.readFileSync(path.join(root, 'modules/nokaru-flag-secure/android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).not.toMatch(/uses-permission/);
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+    expect(pkg.dependencies?.['expo-screen-capture']).toBeUndefined();
   });
 
   it('never asks for them either', () => {

@@ -8,7 +8,6 @@
  * cookie is never persisted or logged, and secrets are copied with the sensitive flag.
  */
 import * as Clipboard from 'expo-clipboard';
-import * as ScreenCapture from 'expo-screen-capture';
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
 import { Linking, Text, StyleSheet } from 'react-native';
@@ -37,6 +36,7 @@ import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { lockedMessage } from '../api';
 import { cancelClipboardClear } from '../clipboard';
+import { isScreenSecure } from '../secureScreen';
 import { PM_COPY_NEEDED, securityCopy, sfmt, SHOW_APPS_DISCONNECTED } from '../copy';
 import { APP_CODE, FAKE_ORIGIN, FakeAuthServer, SETUP_KEY, TEST_PASSWORD } from './fakeAuthServer';
 
@@ -50,17 +50,16 @@ jest.mock('expo-secure-store', () => {
   };
 });
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true), getStringAsync: jest.fn(async () => '') }));
-jest.mock('expo-screen-capture', () => ({
-  preventScreenCaptureAsync: jest.fn(async () => undefined),
-  allowScreenCaptureAsync: jest.fn(async () => undefined),
-}));
+// The local FLAG_SECURE module (modules/nokaru-flag-secure): setSecure(true) blocks capture.
+jest.mock('../../../../modules/nokaru-flag-secure', () => ({ __esModule: true, default: { setSecure: jest.fn() } }));
 jest.mock('expo-crypto', () => ({
   ...jest.requireActual('expo-crypto'),
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
   digestStringAsync: jest.fn(async () => 'digest'),
 }));
-const prevent = ScreenCapture.preventScreenCaptureAsync as jest.Mock;
-const allow = ScreenCapture.allowScreenCaptureAsync as jest.Mock;
+const setSecure = (jest.requireMock('../../../../modules/nokaru-flag-secure') as { default: { setSecure: jest.Mock } }).default
+  .setSecure;
+const secureCalls = (on: boolean) => setSecure.mock.calls.filter(([v]) => v === on).length;
 const secure = SecureStore as unknown as { __store: Map<string, string>; setItemAsync: jest.Mock };
 
 let mockDb: Db;
@@ -125,8 +124,7 @@ beforeEach(() => {
   server.addSession('sam1', 'tok_laptop', 'Chrome on Linux', ago(2 * 3600_000));
   (globalThis as { fetch: unknown }).fetch = jest.fn(server.fetch);
   (Clipboard.setStringAsync as jest.Mock).mockClear();
-  prevent.mockClear();
-  allow.mockClear();
+  setSecure.mockClear();
 });
 afterEach(() => {
   cancelClipboardClear();
@@ -360,28 +358,35 @@ describe('SEC-060: secrets on screen and on the clipboard', () => {
     expect(await screen.findByText(securityCopy['twoStep.intro'])).toBeOnTheScreen();
     await press(securityCopy['twoStep.start']);
     await type(securityCopy['twoStep.password.label'], TEST_PASSWORD);
-    expect(prevent).not.toHaveBeenCalled();
+    expect(setSecure).not.toHaveBeenCalled();
     await press(securityCopy['twoStep.continue']);
 
+    // The setup key
     expect(await screen.findByText(securityCopy['twoStep.add.title'])).toBeOnTheScreen();
-    await waitFor(() => expect(prevent).toHaveBeenCalledWith('nokaru.twoStep.setupKey'));
-    expect(allow).not.toHaveBeenCalled();
+    await waitFor(() => expect(setSecure).toHaveBeenLastCalledWith(true));
+    expect(isScreenSecure()).toBe(true);
+    expect(secureCalls(false)).toBe(0);
 
+    // The verify step shows no secret
     await press(securityCopy['twoStep.continue']);
     expect(await screen.findByText(securityCopy['twoStep.verify.title'])).toBeOnTheScreen();
-    await waitFor(() => expect(allow).toHaveBeenCalledWith('nokaru.twoStep.setupKey'));
-    expect(prevent).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(setSecure).toHaveBeenLastCalledWith(false));
+    expect(isScreenSecure()).toBe(false);
+    expect(secureCalls(true)).toBe(1);
 
+    // The backup codes
     await type(securityCopy['twoStep.verify.label'], APP_CODE);
     await press(securityCopy['twoStep.verify.submit']);
     expect(await screen.findByTestId('backup-codes')).toBeOnTheScreen();
-    await waitFor(() => expect(prevent).toHaveBeenLastCalledWith('nokaru.twoStep.backupCodes'));
+    await waitFor(() => expect(setSecure).toHaveBeenLastCalledWith(true));
+    expect(isScreenSecure()).toBe(true);
 
     await press(securityCopy['backup.done']);
     expect(await screen.findByText(securityCopy['security.twoStep.row.on'])).toBeOnTheScreen();
-    await waitFor(() => expect(allow).toHaveBeenLastCalledWith('nokaru.twoStep.backupCodes'));
-    expect(prevent).toHaveBeenCalledTimes(2);
-    expect(allow).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(setSecure).toHaveBeenLastCalledWith(false));
+    expect(isScreenSecure()).toBe(false);
+    expect(secureCalls(true)).toBe(2);
+    expect(secureCalls(false)).toBe(2);
   });
 
   it('new backup codes: blocked while shown, allowed again when the screen goes', async () => {
@@ -390,14 +395,15 @@ describe('SEC-060: secrets on screen and on the clipboard', () => {
     await press(securityCopy['backup.regenerate']);
     await type(securityCopy['twoStep.password.label'], TEST_PASSWORD);
     await type(securityCopy['twoStep.code.label'], APP_CODE);
-    expect(prevent).not.toHaveBeenCalled();
+    expect(setSecure).not.toHaveBeenCalled();
     await press(securityCopy['backup.regenerate.submit']);
     expect(await screen.findByText(securityCopy['backup.regenerate.done'])).toBeOnTheScreen();
-    await waitFor(() => expect(prevent).toHaveBeenCalledWith('nokaru.twoStep.backupCodes'));
-    expect(allow).not.toHaveBeenCalled();
+    await waitFor(() => expect(setSecure).toHaveBeenLastCalledWith(true));
+    expect(secureCalls(false)).toBe(0);
     // The screen is gone: capture is allowed again
     await screen.unmount();
-    expect(allow).toHaveBeenCalledWith('nokaru.twoStep.backupCodes');
+    expect(setSecure).toHaveBeenLastCalledWith(false);
+    expect(isScreenSecure()).toBe(false);
   });
 
   it('no other screen touches screen capture: Security and change password', async () => {
@@ -406,8 +412,7 @@ describe('SEC-060: secrets on screen and on the clipboard', () => {
     expect(await screen.findByText(securityCopy['security.twoStep.row.on'])).toBeOnTheScreen();
     await press(securityCopy['security.password.row']);
     expect(await screen.findByText(securityCopy['password.current.label'])).toBeOnTheScreen();
-    expect(prevent).not.toHaveBeenCalled();
-    expect(allow).not.toHaveBeenCalled();
+    expect(setSecure).not.toHaveBeenCalled();
   });
 
   it('nor do the on step and the turn-off confirm', async () => {
@@ -415,14 +420,12 @@ describe('SEC-060: secrets on screen and on the clipboard', () => {
     await renderRouter(routes, { initialUrl: '/settings/security/two-step' });
     await press(securityCopy['twoStep.off.button']);
     expect(await screen.findByText(securityCopy['twoStep.off.confirm.title'])).toBeOnTheScreen();
-    expect(prevent).not.toHaveBeenCalled();
-    expect(allow).not.toHaveBeenCalled();
+    expect(setSecure).not.toHaveBeenCalled();
   });
 
   it('the sign-in code screen does not touch screen capture either', async () => {
     await signInWithPassword();
-    expect(prevent).not.toHaveBeenCalled();
-    expect(allow).not.toHaveBeenCalled();
+    expect(setSecure).not.toHaveBeenCalled();
   });
 
   it('copying says it is cleared in a minute, still with the sensitive flag', async () => {
