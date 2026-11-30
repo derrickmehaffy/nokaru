@@ -82,6 +82,28 @@ describe('refreshAppConfig', () => {
     expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, fetchedAt: NOW });
   });
 
+  it('reads and caches the connector address: a string, or null when the connector is off', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: 'https://api.nokaru.app/api/fitness/mcp' } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().connectorUrl).toBe('https://api.nokaru.app/api/fitness/mcp');
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ connectorUrl: 'https://api.nokaru.app/api/fitness/mcp' });
+    answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: null } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().connectorUrl).toBeNull();
+  });
+
+  it('a connector address of the wrong type is ignored without losing the minimum version', async () => {
+    for (const odd of [42, { url: 'x' }, ['https://api.nokaru.app/mcp'], true]) {
+      answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, connectorUrl: undefined });
+    }
+    // An older server that doesn't send it
+    answer = { status: 200, body: { minVersionCode: 10300 } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10300, connectorUrl: undefined });
+  });
+
   it('null means no minimum', async () => {
     answer = { status: 200, body: { minVersionCode: null } };
     await refreshAppConfig();
