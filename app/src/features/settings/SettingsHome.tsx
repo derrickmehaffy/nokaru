@@ -17,9 +17,9 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
-import { checkinCopy } from '@/features/checkin/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
+import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
@@ -92,7 +92,7 @@ export function SettingsHome() {
   const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
   const targets = targetSummary(source as Record<string, unknown> | null);
   const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
-    pendingPatch && field in pendingPatch ? checkinCopy['checkin.savePending'] : usual;
+    pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
   const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });

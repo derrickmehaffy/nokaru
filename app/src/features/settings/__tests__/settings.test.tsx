@@ -33,6 +33,7 @@ import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
 import { checkinCopy } from '@/features/checkin/copy';
+import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
@@ -473,6 +474,12 @@ describe('sign out', () => {
 });
 
 describe('a profile change waiting to be saved (follow-up 3)', () => {
+  it("the pending note has its own Settings key; both keys read the PM's wording", () => {
+    const wording = "Saved on this phone. It'll be sent when Nokaru can reach the server.";
+    expect(settingsCopy['settings.savePending']).toBe(wording);
+    expect(checkinCopy['checkin.savePending']).toBe(wording);
+  });
+
   const CACHED = {
     ...PROFILE,
     documentId: 'prof1',
@@ -497,7 +504,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     // The server's copy (computed 1,830) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
     expect(screen.queryByText('1,830')).toBeNull();
-    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(1);
+    expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
     expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
   });
@@ -508,7 +515,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('160 g')).toBeOnTheScreen();
-    expect(screen.getAllByText(checkinCopy['checkin.savePending'])).toHaveLength(1);
+    expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
   });
 
@@ -531,7 +538,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     queueProfilePatch({ stepsTarget: 9000 });
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    expect(screen.queryByText(checkinCopy['checkin.savePending'])).toBeNull();
+    expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
     expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
   });
@@ -546,7 +553,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
       await renderRouter(routes, { initialUrl: '/settings' });
       await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
       expect(screen.getByText('1,830')).toBeOnTheScreen();
-      expect(screen.queryByText(checkinCopy['checkin.savePending'])).toBeNull();
+      expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);
     }
