@@ -105,7 +105,8 @@ describe('a session open at a gym', () => {
     expect(screen).toHavePathname('/gym/day');
     // The started session is at the default gym, with its equipment frozen in.
     expect(loadDraft()).toMatchObject({ gymClientId: x.clientId, equipment: PRESETS.hotel });
-    expect(screen.getByTestId('name-chest-press')).toHaveTextContent('Dumbbell bench press');
+    // Chest press is a collapsed row here (gym density A): its row names the swap.
+    expect(screen.getByTestId('machine-chest-press')).toHaveTextContent(/Dumbbell bench press/);
 
     await act(async () => router.push(`/settings/gyms/${x.clientId}`));
     expect(await screen.findByTestId(`gym-detail-${x.clientId}`)).toBeOnTheScreen();
