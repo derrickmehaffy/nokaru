@@ -356,7 +356,7 @@ describe('Equipment editor', () => {
     ).toBeOnTheScreen();
   });
 
-  it('tapping a preview slot shows its options in library order with image placeholders', async () => {
+  it('tapping a preview slot shows its options in library order, with no picture box', async () => {
     const g = addGym('Hotel', { preset: 'hotel' });
     await openDetail(g);
     await fireEvent.press(screen.getByTestId('preview-seated-row'));
@@ -366,8 +366,8 @@ describe('Equipment editor', () => {
     expect(within(screen.getByTestId('option-db-row')).getByText('Picked for this gym')).toBeOnTheScreen();
     expect(within(screen.getByTestId('option-seated-row')).getByText('Needs: Seated row machine')).toBeOnTheScreen();
     expect(within(screen.getByTestId('option-band-row')).getByText('Needs: Resistance bands')).toBeOnTheScreen();
-    // Each option has its picture (the placeholder until images are bundled).
-    for (const id of options) expect(within(screen.getByTestId(id)).getByTestId(`image-${id.slice('option-'.length)}`, { includeHiddenElements: true })).toBeOnTheScreen();
+    // No picture box (the owner dropped pictures; the gym day links to an image search instead).
+    for (const id of options) expect(within(screen.getByTestId(id)).queryByTestId(`image-${id.slice('option-'.length)}`, { includeHiddenElements: true })).toBeNull();
   });
 
   it('the detail Equipment row shows "{n} of 6 lifts on their usual machine"', async () => {

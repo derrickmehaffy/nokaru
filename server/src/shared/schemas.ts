@@ -244,7 +244,17 @@ export type SavedMealInput = z.infer<typeof SavedMealInput>;
 /** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
 export const MAX_SAVED_MEALS = 200;
 
-export const SavedMeal = SavedMealInput.extend(Synced);
+/**
+ * Server-owned use of a saved meal, for ranking "My usuals": bumped when the owner logs a meal entry
+ * with `source: 'saved'` that names it (create only). Ignored on input. A row from before these
+ * fields may answer `useCount: null`, which parses as 0.
+ */
+const SavedMealUse = {
+  lastUsedAt: IsoDateTime.nullish().transform((v) => v ?? null),
+  useCount: z.int().min(0).nullish().transform((v) => v ?? 0),
+};
+
+export const SavedMeal = SavedMealInput.extend(Synced).extend(SavedMealUse);
 export type SavedMeal = z.infer<typeof SavedMeal>;
 
 export const DayOffInput = z.object({
