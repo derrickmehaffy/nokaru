@@ -27,7 +27,7 @@ import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { wipeTables } from '../../data/localTables';
 import { outbox } from '../../data/schema';
-import { clearGymAccountState } from '../gym/accountState';
+import { clearAccountDeviceState } from '@/auth/accountDeviceState';
 import { resetSyncRuntime, withSyncStopped } from '../../data/sync';
 import { DEFAULT_SERVER_URL, hostOf, resolveServerUrl, setServerUrl } from '../../state/serverUrl';
 
@@ -150,7 +150,7 @@ export function wipeLocal(db: Db): void {
   // The sample steps record names rows the wipe just deleted (devSample.ts; a plain key, so a
   // release bundle still holds no seed)
   Storage.removeItemSync(DEV_STEPS_KEY);
-  clearGymAccountState();
+  clearAccountDeviceState();
   resetSyncRuntime();
 }
 
