@@ -8,10 +8,17 @@
  */
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
+import { AppState, type NativeEventSubscription } from 'react-native';
 
 import FlagSecure from '../../../modules/nokaru-flag-secure';
 
 const holds = new Set<symbol>();
+/**
+ * While any hold is taken, coming back to the foreground applies the flag again: a recreated
+ * activity (a font or density change while a secret is shown) has a fresh window without it.
+ * The module also re-applies natively on activity resume (PM ruling on #182).
+ */
+let appStateSub: NativeEventSubscription | null = null;
 
 function apply(on: boolean): void {
   try {
@@ -25,10 +32,19 @@ function apply(on: boolean): void {
 export function holdSecureScreen(): () => void {
   const hold = Symbol('secure-screen');
   holds.add(hold);
-  if (holds.size === 1) apply(true);
+  if (holds.size === 1) {
+    apply(true);
+    appStateSub ??= AppState.addEventListener('change', (state) => {
+      if (state === 'active' && holds.size > 0) apply(true);
+    });
+  }
   return () => {
     if (!holds.delete(hold)) return;
-    if (holds.size === 0) apply(false);
+    if (holds.size === 0) {
+      apply(false);
+      appStateSub?.remove();
+      appStateSub = null;
+    }
   };
 }
 

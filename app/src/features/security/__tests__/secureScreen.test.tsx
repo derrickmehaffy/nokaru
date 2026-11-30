@@ -3,7 +3,7 @@
  * two secure steps never clear each other's flag.
  */
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { AppState, Pressable, Text } from 'react-native';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
 import { NoScreenCapture } from '../NoScreenCapture';
@@ -17,6 +17,29 @@ beforeEach(() => setSecure.mockClear());
 afterEach(() => expect(isScreenSecure()).toBe(false));
 
 describe('holdSecureScreen', () => {
+  it('coming back to the foreground re-applies the flag while held, and not once released (#182)', () => {
+    const listeners: ((s: string) => void)[] = [];
+    const remove = jest.fn();
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, fn) => {
+      listeners.push(fn as (s: string) => void);
+      return { remove } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    const release = holdSecureScreen();
+    expect(spy).toHaveBeenCalledTimes(1);
+    setSecure.mockClear();
+    listeners.forEach((fn) => fn('background'));
+    expect(setSecure).not.toHaveBeenCalled();
+    // A recreated activity (font or density change) comes back: the flag goes on again
+    listeners.forEach((fn) => fn('active'));
+    expect(setSecure.mock.calls).toEqual([[true]]);
+    release();
+    expect(remove).toHaveBeenCalledTimes(1);
+    setSecure.mockClear();
+    listeners.forEach((fn) => fn('active'));
+    expect(setSecure).not.toHaveBeenCalledWith(true);
+    spy.mockRestore();
+  });
+
   it('turns the flag on with the first hold and off with the last release', () => {
     const a = holdSecureScreen();
     expect(setSecure.mock.calls).toEqual([[true]]);
