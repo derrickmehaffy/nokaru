@@ -11,7 +11,9 @@ import { z } from 'zod';
 import { ApiError, apiFetch } from '@/api/client';
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
-import { storeServerRow } from '@/data/sync';
+import { enqueue } from '@/data/outbox';
+import { deleteQueuedPhoto, writeQueuedPhoto } from '@/data/photoFiles';
+import { PHOTO_FILE, storeServerRow } from '@/data/sync';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
 
 /** At most this long, the note sent with a photo (the server's cap). */
@@ -29,7 +31,7 @@ export interface MealRead {
   range: { low: number; high: number } | null;
 }
 
-export type MealReadResult = { ok: true; read: MealRead } | { ok: false; message: string; noFood?: boolean };
+export type MealReadResult = { ok: true; read: MealRead } | { ok: false; message: string; noFood?: boolean; offline?: boolean };
 
 export const NO_FOOD = "Couldn't see any food in that photo · try again or type the meal";
 
@@ -89,7 +91,7 @@ export async function readMealPhoto(jpeg: Uint8Array, note: string, signal?: Abo
   } catch (e) {
     // The error only: never the photo or what was read
     if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('meal photo: read failed', e instanceof Error ? e.message : e);
-    return { ok: false, message: mealPhotoMessage(e) };
+    return { ok: false, message: mealPhotoMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }
 
@@ -155,3 +157,41 @@ export async function saveMealPhoto(db: Db, jpeg: Uint8Array, meal: MealPhotoSav
     return { ok: false, message: e instanceof ApiError && e.kind === 'offline' ? "Couldn't reach the server · try Save again" : "Couldn't save that · try again" };
   }
 }
+
+/**
+ * Offline (or when the preview can't be reached): the meal is queued with its photo, uncounted
+ * and unestimated (`calories: null`). The flush sends it as `POST /api/meal-entries/photo`, and
+ * the server estimates it from the photo, with the note as its description, when it syncs.
+ */
+export async function queueMealPhoto(
+  db: Db,
+  jpeg: Uint8Array,
+  meal: { eatenAt: string; localDate: string; slot: string; note: string },
+): Promise<string> {
+  const clientId = newClientId();
+  const photoFile = writeQueuedPhoto(clientId, jpeg);
+  try {
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId,
+      op: 'create',
+      payload: {
+        eatenAt: meal.eatenAt,
+        localDate: meal.localDate,
+        slot: meal.slot,
+        description: meal.note.trim().slice(0, 500) || QUEUED_DESCRIPTION,
+        calories: null,
+        proteinG: null,
+        source: 'photo',
+        [PHOTO_FILE]: photoFile,
+      },
+    });
+  } catch (e) {
+    deleteQueuedPhoto(clientId);
+    throw e;
+  }
+  return clientId;
+}
+
+/** What a queued photo meal is called until its estimate names it. */
+export const QUEUED_DESCRIPTION = 'Meal from a photo';

@@ -38,6 +38,7 @@ import {
 } from './outbox';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { applyPendingRekeys, recordRekey } from './rekeyMap';
+import { deleteQueuedPhoto, readQueuedPhoto, sweepQueuedPhotos } from './photoFiles';
 import { hasPulled } from './syncMarks';
 import Storage from 'expo-sqlite/kv-store';
 
@@ -126,9 +127,11 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
 /** A push body without the local-only keys. */
 function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   const localOnly = LOCAL_ONLY_FIELDS[entity];
-  if (!localOnly) return data;
+  if (!localOnly && !(PHOTO_FILE in data)) return data;
   const out = { ...data };
-  for (const k of localOnly) delete out[k];
+  for (const k of localOnly ?? []) delete out[k];
+  // The queued photo's local path: the photo itself goes as the request's image, never in data
+  delete out[PHOTO_FILE];
   return out;
 }
 
@@ -147,6 +150,25 @@ function pushData(entity: EntityName, data: Record<string, unknown>): Record<str
     return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}) } : rest;
   });
   return out;
+}
+
+/**
+ * A meal queued with its photo while offline (camera contract): the create's payload holds the
+ * photo's local file (data/photoFiles.ts), and is sent as `POST /api/meal-entries/photo`
+ * (multipart, `mode=meal`), so the server estimates it from the photo and keeps a thumbnail.
+ */
+export const PHOTO_FILE = 'photoFile';
+/** A photo create waits on the model: as long as a preview read (features/meal/labelPhoto.ts). */
+const PHOTO_TIMEOUT_MS = 60_000;
+
+function photoCreateBody(o: OpRow, jpeg: Uint8Array): FormData {
+  const form = new FormData();
+  form.append('mode', 'meal');
+  // As a JSON push would send it (#319's pushData: no perServing; food and nutrients only with myFoods)
+  form.append('data', json({ clientId: o.clientId, ...pushData('meal_entries', o.payload) }));
+  // expo/fetch sends a part with name, type and bytes() as a file (#277)
+  form.append('image', { name: 'meal.jpg', type: 'image/jpeg', bytes: async () => jpeg } as unknown as Blob);
+  return form;
 }
 
 type Params = [string, string][];
@@ -681,6 +703,8 @@ function flushIn(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushRe
 
 async function runFlush(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
   const remaining = () => db.select({ id: outbox.id }).from(outbox).all().length;
+  // Photos whose meal is no longer queued (sent and answered 409, discarded, wiped) are deleted
+  sweepQueuedPhotos(new Set(db.select({ clientId: outbox.clientId }).from(outbox).where(and(eq(outbox.entity, 'meal_entries'), eq(outbox.op, 'create'))).all().map((r) => r.clientId)));
   let sent = 0;
   try {
     checkpoint(run);
@@ -767,17 +791,25 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
       // Committed before the request: from here on the server may have the row.
       if (!o.sentAt) db.update(outbox).set({ sentAt: nowIso() }).where(eq(outbox.id, o.id)).run();
       let res: One;
+      const photoFile = entity === 'meal_entries' && typeof o.payload[PHOTO_FILE] === 'string' ? (o.payload[PHOTO_FILE] as string) : null;
+      // A missing photo (deleted meanwhile) sends the meal as typed: estimated from its description
+      // Read by the op's own clientId: the path in the payload is only a marker (security on #312)
+      const photo = photoFile ? readQueuedPhoto(o.clientId) : null;
       try {
-        res = await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
-          method: 'POST',
-          body: json({ data: pushData(entity, o.payload) }),
-        });
+        res = photo
+          ? await call<One>(run, api, '/api/meal-entries/photo', { method: 'POST', body: photoCreateBody(o, photo), timeoutMs: PHOTO_TIMEOUT_MS } as RequestInit)
+          : await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
+              method: 'POST',
+              body: json({ data: pushData(entity, o.payload) }),
+            });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
         const taken = alreadyExists(entity, e);
         if (taken) return await adoptExisting(db, api, o, base, run, taken);
         return await resolveConflict(db, api, o, base, run);
       }
+      // Sent: the photo is on the server now (or there was none to send)
+      if (photoFile) deleteQueuedPhoto(o.clientId);
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
     }
 

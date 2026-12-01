@@ -16,6 +16,7 @@ import m0011 from './0011_water_entries.sql';
 import m0012 from './0012_saved_meal_use.sql';
 import m0013 from './0013_saved_meal_leftovers.sql';
 import m0014 from './0014_my_foods.sql';
+import m0015 from './0015_meal_photo_fields.sql';
 
   export default {
     journal,
@@ -34,7 +35,8 @@ m0010,
 m0011,
 m0012,
 m0013,
-m0014
+m0014,
+m0015
     }
   }
   
