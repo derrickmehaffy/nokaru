@@ -8,6 +8,7 @@ import { and, asc, between, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/data/db';
 import { dayOffsBetween } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
+import { activitySessions } from '@/features/activity/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
 import { waterEntries } from '@/features/water/schema';
@@ -78,14 +79,19 @@ export function weighInsBetween(db: Db, from: string, to: string): Map<string, n
   return new Map(rows.map((r) => [r.localDate, r.weightKg]));
 }
 
-/** Dates in the range with a live workout session. */
+/** Dates in the range with a live workout: a gym session or an ad-hoc workout (1.4.0). */
 export function sessionDatesBetween(db: Db, from: string, to: string): Set<string> {
   const rows = db
     .selectDistinct({ localDate: workoutSessions.localDate })
     .from(workoutSessions)
     .where(and(isNull(workoutSessions.deletedAt), between(workoutSessions.localDate, from, to)))
     .all();
-  return new Set(rows.map((r) => r.localDate));
+  const activities = db
+    .selectDistinct({ localDate: activitySessions.localDate })
+    .from(activitySessions)
+    .where(and(isNull(activitySessions.deletedAt), between(activitySessions.localDate, from, to)))
+    .all();
+  return new Set([...rows, ...activities].map((r) => r.localDate));
 }
 
 /** Stored daily steps in the range (read-only: Health Connect writes them, #89). */
