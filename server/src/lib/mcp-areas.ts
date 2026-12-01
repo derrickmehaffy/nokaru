@@ -42,6 +42,7 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::gym.gym': 'gym',
   'api::check-in.check-in': 'checkins',
   'api::daily-step.daily-step': 'steps',
+  'api::water-entry.water-entry': 'water',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -50,13 +51,20 @@ const isArea = (key: string): key is Area => Object.prototype.hasOwnProperty.cal
 const isLevel = (value: unknown): value is Level => typeof value === 'string' && (LEVELS as readonly string[]).includes(value);
 
 /**
+ * Areas that didn't exist when the read-only consent screen was shown, so a legacy grant never
+ * covers them: they need a fresh per-area consent (water, added in v1.3.0 after that wording).
+ */
+export const NOT_IN_LEGACY: readonly Area[] = ['water'];
+
+/**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
- * area at `read` (never above its highest), and Health Connect only when it was shared. No `write`.
+ * area that screen covered at `read` (never above its highest), and Health Connect only when it was
+ * shared. No `write`, and nothing added since (NOT_IN_LEGACY).
  */
 export function legacyAreas(includeHealthConnect: boolean): Areas {
   const out: Areas = {};
   for (const area of Object.keys(AREAS) as Area[]) {
-    if (HEALTH_AREAS.includes(area)) continue;
+    if (HEALTH_AREAS.includes(area) || NOT_IN_LEGACY.includes(area)) continue;
     out[area] = 'read';
   }
   if (includeHealthConnect) out.health_connect = 'read';

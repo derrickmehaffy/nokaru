@@ -97,6 +97,9 @@ describe('the area table', () => {
     expect(Object.values(legacy)).not.toContain('write');
     for (const area of HEALTH_AREAS) expect(legacy[area]).toBeUndefined();
     expect(legacyAreas(true).health_connect).toBe('read');
+    // An area added after the read-only consent (water) is never in the legacy set
+    expect(legacy.water).toBeUndefined();
+    expect(legacyAreas(true).water).toBeUndefined();
   });
 
   it('an area at none (or a type with no area) is refused in the reader itself, so no tool can skip it (req. 6)', async () => {
