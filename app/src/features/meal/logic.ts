@@ -402,8 +402,13 @@ export const ratioText = (ratio: number) => `${ratio >= 1 ? Math.round(ratio * 1
 // any re-estimate by `servings`, so a later fix or restaurant portion keeps the part eaten.
 // A new choice scales from the full amounts, never from the last choice.
 
-export const EATEN_CHOICES = [1, 0.75, 0.5, 0.25] as const;
-export const MIN_EATEN_PERCENT = 1;
+/** "Amount eaten": less than the meal, all of it, or more (a second helping). */
+export const EATEN_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
+/** "Other": a multiplier in this range (the same range as an item rescale's confirm, U4). */
+export const MIN_EATEN = 0.1;
+export const MAX_EATEN = 10;
+/** LabelValues caps servings eaten at 20. */
+const MAX_LABEL_SERVINGS = 20;
 
 const round1 = (n: number) => Math.round((n + Number.EPSILON) * 10) / 10;
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -459,12 +464,14 @@ export function fullAmountsOf(m: Pick<MealRow, 'clientId' | 'servings' | 'items'
  * server scales the estimate itself.
  */
 export async function setEaten(db: Db, meal: MealRow, fraction: number): Promise<void> {
-  const f = Math.min(1, Math.max(MIN_EATEN_PERCENT / 100, round2(fraction)));
+  const f = Math.min(MAX_EATEN, Math.max(MIN_EATEN, round2(fraction)));
   const full = fullAmountsOf(meal);
   const payload: Record<string, unknown> = { servings: f };
   let local: Partial<typeof mealEntries.$inferInsert> = {};
   if (isLabelExact(meal) && meal.label && full.servingsEaten) {
-    const label = { ...meal.label, servingsEaten: Math.max(0.01, round2(full.servingsEaten * f)) };
+    const servingsEaten = round2(full.servingsEaten * f);
+    if (servingsEaten > MAX_LABEL_SERVINGS) throw new EatenTooMuch();
+    const label = { ...meal.label, servingsEaten: Math.max(0.01, servingsEaten) };
     payload.label = label;
     const t = labelTotals(label, meal.description);
     local = { items: t.items, calories: t.calories, proteinG: t.proteinG };
@@ -486,8 +493,24 @@ export async function setEaten(db: Db, meal: MealRow, fraction: number): Promise
   }
 }
 
-/** "Other": a whole percent, 1–100; null when it isn't one. */
-export function parseEatenPercent(text: string): number | null {
-  const n = Number.parseInt(text.replace(/[^0-9]/g, ''), 10);
-  return Number.isFinite(n) && n >= MIN_EATEN_PERCENT && n <= 100 ? n / 100 : null;
+/** A label meal can't go past 20 servings eaten (the label's cap). */
+export class EatenTooMuch extends Error {
+  constructor() {
+    super('A label meal holds up to 20 servings');
+  }
+}
+
+/** "Other": a multiplier, 0.1–10 ("1.25", "0.3"); null when it isn't one. */
+export function parseEatenMultiplier(text: string): number | null {
+  const t = text.replace(',', '.').trim();
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return null;
+  const n = Number.parseFloat(t);
+  return Number.isFinite(n) && n >= MIN_EATEN && n <= MAX_EATEN ? round2(n) : null;
+}
+
+/** Typing a multiplier: digits and one point, two decimals. */
+export function multiplierInput(s: string): string {
+  const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
+  const [whole, ...rest] = clean.split('.');
+  return rest.length === 0 ? whole.slice(0, 2) : `${whole.slice(0, 2)}.${rest.join('').slice(0, 2)}`;
 }

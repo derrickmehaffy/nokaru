@@ -313,26 +313,32 @@ is tombstoned. This is accepted, since 1.3.0 replaces 1.2.x.
    that one's `expiresAt` (or an earlier one sent), never later. A chain of three stays within the
    first one's expiry. A foreign or unknown `fromLeftover` is ignored, giving the default +72 h.
    `fromLeftover` with `usual` is 400.
-## H. How much was eaten (app only, no server change)
+## H. Amount eaten (app only, no server change)
 
-"How much did you eat?" (All, ¾, ½, ¼, or another percent) sets the meal entry's existing
-**`servings`** to the part eaten: 1, 0.75, 0.5, 0.25, or 0.01–1. The app has always sent 1 before.
+"Amount eaten" sets the meal entry's existing **`servings`** to the amount eaten, as a multiple of the
+meal:
+- the choices are ¼, ½, ¾, All, 1½ and 2× (0.25, 0.5, 0.75, 1, 1.5, 2);
+- Other is any multiplier from **0.1 to 10**, the same range as an item rescale's confirm (U4);
+- before this, the app always sent 1.
 
 **On the device, in one update, with no model call:**
 - **With items:** every item is scaled from the whole meal. Calories round half-up to a whole
   number, protein to 0.1 g. The update is `{ servings, items, calories, proteinG }`, an ordinary
   hand edit.
 - **With totals only:** `{ servings, calories, proteinG }`.
-- **A label-exact meal:** `{ servings, label }`, where the label's `servingsEaten` is scaled.
-  The server recomputes the exact numbers, so the meal stays label-exact.
+- **A label-exact meal:** `{ servings, label }`, where the label's `servingsEaten` is scaled. The
+  server recomputes the exact numbers, so the meal stays label-exact. `servingsEaten` is capped at
+  20 (LabelValues): an amount that would pass 20 is refused in the app, with a message, and nothing
+  is sent.
 - **A meal still being estimated:** `{ servings }` only. The server's estimate multiplies by
   `servings`, as it always has.
 
 **Never compounding:** a new choice always scales from the whole meal. The app keeps the whole
 meal's numbers on the device, and when it has none it divides the meal by its current `servings`.
-So ½ then ¼ gives ¼, and All gives back the whole meal.
+So ½ then 2× gives 2×, and All gives back the whole meal.
 
-**Re-estimates keep the part eaten:** the estimator multiplies every re-estimate by `servings`.
-That covers a restaurant portion and a correction.
+**Re-estimates keep the amount eaten:** the estimator multiplies every re-estimate by `servings`
+(0 < s ≤ 20), and fixed rows go back unscaled. That covers a restaurant portion and a correction.
 
-The meal row shows "½ eaten", "¾ eaten", "¼ eaten" or "60% eaten" while `servings` is below 1.
+**The meal row** shows "½ eaten", "¾ eaten", "¼ eaten" or "60% eaten" below the meal, and "1½×",
+"2×" or "1.25×" above it.

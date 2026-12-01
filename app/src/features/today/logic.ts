@@ -118,12 +118,17 @@ export function mealStatus(m: Pick<MealRow, 'calories' | 'estimateStatus' | 'est
   return 'exact';
 }
 
-/** "½ eaten" for a meal eaten in part (`servings` below 1, meal-finetune §H); null when all of it. */
+/**
+ * The meal row's amount eaten (`servings`, meal-finetune §H): "½ eaten" below the meal, "2×" or
+ * "1½×" above it; null at exactly the meal.
+ */
 export function eatenText(servings: number | null | undefined): string | null {
-  if (servings == null || servings >= 1) return null;
-  const named: Record<string, string> = { '0.75': '¾', '0.5': '½', '0.25': '¼' };
-  const key = String(Math.round(servings * 100) / 100);
-  return `${named[key] ?? `${Math.round(servings * 100)}%`} eaten`;
+  if (servings == null) return null;
+  const s = Math.round(servings * 100) / 100;
+  if (s === 1) return null;
+  const named: Record<string, string> = { '0.75': '¾', '0.5': '½', '0.25': '¼', '1.5': '1½' };
+  if (s < 1) return `${named[String(s)] ?? `${Math.round(s * 100)}%`} eaten`;
+  return `${named[String(s)] ?? String(s)}×`;
 }
 
 /** The row's status line (copy deck: meal.status.*). */
