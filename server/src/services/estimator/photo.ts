@@ -52,6 +52,11 @@ export interface PhotoEstimateInput {
   mode: PhotoMode;
   note?: string;
   unitHint?: 'lb' | 'kg';
+  /**
+   * What an `auto` photo shows, for the fake estimator only (`X-Fake-Kind`, camera contract S3). The
+   * controller passes it only while AI_FAKE is on; the real estimator never reads it.
+   */
+  fakeKind?: 'meal' | 'label' | 'scale' | 'unknown';
 }
 
 type Usage = NonNullable<EstimateResult['usage']>;
