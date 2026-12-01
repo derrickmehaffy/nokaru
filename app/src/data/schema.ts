@@ -74,6 +74,24 @@ export interface MealItem {
   unit?: FoodUnit | null;
   /** The user set this row's numbers (`hand`) or took them from a label (`label`); re-estimates keep it. */
   fixed?: 'hand' | 'label' | null;
+  /** The food it came from (My foods, docs/contracts/my-foods.md §3): its documentId. */
+  food?: string | null;
+  /** Label nutrients for the whole row (§1): only on a `fixed: 'label'` row. */
+  nutrients?: Nutrients | null;
+  /**
+   * Server-owned (§3): a label row's values for one serving, as reads return them. Kept so the
+   * app can rescale offline the way the server does; never sent.
+   */
+  perServing?: { kcal: number; proteinG: number; nutrients?: Nutrients | null } | null;
+}
+
+/** Label nutrients (my-foods.md §1): each a number ≥ 0, or absent. */
+export interface Nutrients {
+  fatG?: number;
+  carbsG?: number;
+  sugarG?: number;
+  fibreG?: number;
+  sodiumMg?: number;
 }
 export interface MealLabel {
   servingSize: string;
