@@ -129,14 +129,14 @@ const trend = points
       </p>
       <p>
         Connect Claude to your account through a per-user connector (MCP), available now. It's
-        read-only unless you allow it to log meals and weigh-ins. Ask how your week went, and it
+        read-only unless you allow it to log or change some entries (meals, weigh-ins, days off). Ask how your week went, and it
         reads your own entries to answer. You can disconnect it
         any time in Settings › Claude. <a href={`${REPO}/blob/main/docs/mcp-connect.md`}>How to
         connect Claude</a>.
       </p>
       <p><a href="/privacy/">Read the privacy policy</a></p>
     </div>
-    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only unless you allow it to log meals and weigh-ins.">
+    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only unless you allow it to log or change some entries.">
       <div class="flow">
         <div class="node"><Icon name="android" size={22} />Nokaru app</div>
         <div class="link" aria-hidden="true"><span>sync</span></div>
@@ -178,7 +178,7 @@ const trend = points
       <li><strong>Meals:</strong> log a meal from a photo, read a nutrition label, keep My foods and My usuals, fine-tune amounts or correct an estimate in words, and save leftovers.</li>
       <li><strong>Water and progress:</strong> water with your own containers and an optional goal and reminder; nutrition by day, week and month; lift charts and personal bests.</li>
       <li><strong>The gym:</strong> a preview of the day, one exercise at a time on the cover screen, start any exercise now, the suggested weight, and a review after each session.</li>
-      <li><strong>Account and Claude:</strong> two-step sign-in, and choose what Claude can read or log, area by area, with every change listed and undoable.</li>
+      <li><strong>Account and Claude:</strong> two-step sign-in, and choose what Claude can read or change, area by area, with every change listed and undoable.</li>
     </ul>
   </section>
 
