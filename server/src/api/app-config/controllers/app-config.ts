@@ -10,7 +10,9 @@ import { connectorUrl } from '../../../lib/connector-url';
  * - `myFoods`: this server takes "My foods" and label nutrients (my-foods.md §6), so the app may
  *   send `food` and `nutrients`;
  * - `activities`: this server takes activity sessions and the gym-session `enrichment`, `startedAt`
- *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import.
+ *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
+ * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
+ *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -20,6 +22,7 @@ export default {
       minVersionCode: typeof min === 'number' ? min : null,
       myFoods: true,
       activities: true,
+      gymHrPatch: true,
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
