@@ -153,6 +153,30 @@ describe('the endpoints', () => {
     expect((await withNumbers({ estimateAdjustment: 1.5 })).estimateAdjustment ?? null).toBeNull();
   });
 
+  it('amount eaten (a pure rescale) keeps estimateAdjustment; a real edit with it clears it (QA on #291)', async () => {
+    const put = (id: string, data: Record<string, unknown>) => request().put(`/api/meal-entries/${id}`).set(as(member.token)).send({ data });
+    const half = { servings: 0.5, items: [{ name: 'Pasta', portion: '1 bowl', calories: 273, proteinG: 7.5 }, { name: 'Garlic bread', portion: '1 slice', calories: 90, proteinG: 2 }], calories: 363, proteinG: 9.5 };
+
+    const a = (await save()).body.data;
+    const kept = await put(a.documentId, half);
+    expect(kept.status).toBe(200);
+    expect(kept.body.data).toMatchObject({ servings: 0.5, calories: 363, estimateAdjustment: 1.2 });
+    // Back to all of it, scaled from the half: still kept (within rounding)
+    expect((await put(a.documentId, { ...half, servings: 1, items: [{ ...half.items[0], calories: 546, proteinG: 15 }, { ...half.items[1], calories: 180, proteinG: 4 }], calories: 726, proteinG: 19 })).body.data.estimateAdjustment).toBe(1.2);
+
+    // Totals only (a meal shown without items): kept as well
+    const b = (await save()).body.data;
+    expect((await put(b.documentId, { servings: 2, calories: 1452, proteinG: 38 })).body.data.estimateAdjustment).toBe(1.2);
+
+    // A real edit, with or without a servings change: cleared
+    const c = (await save()).body.data;
+    expect((await put(c.documentId, { ...half, items: [{ ...half.items[0], calories: 300 }, half.items[1]], calories: 390 })).body.data.estimateAdjustment).toBeNull();
+    const d = (await save()).body.data;
+    expect((await put(d.documentId, { items: [{ name: 'Pasta', portion: '1 bowl', calories: 546, proteinG: 15 }] })).body.data.estimateAdjustment).toBeNull();
+    const e = (await save()).body.data;
+    expect((await put(e.documentId, { servings: 0.5, calories: 500, proteinG: 9.5 })).body.data.estimateAdjustment).toBeNull();
+  });
+
   it('a client can never set estimateAdjustment', async () => {
     const res = await request()
       .post('/api/meal-entries')
