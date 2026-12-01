@@ -28,10 +28,45 @@ const onPostgres = (name: string, fn: () => Promise<void>, timeout?: number) =>
     timeout
   );
 
-/** Advisory locks held right now (any session), from a connection outside the lock. */
-const advisoryHeld = async (): Promise<number> => {
-  const res = (await getStrapi().db.connection.raw("select count(*)::int as n from pg_locks where locktype = 'advisory' and granted")) as { rows: Array<{ n: number }> };
-  return res.rows[0].n;
+type Knex = {
+  raw(sql: string, b: unknown[]): { connection(c: unknown): Promise<{ rows: Array<Record<string, unknown>> }> };
+  client: { acquireConnection(): Promise<unknown>; releaseConnection(c: unknown): Promise<void> };
+};
+const knexOf = () => getStrapi().db.connection as unknown as Knex;
+
+/**
+ * Whether `key` is free, asked from a connection of its own: it tries the advisory lock and, if it
+ * got it, lets go at once. Unlike counting pg_locks, this sees only this key, so other test files
+ * running against the same database can't disturb it (#341's first server-postgres run).
+ */
+const freeFromElsewhere = async (key: string): Promise<boolean> => {
+  const knex = knexOf();
+  const conn = await knex.client.acquireConnection();
+  try {
+    const res = await knex.raw('select pg_try_advisory_lock(hashtextextended(?, 0)) as got', [key]).connection(conn);
+    const got = res.rows[0].got === true;
+    if (got) await knex.raw('select pg_advisory_unlock(hashtextextended(?, 0))', [key]).connection(conn);
+    return got;
+  } finally {
+    await knex.client.releaseConnection(conn);
+  }
+};
+
+/** The backend pids holding `key`'s advisory lock (a 64-bit key: classid is its high half, objid its low). */
+const holdersOf = async (key: string): Promise<number[]> => {
+  const knex = knexOf();
+  const conn = await knex.client.acquireConnection();
+  try {
+    const res = await knex
+      .raw(
+        "select pid from pg_locks where locktype = 'advisory' and granted and objsubid = 1 and ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
+        [key]
+      )
+      .connection(conn);
+    return res.rows.map((r) => Number(r.pid));
+  } finally {
+    await knex.client.releaseConnection(conn);
+  }
 };
 
 beforeAll(async () => {
@@ -75,27 +110,43 @@ it('one gym default per owner, with only the database lock', async () => {
   expect(await getStrapi().db.query('api::gym.gym').count({ where: { owner: { documentId: user.documentId }, isDefault: true, deletedAt: null } })).toBe(1);
 });
 
-onPostgres('Postgres: sharedLockInTransaction holds an advisory lock until the transaction ends', async () => {
-  const before = await advisoryHeld();
-  let during = -1;
+onPostgres('Postgres: sharedLockInTransaction holds the key on the transaction’s own connection until it ends', async () => {
+  const key = `test:${uuid()}`;
+  expect(await freeFromElsewhere(key)).toBe(true);
+  let freeDuring: boolean | null = null;
+  let holders: number[] = [];
+  let txPid = -1;
   await getStrapi().db.transaction(async ({ trx }: { trx: never }) => {
-    await sharedLockInTransaction(getStrapi(), trx, `test:${uuid()}`);
-    during = await advisoryHeld();
+    await sharedLockInTransaction(getStrapi(), trx, key);
+    const pid = (await (getStrapi().db.connection.raw('select pg_backend_pid() as pid', []) as unknown as { transacting(t: unknown): Promise<{ rows: Array<{ pid: number }> }> }).transacting(trx)).rows[0].pid;
+    txPid = Number(pid);
+    freeDuring = await freeFromElsewhere(key);
+    holders = await holdersOf(key);
   });
-  expect(during).toBe(before + 1);
-  expect(await advisoryHeld()).toBe(before);
+  // Held while the transaction ran, by the transaction's own backend, and by nothing else
+  expect(freeDuring).toBe(false);
+  expect(holders).toEqual([txPid]);
+  // Released when it ended
+  expect(await freeFromElsewhere(key)).toBe(true);
+  expect(await holdersOf(key)).toEqual([]);
 });
 
-onPostgres('Postgres: withSharedLock holds one across its body, frees it after, even when the body throws', async () => {
-  const before = await advisoryHeld();
-  let during = -1;
-  await withSharedLock(getStrapi(), `test:${uuid()}`, async () => {
-    during = await advisoryHeld();
+onPostgres('Postgres: withSharedLock holds the key across its body, frees it after, even when the body throws', async () => {
+  const key = `test:${uuid()}`;
+  let freeDuring: boolean | null = null;
+  await withSharedLock(getStrapi(), key, async () => {
+    freeDuring = await freeFromElsewhere(key);
   });
-  expect(during).toBe(before + 1);
-  expect(await advisoryHeld()).toBe(before);
-  await expect(withSharedLock(getStrapi(), `test:${uuid()}`, async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
-  expect(await advisoryHeld()).toBe(before);
+  expect(freeDuring).toBe(false);
+  expect(await freeFromElsewhere(key)).toBe(true);
+  const other = `test:${uuid()}`;
+  await expect(
+    withSharedLock(getStrapi(), other, async () => {
+      expect(await freeFromElsewhere(other)).toBe(false);
+      throw new Error('boom');
+    })
+  ).rejects.toThrow('boom');
+  expect(await freeFromElsewhere(other)).toBe(true);
 });
 
 onPostgres('Postgres: two holders of one key run one after the other, never together', async () => {
