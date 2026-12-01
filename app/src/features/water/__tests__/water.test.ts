@@ -9,7 +9,9 @@ import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { ApiError } from '@/api/client';
 import { enqueue } from '@/data/outbox';
+import { outboxCounts } from '@/data/queries';
 import { outbox } from '@/data/schema';
+import { pickBanner } from '@/features/today/BannerSlot';
 import { flush, getPullErrors, resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
 import { useSession } from '@/state/session';
@@ -186,6 +188,33 @@ describe('before the server has water-entries (404, 405 or any error)', () => {
     const ops = db.select().from(outbox).all();
     expect(ops.map((o) => [o.entity, o.status])).toEqual([['water_entries', 'pending']]);
     expect(ops[0].nextAttemptAt).not.toBeNull();
+  });
+
+  // QA 2 on #240: Today showed "Sync failed, retrying · Retry now" while a drink waited for the server,
+  // and Retry couldn't clear it. Waiting for the route isn't a failure.
+  it.each([404, 405, 501])('a drink waiting on %i is not "retrying": Today shows no banner', async (status) => {
+    const { api } = serverAnswering(status);
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await flush(db, api);
+    const counts = outboxCounts(db);
+    expect(counts).toMatchObject({ pending: 1, retrying: 0, failed: 0 });
+    expect(pickBanner({ expired: false, offline: false, counts })).toBeNull();
+  });
+
+  it('a drink whose last answer was a 500 still counts as retrying (the banner is right then)', async () => {
+    const { api } = serverAnswering(500);
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await flush(db, api);
+    const counts = outboxCounts(db);
+    expect(counts.retrying).toBe(1);
+    expect(pickBanner({ expired: false, offline: false, counts })).toBe('retrying');
+  });
+
+  it('only types ahead of the server are left out: a meal that got a 404 on its update still counts', async () => {
+    db.insert(outbox)
+      .values({ entity: 'meal_entries', clientId: 'a3000000-0000-4000-8000-000000000009', op: 'update', payload: { calories: 1 }, attempts: 1, status: 'pending', createdAt: new Date(T0).toISOString(), lastError: JSON.stringify({ kind: 'server', status: 405 }) })
+      .run();
+    expect(outboxCounts(db).retrying).toBe(1);
   });
 
   it.each([404, 405, 501])('the pull says nothing when water-entries answers %i, and the pass is not stopped', async (status) => {

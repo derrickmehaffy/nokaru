@@ -57,7 +57,8 @@ export function WaterCard({
   tz: string;
   unit: WaterUnit;
   /** Today's undo toast: its message and what Undo does. */
-  onToast: (message: string, onUndo: () => void) => void;
+  /** onUndo null: a notice with nothing to undo (the toast shows no Undo). */
+  onToast: (message: string, onUndo: (() => void) | null) => void;
 }) {
   const { t } = useTheme();
   const router = useRouter();
@@ -73,7 +74,7 @@ export function WaterCard({
     logWater(db, { ml, tz, at: now() })
       .then((id) => onToast(message, () => void removeWater(db, id).catch(() => undefined)))
       .catch((e: unknown) => {
-        if (e instanceof WaterDayFullError) onToast(waterCopy.full, () => undefined);
+        if (e instanceof WaterDayFullError) onToast(waterCopy.full, null);
         else console.warn('water: could not log', e);
       });
   };
