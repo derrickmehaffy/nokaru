@@ -9,7 +9,8 @@ type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn
 /**
  * Document Service middleware: when a meal entry is **created** with `source: 'saved'`, the saved
  * meal it names gets `useCount + 1` and `lastUsedAt` now (for ranking "My usuals"), and its
- * `updatedAt` moves so the next pull carries it.
+ * `updatedAt` moves so the next pull carries it. A **leftover** is used up instead: tombstoned in
+ * the same transaction, with no use counted (meal-finetune.md §G).
  *
  * This is the one place the server reads through `savedMeal`, so it checks it: the saved meal must
  * be the **entry's owner's** and live (not tombstoned). Anything else (another user's id, a
@@ -37,17 +38,23 @@ export const savedMealUseMiddleware =
       const meta = strapi.db.metadata.get(SAVED);
       const { joinTable } = meta.attributes.owner as unknown as { joinTable: JoinTable };
       const now = new Date();
-      await strapi.db
-        .connection(meta.tableName)
-        .transacting(trx)
-        .where('document_id', savedMeal)
-        .whereNull('deleted_at')
-        .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, owner.id))
+      const own = () =>
+        strapi.db
+          .connection(meta.tableName)
+          .transacting(trx)
+          .where('document_id', savedMeal)
+          .whereNull('deleted_at')
+          .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, owner.id));
+      // A usual counts a use ("My usuals" ranks by it)
+      await own()
+        .where((q) => q.whereNull('kind').orWhere('kind', 'usual'))
         .update({
           use_count: strapi.db.connection.raw('COALESCE(use_count, 0) + 1'),
           last_used_at: now,
           updated_at: now,
         });
+      // A leftover is used up instead: tombstoned, never counted (meal-finetune.md §G)
+      await own().where('kind', 'leftover').update({ deleted_at: now, updated_at: now });
       return result;
     });
   };

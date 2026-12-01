@@ -120,7 +120,8 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { getReadiness, holdsIncrease, localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { profileToday, useProfileToday } from './profileDate';
+import { getReadiness, holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -128,16 +129,6 @@ const END_VIBRATION = [0, 400, 200, 400];
 const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
-
-/**
- * The device's local calendar date. Track 1 may swap this for
- * localDateOf(now, profile.timezone) once @nokaru/shared resolves in the app.
- */
-export function deviceLocalDate(now: number): string {
-  const d = new Date(now);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 /**
  * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
@@ -150,7 +141,8 @@ export function initDraft(db: Db): GymDraft {
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
   const now = clockNow();
-  const localDate = deviceLocalDate(now);
+  // The profile's day, like History and the review (profileDate.ts), not the device's
+  const localDate = profileToday(now);
   const gym = gymForSession(db, localDate);
   const draft = createDraft({
     clientId: newId(),
@@ -442,6 +434,7 @@ function GymDay({
   } | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
+  const today = useProfileToday();
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
   // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
@@ -1017,7 +1010,7 @@ function GymDay({
     <>
       {wide ? null : finishButton}
       <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
-      {needsRecheck(readiness, localToday()) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
+      {needsRecheck(readiness, today) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
       <Pressable
         testID="readiness-open"
         accessibilityRole="button"

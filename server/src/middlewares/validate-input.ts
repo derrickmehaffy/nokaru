@@ -3,7 +3,7 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { mergeItems, tidyItem, type Item } from '../lib/item-merge';
-import { CheckInInput, Correction, DailyStepsInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -15,6 +15,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,
   'api::daily-step.daily-step': DailyStepsInput,
+  'api::water-entry.water-entry': WaterEntryInput,
 };
 
 const MEAL = 'api::meal-entry.meal-entry';
