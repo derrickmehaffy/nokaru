@@ -229,15 +229,20 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
 |---|---|---|
 | `unit` | `lb` \| `kg` | the unit of every number below |
 | `available` | number[] | plate sizes on hand, one entry per size (pairs are assumed); each > 0, ≤ 100, a multiple of 0.25; at most 12; unique. The server stores them sorted high → low |
-| `machines` | `{ [family]: { base } }`, default `{}` | the plate-loaded machines. `family` is one of `leg-press`, `chest-press`, `seated-row`, `shoulder-press`, `lat-pulldown`, `leg-curl`. `base` is the empty sled or carriage weight in `unit`, 0–500, a multiple of 0.5. `0` means unknown or none, and the app says "Plates only" |
+| `machines` | `{ [family]: { base } }`, default `{}` | the plate-loaded machines. `family` is one of `leg-press`, `chest-press`, `seated-row`, `shoulder-press`, `lat-pulldown`, `leg-curl`. `base` is the empty sled or carriage weight in `unit`, 0–500, a multiple of 0.5. `0` means unknown or none, and the app says "Plates only". A strict object of the six optional keys: any other key (`__proto__` and `constructor` included) is 400, never stored |
 
 - **Families must exist:** each key in `plates.machines` must also be in `equipment`. Otherwise
   400 `plates_without_equipment`. When an update removes a family from `equipment`, the server drops
   its `plates.machines` entry in the same write.
-- **Omit keeps (required for older apps):** an update **without** the `plates` key keeps the stored
-  value. Only an explicit `null` clears it. An app ≤ 1.4 strips `plates` on pull and PUTs the gym
-  without it (e.g. after editing hours), and that must not erase the owner's plate data. It's the
-  same rule as set `doneAt` (activity.md §2).
+- **Omit keeps:** an update **without** the `plates` key leaves it unchanged, as for any gym field (a
+  gym `PUT` changes only the keys it sends). Only an explicit `null` clears it. That's what protects
+  an app ≤ 1.4: it strips `plates` on pull and PUTs the gym without it (e.g. after editing hours).
+  The removal rule above runs under the gym's lock in the same write, a `preset` change that
+  replaces `equipment` included, so a concurrent update can't bring an entry back.
+- **Connector:** `get_gym` doesn't show `plates` in v1. When it does, it re-parses the stored value
+  with the strict `GymPlates` and drops it if invalid (SEC-035).
+- **Storage:** an optional json attribute `plates` on `gym`, re-parsed with `GymPlates` on read. It's
+  additive, so no migration is needed.
 - **The logged weight is the total**, including the sled (PM, 2026-12-01). Per side =
   `(total − base) / 2`. Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable,
   the app shows "Closest you can load" at or below it, and never snaps silently.
