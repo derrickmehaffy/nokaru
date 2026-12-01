@@ -65,7 +65,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     create(adminId: number, data: Record<string, unknown>) {
-      return audited(adminId, 'notice.create', '-', () => notices().create({ data: pick(data) } as never) as Promise<{ documentId: string }>);
+      return audited(adminId, 'notice.create', '-', () => notices().create({ data: pick(data) } as never) as unknown as Promise<{ documentId: string }>);
     },
 
     async update(adminId: number, documentId: string, data: Record<string, unknown>) {
@@ -74,7 +74,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         await audit().record({ adminId, action: 'notice.update', targetDocumentId: documentId, result: 'not_found' });
         return null;
       }
-      return audited(adminId, 'notice.update', documentId, () => notices().update({ documentId, data: pick(data) } as never) as Promise<{ documentId: string }>);
+      return audited(adminId, 'notice.update', documentId, () => notices().update({ documentId, data: pick(data) } as never) as unknown as Promise<{ documentId: string }>);
     },
 
     /** Ends a notice now (its endsAt becomes now); the app stops showing it on its next read. */
@@ -87,7 +87,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (statusOf(row, now.getTime()) === 'ended') return { documentId };
       // A scheduled notice ends before it starts: its start moves to now as well
       const data = new Date(row.startsAt).getTime() > now.getTime() ? { startsAt: new Date(now.getTime() - 1000), endsAt: now } : { endsAt: now };
-      return audited(adminId, 'notice.end', documentId, () => notices().update({ documentId, data } as never) as Promise<{ documentId: string }>);
+      return audited(adminId, 'notice.end', documentId, () => notices().update({ documentId, data } as never) as unknown as Promise<{ documentId: string }>);
     },
 
     async appConfig() {

@@ -138,7 +138,8 @@ describe('log_meal (req. 14, 16, 17)', () => {
     try {
       const u = await seedUser('Meal Budget');
       const month = new Date().toISOString().slice(0, 7);
-      const row = await q(USAGE).create({ data: { owner: u.id, clientId: null, month, localDate: today(), inputTokens: 0, outputTokens: 0, costUsd: 500, model: 'm', channel: 'mcp' } });
+      // Another user's MCP spend: the connector's share is all users', and this user's own cap (#287) stays clear
+      const row = await q(USAGE).create({ data: { owner: alice.id, clientId: null, month, localDate: '2000-01-01', inputTokens: 0, outputTokens: 0, costUsd: 500, model: 'm', channel: 'mcp' } });
       try {
         // MCP is at its share: refused as budget; the app isn’t
         expect(await reserve(getStrapi(), { ownerId: u.id, clientId: null, model: 'claude-haiku-5-5', mcp: { perDay: 30, budgetShare: 0.5 } })).toBe('budget');
@@ -174,6 +175,19 @@ describe('log_meal at any ledger refusal (security, ahead of the per-user cap in
     expect(await q('api::ai-usage.ai-usage').count({ where: { owner: { id: u.id } } })).toBe(0);
     const [meal] = await q('api::meal-entry.meal-entry').findMany({ where: { owner: { id: u.id } } });
     expect(meal).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget', addedBy: 'mcp' });
+  });
+});
+
+describe('log_meal at the user’s monthly AI cap (#287, real ledger)', () => {
+  it('saves failed/budget, with no model call and no new ledger row', async () => {
+    const u = await seedUser('User Cap Meal');
+    await q('api::ai-usage.ai-usage').create({ data: { owner: u.id, clientId: null, month: new Date().toISOString().slice(0, 7), localDate: '2000-01-01', inputTokens: 0, outputTokens: 0, costUsd: 3, model: 'claude-haiku-5-5' } });
+    const { raw } = await issueGrant(u, WRITE_ALL);
+    const out = okOf(await callTool(raw, 'log_meal', { clientId: randomUUID(), text: 'a big bowl of pasta' }));
+    expect(out).toMatchObject({ status: 'created', estimateStatus: 'failed' });
+    expect(calls).toHaveLength(0);
+    expect(await q('api::ai-usage.ai-usage').count({ where: { owner: { id: u.id } } })).toBe(1);
+    expect((await q('api::meal-entry.meal-entry').findOne({ where: { documentId: out.documentId } })).estimateError).toBe('budget');
   });
 });
 

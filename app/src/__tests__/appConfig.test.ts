@@ -34,6 +34,15 @@ const devClientOptions = (config: ExpoConfig) => {
 };
 
 describe('SEC-018: blocked permissions', () => {
+  it('label photos: the camera, never the microphone or the media library', () => {
+    const config = loadConfig();
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(blocked).toContain('android.permission.RECORD_AUDIO');
+    expect(blocked).not.toContain('android.permission.CAMERA');
+    const picker = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker');
+    expect(Array.isArray(picker) ? picker[1] : undefined).toEqual({ microphonePermission: false });
+  });
+
   it('blocks the unused Expo default permissions', () => {
     expect(loadConfig().android?.blockedPermissions).toEqual(
       expect.arrayContaining([

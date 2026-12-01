@@ -609,6 +609,11 @@ const ProfileBase = z.object({
   calorieTarget: Nullable(z.int().max(6000)),
   proteinTargetG: Nullable(z.int().min(20).max(400)),
   stepsTarget: Nullable(z.int().min(0).max(100_000)),
+  /**
+   * The daily water goal in ml (water.md), so it syncs across devices; null = the app's default.
+   * Left out of a PUT: unchanged (an older app never clears it).
+   */
+  waterGoalMl: Nullable(z.int().min(500).max(6000)),
   units: z.enum(['imperial', 'metric']),
   timezone: TimeZone,
   theme: z.enum(['dark', 'light', 'system']),

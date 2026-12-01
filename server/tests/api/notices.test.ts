@@ -24,7 +24,7 @@ beforeEach(async () => {
 const notice = (data: Record<string, unknown>) =>
   getStrapi()
     .documents(NOTICE as never)
-    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as Promise<{ documentId: string }>;
+    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as unknown as Promise<{ documentId: string }>;
 const list = (token = member.token) => request().get('/api/notices').set(as(token));
 
 describe('GET /api/notices', () => {

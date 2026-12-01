@@ -4,7 +4,7 @@ import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import type { Estimator } from '../services/estimator';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { reserve, settle } from '../services/ledger';
+import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { defaultSlot, localDateOf } from '../shared/dates';
 import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, WeightEntryInput } from '../shared/schemas';
@@ -273,7 +273,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       if (reservation === 'in_flight') throw new ToolError('That meal is still being estimated. Try again in a minute with the same clientId.', 'conflict');
       // Any other refusal, whatever the ledger adds later (a user's monthly cap, camera S1), is a spent
       // allowance: never a model call, stored as `budget` (1.2.x parses estimateError strictly)
-      if (typeof reservation === 'string') applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, true);
+      if (isRefusal(reservation)) applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, true);
       else {
         const result = await estimator.estimate({ description: text, servings: 1, restaurantPortion: false });
         await settle(strapi, reservation, model, result.usage);
