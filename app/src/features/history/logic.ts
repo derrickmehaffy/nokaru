@@ -94,6 +94,8 @@ export function dayRow(
   today: string,
   r: HistoryRange,
   targetOf: (date: string) => number | null,
+  /** Formats a day's water total ("64 oz"); without it the row shows no water. */
+  water?: (ml: number) => string,
 ): DayRow {
   const meals = r.meals.get(date);
   const steps = r.steps.get(date);
@@ -101,7 +103,12 @@ export function dayRow(
   const target = targetOf(date);
   const isToday = date === today;
   const label = isToday ? `Today · ${shortDay(date)}` : shortDay(date);
-  const extras = [workout ? 'workout' : null, steps != null ? `${groupThousands(steps)} steps` : null].filter(
+  const ml = r.water?.get(date);
+  const extras = [
+    workout ? 'workout' : null,
+    steps != null ? `${groupThousands(steps)} steps` : null,
+    water && ml != null && ml > 0 ? `${water(ml)} water` : null,
+  ].filter(
     (s): s is string => !!s,
   );
 

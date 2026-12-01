@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -10,7 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
 import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
-import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { dateLabel, groupThousands, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { deviceTimeZone } from '@/setup/profile';
@@ -22,7 +22,11 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { pickLabelPhoto, prepareLabelPhoto, readLabelPhoto, type LabelPhotoSource, type LabelReadResult } from '@/features/meal/labelPhoto';
+import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
+import { now } from '@/data/clock';
 import {
   amountOf,
   applyLabel,
@@ -32,13 +36,14 @@ import {
   clearLabel,
   isLabelExact,
   labelDraftFrom,
+  labelDraftFromRead,
   labelPreview,
   EATEN_CHOICES,
+  EatenTooMuch,
   MAX_CORRECTION,
   MAX_SERVINGS,
-  needsRescaleConfirm,
-  EatenTooMuch,
   multiplierInput,
+  needsRescaleConfirm,
   parseEatenMultiplier,
   parseLabelDraft,
   ratioText,
@@ -223,6 +228,10 @@ function MealEditor({
   const [confirmRestaurant, setConfirmRestaurant] = useState(false);
   // "Use the label numbers": the sheet's draft while it is open (null = closed).
   const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
+  // A label photo being read (busy), and the line the sheet shows about it.
+  const [labelPhoto, setLabelPhoto] = useState<{ busy: boolean; note: string | null }>({ busy: false, note: null });
+  const labelRead = useRef<AbortController | null>(null);
+  useEffect(() => () => labelRead.current?.abort(), []);
   const labelExact = isLabelExact(meal);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
@@ -232,6 +241,9 @@ function MealEditor({
   const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
   // "Fix this": the correction being typed while the sheet is open (null = closed).
   const [fixText, setFixText] = useState<string | null>(null);
+  // "Save the rest for later": the note once it's saved (this session, or earlier on this device).
+  const [restNote, setRestNote] = useState<string | null>(null);
+  const restSavedUntil = restNote ?? (restSaved(meal.clientId) ? 'The rest is saved for later · on Today' : null);
   // "Amount eaten": a choice waiting for a yes (it replaces unsaved edits).
   const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
@@ -332,11 +344,60 @@ function MealEditor({
     }
     setError(null);
     setEdit(null);
-    setLabelSheet(null);
+    closeLabelSheet();
     applyLabel(db, meal, parsed.label).catch((e: unknown) => {
       console.warn('meal: could not use the label numbers', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const closeLabelSheet = () => {
+    labelRead.current?.abort();
+    labelRead.current = null;
+    setLabelPhoto({ busy: false, note: null });
+    setLabelSheet(null);
+  };
+  // Photograph the label (or pick a photo of it): the numbers read fill the sheet, and the owner
+  // saves them with "Use these numbers". Nothing is stored by the read itself.
+  const notePhoto = (note: string) => {
+    setLabelPhoto({ busy: false, note });
+    // Shown in a new line, which TalkBack doesn't read by itself
+    AccessibilityInfo.announceForAccessibility(note);
+  };
+  const photographLabel = async (source: LabelPhotoSource) => {
+    setError(null);
+    labelRead.current?.abort();
+    labelRead.current = null;
+    setLabelPhoto({ busy: false, note: null });
+    const picked = await pickLabelPhoto(source);
+    if (!picked.ok) {
+      if (picked.reason === 'denied') notePhoto('Camera access is off · choose a photo instead');
+      else if (picked.reason === 'failed') notePhoto("Couldn't open that · type the numbers instead");
+      return;
+    }
+    const controller = new AbortController();
+    labelRead.current = controller;
+    setLabelPhoto({ busy: true, note: null });
+    let result: LabelReadResult;
+    try {
+      result = await readLabelPhoto(await prepareLabelPhoto(picked), controller.signal);
+    } catch (e) {
+      console.warn('label photo: could not prepare the photo', e);
+      result = { ok: false, message: "Couldn't use that photo · try another" };
+    }
+    // The sheet was closed (or another photo taken) meanwhile: this read is dropped
+    if (controller.signal.aborted || labelRead.current !== controller) return;
+    labelRead.current = null;
+    if (!result.ok) {
+      notePhoto(result.message);
+      return;
+    }
+    const { read } = result;
+    setLabelSheet((d) => (d ? labelDraftFromRead(d, read) : d));
+    notePhoto(
+      read.low
+        ? `Hard to read · check these against the label (per ${read.servingSize})`
+        : `Read from the photo, per ${read.servingSize} · check them, then use them`,
+    );
   };
   const dropLabel = () => {
     setError(null);
@@ -382,6 +443,15 @@ function MealEditor({
       console.warn('meal: could not change the amount eaten', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const saveTheRest = () => {
+    setError(null);
+    saveRest(db, meal, now())
+      .then(({ expiresAt }) => setRestNote(`The rest is saved for later · on Today until ${expiryLabel(expiresAt)}`))
+      .catch((e: unknown) => {
+        console.warn('meal: could not save the rest', e);
+        setError("Couldn't save the rest. Try again.");
+      });
   };
   const chooseEaten = (fraction: number) => {
     if (Math.abs(fraction - meal.servings) < 0.005) return;
@@ -589,12 +659,12 @@ function MealEditor({
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
+                <TotalNumber testID="total-kcal" color={t.text}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
-                </Text>
-                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
+                </TotalNumber>
+                <TotalNumber testID="total-protein" color={t.protein}>
                   {total.proteinG != null ? String(total.proteinG) : '—'}
-                </Text>
+                </TotalNumber>
               </>
             ) : (
               <>
@@ -615,6 +685,23 @@ function MealEditor({
         </View>
 
         <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {meal.servings < 1 ? (
+          restSavedUntil ? (
+            <View testID="rest-saved" accessibilityLiveRegion="polite" style={styles.error}>
+              <Icon name="check_circle" size={16} color={t.text} />
+              <Text style={[caption, { color: t.text, flex: 1 }]}>{restSavedUntil}</Text>
+            </View>
+          ) : (
+            <Button
+              variant="secondary"
+              icon="takeout_dining"
+              title="Save the rest for later"
+              detail={`· ${restText(1 - meal.servings)} left`}
+              accessibilityLabel={`Save the rest for later, ${restText(1 - meal.servings)} of the meal. It shows on Today for 3 days.`}
+              onPress={saveTheRest}
+            />
+          )
+        ) : null}
         {pendingEaten != null ? (
           <Confirm
             message="Changing how much you ate replaces the changes you haven't saved."
@@ -662,7 +749,11 @@ function MealEditor({
             setLabelSheet(labelDraftFrom(labelExact ? meal.label : null));
           }}
           onChange={setLabelSheet}
-          onCancel={() => setLabelSheet(null)}
+          onCancel={closeLabelSheet}
+          reading={labelPhoto.busy}
+          photoNote={labelPhoto.note}
+          offline={offline}
+          onPhoto={(source) => void photographLabel(source)}
           onUse={() => takeLabel()}
           onServings={(n) => takeLabel(n)}
           onClear={dropLabel}
@@ -898,6 +989,10 @@ function LabelCard({
   onUse,
   onServings,
   onClear,
+  reading,
+  photoNote,
+  offline,
+  onPhoto,
 }: {
   exact: boolean;
   servings: number;
@@ -910,6 +1005,10 @@ function LabelCard({
   onUse: () => void;
   onServings: (n: number) => void;
   onClear: () => void;
+  reading: boolean;
+  photoNote: string | null;
+  offline: boolean;
+  onPhoto: (source: LabelPhotoSource) => void;
 }) {
   const { t } = useTheme();
   const pair = usePairStyle();
@@ -922,6 +1021,22 @@ function LabelCard({
           Label numbers
         </Text>
         <Text style={[caption, { color: t.muted }]}>Per serving, from the package. Only have the totals? Type them and keep 1 serving.</Text>
+        <View style={styles.confirmButtons}>
+          <PhotoAction icon="photo_camera" title="Photograph the label" disabled={reading || offline} onPress={() => onPhoto('camera')} />
+          <PhotoAction icon="photo_library" title="Choose a photo" disabled={reading || offline} onPress={() => onPhoto('library')} />
+        </View>
+        {reading ? (
+          <View testID="label-reading" style={styles.reading}>
+            <ActivityIndicator color={t.accent} />
+            <Text style={[body, { color: t.text }]}>Reading the label…</Text>
+          </View>
+        ) : null}
+        {offline && !reading ? <Text style={[caption, { color: t.muted }]}>Reading a photo needs a connection. You can still type the numbers.</Text> : null}
+        {photoNote ? (
+          <Text testID="label-photo-note" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {photoNote}
+          </Text>
+        ) : null}
         <SheetField label="Calories per serving" value={sheet.kcal} onChange={(v) => onChange({ ...sheet, kcal: kcalInput(v) })} integer />
         <SheetField label="Protein per serving, g" value={sheet.protein} onChange={(v) => onChange({ ...sheet, protein: gramsInput(v) })} />
         <SheetField label="Servings eaten" value={sheet.servings} onChange={(v) => onChange({ ...sheet, servings: servingsInput(v) })} />
@@ -990,16 +1105,27 @@ function LabelCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Use the label numbers. Type the calories and protein from a package label."
+      accessibilityLabel="Use the label numbers. Type or photograph the calories and protein from a package label."
       onPress={onOpen}
       style={[styles.card, styles.labelButton, { backgroundColor: t.surface }]}
     >
       <Icon name="receipt_long" color={t.accent} />
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[body, { color: t.text }]}>Use the label numbers</Text>
-        <Text style={[caption, { color: t.muted }]}>Type the calories and protein from a package label</Text>
+        <Text style={[caption, { color: t.muted }]}>Type or photograph them from a package label</Text>
       </View>
       <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
+  );
+}
+
+function PhotoAction({ icon, title, disabled, onPress }: { icon: string; title: string; disabled: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  const color = disabled ? t.muted : t.accent;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.addItem}>
+      <Icon name={icon} size={20} color={color} />
+      <Text style={[label, { color, fontFamily: fonts.body600 }]}>{title}</Text>
     </Pressable>
   );
 }
@@ -1046,6 +1172,10 @@ function NumberCell({
 const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
 
 /** A button's place in a pair: side by side, or stacked from 1.3× text. */
+/** "Thu 7:30 PM": when a leftover leaves Today. */
+const expiryLabel = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
 function usePairStyle() {
   return useWindowDimensions().fontScale >= PAIR_STACK_SCALE ? styles.pairStacked : styles.pairButton;
 }
@@ -1168,6 +1298,7 @@ const styles = StyleSheet.create({
   error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   confirm: { borderRadius: radii.md, borderWidth: 1, padding: 14, gap: 12, margin: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  reading: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   // Side by side at normal text; from 1.3× text the pair stacks full width, so no label breaks
   // mid-word ("Re-esti/mate" at 200% on the cover)
   pairButton: { flexGrow: 1, flexBasis: 140 },

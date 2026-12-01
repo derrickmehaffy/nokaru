@@ -154,7 +154,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
       // Medication mode (S-CI3) is safety-relevant: an app that doesn't send it (an older release)
       // leaves it as it is, rather than turning it off
-      for (const f of ['medicationMode', 'medicationStartDate'] as const) {
+      // The water goal: an app that doesn't send it (1.3.0 and older) leaves it as it is
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list

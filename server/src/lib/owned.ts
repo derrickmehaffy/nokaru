@@ -44,7 +44,7 @@ const assertArea = (uid: string, reader: Reader) => {
  */
 const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
   if (allows(reader.areas, 'health_connect', 'read')) return {};
-  const source = strapi.contentType(uid as never)?.attributes?.source as { enum?: string[] } | undefined;
+  const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };
 

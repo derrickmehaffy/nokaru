@@ -88,6 +88,11 @@
     "stepsTarget": {
       "type": "integer"
     },
+    "waterGoalMl": {
+      "type": "integer",
+      "min": 500,
+      "max": 6000
+    },
     "stepsChangedWeekOf": {
       "type": "string",
       "regex": "^\\d{4}-\\d{2}-\\d{2}$",
