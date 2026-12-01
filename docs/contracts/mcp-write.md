@@ -233,7 +233,10 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - **an app session only:** an MCP access token is refused (401), as on the settings endpoints;
     - **owner-scoped:** only the caller's own changes, from the `mcp-change` table;
     - newest first, within the **30-day** window (what the purge keeps);
-    - keyset paging with `?before=<id>`, and **at most 50** per page (`?limit`, capped);
+    - keyset paging with `?before=<id>`, and **at most 50** per page (`?limit`, capped). The
+      server pages by comparing values inside the owner-scoped query (`id < before`) and never
+      looks the `before` row up. So any value, the caller's own, someone else's or unknown, gives
+      an ordinary page of the caller's own rows, never a 404 or a different answer (security);
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`;
@@ -337,6 +340,8 @@ while a change is `undoable`.
     - an MCP token is 401;
     - another user's changes never appear;
     - the order is newest first, and `?before=` pages without gaps or repeats;
+    - a `before` naming another user's change, or an unknown id, gives an ordinary page of the
+      caller's own rows, the same as any `before` value would;
     - `limit` above 50 is capped;
     - a change older than 30 days isn't listed;
     - each item has exactly the listed keys, and no entry text or numbers appear anywhere in the
