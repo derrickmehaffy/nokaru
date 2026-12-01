@@ -116,16 +116,27 @@ async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => 
   };
   const conn = await knex.client.acquireConnection();
   try {
-    if (waitMs > 0) {
-      // Postgres's lock_timeout covers advisory locks too; set on this connection, reset below
-      await knex.raw(`select set_config('lock_timeout', ?, false)`, [`${waitMs}ms`]).connection(conn);
-      try {
-        await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
-      } finally {
+    try {
+      if (waitMs > 0) {
+        // Postgres's lock_timeout covers advisory locks too; set on this connection, reset below
+        await knex.raw(`select set_config('lock_timeout', ?, false)`, [`${waitMs}ms`]).connection(conn);
+        let waited: unknown;
+        try {
+          await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+        } catch (error) {
+          waited = error;
+        }
         await knex.raw(`select set_config('lock_timeout', '0', false)`, []).connection(conn);
+        if (waited) throw waited;
+      } else {
+        await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
       }
-    } else {
-      await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+    } catch (error) {
+      // Any failure while taking the lock: it may be held, or the timeout left set, on this
+      // connection. Mark it disposed, so the pool destroys it on release; closing it frees the
+      // lock and drops the setting (security review on #341)
+      (conn as { __knex__disposed?: unknown }).__knex__disposed = error;
+      throw error;
     }
     const outcome = await body().then(
       (value) => ({ ok: true as const, value }),
