@@ -272,6 +272,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       // plates is in the shared schema ahead of the server (gym.md "Plates"): dropped, as an unknown
       // key was, until the plates server PR stores it
       if (config.uid === GYM_UID) delete created.plates;
+      // distanceSource is in the shared schema ahead of the server (activity.md §1a): dropped, as an
+      // unknown key was, until the GPS distance server PR stores it
+      if (config.uid === ACTIVITY) delete created.distanceSource;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
@@ -289,6 +292,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (!parsed.success) fail(parsed.error);
       if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
       if (config.uid === GYM_UID && parsed.data) delete (parsed.data as Record<string, unknown>).plates;
+      if (config.uid === ACTIVITY && parsed.data) delete (parsed.data as Record<string, unknown>).distanceSource;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))

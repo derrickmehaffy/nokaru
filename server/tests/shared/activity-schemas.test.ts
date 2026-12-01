@@ -5,6 +5,7 @@ import {
   ActivitySession,
   ActivitySessionInput,
   CardioBlock,
+  DISTANCE_SOURCES,
   MAX_ACTIVITY_PAUSES,
   MAX_ACTIVITY_SESSIONS_PER_DAY,
   SetHeartRate,
@@ -149,5 +150,21 @@ describe('heart-rate summaries (activity.md §2)', () => {
     expect(WorkoutSessionInput.parse(session)).not.toHaveProperty('enrichment');
     expect(WorkoutSessionInput.parse({ ...session, enrichment }).enrichment).toEqual(enrichment);
     expect(WorkoutSessionInput.parse({ ...session, enrichment: null }).enrichment).toBeNull();
+  });
+});
+
+describe('distanceSource (activity.md §1a, v1.6)', () => {
+  it('gps, health_connect or typed; null or absent; nothing else', () => {
+    expect(DISTANCE_SOURCES).toEqual(['gps', 'health_connect', 'typed']);
+    for (const distanceSource of DISTANCE_SOURCES) expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource }).success).toBe(true);
+    expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource: null }).success).toBe(true);
+    expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200 }).success).toBe(true);
+    for (const distanceSource of ['GPS', 'strava', '', 1, true]) expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource }).success).toBe(false);
+  });
+
+  it('a pulled row with it parses; one from an older server without it too', () => {
+    const row = { ...activity, distanceM: 1200, documentId: 'd1', updatedAt: '2026-11-28T15:00:00.000Z', deletedAt: null };
+    expect(ActivitySession.parse({ ...row, distanceSource: 'gps' }).distanceSource).toBe('gps');
+    expect(ActivitySession.parse(row).distanceSource).toBeUndefined();
   });
 });
