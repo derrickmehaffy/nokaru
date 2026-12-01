@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { acquireOwnerLock } from '../../lib/owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
 import { MAX_GYMS } from '../../shared/schemas';
 
 const GYM = 'api::gym.gym';
@@ -48,9 +48,11 @@ export const gymDefaultMiddleware =
 
     const owner = ownerId;
     // One gym write per owner at a time, held until the transaction ends (lib/owner-lock.ts)
-    const release = await acquireOwnerLock(`${GYM}:${owner}`);
+    const release = await acquireLocalLock(`${GYM}:${owner}`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // SEC-064: the same key across instances (Postgres), held until this transaction ends
+        await sharedLockInTransaction(strapi, trx, `${GYM}:${owner}`);
         // Held until the (outer) transaction ends, whichever way
         onCommit(release);
         onRollback(release);

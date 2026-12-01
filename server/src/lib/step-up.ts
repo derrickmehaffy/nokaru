@@ -1,5 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
+import type { Core } from '@strapi/strapi';
+
+import { stepUps } from './shared-attempts';
+
 /**
  * Step-up freshness for raising a connector area in the app (M7, docs/contracts/mcp-write.md §2.2).
  *
@@ -9,9 +13,10 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
  * never `createdAt`, so it never counts (security C, relying on SEC-061: no endpoint mints a session
  * but sign-in).
  *
- * In memory (one instance: Strapi Cloud runs one): a restart only means asking again. Keyed by the
- * session's id, never its token (security A). Bounded: entries past FRESH_MS are dropped on every
- * write, and past MAX_ENTRIES the oldest go first.
+ * Stored in the shared `attempts` table (lib/shared-attempts.ts, SEC-064), so every instance sees a
+ * step-up and a restart keeps it; keyed by the session's id (hashed), never its token (security A),
+ * and kept FRESH_MS. Where no database runs (unit tests), an in-memory map instead: bounded, with
+ * entries past FRESH_MS dropped on every write and past MAX_ENTRIES the oldest going first.
  */
 export const FRESH_MS = 10 * 60 * 1000;
 const MAX_ENTRIES = 10_000;
@@ -32,28 +37,43 @@ const prune = (now: number) => {
   }
 };
 
+const live = (): Core.Strapi | undefined => {
+  const s = (globalThis as { strapi?: Core.Strapi }).strapi;
+  return s?.db ? s : undefined;
+};
+
 /** A successful step-up for this session (only the step-up endpoint calls it). */
-export function recordStepUp(sessionId: string, userId: string, now = Date.now()): void {
+export async function recordStepUp(sessionId: string, userId: string, now = Date.now()): Promise<void> {
+  const s = live();
+  if (s) return stepUps.record(s, sessionId, userId, FRESH_MS, now);
   prune(now);
   stepped.delete(sessionId);
   stepped.set(sessionId, { at: now, userId });
 }
 
 /** Forgets every step-up of a user: on sign-out and on any session revoke (security A). */
-export function clearStepUpsOf(userId: string): void {
+export async function clearStepUpsOf(userId: string): Promise<void> {
+  const s = live();
+  if (s) return stepUps.clearUser(s, userId);
   for (const [id, entry] of stepped) if (entry.userId === userId) stepped.delete(id);
 }
 
 /** Whether the session's last credential check is within FRESH_MS. */
-export function isFresh(session: { id: string; createdAt: Date | string }, now = Date.now()): boolean {
+export async function isFresh(session: { id: string; createdAt: Date | string }, now = Date.now()): Promise<boolean> {
   const created = new Date(session.createdAt).getTime();
-  const step = stepped.get(session.id);
-  const last = Math.max(Number.isFinite(created) ? created : 0, step && now - step.at < FRESH_MS ? step.at : 0);
+  const s = live();
+  const memory = stepped.get(session.id);
+  const step = s ? await stepUps.latest(s, session.id, FRESH_MS, now) : memory && now - memory.at < FRESH_MS ? memory.at : null;
+  const last = Math.max(Number.isFinite(created) ? created : 0, step ?? 0);
   return now - last < FRESH_MS;
 }
 
 /** Tests only. */
-export const resetStepUps = (): void => stepped.clear();
+export const resetStepUps = async (): Promise<void> => {
+  stepped.clear();
+  const s = live();
+  if (s) await stepUps.clearAll(s);
+};
 
 /**
  * The header the settings PATCH sends its in-process step-up call with (QA 1 on #262): the step-up

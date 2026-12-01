@@ -11,7 +11,7 @@ import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, WeightEntryInput }
 import { allows, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WriteAnswer } from './owned';
-import { acquireOwnerLock } from './owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -144,9 +144,11 @@ async function inChange(
   act: () => Promise<{ entry: Entry; snapshot: Record<string, unknown> | null }>
 ): Promise<{ documentId: string; clientId: string }> {
   // Its own key: the write's document middlewares (live-key-unique) take `${uid}:${owner}` inside
-  const release = await acquireOwnerLock(`mcp-write:${uid}:${grant.userId}`);
+  const release = await acquireLocalLock(`mcp-write:${uid}:${grant.userId}`);
   try {
-    return await strapi.db.transaction(async ({ onCommit, onRollback }: { onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      // SEC-064: the same key across instances (Postgres), held until this transaction ends
+      await sharedLockInTransaction(strapi, trx, `mcp-write:${uid}:${grant.userId}`);
       onCommit(release);
       onRollback(release);
       const { entry, snapshot } = await act();

@@ -4,6 +4,7 @@ import { purgeTombstones } from '../src/lib/account-data';
 import { sweepExpiredLeftovers } from '../src/lib/leftovers';
 import { purgeChanges } from '../src/lib/mcp-changes';
 import { purgeExpiredSessions } from '../src/lib/session-purge';
+import { purgeAttempts } from '../src/lib/shared-attempts';
 
 /**
  * Daily jobs (config/server.ts `cron`). Times are UTC.
@@ -13,6 +14,7 @@ import { purgeExpiredSessions } from '../src/lib/session-purge';
  *   mcp-write.md requirement 19).
  * - purgeExpiredSessions: expired sign-in sessions are deleted (SEC-046). Better Auth deletes one
  *   only when it is presented again, so an abandoned one would stay for good.
+ * - purgeAttempts: counted attempts and step-ups past their window (SEC-064, lib/shared-attempts.ts).
  * - sweepExpiredLeftovers: every owner's expired leftovers are tombstoned (meal-finetune.md §G);
  *   each owner's reads sweep their own as well.
  */
@@ -38,6 +40,13 @@ export default {
       strapi.log.info(`[cron] purged ${count} expired sessions`);
     },
     options: { rule: '27 3 * * *', tz: 'UTC' },
+  },
+  purgeAttempts: {
+    task: async ({ strapi }: { strapi: Core.Strapi }) => {
+      const count = await purgeAttempts(strapi);
+      strapi.log.info(`[cron] purged ${count} expired attempts`);
+    },
+    options: { rule: '7 * * * *', tz: 'UTC' },
   },
   sweepExpiredLeftovers: {
     task: async ({ strapi }: { strapi: Core.Strapi }) => {
