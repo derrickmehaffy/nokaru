@@ -2041,6 +2041,11 @@ export { hintFor } from './progress';
 
 export { hintCopyKey, lastLine } from './progress';
 
+/** The hint line's icon: `pause_circle` (hold) for start light, which keeps last time's weight; else the arrow. */
+export function hintIcon(hint: string): string {
+  return hint === copy['hint.startLight'] || hint === copy['hint.startLight.assist'] ? 'pause_circle' : 'trending_up';
+}
+
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
 function MachineCard({
@@ -2238,7 +2243,8 @@ function MachineCard({
       ) : null}
       {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <Icon name="trending_up" color={t.accent} />
+          {/* Start light holds the weight: a neutral "hold" glyph, not an upward arrow (QA nit after #221). */}
+          <Icon testID={`hint-icon-${e.id}`} name={hintIcon(hintShown)} color={t.accent} />
           <Text testID={`hint-${e.id}`} accessibilityLabel={hintSaid ?? undefined} style={[label, { color: t.text, flex: 1 }]}>
             {hintShown}
           </Text>
