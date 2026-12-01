@@ -261,6 +261,10 @@ export const copy = {
   'rest.bar.of': 'of {total}',
   'rest.bar.next': 'Next: {exercise}',
   'rest.bar.add': '+30 s',
+  // App copy, pending PM confirmation: −15 s beside +30 s (a real minus sign, U+2212), and its
+  // spoken label (the screen reader would say "minus 15 s").
+  'rest.bar.sub': '−15 s',
+  'rest.bar.sub.a11y': 'Take 15 seconds off the rest',
   'rest.bar.skip': 'Skip (hold)',
   'rest.bar.skip.a11y': 'Skip rest. Press and hold.',
   'rest.bar.a11y': 'Rest, {m:ss} left of {total}. Next: {exercise}.',

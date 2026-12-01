@@ -22,6 +22,7 @@ import {
   type TextStyle,
   Vibration,
   View,
+  type ViewStyle,
   useWindowDimensions,
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
@@ -108,7 +109,7 @@ import {
 } from './plan';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { hintLine, lastLine } from './progress';
-import { extendRest, newRest, remainingMs } from './timer';
+import { extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
   Card,
   GYM_TARGET,
@@ -606,6 +607,19 @@ function GymDay({
     alerts.changed(extended);
   };
 
+  // −15 s: the end comes 15 s sooner, and "Rest done" is rescheduled to it, as +30 s does. A cut that
+  // reaches or passes now ends the rest as when it runs out: the timer check below vibrates, ends it
+  // (cancelling the alert, never scheduling one in the past), advances the list and shows the row.
+  const subRest = () => {
+    const r = draftRef.current.rest;
+    if (!r) return;
+    const n = Date.now();
+    const shortened = shortenRest(r, n, 15);
+    update((d) => ({ ...d, rest: shortened }));
+    if (shortened.endAt > n) alerts.changed(shortened);
+    else recheck();
+  };
+
   // Timer ends: vibrate, clear the notification, credit cardio minutes. Checked now, and again at
   // the earliest end still to come (capped, so a long countdown is re-checked now and then).
   const restEnd = draft.rest?.endAt ?? null;
@@ -998,7 +1012,7 @@ function GymDay({
   const finishButton = (
     <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
   );
-  // The cover's dock (task COVER): a one-row bar ("Rest 0:59 · Next: Goblet squat", +30 s, Skip);
+  // The cover's dock (task COVER): a one-row bar ("Rest 0:59 · Next: Goblet squat", −15 s, +30 s, Skip);
   // a tap on its words shows the full bar (the 88 countdown) over the list, and a tap there (or the
   // rest ending) shows the one row again. The list's room is the one row's, so neither moves it.
   const restDock = draft.rest ? (
@@ -1006,10 +1020,10 @@ function GymDay({
       <View style={column}>
         {restBig ? (
           <Pressable testID="rest-collapse" accessible={false} onPress={() => setRestBigAt(null)}>
-            <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} buttonsFirst />
+            <RestBar rest={draft.rest} onSub={subRest} onAdd={addRest} onSkip={endRest} buttonsFirst />
           </Pressable>
         ) : (
-          <CompactRestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} onExpand={() => setRestBigAt(draftRef.current.rest ? restStart(draftRef.current.rest) : null)} />
+          <CompactRestBar rest={draft.rest} onSub={subRest} onAdd={addRest} onSkip={endRest} onExpand={() => setRestBigAt(draftRef.current.rest ? restStart(draftRef.current.rest) : null)} />
         )}
       </View>
     </View>
@@ -1018,9 +1032,9 @@ function GymDay({
   const paneFooter = (
     <View testID="gym-pane-footer" onLayout={onDockLayout} style={[dockStyle, { gap: 8 }]}>
       {!draft.rest ? null : narrowPanes ? (
-        <CompactRestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane />
+        <CompactRestBar rest={draft.rest} onSub={subRest} onAdd={addRest} onSkip={endRest} inPane />
       ) : (
-        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane />
+        <RestBar rest={draft.rest} onSub={subRest} onAdd={addRest} onSkip={endRest} inPane />
       )}
       {finishButton}
     </View>
@@ -1511,22 +1525,24 @@ function Countdown({ testID, endAt, style, accessibilityLabel, live }: {
 
 /**
  * The compact rest bar (gym density D): the Display-XL countdown on the left, "Rest", "of 1:30 ·
- * Next: X" and +30 s / Skip (hold) beside it. It wraps (the buttons go under the time on the
+ * Next: X" and −15 s / +30 s / Skip (hold) beside it. It wraps (the buttons go under the time on the
  * 360 dp cover, and at large text), never clips.
  */
 function RestBar({
   rest,
+  onSub,
   onAdd,
   onSkip,
   inPane = false,
   buttonsFirst = false,
 }: {
   rest: RestState;
+  onSub: () => void;
   onAdd: () => void;
   onSkip: () => void;
   inPane?: boolean;
   /**
-   * The cover's bar opened from its one row (task COVER, QA): +30 s and Skip on top, the time and
+   * The cover's bar opened from its one row (task COVER, QA): −15 s, +30 s and Skip on top, the time and
    * words under them. The bar grows up from the bottom, so where the one row's words were (the tap
    * that opened it) is now the time, which closes it again; never a button.
    */
@@ -1544,6 +1560,13 @@ function RestBar({
         testID="rest-buttons"
         style={buttonsFirst ? { flexDirection: 'row', gap: 8, width: '100%' } : { flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}
       >
+        <GymButton
+          testID="rest-sub"
+          label={copy['rest.bar.sub']}
+          accessibilityLabel={copy['rest.bar.sub.a11y']}
+          onPress={onSub}
+          style={{ flexGrow: 1 }}
+        />
         <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
         <GymButton
           testID="rest-skip"
@@ -1596,18 +1619,20 @@ function RestBar({
 
 /**
  * The cover's rest bar (task COVER): one row, "Rest 0:59 · Next: Goblet squat" (the next name cut
- * with an ellipsis) beside +30 s and Skip (hold), 48 dp each. A tap on the words opens the full bar.
+ * with an ellipsis) beside −15 s, +30 s and Skip (hold), 48 dp each. A tap on the words opens the full bar.
  * At large text the words take their own line over the buttons; the name is still one line.
  * Its countdown is the live region and says the whole line ("Rest, 0:59 left of 1:30. Next: …").
  */
 function CompactRestBar({
   rest,
+  onSub,
   onAdd,
   onSkip,
   onExpand,
   inPane = false,
 }: {
   rest: RestState;
+  onSub: () => void;
   onAdd: () => void;
   onSkip: () => void;
   /** A tap on the words opens the full bar (the cover); none in the narrow right pane. */
@@ -1671,13 +1696,22 @@ function CompactRestBar({
         </Text>
       </Pressable>
       <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 4, flexShrink: 0, marginLeft: 'auto' }}>
-        <GymButton compact testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} />
+        <GymButton
+          compact
+          testID="rest-sub"
+          label={copy['rest.bar.sub']}
+          accessibilityLabel={copy['rest.bar.sub.a11y']}
+          onPress={onSub}
+          style={COMPACT_BUTTON}
+        />
+        <GymButton compact testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={COMPACT_BUTTON} />
         <GymButton
           compact
           testID="rest-skip"
           label={copy['rest.bar.skip.short']}
           accessibilityLabel={copy['rest.bar.skip.a11y']}
           onLongPress={onSkip}
+          style={COMPACT_BUTTON}
         />
       </View>
     </View>
@@ -1689,6 +1723,12 @@ export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 2
 
 /** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
 const SET_LABEL_MIN = 60;
+
+/**
+ * The one-row bar's three buttons (task MINUS15): 6 dp each side instead of 10, so −15 s, +30 s and
+ * Skip leave the next name some room on the 360 dp cover. Each is still 48 × 48 at least.
+ */
+const COMPACT_BUTTON: ViewStyle = { paddingHorizontal: 6 };
 
 /** The one-row bar's countdown: Space Grotesk at Title size, tabular. */
 const COMPACT_TIME: TextStyle = { fontFamily: fonts.numeral600, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] };
