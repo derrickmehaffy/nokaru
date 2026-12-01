@@ -51,6 +51,11 @@ export const activityCopy = {
   dayFull: "That's the most workouts one day can hold (50).",
   distanceMi: 'Distance in miles (optional)',
   distanceKm: 'Distance in km (optional)',
+  // History, Today and Progress (design goal 7)
+  rowKm: (n: number) => `${n.toFixed(2)} km`,
+  rowMi: (n: number) => `${n.toFixed(2)} mi`,
+  rowFrom: (name: string) => `from ${name}`,
+  doneToday: (minutes: number, n: number) => `Today: ${n} workout${n === 1 ? '' : 's'} · ${minutes} min`,
 } as const;
 
 const NAMES: Record<ActivityType, string> = {

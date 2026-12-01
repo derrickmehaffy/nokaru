@@ -7,7 +7,7 @@ import type { Recipe } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import type { Slot } from '@/data/schema';
-import { logExactMeal } from '@/features/today/logic';
+import { logExactMeal, type ExactMeal } from '@/features/today/logic';
 
 export type RecipeTag = Recipe['tags'][number];
 
@@ -67,22 +67,23 @@ export function shownRecipes(recipes: readonly Recipe[], opts: { tags: ReadonlyS
 }
 
 /**
- * "I made this": the recipe's own numbers at the servings made, as one row, with `source: recipe`
- * and the recipe referenced. Exact, so never estimated.
+ * A recipe as one exact meal at `servings`: the recipe's own numbers as one row, with
+ * `source: recipe` and the recipe referenced. Exact, so never estimated.
  */
-export function madeThis(db: Db, r: Recipe, servings: number, p: { slot: Slot; tz: string; at: number }): Promise<string> {
+export function recipeMeal(r: Recipe, servings: number): ExactMeal {
   const { calories, proteinG } = recipeAt(r, servings);
-  return logExactMeal(
-    db,
-    {
-      description: r.title.slice(0, 500),
-      items: [{ name: r.title.slice(0, 200), portion: `${servingsText(servings)} × serving`, calories, proteinG }],
-      calories,
-      proteinG,
-      source: 'recipe',
-      savedMeal: null,
-      recipe: r.documentId,
-    },
-    p,
-  );
+  return {
+    description: r.title.slice(0, 500),
+    items: [{ name: r.title.slice(0, 200), portion: `${servingsText(servings)} × serving`, calories, proteinG }],
+    calories,
+    proteinG,
+    source: 'recipe',
+    savedMeal: null,
+    recipe: r.documentId,
+  };
+}
+
+/** "I made this": {@link recipeMeal} at the servings made, logged in `p.slot`. */
+export function madeThis(db: Db, r: Recipe, servings: number, p: { slot: Slot; tz: string; at: number }): Promise<string> {
+  return logExactMeal(db, recipeMeal(r, servings), p);
 }

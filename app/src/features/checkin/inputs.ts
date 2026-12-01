@@ -43,6 +43,7 @@ import {
 import type { Db } from '@/data/db';
 import * as queries from '@/data/queries';
 import { dayOffs, mealEntries } from '@/data/schema';
+import { activitiesBetween } from '@/features/activity/minutes';
 import { workoutSessions } from '@/features/gym/schema';
 import { addDays, mondayOf } from './week';
 
@@ -111,11 +112,11 @@ export interface CheckInStats {
   proteinDays: { reached: number; of: number };
   /** Over the days with step data; null without any (or without step data at all). */
   avgSteps: number | null;
-  /** The week's cardio minutes (information only). */
+  /** The week's cardio minutes, plus ad-hoc workouts' moving time (information only). */
   activeMinutes: number;
   /** Sessions with a done working set. */
   strength: number;
-  /** Cardio-only sessions. */
+  /** Cardio-only sessions, plus ad-hoc workouts (timed here or imported). */
   bonus: number;
   /** Days with a meal or a day off (A15). */
   loggedDays: number;
@@ -372,6 +373,13 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     if (s.sets.some((x) => x.done && !x.warmup)) strength += 1;
     else if (minutes > 0) bonus += 1;
   }
+  // Ad-hoc workouts (1.4.0, timed here or imported): each one a bonus session, its moving time active
+  let activitySeconds = 0;
+  for (const w of activitiesBetween(db, date(7 * (n - 1) + 1), statsTo)) {
+    bonus += 1;
+    activitySeconds += w.movingSeconds;
+  }
+  activeMinutes += activitySeconds / 60;
 
   // Steps: only with step data (PR 13)
   const stepsTarget = a.steps ? (profile.stepsTarget ?? null) : null;
