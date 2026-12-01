@@ -43,7 +43,13 @@ export const FAKE_PHOTO: Record<PhotoEstimate['kind'], PhotoEstimate> = {
  */
 export const fakePhotoEstimator = (): PhotoEstimator => ({
   async estimate(input: PhotoEstimateInput) {
-    const kind = input.mode === 'auto' ? (input.fakeKind ?? 'unknown') : input.mode;
-    return { status: 'ok', estimate: structuredClone(FAKE_PHOTO[kind]), usage: { ...ZERO } };
+    const asked = input.mode;
+    // X-Fake-Kind picks what the photo shows; with a mode other than auto, another kind reads as
+    // "not what was asked for", as the real estimator answers (so QA can see "not a receipt")
+    let kind = asked === 'auto' ? (input.fakeKind ?? 'unknown') : input.fakeKind && input.fakeKind !== asked ? 'unknown' : asked;
+    if (asked === 'auto' && kind === 'receipt' && !input.allowReceipt) kind = 'unknown';
+    const estimate = structuredClone(FAKE_PHOTO[kind]);
+    if (estimate.kind === 'unknown' && asked === 'receipt') estimate.wanted = 'receipt';
+    return { status: 'ok', estimate, usage: { ...ZERO } };
   },
 });

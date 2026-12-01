@@ -216,11 +216,12 @@ const PhotoNotes = z.string().max(2000).nullable();
  * where a single space, dash, dot or slash inside counts (a card, phone, loyalty, order or
  * transaction number, `555.123.4567`, a date `12/01/2026`),
  * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
- * `8 in`, `2 ×`) stay. Applied by the server to every text a receipt answer carries.
+ * `8 in`, `2 ×`) stay, and so does an amount with a nutrition unit (`1000 kcal`, `1200 mg`). Applied by
+ * the server to every text a receipt answer carries.
  */
 export function stripIdentifiers(text: string): string {
   return text
-    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}/g, '')
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}(?![ ./-]?\d)(?!\s?(?:kcal|cal|calories|g|mg|kg|oz|lb|lbs|ml)\b)/gi, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .replace(/\(\s*\)/g, '')

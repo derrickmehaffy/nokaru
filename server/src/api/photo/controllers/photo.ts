@@ -41,7 +41,7 @@ const field = (ctx: Ctx, name: string): string | undefined => {
 
 const Note = z.string().max(MAX_NOTE);
 
-const FakeKind = z.enum(['meal', 'label', 'scale', 'unknown']);
+const FakeKind = z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']);
 /** `X-Fake-Kind`, for the fake estimator only. */
 const fakeKindOf = (ctx: Ctx) => {
   const parsed = FakeKind.safeParse(ctx.request.headers['x-fake-kind']);

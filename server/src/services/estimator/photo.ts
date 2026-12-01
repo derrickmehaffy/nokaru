@@ -59,7 +59,7 @@ export interface PhotoEstimateInput {
    * What an `auto` photo shows, for the fake estimator only (`X-Fake-Kind`, camera contract S3). The
    * controller passes it only while AI_FAKE is on; the real estimator never reads it.
    */
-  fakeKind?: 'meal' | 'label' | 'scale' | 'unknown';
+  fakeKind?: 'meal' | 'label' | 'scale' | 'receipt' | 'unknown';
   /** `mode=auto` may answer `receipt` (photo.md "Receipt photos": `allowReceipt=1`, for new apps only). */
   allowReceipt?: boolean;
 }
