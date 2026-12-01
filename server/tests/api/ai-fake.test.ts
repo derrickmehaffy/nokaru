@@ -18,6 +18,8 @@ describe('the startup guard', () => {
     [{ AI_FAKE: '1', NODE_ENV: 'production' }],
     [{ AI_FAKE: 'true', NODE_ENV: 'development', CLOUD_APP_URL: 'https://x.strapiapp.com' }],
     [{ AI_FAKE: '1', NODE_ENV: 'test', CLOUD_APP_URL: 'https://x.strapiapp.com' }],
+    [{ AI_FAKE: '1', NODE_ENV: 'development', NOKARU_PUBLIC_URL: 'https://staging.example.com' }],
+    [{ AI_FAKE: '1', NODE_ENV: 'development', PUBLIC_URL: 'https://api.example.com' }],
   ])('refuses to start with AI_FAKE in production or on Cloud: %j', (env) => {
     expect(() => assertAiFakeAllowed(env)).toThrow(/AI_FAKE/);
     expect(aiFakeOn(env)).toBe(false);
@@ -26,6 +28,10 @@ describe('the startup guard', () => {
   it('allows it elsewhere, and does nothing when unset', () => {
     expect(() => assertAiFakeAllowed({ AI_FAKE: '1', NODE_ENV: 'development' })).not.toThrow();
     expect(aiFakeOn({ AI_FAKE: '1', NODE_ENV: 'development' })).toBe(true);
+    // This machine and the emulator's alias for it, or plain http, are local
+    for (const url of ['http://localhost:1337', 'https://localhost:1337', 'http://10.0.2.2:1337', 'https://10.0.2.2:1337', 'http://192.168.1.20:1337']) {
+      expect(aiFakeOn({ AI_FAKE: '1', NODE_ENV: 'development', NOKARU_PUBLIC_URL: url })).toBe(true);
+    }
     for (const AI_FAKE of [undefined, '', '0', 'no']) {
       expect(aiFakeRequested({ AI_FAKE })).toBe(false);
       expect(() => assertAiFakeAllowed({ AI_FAKE, NODE_ENV: 'production' })).not.toThrow();
