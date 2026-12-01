@@ -188,6 +188,20 @@ it('a server without calibration: no adjustment is sent', async () => {
   expect(append.mock.calls.map(([k]) => k)).toEqual(['mode', 'data', 'image']);
 });
 
+it('an edited number hides the range and the +20 % line; putting it back shows them again (QA 2 on #300)', async () => {
+  await openAndRead();
+  await screen.findByTestId('photo-adjustment');
+  await fireEvent.changeText(screen.getByLabelText('Rice, calories'), '200');
+  expect(screen.queryByTestId('photo-adjustment')).toBeNull();
+  expect(screen.queryByTestId('photo-range')).toBeNull();
+  expect(screen.getByTestId('photo-total').props.accessibilityLabel).toBe('500 kcal');
+  await fireEvent.changeText(screen.getByLabelText('Rice, calories'), '252');
+  expect(screen.getByTestId('photo-adjustment')).toBeOnTheScreen();
+  // A removed row is an edit too
+  await fireEvent.press(screen.getByRole('button', { name: 'Remove Rice' }));
+  expect(screen.queryByTestId('photo-adjustment')).toBeNull();
+});
+
 it('a note goes with the photo and becomes the description', async () => {
   api.mockResolvedValueOnce({ data: MEAL });
   await renderRouter(routes, { initialUrl: '/photo' });

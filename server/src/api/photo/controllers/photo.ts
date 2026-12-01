@@ -312,7 +312,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
       const bytes = Buffer.from(row!.data, 'base64');
       const etag = `"${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}"`;
-      ctx.set('Cache-Control', 'private, max-age=86400');
+      // A health photo: never kept in any cache past its use, so not after a sign-out on a shared
+      // device either (the photo session's suggestion). The ETag and 304 stay for clients that ask
+      ctx.set('Cache-Control', 'private, no-store');
       ctx.set('ETag', etag);
       ctx.set('Vary', 'Authorization');
       if (ctx.request.headers['if-none-match'] === etag) {

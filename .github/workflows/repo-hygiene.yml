@@ -3,8 +3,12 @@ name: repo-hygiene
 # Fails when a tracked file is a symlink or sits under node_modules (App B's #240 committed
 # `app/node_modules` as a symlink to a local worktree path). Cheap and path-filter-free, so it can
 # be a required check. `pull_request` only, never `pull_request_target`; no secrets.
+# It also runs the repo scripts' own tests (scripts/*.test.mjs).
 on:
   pull_request:
+  # Merge queue entries (docs/ops/merge-queue.md): the required checks must run on the queue's
+  # temporary merge commit too, or the queue waits forever. Job names stay the same.
+  merge_group:
   push:
     branches: [main]
   # release-prepare starts the required checks on its release branch this way: a PR opened with
@@ -34,3 +38,8 @@ jobs:
         run: node --test .github/scripts/tracked-files.test.mjs
       - name: No tracked symlinks or node_modules paths
         run: node .github/scripts/tracked-files.mjs
+      # The repo's own helper scripts (scripts/*.test.mjs, e.g. pm-automerge.sh against fake gh and
+      # git). scripts/release has its own job (release-tools). Cheap and offline, so it runs on
+      # every PR here rather than in a path-filtered workflow a required check can't rely on.
+      - name: Test the repo scripts
+        run: node --test scripts/*.test.mjs

@@ -385,6 +385,23 @@ describe('"Busy, do later" on the open card', () => {
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe('Start Leg press now. Moved to later.');
   });
 
+  it('a swapped row is spoken "Start {shown} now, instead of {planned}.", moved or not (QA nit on #217)', async () => {
+    const other = swapOptions(fresh(), 'seated-row').find((x) => x.id !== 'seated-row')!;
+    const swapped = swapTo(fresh(), 'seated-row', other.id);
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify(swapped));
+    const first = await openDay();
+    expect(screen.getByTestId('row-seated-row').props.accessibilityLabel).toBe(
+      `Start ${other.name} now, instead of Seated row. 1 set.`,
+    );
+    await first.unmount();
+
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify(doLater(swapped, 'seated-row')));
+    await openDay();
+    const label = screen.getByTestId('row-seated-row').props.accessibilityLabel as string;
+    expect(label).toBe(`Start ${other.name} now, instead of Seated row. Moved to later.`);
+    expect(label).not.toMatch(/Instead/);
+  });
+
   it('on a Start now exercise: the choice goes, and current moves on as Do later does', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('row-seated-row'));

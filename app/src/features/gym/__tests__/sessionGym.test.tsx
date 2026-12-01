@@ -36,7 +36,7 @@ import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { estimateMinutes } from '../preview';
 import { TRIP_COPY } from '../MoveSummary';
-import { fitLine, lineWith } from '../TodayWorkoutCard';
+import { fitLine, LABEL_CHAR_DP, lineWith } from '../TodayWorkoutCard';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
@@ -657,9 +657,9 @@ describe('the Today card: the next session (4b) and Resume', () => {
   }
   /** Three sessions of every lift (the next is Session 4 · Week 2): leg press 90 × 12, 12 goes up
    * to 95, chest press 60 × 12, 10 stays at 60. */
-  function trainWeek1() {
+  function trainWeek1(unit: 'lb' | 'kg' = 'lb', legPress = 90) {
     const lift = (exerciseId: string, weight: number, reps: number[]) =>
-      reps.map((r, i) => ({ exerciseId, setIndex: i + 1, warmup: false, weight, unit: 'lb' as const, reps: r, done: true }));
+      reps.map((r, i) => ({ exerciseId, setIndex: i + 1, warmup: false, weight, unit, reps: r, done: true }));
     for (let n = 1; n <= 3; n++)
       saveSession(db, {
         clientId: `b1000000-0000-4000-8000-00000000000${n}`,
@@ -668,7 +668,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
         endedAt: `2026-11-2${n}T18:50:00.000Z`,
         sequenceNo: n,
         sets: [
-          ...lift('leg-press', 90, [12, 12]),
+          ...lift('leg-press', legPress, [12, 12]),
           ...lift('chest-press', 60, [12, 10]),
           ...lift('seated-row', 70, [12, 12]),
           ...lift('lat-pulldown', 70, [12, 12]),
@@ -687,7 +687,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Session 4 · Week 2');
     expect(within(card()).getByText('Full body ·')).toBeOnTheScreen();
     expect(todayGym()).toHaveTextContent('Big-box gym');
-    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4');
     // One line each for the title, the gym and line 3 (cut, never wrapped); no boxed icon tile.
     for (const id of ['today-next-title', 'today-gym-text', 'today-next-line']) expect(within(card()).getByTestId(id).props.numberOfLines).toBe(1);
     expect(within(card()).queryByText('fitness_center')).toBeNull();
@@ -695,17 +695,74 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(StyleSheet.flatten(card().props.style)).toMatchObject({ padding: 16, alignItems: 'center' });
   });
 
-  it('line 3 names only the lifts that fit its width, so "+N" is never cut', () => {
-    const n = { title: '', summary: '6 lifts · ~50 min', names: ['Leg press 95', 'Chest press 60'], lifts: 6, line: '', said: '' };
+  it.each(['lb', 'kg'] as const)('line 3 names only the lifts that fit its width, unit included, so "+N" is never cut (%s)', (unit) => {
+    const n = {
+      title: '',
+      summary: '6 lifts · ~50 min',
+      names: ['Leg press 95', 'Chest press 60'],
+      units: [unit, unit],
+      lifts: 6,
+      line: '',
+      said: '',
+    };
     n.line = lineWith(n, 2);
-    expect(n.line).toBe('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
-    // Unmeasured, or room for all: both names. The cover's ~260 dp: one, then "+5".
+    // The unit once, after the last weight shown (PM), then "+N".
+    expect(n.line).toBe(`6 lifts · ~50 min · Leg press 95 · Chest press 60 ${unit} · +4`);
+    // Unmeasured, or room for all: both names. The cover's ~260 dp: one, with the unit, then "+5".
     expect(fitLine(n, null)).toBe(n.line);
     expect(fitLine(n, 400)).toBe(n.line);
-    expect(fitLine(n, 260)).toBe('6 lifts · ~50 min · Leg press 95 · +5');
+    expect(fitLine(n, 260)).toBe(`6 lifts · ~50 min · Leg press 95 ${unit} · +5`);
+    // The unit counts, and goes before the name does (PM): a width that fits the name alone but
+    // not with its unit keeps the name without the unit; narrower still, the lifts and minutes.
+    const bare = '6 lifts · ~50 min · Leg press 95 · +5'.length * LABEL_CHAR_DP;
+    expect(fitLine(n, bare)).toBe('6 lifts · ~50 min · Leg press 95 · +5');
+    expect(fitLine(n, bare - 1)).toBe('6 lifts · ~50 min');
+    // Mixed units shown together never drop theirs: one name fewer, with its unit, instead.
+    const both = '6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4'.length * LABEL_CHAR_DP;
+    expect(fitLine(n, both)).toBe('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
+    expect(fitLine({ ...n, units: ['lb', 'kg'] }, both)).toBe('6 lifts · ~50 min · Leg press 95 lb · +5');
     // Not even one name: the lifts and minutes alone. Larger text needs more room.
     expect(fitLine(n, 120)).toBe('6 lifts · ~50 min');
     expect(fitLine(n, 260, 1.3)).toBe('6 lifts · ~50 min');
+  });
+
+  it('on the cover (260 dp), a half-step kg weight drops the unit and keeps the name: "Leg press 92.5 · +5"', () => {
+    const n = { title: '', summary: '6 lifts · ~50 min', names: ['Leg press 92.5', 'Chest press 60'], units: ['kg' as const, 'kg' as const], lifts: 6, line: '', said: '' };
+    n.line = lineWith(n, 2);
+    // "… · Leg press 92.5 kg · +5" is 42 characters, about 260.4 dp: just over the cover's room.
+    expect(lineWith(n, 1).length * LABEL_CHAR_DP).toBeGreaterThan(260);
+    expect(fitLine(n, 260)).toBe('6 lifts · ~50 min · Leg press 92.5 · +5');
+    // With room for the unit, it shows.
+    expect(fitLine(n, 270)).toBe('6 lifts · ~50 min · Leg press 92.5 kg · +5');
+  });
+
+  it('line 3: no weight shown, no unit; a name without a weight after one keeps the unit on the weight', () => {
+    const base = { summary: '6 lifts · ~40 min', lifts: 6 };
+    expect(lineWith({ ...base, names: ['Leg press', 'Chest press'], units: [null, null] }, 2)).toBe('6 lifts · ~40 min · Leg press · Chest press · +4');
+    expect(lineWith({ ...base, names: ['Chest press 60', 'Seated row'], units: ['kg', null] }, 2)).toBe(
+      '6 lifts · ~40 min · Chest press 60 kg · Seated row · +4',
+    );
+    // Mixed units keep each weight's own.
+    expect(lineWith({ ...base, names: ['Leg press 95', 'Chest press 25'], units: ['lb', 'kg'] }, 2)).toBe(
+      '6 lifts · ~40 min · Leg press 95 lb · Chest press 25 kg · +4',
+    );
+  });
+
+  it.each(['lb', 'kg'] as const)('on the cover (360 dp), line 3 fits its measured width with the unit and "+N" (%s)', async (unit) => {
+    setDims({ width: 360, fontScale: 1 });
+    addGym('Big-box gym', { isDefault: true });
+    // Leg press goes up a step: 90 to 95 lb, or 87.5 to 90 kg.
+    trainWeek1(unit, unit === 'lb' ? 90 : 87.5);
+    await openToday();
+    const line = within(card()).getByTestId('today-next-line');
+    const leg = unit === 'lb' ? '95' : '90';
+    expect(line).toHaveTextContent(`6 lifts · ~50 min · Leg press ${leg} · Chest press 60 ${unit} · +4`);
+    // The cover's room: 360 less the screen's and the card's padding and the chevron.
+    await act(async () => fireEvent(line, 'layout', { nativeEvent: { layout: { width: 260, height: 18, x: 0, y: 0 } } }));
+    expect(line).toHaveTextContent(`6 lifts · ~50 min · Leg press ${leg} ${unit} · +5`);
+    // Spoken as before: the units in words on each weight.
+    const word = unit === 'lb' ? 'pounds' : 'kilograms';
+    expect(card().props.accessibilityLabel).toContain(`Leg press ${leg} ${word}, Chest press 60 ${word}, and 4 more`);
   });
 
   it('uses the same estimate as the gym day; week 1 is "Session 1 · Week 1" (one line)', async () => {
@@ -726,7 +783,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     addGym('Big-box gym', { isDefault: true });
     trainWeek1();
     await openToday();
-    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent(names ? '6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4' : /^6 lifts · ~50 min$/);
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent(names ? '6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4' : /^6 lifts · ~50 min$/);
   });
 
   it('a tap on the card opens the plan preview', async () => {
@@ -795,7 +852,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     });
     await openToday();
     const line = within(card()).getByTestId('today-next-line');
-    expect(line).toHaveTextContent('6 lifts · ~40 min · Chest press 60 · Seated row · +4');
+    expect(line).toHaveTextContent('6 lifts · ~40 min · Chest press 60 lb · Seated row · +4');
     expect(line).not.toHaveTextContent(/Leg press 0/);
     expect(card().props.accessibilityLabel).not.toMatch(/\b0 pounds\b/);
   });
