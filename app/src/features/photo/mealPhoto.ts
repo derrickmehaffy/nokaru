@@ -187,7 +187,7 @@ export async function queueMealPhoto(
       },
     });
   } catch (e) {
-    deleteQueuedPhoto(photoFile);
+    deleteQueuedPhoto(clientId);
     throw e;
   }
   return clientId;

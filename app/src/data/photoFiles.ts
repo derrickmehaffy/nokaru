@@ -10,23 +10,29 @@ import { Directory, File, Paths } from 'expo-file-system';
 const DIR_NAME = 'meal-photos';
 const dir = () => new Directory(Paths.document, DIR_NAME);
 
-/** Keeps the photo of a queued meal; returns its file URI. */
+/** A clientId as the app makes them (a v4 UUID): the only names a queued photo can have. */
+const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The queued photo of a meal, derived from its clientId alone: a path from a payload is never
+ * trusted (security on #312), so nothing outside `meal-photos/<clientId>.jpg` is read or deleted.
+ */
+const photoOf = (clientId: string): File | null => (CLIENT_ID.test(clientId) ? new File(dir(), `${clientId}.jpg`) : null);
+
+/** Keeps the photo of a queued meal; returns its file URI (a marker on the op, never read back). */
 export function writeQueuedPhoto(clientId: string, jpeg: Uint8Array): string {
-  const d = dir();
-  d.create({ idempotent: true, intermediates: true });
-  const file = new File(d, `${clientId}.jpg`);
+  const file = photoOf(clientId);
+  if (!file) throw new Error('not a clientId');
+  dir().create({ idempotent: true, intermediates: true });
   file.write(jpeg);
   return file.uri;
 }
 
-/** Only files in the queue folder are ever read or deleted, whatever a payload says. */
-const isQueued = (uri: string) => uri.startsWith(dir().uri) && uri.endsWith('.jpg');
-
-/** The bytes of a queued photo, or null when it is missing (deleted, or never written). */
-export function readQueuedPhoto(uri: string): Uint8Array | null {
-  if (!isQueued(uri)) return null;
+/** The bytes of a meal's queued photo, or null when it is missing (deleted, or never written). */
+export function readQueuedPhoto(clientId: string): Uint8Array | null {
+  const file = photoOf(clientId);
+  if (!file) return null;
   try {
-    const file = new File(uri);
     return file.exists ? file.bytesSync() : null;
   } catch (e) {
     console.warn('photo queue: could not read a photo', e instanceof Error ? e.message : e);
@@ -34,10 +40,10 @@ export function readQueuedPhoto(uri: string): Uint8Array | null {
   }
 }
 
-export function deleteQueuedPhoto(uri: string | null | undefined): void {
-  if (!uri || !isQueued(uri)) return;
+export function deleteQueuedPhoto(clientId: string): void {
+  const file = photoOf(clientId);
+  if (!file) return;
   try {
-    const file = new File(uri);
     if (file.exists) file.delete();
   } catch (e) {
     console.warn('photo queue: could not delete a photo', e instanceof Error ? e.message : e);

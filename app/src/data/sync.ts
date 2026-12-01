@@ -770,7 +770,8 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
       let res: One;
       const photoFile = entity === 'meal_entries' && typeof o.payload[PHOTO_FILE] === 'string' ? (o.payload[PHOTO_FILE] as string) : null;
       // A missing photo (deleted meanwhile) sends the meal as typed: estimated from its description
-      const photo = photoFile ? readQueuedPhoto(photoFile) : null;
+      // Read by the op's own clientId: the path in the payload is only a marker (security on #312)
+      const photo = photoFile ? readQueuedPhoto(o.clientId) : null;
       try {
         res = photo
           ? await call<One>(run, api, '/api/meal-entries/photo', { method: 'POST', body: photoCreateBody(o, photo), timeoutMs: PHOTO_TIMEOUT_MS } as RequestInit)
@@ -785,7 +786,7 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
         return await resolveConflict(db, api, o, base, run);
       }
       // Sent: the photo is on the server now (or there was none to send)
-      deleteQueuedPhoto(photoFile);
+      if (photoFile) deleteQueuedPhoto(o.clientId);
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
     }
 

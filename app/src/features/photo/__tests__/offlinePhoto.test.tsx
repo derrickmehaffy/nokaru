@@ -17,7 +17,7 @@ import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { wipeTables } from '@/data/localTables';
-import { listOps } from '@/data/outbox';
+import { enqueue, listOps } from '@/data/outbox';
 import { mealEntries } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
@@ -166,6 +166,23 @@ describe('queue and send', () => {
     expect(row(id)).toMatchObject({ calories: 480, documentId: expect.any(String) });
     await syncAll(db, server.api);
     expect(mockFiles.size).toBe(0);
+  });
+
+  it("a payload's path is never trusted: only meal-photos/<clientId>.jpg is read or deleted (security on #312)", async () => {
+    const outside = 'file:///doc/secret.jpg';
+    mockFiles.set(outside, new Uint8Array([1, 2, 3]));
+    const id = globalThis.crypto.randomUUID();
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: id,
+      op: 'create',
+      payload: { eatenAt: meal().eatenAt, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', calories: null, proteinG: null, source: 'photo', photoFile: 'file:///doc/meal-photos/../secret.jpg' },
+    });
+    await syncAll(db, server.api);
+    // Its own photo doesn't exist: sent as a typed meal; the file the path points at is untouched
+    expect(server.requests.some((r) => r.path === '/api/meal-entries/photo')).toBe(false);
+    expect(mockFiles.get(outside)).toEqual(new Uint8Array([1, 2, 3]));
+    expect(row(id)).toMatchObject({ calories: 480 });
   });
 
   it('a wipe (sign-out, server switch) deletes queued photos with the outbox', async () => {
