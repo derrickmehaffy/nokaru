@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_ITEMS, MealItem } from '../../shared/schemas';
-import { SYSTEM_PROMPT, userPrompt } from './prompt';
+import { SYSTEM_PROMPT, decodeUserText, userPrompt } from './prompt';
 
 /**
  * What the model is asked to return (structured output). Bounds are checked after parsing with the
@@ -158,8 +158,8 @@ const withinCaps = (output: ModelEstimate): boolean => output.notes.length <= OU
 /** Scales a model item by servings and checks it against the shared MealItem schema. */
 const toItem = (item: ModelEstimate['items'][number], servings: number): MealItem | null => {
   const parsed = MealItem.safeParse({
-    name: item.name.trim(),
-    portion: servings === 1 ? item.portion : `${servings} × ${item.portion}`.slice(0, 200),
+    name: decodeUserText(item.name).trim(),
+    portion: servings === 1 ? decodeUserText(item.portion) : `${servings} × ${decodeUserText(item.portion)}`.slice(0, 200),
     calories: Math.round(item.calories * servings),
     proteinG: round1(item.proteinG * servings),
   });
@@ -207,7 +207,8 @@ export function createEstimator(deps: {
 
       const fixed = (input.items ?? []).filter((item) => item.fixed);
       // The model was told to leave fixed rows out; one it returned anyway is dropped, not doubled
-      const isFixed = (item: ModelEstimate['items'][number]) => fixed.some((f) => f.name.trim() === item.name.trim() && f.portion.trim() === item.portion.trim());
+      const isFixed = (item: ModelEstimate['items'][number]) =>
+        fixed.some((f) => f.name.trim() === decodeUserText(item.name).trim() && f.portion.trim() === decodeUserText(item.portion).trim());
       const items = checked.data.items.filter((item) => !isFixed(item)).map((item) => toItem(item, input.servings));
       if (items.some((item) => item === null)) return { status: 'failed', items: [], error: 'model_output_invalid', usage };
       if (items.length === 0 && fixed.length === 0) return { status: 'failed', items: [], error: 'model', usage };
@@ -216,7 +217,7 @@ export function createEstimator(deps: {
       return {
         status: checked.data.confidence === 'low' ? 'low' : 'done',
         items: [...fixed, ...(items as MealItem[])],
-        notes: checked.data.notes.trim() || undefined,
+        notes: decodeUserText(checked.data.notes).trim() || undefined,
         usage,
       };
     },

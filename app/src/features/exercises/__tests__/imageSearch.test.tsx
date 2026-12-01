@@ -9,10 +9,10 @@ import path from 'node:path';
 
 import { Linking } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { EXERCISE_LIBRARY } from '@nokaru/shared';
 
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { IMAGE_QUERIES, IMAGE_SEARCH_HOST, imageSearchUrl, openImageSearch, searchUrl } from '../imageSearch';
+import { EQUIPMENT_DATA, EXERCISE_LIBRARY } from '@nokaru/shared';
+import { IMAGE_QUERIES, IMAGE_SEARCH_HOST, imageSearchUrl, MACHINE_QUERIES, machineSearchUrl, openImageSearch, openMachineSearch, searchUrl } from '../imageSearch';
 import { ImageSearchLink } from '../ImageSearchLink';
 
 it('every one of the 34 library exercises has a non-empty fixed query, and nothing else does', () => {
@@ -99,5 +99,25 @@ it('no WebView, fetch or other network use: only Linking.openURL', () => {
   for (const f of ['imageSearch.ts', 'ImageSearchLink.tsx']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     expect([f, /WebView|fetch\(|XMLHttpRequest|expo-web-browser|<Image/.test(src)]).toEqual([f, false]);
+  }
+});
+
+it("the cardio cards' machines: every machine in the shared cardio preference has a fixed query, opened the same way", () => {
+  const prefs = (EQUIPMENT_DATA as unknown as { cardioPreference: Record<string, string[]> }).cardioPreference;
+  const machines = [...new Set(Object.values(prefs).flat())].sort();
+  expect(Object.keys(MACHINE_QUERIES).sort()).toEqual(machines);
+  expect(Object.isFrozen(MACHINE_QUERIES)).toBe(true);
+  for (const m of machines) {
+    expect([m, /^[a-z][a-z -]*[a-z]$/.test(MACHINE_QUERIES[m])]).toEqual([m, true]);
+    const u = new URL(machineSearchUrl(m)!);
+    expect([u.protocol, u.host, u.searchParams.get('q')]).toEqual(['https:', 'duckduckgo.com', MACHINE_QUERIES[m]]);
+  }
+  expect(machineSearchUrl('rowing-machine')).toBeNull();
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  try {
+    openMachineSearch('elliptical');
+    expect(open).toHaveBeenCalledWith('https://duckduckgo.com/?q=elliptical%20trainer%20machine&iax=images&ia=images');
+  } finally {
+    open.mockRestore();
   }
 });
