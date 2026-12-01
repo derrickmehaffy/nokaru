@@ -62,7 +62,8 @@ export type EntityName =
   | 'check_ins'
   | 'daily_steps'
   | 'water_entries'
-  | 'my_foods';
+  | 'my_foods'
+  | 'activity_sessions';
 
 export interface MealItem {
   name: string;

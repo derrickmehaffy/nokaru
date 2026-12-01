@@ -166,6 +166,7 @@ function seedEverything(db: Db) {
   db.run(sql`insert into water_entries (clientId, updatedAt, loggedAt, localDate, amountMl, source) values ('w1', ${NOW}, ${NOW}, '2026-11-28', 236.6, 'manual')`);
   // My foods (synced, my-foods.md) are this account's too.
   db.run(sql`insert into my_foods (clientId, updatedAt, name, servingSize, kcalPerServing, proteinPerServing, source) values ('f1', ${NOW}, 'Granola bar', '1 bar (40 g)', 190, 10, 'label')`);
+  db.run(sql`insert into activity_sessions (clientId, updatedAt, localDate, type, startedAt, endedAt, movingSeconds, pauses, source) values ('a1', ${NOW}, '2026-11-28', 'walk', ${NOW}, ${NOW}, 600, '[]', 'nokaru')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -367,7 +368,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(

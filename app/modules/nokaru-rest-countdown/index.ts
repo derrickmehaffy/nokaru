@@ -9,6 +9,11 @@ export interface NokaruRestCountdownModule {
   /** Post (or replace) the countdown to `endAtMs` (epoch ms). Past ends clear instead. */
   show(endAtMs: number, title: string, body: string): void;
   clear(): void;
+  /** The ad-hoc workout: a count-up chronometer from `baseMs` (start + paused time). */
+  showWorkout(baseMs: number, title: string, body: string): void;
+  /** The workout while paused: no time (a chronometer can't stop). */
+  showWorkoutPaused(title: string, body: string): void;
+  clearWorkout(): void;
 }
 
 export default requireOptionalNativeModule<NokaruRestCountdownModule>('NokaruRestCountdown');

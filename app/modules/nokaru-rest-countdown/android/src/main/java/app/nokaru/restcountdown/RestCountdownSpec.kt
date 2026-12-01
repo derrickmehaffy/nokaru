@@ -14,7 +14,7 @@ data class RestCountdownSpec(
   val body: String,
   /** The chronometer counts down to this (epoch ms). */
   val whenMs: Long,
-  /** The system removes the notification at the rest end, even while JS is frozen. */
+  /** The system removes the notification at the rest end, even while JS is frozen. 0: never (a workout). */
   val timeoutAfterMs: Long,
   val ongoing: Boolean,
   val usesChronometer: Boolean,
@@ -56,4 +56,49 @@ object RestCountdownSpecs {
       visibility = VISIBILITY_PRIVATE,
     )
   }
+}
+
+/**
+ * The ad-hoc workout's ongoing notification (1.4.0, design 2026-12-01-adhoc-workouts): its own
+ * channel and id, so it never replaces a rest countdown. Running, the chronometer counts UP from
+ * `baseMs` (the start, moved later by the paused time), so the system shows the moving time with
+ * no JS running. Paused, a chronometer can't stop, so it shows the title and body with no time.
+ * Never timed out: the workout ends only when the user finishes it (JS clears it then).
+ */
+object WorkoutSpecs {
+  const val CHANNEL_ID = "workout"
+  const val CHANNEL_NAME = "Workout"
+  const val NOTIFICATION_ID = 0x574B // "WK"
+
+  fun running(baseMs: Long, title: String, body: String) = RestCountdownSpec(
+    channelId = CHANNEL_ID,
+    notificationId = NOTIFICATION_ID,
+    title = title,
+    body = body,
+    whenMs = baseMs,
+    timeoutAfterMs = 0,
+    ongoing = true,
+    usesChronometer = true,
+    chronometerCountDown = false,
+    showWhen = true,
+    onlyAlertOnce = true,
+    silent = true,
+    visibility = RestCountdownSpecs.VISIBILITY_PRIVATE,
+  )
+
+  fun paused(title: String, body: String) = RestCountdownSpec(
+    channelId = CHANNEL_ID,
+    notificationId = NOTIFICATION_ID,
+    title = title,
+    body = body,
+    whenMs = 0,
+    timeoutAfterMs = 0,
+    ongoing = true,
+    usesChronometer = false,
+    chronometerCountDown = false,
+    showWhen = false,
+    onlyAlertOnce = true,
+    silent = true,
+    visibility = RestCountdownSpecs.VISIBILITY_PRIVATE,
+  )
 }

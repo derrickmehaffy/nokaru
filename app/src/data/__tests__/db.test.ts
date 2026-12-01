@@ -34,6 +34,7 @@ describe('local database', () => {
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
       [
+        'activity_sessions',
         'check_ins',
         'daily_steps',
         'day_offs',
