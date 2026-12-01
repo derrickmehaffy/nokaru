@@ -48,7 +48,8 @@ export type OutboxStatus = 'pending' | 'failed';
  * Synced per-user entities. `workout_sessions` is defined in features/gym/schema.ts,
  * `gyms` in features/gyms/schema.ts (contract: docs/contracts/gym.md), `check_ins` in
  * features/checkin/schema.ts, `daily_steps` in features/health/schema.ts and `water_entries` in
- * features/water/schema.ts (contract: docs/contracts/water.md, draft). Recipes are NOT here: read-only shared data is
+ * features/water/schema.ts (contract: docs/contracts/water.md, draft), and `my_foods` in
+ * features/foods/schema.ts (docs/contracts/my-foods.md). Recipes are NOT here: read-only shared data is
  * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
  */
 export type EntityName =
@@ -60,7 +61,8 @@ export type EntityName =
   | 'workout_sessions'
   | 'check_ins'
   | 'daily_steps'
-  | 'water_entries';
+  | 'water_entries'
+  | 'my_foods';
 
 export interface MealItem {
   name: string;

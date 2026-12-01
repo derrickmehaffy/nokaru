@@ -7,6 +7,8 @@ import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { usualsList, type UsualRow } from '@/data/queries';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { liveFoodCount } from '@/features/foods/logic';
 import { groupThousands, SLOT_LABEL } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
@@ -28,6 +30,9 @@ export function UsualsScreen() {
   const router = useRouter();
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const usuals = useLive(() => usualsList(db), [db], ['saved_meals']);
+  // My foods (my-foods.md): only once the server announces it
+  const foodsOn = useAppConfig((s) => s.myFoods);
+  const foodCount = useLive(() => liveFoodCount(db), [db], ['my_foods']);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A Delete from a usual's edit screen: hide the row, "Usual deleted · Undo", tombstone when the toast goes
@@ -114,6 +119,24 @@ export function UsualsScreen() {
           })}
         </View>
 
+        {foodsOn ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`My foods, ${foodCount === 1 ? '1 food' : `${foodCount} foods`}. Foods you buy often, by the serving.`}
+            onPress={() => router.push('/foods' as Href)}
+            style={[styles.card, styles.foods, { backgroundColor: t.surface }]}
+          >
+            <Icon name="nutrition" color={t.accent} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.name, { color: t.text }]}>My foods</Text>
+              <Text style={[caption, { color: t.muted }]}>
+                {foodCount === 0 ? 'Foods you buy often, by the serving' : foodCount === 1 ? '1 food' : `${foodCount} foods`}
+              </Text>
+            </View>
+            <Icon name="chevron_right" color={t.muted} />
+          </Pressable>
+        ) : null}
+
         <Text style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>Recipes arrive in a later release.</Text>
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
@@ -129,4 +152,5 @@ const styles = StyleSheet.create({
   main: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 2 },
   name: { fontFamily: fonts.body600, fontSize: 15, lineHeight: 20 },
   log: { minWidth: 88 },
+  foods: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
 });
