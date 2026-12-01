@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { defaultSlot } from '@nokaru/shared';
@@ -46,11 +46,17 @@ export function LogBox({
   onSend,
   chips,
   autoFocus = false,
+  focusRequest = 0,
 }: {
   /** The profile's timezone: the default slot follows its local time. */
   tz: string;
   /** Focus the field on mount (the "Log food" app shortcut). */
   autoFocus?: boolean;
+  /**
+   * Focus the field again whenever this changes to a new non-zero value (the widget's "Log meal"
+   * while Today is already open: autoFocus only acts on mount). Focuses only: never sends.
+   */
+  focusRequest?: number;
   onSend: (text: string, slot: Slot) => void;
   /** Quick-log chips, after the slot chip. */
   chips?: ReactNode;
@@ -63,6 +69,10 @@ export function LogBox({
   const slot = picked ?? defaultSlot(new Date(now()), tz);
   const canSend = text.trim().length > 0;
   const sending = useRef(false);
+  const input = useRef<TextInputInstance>(null);
+  useEffect(() => {
+    if (focusRequest) input.current?.focus();
+  }, [focusRequest]);
 
   // One create per send: read the draft from the store (not this render's copy), clear it
   // synchronously, and ignore a second press in the same frame.
@@ -96,6 +106,7 @@ export function LogBox({
       </Pressable>
       <View style={[styles.field, { backgroundColor: t.surface2, borderColor: t.inputBorder }]}>
         <TextInput
+          ref={input}
           autoFocus={autoFocus}
           accessibilityLabel="What did you eat?"
           placeholder="What did you eat?"

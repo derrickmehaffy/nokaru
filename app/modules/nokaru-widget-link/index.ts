@@ -1,0 +1,29 @@
+/**
+ * Local Expo module (Android only): the extras a quick-log widget tap put on the intent that
+ * opened MainActivity. The widget's receiver (android/.../QuickLog.kt) adds the per-install token
+ * as an intent extra, never in the nokaru:// URI, so JS can tell a real widget tap from any other
+ * app firing the same link. Null where the native module isn't linked (jest, iOS, web, an older
+ * dev client): use src/features/widget/links.ts, which then never trusts a link.
+ */
+import { requireOptionalNativeModule } from 'expo';
+
+export interface WidgetLaunch {
+  /** The nokaru:// URI the intent carried. */
+  uri: string;
+  /** The token the receiver attached (64 lowercase hex characters). */
+  token: string;
+  /** How long ago the receiver sent the intent (ms, monotonic clock). */
+  ageMs: number;
+}
+
+export interface NokaruWidgetLinkModule {
+  /**
+   * The latest intent's widget extras (the launch intent, or the last onNewIntent), or null: no
+   * extras, an intent re-delivered from recents, or already cleared. Reads only.
+   */
+  peekLaunch(): WidgetLaunch | null;
+  /** Removes the widget extras from the latest intent, so they can't be read again. */
+  clearLaunch(): void;
+}
+
+export default requireOptionalNativeModule<NokaruWidgetLinkModule>('NokaruWidgetLink');

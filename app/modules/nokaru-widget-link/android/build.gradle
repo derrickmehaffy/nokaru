@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.nokaru'
+version = '1.0.0'
+
+android {
+  namespace "app.nokaru.widgetlink"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // The quick-log widget's receiver (QuickLog) extends the library's RNWidgetProvider.
+  implementation project(':react-native-android-widget')
+  // RNWidgetProvider's resize task types (WorkManager Data): already in the app through the
+  // library and expo-background-task, so compile against it only, never add a second copy.
+  compileOnly 'androidx.work:work-runtime:2.12.0'
+}
