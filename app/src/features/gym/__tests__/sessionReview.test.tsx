@@ -124,6 +124,12 @@ it('a gym day in History lists its sessions in start order, and one opens its re
   expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · Warm-up 5 min`);
   expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Warm-up45 lb × 10Set 190 lb × 10Set 290 lb × 9/);
   expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(new RegExp(`^2${exerciseInfo(SWAP)!.name}`));
+  // Each exercise's header is one screen-reader stop, "2 of 3" not "2/3" (QA on #216)
+  const head = screen.getByTestId(`review-head-${B}`);
+  expect(head.props.accessible).toBe(true);
+  expect(head.props.accessibilityLabel).toBe(`2. ${exerciseInfo(SWAP)!.name}, 1 of 2 sets done`);
+  expect(head).toHaveTextContent(/1 of 2$/);
+  expect(screen.getByTestId(`review-head-${A}`)).toHaveTextContent(/2 of 2$/);
   expect(screen.getByTestId(`review-swapped-${B}`)).toHaveTextContent(new RegExp(`Swapped from ${exerciseInfo(B)!.name}$`));
   expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(/Set 125 lb × 12Set 2not done/);
   for (const slot of SLOTS.slice(2)) expect(screen.getByTestId(`review-skipped-${slot}`)).toHaveTextContent(/Skipped/);

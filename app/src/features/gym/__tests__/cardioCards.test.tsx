@@ -153,9 +153,11 @@ describe('older drafts still load mid-workout with their timers', () => {
       lastUsed: NO_HISTORY,
       last: {},
     });
-    // Exactly the v2 shape main writes: warm-up done, finisher running with 4 minutes left.
+    // Exactly the v2 shape main writes (main's drafts have no `suggested`): warm-up done, finisher
+    // running with 4 minutes left.
+    const { suggested: _suggested, ...mainShape } = d;
     const stored = {
-      ...d,
+      ...mainShape,
       warmup: { endAt: null, startedAt: null, doneMinutes: 5 },
       finisher: { endAt: T0 + 4 * 60_000, startedAt: T0 - 6 * 60_000, doneMinutes: null },
     };
