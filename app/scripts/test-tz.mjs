@@ -5,15 +5,17 @@
  * zone runs even if an earlier one fails; the exit status is the worst one.
  *  - America/New_York: the hours DST cases (the file skips itself in other zones).
  *  - Pacific/Auckland (UTC+13): setup's weigh-in date, a day ahead of UTC at the pinned noon;
- *    the Monday check-in banner's device-local Monday boundary, and the check-in sheet's
- *    completion time and device-local week, and the offline profile patch's check-in answers.
+ *    the Monday check-in banner's Monday boundary and the check-in sheet's completion time and
+ *    week (the profile in the process zone there), and the offline profile patch's check-in answers.
  *  - America/New_York and Pacific/Auckland: the check-in's steps week alignment (daily_steps, PR 13)
  *    and readSteps' device-local days.
  *  - America/Los_Angeles (UTC-8/-7): the owner's own zone, behind UTC, where an early-UTC instant is
  *    still the day before. The same date suites run there; CI also runs the whole suite there
  *    (android-ci.yml, app-tests-owner-tz).
  *  - America/Los_Angeles and Pacific/Auckland: the gym's dates follow a UTC profile, not the phone
- *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days).
+ *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days), and so do
+ *    the check-in's week, due check and weekOf, while its steps keep the phone's days
+ *    (checkin/profileDay.test.tsx).
  */
 import { spawnSync } from 'node:child_process';
 
@@ -38,6 +40,8 @@ const RUNS = [
   ['America/Los_Angeles', 'src/features/checkin/__tests__/targets.test.tsx'],
   ['America/Los_Angeles', 'src/features/gym/__tests__/profileDate.test.tsx'],
   ['Pacific/Auckland', 'src/features/gym/__tests__/profileDate.test.tsx'],
+  ['America/Los_Angeles', 'src/features/checkin/__tests__/profileDay.test.tsx'],
+  ['Pacific/Auckland', 'src/features/checkin/__tests__/profileDay.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);
