@@ -208,3 +208,52 @@ describe('the connector (security on #273)', () => {
     expect(CONSENT_AREAS.map((a) => a.key)).not.toContain('foods');
   });
 });
+
+describe('a label row: a rescale or a hand edit (§3, the PM’s rule on #273)', () => {
+  const put = (id: string, data: Record<string, unknown>) => request().put(`${MEALS}/${id}`).set(as(A.token)).send({ data });
+  /** What the app sends after scaling a row's numbers, its nutrients left as they were. */
+  const sentRow = (servings: number, over: Record<string, unknown> = {}) => ({ ...barRow(null, servings), nutrients: BAR.nutrients, ...over });
+  const rowOf = async (id: string) => (await stored(MEAL, id)).items[0] as Record<string, unknown>;
+
+  it('servings ½ → 2 on the row (its portion rewritten): still label, and the server scales the nutrients', async () => {
+    const m = await logMeal([barRow(null, 0.5)]);
+    expect(m.items[0].nutrients).toEqual({ fatG: 3.5, carbsG: 11, sugarG: 1.5, sodiumMg: 70 });
+    const res = await put(m.documentId, { items: [sentRow(2)] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items[0]).toMatchObject({ fixed: 'label', calories: 380, proteinG: 40, nutrients: { fatG: 14, carbsG: 44, sugarG: 6, sodiumMg: 280 } });
+  });
+
+  it('amount eaten 0.6 (the meal’s servings; the rows’ quantities unchanged): still label, nutrients for 1.2 servings', async () => {
+    const m = await logMeal([barRow(null, 2)]);
+    const res = await put(m.documentId, { servings: 0.6, items: [sentRow(2, { calories: 228, proteinG: 24, nutrients: { fatG: 14, carbsG: 44, sugarG: 6, sodiumMg: 280 } })], calories: 228, proteinG: 24 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items[0]).toMatchObject({ fixed: 'label', nutrients: { fatG: 8.4, carbsG: 26.4, sugarG: 3.6, sodiumMg: 168 } });
+  });
+
+  it('a rounding edge: within ±1 kcal and ±0.1 g is a rescale; beyond is a hand edit', async () => {
+    const m = await logMeal([barRow(null, 2)]);
+    expect((await put(m.documentId, { items: [sentRow(2, { calories: 381, proteinG: 40.1 })] })).body.data.items[0].fixed).toBe('label');
+    const m2 = await logMeal([barRow(null, 2)]);
+    expect((await put(m2.documentId, { items: [sentRow(2, { calories: 382 })] })).body.data.items[0].fixed).toBe('hand');
+  });
+
+  it.each([
+    ['a real kcal edit', { calories: 300 }],
+    ['a protein-only edit', { proteinG: 41 }],
+    ['servings and kcal changed together', { quantity: 3, portion: '3 × 1 bar (40 g)', calories: 500, proteinG: 60 }],
+  ])('%s is a hand edit: fixed hand, no nutrients', async (_name, over) => {
+    const m = await logMeal([barRow(null, 2)]);
+    const res = await put(m.documentId, { items: [sentRow(2, over)] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items[0].fixed).toBe('hand');
+    expect(res.body.data.items[0]).not.toHaveProperty('nutrients');
+    expect(await rowOf(m.documentId)).not.toHaveProperty('perServing');
+  });
+
+  it('a client’s perServing is ignored: the server keeps its own', async () => {
+    const m = await logMeal([{ ...barRow(null, 2), perServing: { kcal: 1, proteinG: 1 } }]);
+    expect((await rowOf(m.documentId)).perServing).toMatchObject({ kcal: 190, proteinG: 20, nutrients: { fatG: 7 } });
+    await put(m.documentId, { items: [{ ...sentRow(2), perServing: { kcal: 999, proteinG: 99 } }] });
+    expect((await rowOf(m.documentId)).perServing).toMatchObject({ kcal: 190, proteinG: 20 });
+  });
+});
