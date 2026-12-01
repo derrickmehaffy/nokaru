@@ -394,7 +394,8 @@ describe('GET /api/meal-entries/:documentId/photo', () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('image/jpeg');
-    expect(res.headers['cache-control']).toBe('private, max-age=86400');
+    // Never stored by any cache (a health photo)
+    expect(res.headers['cache-control']).toBe('private, no-store');
     expect(res.headers.etag).toMatch(/^"[0-9a-f]+"$/);
     const body = res.body as Buffer;
     const meta = await sharp(body).metadata();
