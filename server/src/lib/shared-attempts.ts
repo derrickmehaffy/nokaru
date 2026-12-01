@@ -16,16 +16,28 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  */
 export const ATTEMPT = 'api::attempt.attempt';
 
-let secret: string | undefined;
-/** The HMAC key: the server's app keys (config/server.ts), read once. Rotating them starts the counts afresh. */
-const hmacKey = (): string => {
-  if (secret === undefined) {
-    const keys = (globalThis as { strapi?: Core.Strapi }).strapi?.config?.get('server.app.keys') as string[] | undefined;
-    secret = `nokaru attempts|${Array.isArray(keys) ? keys.join(',') : ''}`;
-  }
-  return secret;
+let derived: Buffer | undefined;
+/**
+ * The HMAC key, kept apart from every other use of the app keys (security on #341): HMAC-SHA-256 of
+ * the label `nokaru attempts v1` under the server's app keys (config/server.ts, never in the
+ * database). Missing or empty app keys fail closed: an error, never a fixed fallback key, and
+ * nothing is cached until there are keys. Rotating them only starts the counts afresh.
+ */
+export const attemptsKey = (): Buffer => {
+  if (derived) return derived;
+  const keys = (globalThis as { strapi?: Core.Strapi }).strapi?.config?.get('server.app.keys') as unknown;
+  const list = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
+  if (list.length === 0) throw new Error('shared-attempts: server.app.keys is empty, so attempts can’t be keyed (set APP_KEYS)');
+  derived = createHmac('sha256', list.join(',')).update('nokaru attempts v1', 'utf8').digest();
+  return derived;
 };
-const hash = (key: string) => createHmac('sha256', hmacKey()).update(key, 'utf8').digest('hex');
+/** Tests only: forget the derived key. */
+export const resetAttemptsKey = (): void => {
+  derived = undefined;
+};
+/** How every stored key and step-up subject is written: HMAC-SHA-256 under {@link attemptsKey}, hex. */
+export const keyHashOf = (key: string) => createHmac('sha256', attemptsKey()).update(key, 'utf8').digest('hex');
+const hash = keyHashOf;
 const db = (): Core.Strapi | undefined => (globalThis as { strapi?: Core.Strapi }).strapi;
 const query = (strapi: Core.Strapi) => strapi.db.query(ATTEMPT as never);
 

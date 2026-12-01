@@ -4,11 +4,11 @@
  * these races prove them; on SQLite (one connection) they pass by construction. The pg_locks checks
  * run on Postgres only.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
-import { MAX_SESSION_LOCKS, setInProcessLocks, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
-import { consumeRate, createSharedLimiter, purgeAttempts } from '../../src/lib/shared-attempts';
+import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, setInProcessLocks, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
+import { attemptsKey, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
 import { FRESH_MS, clearStepUpsOf, isFresh, recordStepUp } from '../../src/lib/step-up';
 import { MAX_ACTIVITY_SESSIONS_PER_DAY } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
@@ -18,10 +18,15 @@ import { as, createUser } from '../helpers/users';
 const activity = TYPES.find((t) => t.name === 'activity-session')!;
 const ACTIVITY = 'api::activity-session.activity-session';
 const postgres = () => String((getStrapi().db as unknown as { dialect: { client: string } }).dialect.client) === 'postgres';
-const onPostgres = (name: string, fn: () => Promise<void>) => it(name, async () => {
-  if (!postgres()) return;
-  await fn();
-});
+const onPostgres = (name: string, fn: () => Promise<void>, timeout?: number) =>
+  it(
+    name,
+    async () => {
+      if (!postgres()) return;
+      await fn();
+    },
+    timeout
+  );
 
 /** Advisory locks held right now (any session), from a connection outside the lock. */
 const advisoryHeld = async (): Promise<number> => {
@@ -199,4 +204,65 @@ onPostgres('Postgres: slow model work never takes the slots an approval tap need
   expect(ran).toBe(true);
   release();
   await Promise.all(slow);
+});
+
+onPostgres('Postgres: an auth holder waits at most AUTH_LOCK_WAIT_MS for a stuck key, then fails; the connection is reusable', async () => {
+  const key = `test:${uuid()}`;
+  // Hold the key from another connection, outside withSharedLock
+  const knex = getStrapi().db.connection as unknown as { client: { acquireConnection(): Promise<unknown>; releaseConnection(c: unknown): Promise<void> }; raw(sql: string, b: unknown[]): { connection(c: unknown): Promise<unknown> } };
+  const other = await knex.client.acquireConnection();
+  await knex.raw('select pg_advisory_lock(hashtextextended(?, 0))', [key]).connection(other);
+  const started = Date.now();
+  await expect(withSharedLock(getStrapi(), key, async () => 'never')).rejects.toThrow();
+  const waited = Date.now() - started;
+  expect(waited).toBeGreaterThanOrEqual(AUTH_LOCK_WAIT_MS - 500);
+  expect(waited).toBeLessThan(AUTH_LOCK_WAIT_MS + 5_000);
+  await knex.raw('select pg_advisory_unlock(hashtextextended(?, 0))', [key]).connection(other);
+  await knex.client.releaseConnection(other);
+  // The timeout was reset: the next holder gets the now-free key
+  expect(await withSharedLock(getStrapi(), key, async () => 'ok')).toBe('ok');
+}, 30_000);
+
+describe('the keyed hash (security on #341)', () => {
+  const sha = (v: string) => createHash('sha256').update(v, 'utf8').digest('hex');
+
+  it('a dedicated key: HMAC of “nokaru attempts v1” under the app keys, not the keys themselves', () => {
+    const keys = getStrapi().config.get('server.app.keys') as string[];
+    const expected = createHmac('sha256', keys.join(',')).update('nokaru attempts v1', 'utf8').digest();
+    expect(attemptsKey().equals(expected)).toBe(true);
+    expect(attemptsKey().toString('utf8')).not.toContain(keys[0]);
+  });
+
+  it('every stored key is keyed: IPs, emails, user ids and session ids; and the step-up subject', async () => {
+    const scope = `test-${uuid()}`;
+    const limiter = createSharedLimiter({ scope, max: 9, windowMs: 60_000 }, createAttemptLimiter({ max: 9, windowMs: 60_000 }));
+    const values = ['203.0.113.9', 'someone@example.test', 'user-doc-id-1'];
+    for (const v of values) await limiter.fail(v);
+    const rows = (await getStrapi().db.query('api::attempt.attempt').findMany({ where: { scope } })) as Array<{ keyHash: string }>;
+    expect(rows.map((r) => r.keyHash).sort()).toEqual(values.map(keyHashOf).sort());
+    for (const v of values) expect(rows.map((r) => r.keyHash)).not.toContain(sha(v));
+    const sessionId = `s-${uuid()}`;
+    await recordStepUp(sessionId, 'user-doc-id-2');
+    const step = (await getStrapi().db.query('api::attempt.attempt').findOne({ where: { scope: 'step-up', keyHash: keyHashOf(sessionId) } })) as { keyHash: string; subject: string };
+    expect(step.subject).toBe(keyHashOf('user-doc-id-2'));
+    expect(step.subject).not.toBe(sha('user-doc-id-2'));
+    expect(step.keyHash).not.toBe(sha(sessionId));
+  });
+
+  it('fails closed with no app keys: an error, no fallback key, nothing cached', () => {
+    const config = getStrapi().config;
+    const keys = config.get('server.app.keys');
+    resetAttemptsKey();
+    try {
+      config.set('server.app.keys', []);
+      expect(() => attemptsKey()).toThrow(/app.keys/);
+      expect(() => keyHashOf('203.0.113.9')).toThrow();
+      config.set('server.app.keys', ['', '']);
+      expect(() => attemptsKey()).toThrow();
+    } finally {
+      config.set('server.app.keys', keys);
+      resetAttemptsKey();
+    }
+    expect(attemptsKey().length).toBe(32);
+  });
 });

@@ -71,7 +71,7 @@ export async function withSharedLock<T>(strapi: Core.Strapi, key: string, body: 
     // slow model calls never hold the slots a quick approval tap waits for (security review)
     const done = await sessionSlot(pool);
     try {
-      return await holdSessionLock(strapi, key, body);
+      return await holdSessionLock(strapi, key, body, pool === 'auth' ? AUTH_LOCK_WAIT_MS : 0);
     } finally {
       done();
     }
@@ -103,14 +103,30 @@ const sessionSlot = async (pool: SessionPool): Promise<() => void> => {
   };
 };
 
-async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => Promise<T>): Promise<T> {
+/**
+ * The longest a quick (`auth`) holder waits for its key's lock: past it the request fails rather
+ * than hang behind a stuck holder (QA 3 on #341). Model work waits as long as the work takes.
+ */
+export const AUTH_LOCK_WAIT_MS = 10_000;
+
+async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => Promise<T>, waitMs: number): Promise<T> {
   const knex = strapi.db.connection as unknown as {
     raw(sql: string, bindings: unknown[]): { connection(c: unknown): Promise<unknown> };
     client: { acquireConnection(): Promise<unknown>; releaseConnection(c: unknown): Promise<void> };
   };
   const conn = await knex.client.acquireConnection();
   try {
-    await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+    if (waitMs > 0) {
+      // Postgres's lock_timeout covers advisory locks too; set on this connection, reset below
+      await knex.raw(`select set_config('lock_timeout', ?, false)`, [`${waitMs}ms`]).connection(conn);
+      try {
+        await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+      } finally {
+        await knex.raw(`select set_config('lock_timeout', '0', false)`, []).connection(conn);
+      }
+    } else {
+      await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+    }
     const outcome = await body().then(
       (value) => ({ ok: true as const, value }),
       (error: unknown) => ({ ok: false as const, error })
