@@ -4,6 +4,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { onPulled } from '@/data/sync';
+import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { MoveSummary } from '@/features/gym';
 import { notifySessionsChanged } from '@/features/gym/data';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -41,6 +42,9 @@ export default function Move() {
           onWalk={() => router.push('/gym/walk')}
           onAddGym={() => router.push('/settings/gyms/add')}
         />
+        <View style={{ marginTop: 12 }}>
+          <StartWorkoutRow refreshKey={focused} />
+        </View>
       </ScrollView>
     </View>
   );

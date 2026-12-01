@@ -1,0 +1,113 @@
+/**
+ * Saving an ad-hoc workout (docs/contracts/activity.md §1): the finished draft becomes an
+ * `activity-sessions` create, queued in the outbox like every per-user entry (offline-first).
+ */
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { localDateOf, MAX_ACTIVITY_SESSIONS_PER_DAY } from '@nokaru/shared';
+
+import type { Db } from '@/data/db';
+import { enqueue } from '@/data/outbox';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
+import { movingMs, type ActivityDraft } from './timer';
+import { activitySessions, type ActivitySessionRow, type PauseIso } from './schema';
+
+export type Feel = 'easy' | 'ok' | 'hard';
+/** The contract's caps (§1). */
+export const MAX_PAUSES = 100;
+export const MAX_DISTANCE_M = 1_000_000;
+export const MAX_NOTES = 500;
+
+const KM_PER_MI = 1.609344;
+
+/** Typed distance in the profile's unit → metres (1 decimal), or null when empty; refused (NaN) when out of range. */
+export function distanceMetres(text: string, units: 'imperial' | 'metric'): number | null {
+  const t = text.trim();
+  if (t === '' || t === '.') return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return Number.NaN;
+  const m = Math.round(n * (units === 'imperial' ? KM_PER_MI : 1) * 1000 * 10) / 10;
+  return m > 0 && m <= MAX_DISTANCE_M ? m : Number.NaN;
+}
+
+/**
+ * The create payload for a finished draft. Pauses: clipped to the window, zero-length ones dropped
+ * (the contract wants `from` strictly before `to`), at most 100. `movingSeconds` is the moving time
+ * rounded, never above the span.
+ */
+export function activityPayload(
+  d: ActivityDraft,
+  extras: { distanceM: number | null; feel: Feel | null; notes: string },
+  tz: string,
+): Record<string, unknown> {
+  if (d.endedAt == null) throw new Error('activityPayload: the workout is still running');
+  const startedAt = new Date(d.startedAt);
+  const endedAt = new Date(Math.max(d.endedAt, d.startedAt + 1000));
+  const pauses: PauseIso[] = d.pauses
+    .map((p) => ({ from: Math.max(p.from, d.startedAt), to: Math.min(p.to ?? d.endedAt!, endedAt.getTime()) }))
+    .filter((p) => p.to > p.from)
+    .slice(0, MAX_PAUSES)
+    .map((p) => ({ from: new Date(p.from).toISOString(), to: new Date(p.to).toISOString() }));
+  const span = Math.ceil((endedAt.getTime() - startedAt.getTime()) / 1000);
+  const notes = extras.notes.trim().slice(0, MAX_NOTES);
+  return {
+    localDate: localDateOf(startedAt, tz),
+    type: d.type,
+    startedAt: startedAt.toISOString(),
+    endedAt: endedAt.toISOString(),
+    movingSeconds: Math.min(span, Math.round(movingMs(d, d.endedAt) / 1000)),
+    pauses,
+    distanceM: extras.distanceM,
+    feel: extras.feel,
+    notes: notes || null,
+    source: 'nokaru',
+    hcRecordId: null,
+    hcOrigin: null,
+    enrichment: null,
+    timeZone: tz,
+  };
+}
+
+/** A day already holds the most workouts the server keeps (MAX_ACTIVITY_SESSIONS_PER_DAY). */
+export class ActivityDayFullError extends Error {
+  constructor() {
+    super('too_many_activity_sessions');
+  }
+}
+/** The typed distance isn't a usable number (0, or past 1,000 km). */
+export class BadDistanceError extends Error {
+  constructor() {
+    super('bad_distance');
+  }
+}
+
+/** The day's live workouts. */
+export function activitiesOn(db: Db, localDate: string): ActivitySessionRow[] {
+  return db
+    .select()
+    .from(activitySessions)
+    .where(and(eq(activitySessions.localDate, localDate), isNull(activitySessions.deletedAt)))
+    .orderBy(asc(activitySessions.startedAt))
+    .all();
+}
+
+/**
+ * Saves the finished workout through the outbox (offline-first). Refuses a 51st on the day
+ * (ActivityDayFullError) and an unusable distance (BadDistanceError) before queuing anything.
+ */
+export async function saveActivity(
+  db: Db,
+  d: ActivityDraft,
+  extras: { distanceText: string; feel: Feel | null; notes: string },
+  opts: { units?: 'imperial' | 'metric'; tz?: string } = {},
+): Promise<string> {
+  const profile = useProfile.getState().profile;
+  const units = opts.units ?? profile?.units ?? 'imperial';
+  const tz = opts.tz ?? profile?.timezone ?? deviceTimeZone();
+  const distanceM = distanceMetres(extras.distanceText, units);
+  if (distanceM != null && Number.isNaN(distanceM)) throw new BadDistanceError();
+  const payload = activityPayload(d, { distanceM, feel: extras.feel, notes: extras.notes }, tz);
+  if (activitiesOn(db, payload.localDate as string).length >= MAX_ACTIVITY_SESSIONS_PER_DAY) throw new ActivityDayFullError();
+  await enqueue(db, { entity: 'activity_sessions', clientId: d.clientId, op: 'create', payload });
+  return d.clientId;
+}

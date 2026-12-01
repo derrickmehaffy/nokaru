@@ -18,6 +18,7 @@ import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 // Registers the gyms feature's first-pull step with core sync (side effect).
@@ -91,6 +92,9 @@ export default function RootLayout() {
   const ready = fontsDone && hydrated && ((dbReady && caughtUp) || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // The ad-hoc workout's ongoing notification follows the app to the background from any screen.
+  useEffect(() => installWorkoutNotification(), []);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
   useEffect(() => {
