@@ -97,6 +97,24 @@ export const mcpMonthSpentUsd = async (strapi: Core.Strapi): Promise<number> => 
   return Number(row?.total ?? 0);
 };
 
+/**
+ * A retried create whose `clientId` reserve() answered `in_flight`: waits for the first request to
+ * save its row (polled), up to IN_FLIGHT_WAIT_MS (default 10 s, under the app's 20 s request
+ * timeout). `saved`: the caller answers 409, which sync.md resolves to that row. `unsaved`: the first
+ * request failed after its estimate (or is slower than the wait), so the caller saves without an
+ * estimate, never billing twice and never answering 409 for a row that doesn't exist (which makes
+ * the app regenerate the clientId and estimate again).
+ */
+export async function awaitInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
+  const wait = Number(process.env.IN_FLIGHT_WAIT_MS ?? 10_000);
+  const deadline = Date.now() + (Number.isFinite(wait) && wait >= 0 ? wait : 10_000);
+  for (;;) {
+    if (await strapi.db.query(uid as never).findOne({ where: { clientId }, select: ['id'] })) return 'saved';
+    if (Date.now() >= deadline) return 'unsaved';
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 export type Reservation = { id: number };
 export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'user_budget' | 'budget';
 
