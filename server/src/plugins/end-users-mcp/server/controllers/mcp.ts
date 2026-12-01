@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 
-import { createRateLimiter } from '../lib/rate-limit';
+import { consumeShared } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 import type { AccessGrant } from '../services/tokens';
 
@@ -19,18 +19,7 @@ type Ctx = {
   set(name: string, value: string): void;
 };
 
-/** Per-user limits: Anthropic's egress shares addresses, so the user is the key. */
-const limits = new Map<string, ReturnType<typeof createRateLimiter>>();
-const limiter = (name: 'minute' | 'day', max: number, windowMs: number) => {
-  const key = `${name}:${max}`;
-  let found = limits.get(key);
-  if (!found) {
-    found = createRateLimiter({ max, windowMs });
-    limits.set(key, found);
-  }
-  return found;
-};
-
+/** Per-user limits: Anthropic's egress shares addresses, so the user is the key. Shared by every instance (SEC-064). */
 let handler: ReturnType<typeof toNodeHandler> | undefined;
 const mcpHandler = () => {
   handler ??= toNodeHandler(
@@ -52,7 +41,8 @@ export default () => ({
       return;
     }
     const { perMinute, perDay } = pluginConfig().rateLimit;
-    for (const verdict of [limiter('minute', perMinute, 60_000).consume(String(grant.userId)), limiter('day', perDay, 86_400_000).consume(String(grant.userId))]) {
+    // Both count, as before (the array is built before either verdict is read)
+    for (const verdict of [await consumeShared(`mcp-minute:${perMinute}`, String(grant.userId), perMinute, 60_000), await consumeShared(`mcp-day:${perDay}`, String(grant.userId), perDay, 86_400_000)]) {
       if (!verdict.ok) {
         ctx.set('Retry-After', String(verdict.retryAfter));
         ctx.status = 429;

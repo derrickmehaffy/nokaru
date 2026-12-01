@@ -8,7 +8,7 @@ import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth
 import { translator, type CopyKey } from '../lib/copy';
 import { READ_OFFER, WRITE_OFFER, isAllow, levelsFromForm, type ConsentArea } from '../lib/consent-areas';
 import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
-import { createRateLimiter } from '../lib/rate-limit';
+import { consumeShared } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 import type { ResolvedClient } from '../services/clients';
 import { GrantError } from '../services/oauth';
@@ -36,17 +36,10 @@ const tr = () => translator(pluginConfig().copy);
 const formOf = (ctx: Ctx): Record<string, unknown> => (ctx.request.body && typeof ctx.request.body === 'object' ? (ctx.request.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
-/** Per-IP limits on the OAuth endpoints (in memory, per route). */
-const limiters = new Map<string, ReturnType<typeof createRateLimiter>>();
-function limited(ctx: Ctx, route: string): boolean {
+/** Per-IP limits on the OAuth endpoints, per route, shared by every instance (SEC-064). */
+async function limited(ctx: Ctx, route: string): Promise<boolean> {
   const max = pluginConfig().oauthRateLimitPerMinute;
-  const key = `${route}:${max}`;
-  let limiter = limiters.get(key);
-  if (!limiter) {
-    limiter = createRateLimiter({ max, windowMs: 60_000 });
-    limiters.set(key, limiter);
-  }
-  const verdict = limiter.consume(ctx.ip);
+  const verdict = await consumeShared(`oauth-${route}:${max}`, ctx.ip, max, 60_000);
   if (verdict.ok) return false;
   ctx.set('Retry-After', String(verdict.retryAfter));
   ctx.status = 429;
@@ -59,19 +52,15 @@ function limited(ctx: Ctx, route: string): boolean {
  * addresses, high enough that it can't lock its owner out); per address alone at 4× (many
  * accounts tried from one address).
  */
-function signInLimited(ctx: Ctx, email: string): boolean {
+async function signInLimited(ctx: Ctx, email: string): Promise<boolean> {
   const max = pluginConfig().signInRateLimitPerMinute;
-  const limiter = (name: string, n: number) => {
-    let found = limiters.get(`${name}:${n}`);
-    if (!found) {
-      found = createRateLimiter({ max: n, windowMs: 60_000 });
-      limiters.set(`${name}:${n}`, found);
-    }
-    return found;
-  };
   // The email-only key is 4× the pair's: at the pair's own level anyone who knows an address could
   // keep its owner from connecting apps (the account's own lockout still applies on top)
-  const verdicts = [limiter('sign-in', max).consume(`${ctx.ip}|${email}`), limiter('sign-in-email', max * 4).consume(email), limiter('sign-in-ip', max * 4).consume(ctx.ip)];
+  const verdicts = [
+    await consumeShared(`sign-in:${max}`, `${ctx.ip}|${email}`, max, 60_000),
+    await consumeShared(`sign-in-email:${max * 4}`, email, max * 4, 60_000),
+    await consumeShared(`sign-in-ip:${max * 4}`, ctx.ip, max * 4, 60_000),
+  ];
   const refused = verdicts.find((v) => !v.ok) as { ok: false; retryAfter: number } | undefined;
   if (!refused) return false;
   const verdict = refused;
@@ -237,7 +226,7 @@ const grantedScope = (scope: string, wrote: boolean): string => {
 export default () => ({
   /** GET /authorize: validates the request, then the sign-in, pending or consent page. */
   async authorize(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     const parsed = await parseAuthorize(ctx, ctx.query);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
     await showStep(ctx, parsed.req);
@@ -245,7 +234,7 @@ export default () => ({
 
   /** POST /authorize/sign-in: email and password through end-users, then back to the consent step. */
   async signIn(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -254,7 +243,7 @@ export default () => ({
     const password = str(form.password);
     if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'signIn.missing');
     // callNative skips Better Auth's router limit, so sign-in has its own: per address and email
-    if (signInLimited(ctx, email)) return;
+    if (await signInLimited(ctx, email)) return;
     const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
       if (result.reason === 'two_factor') {
@@ -270,7 +259,7 @@ export default () => ({
 
   /** GET /authorize/two-factor: the code page again, as a backup code (`method=backup`). */
   async twoFactorForm(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     const parsed = await parseAuthorize(ctx, ctx.query);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
     showTwoFactor(ctx, parsed.req, (ctx.query as Record<string, unknown>).method === 'backup' ? 'backup' : 'totp');
@@ -281,7 +270,7 @@ export default () => ({
    * challenge cookie (its limits and lockout apply), then back to the consent step.
    */
   async twoFactor(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -302,7 +291,7 @@ export default () => ({
 
   /** POST /authorize/consent: allow (a grant and a code) or deny, back to the client with `iss`. */
   async consent(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -348,7 +337,7 @@ export default () => ({
 
   /** POST /token (form): authorization_code or refresh_token. */
   async token(ctx: Ctx) {
-    if (limited(ctx, 'token')) return;
+    if (await limited(ctx, 'token')) return;
     const form = formOf(ctx);
     const { resource } = endpoints(pluginConfig(), ctx.origin);
     try {
@@ -371,7 +360,7 @@ export default () => ({
 
   /** POST /register (JSON): dynamic registration, restricted. */
   async register(ctx: Ctx) {
-    if (limited(ctx, 'register')) return;
+    if (await limited(ctx, 'register')) return;
     try {
       ctx.body = await svc('clients').register(ctx.request.body);
       ctx.set('Cache-Control', 'no-store');
@@ -384,7 +373,7 @@ export default () => ({
 
   /** POST /revoke (form): RFC 7009, always 200. */
   async revoke(ctx: Ctx) {
-    if (limited(ctx, 'token')) return;
+    if (await limited(ctx, 'token')) return;
     await svc('oauth').revoke(formOf(ctx));
     ctx.status = 200;
     ctx.body = {};

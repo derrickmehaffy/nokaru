@@ -3,6 +3,7 @@ import { errors } from '@strapi/utils';
 import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
+import { createSharedLimiter } from '../../../lib/shared-attempts';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
@@ -18,7 +19,7 @@ type Ctx = {
 type Engine = { verifyPassword(hash: string, plain: string): Promise<boolean>; revokeSessions(userId: string): Promise<void> };
 
 /** At most 5 wrong passwords per account per 15 minutes on `DELETE /api/me` (then 429). */
-export const deleteAttempts = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+export const deleteAttempts = createSharedLimiter({ scope: 'delete-account', max: 5, windowMs: 15 * 60 * 1000 }, createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 }));
 
 /** One message for every refusal of the password, whatever the reason. */
 const NOT_VERIFIED = 'Your password could not be verified';
@@ -70,9 +71,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
         });
       }
-      // Counted before the check runs (one synchronous step), forgiven on success: concurrent wrong
-      // passwords can't all pass the limit while the first is still being verified
-      if (!deleteAttempts.consume(user.documentId)) {
+      // Counted before the check runs (an atomic check-and-count, shared by every instance: SEC-064),
+      // forgiven on success: concurrent wrong passwords can't all pass while the first is verified
+      if (!(await deleteAttempts.consume(user.documentId))) {
         throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
       }
 
@@ -83,7 +84,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       })) as { password: string | null } | null;
       const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
       if (!ok) throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
-      deleteAttempts.reset(user.documentId);
+      await deleteAttempts.reset(user.documentId);
 
       await engine.revokeSessions(user.documentId);
       await strapi.plugin('end-users').service('user').delete(user.documentId);

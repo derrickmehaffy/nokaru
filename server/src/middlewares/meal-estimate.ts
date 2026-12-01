@@ -83,7 +83,7 @@ export const applyEstimate = (data: Data, result: EstimateResult | { status: 'fa
  * time (a lock per entry, held until the update has been written), and each reads the stored row
  * inside the lock: a retried or concurrent `restaurantPortion: true` finds it already on and goes to
  * the controller without a model call. (A create is deduplicated by its clientId in the ledger
- * instead.) The lock is per instance, like the ledger's: Strapi Cloud runs one.
+ * instead.) The lock holds across instances on Postgres (lib/owner-lock.ts, SEC-064).
  *
  * A correction (meal-finetune.md §C) is the other trigger: a `PUT` with a non-null `correction`
  * re-estimates from the description, the stored items (fixed rows kept as they are) and the
@@ -99,6 +99,11 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const reEstimates =
       ctx.request.method !== 'POST' && typeof data === 'object' && !!ctx.params.id && (data?.restaurantPortion === true || typeof data?.correction === 'string');
     if (!reEstimates) return estimateThenWrite(ctx, next);
+    // Only the caller's own meal takes a lock: another id goes on unlocked to its 404, so no one can
+    // hold a lock on someone else's meal (security review, SEC-064)
+    const user = ctx.state.user?.documentId;
+    const own = typeof user === 'string' && (await strapi.db.query(MEAL).count({ where: { documentId: ctx.params.id, owner: { documentId: user } } })) > 0;
+    if (!own) return estimateThenWrite(ctx, next);
     // Once per meal at a time, on every instance (SEC-064): the model call and the write it leads to
     return withSharedLock(strapi, `${MEAL}:re-estimate:${ctx.params.id}`, () => estimateThenWrite(ctx, next));
   };

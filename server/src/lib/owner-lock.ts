@@ -66,23 +66,52 @@ export async function withSharedLock<T>(strapi: Core.Strapi, key: string, body: 
   const release = await queue(key);
   try {
     if (!isPostgres(strapi)) return await body();
-    const knex = strapi.db.connection as unknown as {
-      raw(sql: string, bindings: unknown[]): { connection(c: unknown): Promise<unknown> };
-      client: { acquireConnection(): Promise<unknown>; releaseConnection(c: unknown): Promise<void> };
-    };
-    const conn = await knex.client.acquireConnection();
+    // At most MAX_SESSION_LOCKS connections held for these locks on an instance (others wait here,
+    // holding none), so held locks can never take the pool their bodies need (security review)
+    const done = await sessionSlot();
     try {
-      await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
-      try {
-        return await body();
-      } finally {
-        await knex.raw(`select pg_advisory_unlock(${LOCK_ID})`, [key]).connection(conn);
-      }
+      return await holdSessionLock(strapi, key, body);
     } finally {
-      await knex.client.releaseConnection(conn);
+      done();
     }
   } finally {
     release();
+  }
+}
+
+/** Connections an instance may hold for session advisory locks at once (the pool has 10 by default). */
+export const MAX_SESSION_LOCKS = 2;
+let held = 0;
+const waiting: Array<() => void> = [];
+/** A slot: taken now if one is free, else handed over by the holder that frees it (never raced for). */
+const sessionSlot = async (): Promise<() => void> => {
+  if (held < MAX_SESSION_LOCKS) held += 1;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  let freed = false;
+  return () => {
+    if (freed) return;
+    freed = true;
+    const next = waiting.shift();
+    if (next) next();
+    else held -= 1;
+  };
+};
+
+async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => Promise<T>): Promise<T> {
+  const knex = strapi.db.connection as unknown as {
+    raw(sql: string, bindings: unknown[]): { connection(c: unknown): Promise<unknown> };
+    client: { acquireConnection(): Promise<unknown>; releaseConnection(c: unknown): Promise<void> };
+  };
+  const conn = await knex.client.acquireConnection();
+  try {
+    await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+    try {
+      return await body();
+    } finally {
+      await knex.raw(`select pg_advisory_unlock(${LOCK_ID})`, [key]).connection(conn);
+    }
+  } finally {
+    await knex.client.releaseConnection(conn);
   }
 }
 

@@ -26,6 +26,7 @@ import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { createSharedLimiter, type SharedLimiter } from '../lib/shared-attempts';
 import { INTERNAL_HEADER, clearStepUpsOf, isInternalStepUp, recordStepUp } from '../lib/step-up';
 import { OPEN_IN_APP_URL } from '../lib/site';
 
@@ -59,8 +60,11 @@ const PER_USER_LIMITED = new Set<string>([PATHS.changeEmail, PATHS.enable, PATHS
 /** Better Auth's own lockout for the second factor (verify-two-factor.mjs defaults). */
 export const LOCKOUT = { maxFailedAttempts: 10, durationMs: 15 * 60 * 1000 };
 
+/** A limit every instance shares (SEC-064), with an in-memory fallback where no database runs. */
+const shared = (scope: string, max: number, windowMs: number): SharedLimiter => createSharedLimiter({ scope, max, windowMs }, createAttemptLimiter({ max, windowMs }));
+
 /** Change-email and the 2FA changes: 5 per hour per user (SEC-043). */
-export const accountChangeAttempts = createAttemptLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
+export const accountChangeAttempts = shared('account-change', 5, 60 * 60 * 1000);
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 type Plain = Record<string, unknown>;
@@ -360,10 +364,10 @@ const challengedUserId = async (ctx: HookContext): Promise<string | null> => {
 /** Step-up's password limits (M7, mcp-write.md §2.2): per user and per client IP, as DELETE /api/me. */
 // On global keys, like the step-up map, so every loaded copy of this file counts the same attempts
 const LIMITERS = Symbol.for('nokaru.stepUpLimiters');
-const limiterHolder = globalThis as unknown as Record<symbol, { byUser: ReturnType<typeof createAttemptLimiter>; byIp: ReturnType<typeof createAttemptLimiter> } | undefined>;
+const limiterHolder = globalThis as unknown as Record<symbol, { byUser: SharedLimiter; byIp: SharedLimiter } | undefined>;
 const limiters = (limiterHolder[LIMITERS] ??= {
-  byUser: createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 }),
-  byIp: createAttemptLimiter({ max: 20, windowMs: 15 * 60 * 1000 }),
+  byUser: shared('step-up-user', 5, 15 * 60 * 1000),
+  byIp: shared('step-up-ip', 20, 15 * 60 * 1000),
 });
 export const stepUpPasswordByUser = limiters.byUser;
 export const stepUpPasswordByIp = limiters.byIp;
@@ -416,14 +420,15 @@ const stepUpEndpoint = createAuthEndpoint('/nokaru/step-up', { method: 'POST' },
   } else {
     if (typeof body.secret !== 'string' || body.secret === '' || body.secret.length > 256) throw stepUpFailed();
     const ip = clientIp(headers);
-    // Counted before the check (one synchronous step each), forgiven on success, as DELETE /api/me
-    if (!stepUpPasswordByIp.consume(ip)) throw stepUpLimited();
-    if (!stepUpPasswordByUser.consume(session.userId)) throw stepUpLimited();
+    // Counted before the check (an atomic check-and-count each, shared by every instance: SEC-064),
+    // forgiven on success, as DELETE /api/me
+    if (!(await stepUpPasswordByIp.consume(ip))) throw stepUpLimited();
+    if (!(await stepUpPasswordByUser.consume(session.userId))) throw stepUpLimited();
     if (!(await passwordMatches(session.userId, body.secret))) throw stepUpFailed();
-    stepUpPasswordByUser.reset(session.userId);
-    stepUpPasswordByIp.reset(ip);
+    await stepUpPasswordByUser.reset(session.userId);
+    await stepUpPasswordByIp.reset(ip);
   }
-  recordStepUp(session.id, session.userId);
+  await recordStepUp(session.id, session.userId);
   // An empty 204: nothing about the user comes back
   return new Response(null, { status: 204 });
 });
@@ -440,7 +445,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
         matcher: (c) => ['/sign-out', '/revoke-session', '/revoke-sessions', '/revoke-other-sessions'].includes(c.path as string),
         handler: createAuthMiddleware(async (ctx) => {
           const userId = await signedInUserId(ctx);
-          if (userId) clearStepUpsOf(userId);
+          if (userId) await clearStepUpsOf(userId);
         }),
       },
       {
@@ -475,7 +480,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
         handler: createAuthMiddleware(async (ctx) => {
           const userId = await signedInUserId(ctx);
           if (!userId) return;
-          if (!accountChangeAttempts.consume(`${ctx.path}:${userId}`)) {
+          if (!(await accountChangeAttempts.consume(`${ctx.path}:${userId}`))) {
             throw refuse('TOO_MANY_REQUESTS', 'TOO_MANY_ATTEMPTS', 'Too many attempts: try again in an hour.');
           }
         }),
