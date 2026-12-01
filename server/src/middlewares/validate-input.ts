@@ -262,6 +262,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
+      // photoKind is in the shared schema ahead of the server (photo.md "Receipt photos"): dropped,
+      // as an unknown key was, until the receipt server PR stores it
+      if (config.uid === MEAL) delete created.photoKind;
       // plates is in the shared schema ahead of the server (gym.md "Plates"): dropped, as an unknown
       // key was, until the plates server PR stores it
       if (config.uid === GYM_UID) delete created.plates;
@@ -280,6 +283,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
+      if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
       if (config.uid === GYM_UID && parsed.data) delete (parsed.data as Record<string, unknown>).plates;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
