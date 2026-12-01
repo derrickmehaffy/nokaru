@@ -93,6 +93,14 @@ export async function readMealPhoto(jpeg: Uint8Array, note: string, signal?: Abo
   }
 }
 
+/** The reviewed items are the preview's own numbers (names may differ): the adjustment still holds. */
+export function sameNumbers(read: Pick<MealRead, 'items'>, items: MealItem[]): boolean {
+  return (
+    read.items.length === items.length &&
+    read.items.every((it, i) => it.calories === items[i].calories && Math.round(it.proteinG * 10) === Math.round(items[i].proteinG * 10))
+  );
+}
+
 /** "Photo estimates run low · adjusted +20 %": shown while a factor above 1 applies. */
 export const adjustmentText = (factor: number) => `Photo estimates run low · adjusted +${Math.round((factor - 1) * 100)} %`;
 
@@ -102,6 +110,12 @@ export interface MealPhotoSave {
   slot: string;
   description: string;
   items: MealItem[];
+  /**
+   * The preview's calorie factor (camera contract S2), sent beside `data` only when the reviewed
+   * numbers are the preview's own: the server stores it as `estimateAdjustment` within its bounds,
+   * and only if the items sum to the calories sent.
+   */
+  adjustment?: number | null;
 }
 
 export type SaveResult = { ok: true; clientId: string } | { ok: false; message: string };
@@ -129,7 +143,7 @@ export async function saveMealPhoto(db: Db, jpeg: Uint8Array, meal: MealPhotoSav
   try {
     const raw = await apiFetch('/api/meal-entries/photo', {
       method: 'POST',
-      body: photoForm({ mode: 'meal', data: JSON.stringify(data) }, jpeg),
+      body: photoForm({ mode: 'meal', data: JSON.stringify(data), ...(meal.adjustment ? { adjustment: String(meal.adjustment) } : {}) }, jpeg),
       timeoutMs: LABEL_READ_TIMEOUT_MS,
     });
     const parsed = SavedResponse.safeParse(raw);

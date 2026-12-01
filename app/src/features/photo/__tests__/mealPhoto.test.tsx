@@ -141,6 +141,8 @@ it('edits, removes and adds items, then saves with the photo and the reviewed nu
   expect(api.mock.calls[1][0]).toBe('/api/meal-entries/photo');
   const fields = Object.fromEntries(append.mock.calls.map(([k, v]) => [k, v]));
   expect(fields.mode).toBe('meal');
+  // The numbers were edited (rice 252 → 200): no adjustment hint, so none is stored
+  expect(fields.adjustment).toBeUndefined();
   expect(fields.image).toEqual(expect.objectContaining({ name: 'meal.jpg', type: 'image/jpeg' }));
   const sent = JSON.parse(fields.data as unknown as string);
   expect(sent).toMatchObject({
@@ -157,6 +159,33 @@ it('edits, removes and adds items, then saves with the photo and the reviewed nu
   });
   // Stored locally at once, as the server answered it
   await waitFor(() => expect(db.select().from(mealEntries).where(eq(mealEntries.clientId, sent.clientId)).get()).toMatchObject({ documentId: 'doc1', calories: 500, source: 'photo' }));
+});
+
+it("saved as the preview said: the preview's adjustment goes beside data, so the meal keeps it", async () => {
+  await openAndRead();
+  await screen.findByTestId('photo-total');
+  // A renamed item keeps the numbers: the hint still holds
+  await fireEvent.changeText(screen.getByLabelText('Item 2 name'), 'White rice');
+  const append = jest.spyOn(FormData.prototype, 'append');
+  api.mockResolvedValueOnce({ data: null });
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  const fields = Object.fromEntries(append.mock.calls.map(([k, v]) => [k, v]));
+  expect(fields.adjustment).toBe('1.2');
+  expect(JSON.parse(fields.data as unknown as string)).not.toHaveProperty('adjustment');
+});
+
+it('a server without calibration: no adjustment is sent', async () => {
+  const { adjustment: _a, range: _r, rawCalories: _c, ...older } = MEAL;
+  await openAndRead({ data: older });
+  await screen.findByTestId('photo-total');
+  expect(screen.queryByTestId('photo-adjustment')).toBeNull();
+  expect(screen.queryByTestId('photo-range')).toBeNull();
+  const append = jest.spyOn(FormData.prototype, 'append');
+  api.mockResolvedValueOnce({ data: null });
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  expect(append.mock.calls.map(([k]) => k)).toEqual(['mode', 'data', 'image']);
 });
 
 it('a note goes with the photo and becomes the description', async () => {

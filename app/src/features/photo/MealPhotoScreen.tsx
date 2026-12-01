@@ -22,7 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
-import { adjustmentText, MAX_PHOTO_NOTE, readMealPhoto, saveMealPhoto, type MealRead } from './mealPhoto';
+import { adjustmentText, MAX_PHOTO_NOTE, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
 
 interface RowDraft {
   name: string;
@@ -137,6 +137,8 @@ export function MealPhotoScreen() {
       slot,
       description,
       items: parsed.items,
+      // Kept only while the numbers are the preview's: an edited meal is a hand edit (no hint)
+      adjustment: stage.read.adjustment && sameNumbers(stage.read, parsed.items) ? stage.read.adjustment : null,
     });
     if (result.ok) {
       leave();
