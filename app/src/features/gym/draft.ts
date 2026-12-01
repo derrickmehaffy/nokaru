@@ -19,11 +19,12 @@ import {
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
-import type { LastWeight, SessionCardio, SessionDraftInput, SessionSet } from './data';
+import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, MAX_WEIGHT, warmupWeight } from './plan';
 import { startWeightText } from './progress';
+import type { WorkoutCardio, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
 
@@ -499,7 +500,7 @@ export function doneSetCount(draft: GymDraft): number {
  * `doneAt` and a timed cardio block `startedAt`, ISO with the device's offset; absent otherwise.
  */
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
-  const sets: SessionSet[] = [];
+  const sets: WorkoutSet[] = [];
   for (const slot of possibleSlots(draft)) {
     const d = draft.exercises[slot];
     const weight = parseWeight(d.weightText);
@@ -517,7 +518,7 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
       });
     }
   }
-  const cardio: SessionCardio[] = [];
+  const cardio: WorkoutCardio[] = [];
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = draft[kind];
     if (t.doneMinutes === null) continue;

@@ -23,23 +23,15 @@ import {
 
 export { WorkoutSessionInput };
 
-/**
- * A set as the app sends it: the shared WorkoutSet plus `doneAt` (ISO with offset; absent when
- * unknown). Local until @nokaru/shared's WorkoutSet has `doneAt` (server change in flight); until
- * then the shared parse strips it.
- */
-export type SessionSet = WorkoutSet & { doneAt?: string };
-/** A cardio block as the app sends it: plus `startedAt` (ISO with offset) when its timer ran. Same caveat. */
-export type SessionCardio = WorkoutCardio & { startedAt?: string };
-
 export interface SessionDraftInput {
   clientId: string;
   localDate: string;
   startedAt: string;
   endedAt: string;
   sequenceNo: number;
-  sets: SessionSet[];
-  cardio: SessionCardio[];
+  /** A done set may carry `doneAt` and a timed cardio block `startedAt` (ISO with offset); never null from the app. */
+  sets: WorkoutSet[];
+  cardio: WorkoutCardio[];
   notes?: string | null;
   /**
    * The gym it was at: a gym's clientId (or documentId). Flush sends the documentId,

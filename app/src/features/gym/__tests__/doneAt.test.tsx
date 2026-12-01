@@ -41,6 +41,7 @@ import { buildReview } from '../review';
 import { nextTimeLines } from '../reviewNextTime';
 import { liftSeries } from '@/features/progress/lifts';
 import { TRIP_KEY } from '../gymToday';
+import { workoutSessions } from '../schema';
 import type { SlotId } from '../library';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
@@ -208,10 +209,7 @@ describe('toSessionInput', () => {
     expect(finisher).toEqual({ kind: 'finisher', minutes: 10 });
   });
 
-  // TODO(shared): unskip once @nokaru/shared adds `doneAt: IsoDateTime.optional()` to WorkoutSet
-  // (and `startedAt` to CardioBlock), the server PR in flight. Until then the shared parse and
-  // validateInput strip both keys from the outbox payload.
-  it.skip('the outbox payload keeps doneAt and cardio startedAt after validation', () => {
+  it('the outbox payload and the local row keep doneAt and cardio startedAt after validation', () => {
     const d = draft();
     const ticked: GymDraft = {
       ...withSets(d, 'chest-press', toggleSetDone(d.exercises['chest-press'].sets, 1, T)),
@@ -223,6 +221,12 @@ describe('toSessionInput', () => {
     const payload = op.payload as { sets: { done: boolean; doneAt?: string }[]; cardio: { startedAt?: string }[] };
     expect(payload.sets.find((s) => s.done)!.doneAt).toBe(isoWithOffset(T));
     expect(payload.cardio[0].startedAt).toBe(isoWithOffset(T - 300_000));
+    // Unticked sets carry no key, not null.
+    expect(payload.sets.filter((s) => !s.done).every((s) => !('doneAt' in s))).toBe(true);
+    const [row] = db.select().from(workoutSessions).where(eq(workoutSessions.clientId, UUID)).all();
+    expect(row.sets.find((s) => s.done)!.doneAt).toBe(isoWithOffset(T));
+    expect(row.sets.filter((s) => !s.done).every((s) => !('doneAt' in s))).toBe(true);
+    expect(row.cardio[0].startedAt).toBe(isoWithOffset(T - 300_000));
   });
 });
 
