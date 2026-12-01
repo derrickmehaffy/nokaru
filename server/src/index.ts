@@ -11,6 +11,7 @@ import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { nokaruTools } from './mcp-tools';
+import { toolVisible } from './lib/mcp-tool-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
@@ -67,6 +68,8 @@ export default {
     // The Claude connector's read-only tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
+    // M7: a tool is listed and callable only when the grant has the areas it reads
+    registry.setVisibility(toolVisible);
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({

@@ -18,6 +18,12 @@ export interface AccessGrant {
   clientId: string;
   scope: string[];
   includeHealthConnect: boolean;
+  /**
+   * The level per area in effect now (M7, docs/contracts/mcp-write.md §1), read with the grant on
+   * every call, so a change in the app reaches live tokens at once. Opaque to the plugin: the app
+   * defines the areas and enforces them in its readers. Null on a grant from before areas.
+   */
+  areas: Record<string, string> | null;
 }
 
 /**
@@ -41,7 +47,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; user: null | { id: number; documentId: string } };
+      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; user: null | { id: number; documentId: string } };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
@@ -65,6 +71,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: row.clientId,
       scope: (row.scope ?? '').split(' ').filter(Boolean),
       includeHealthConnect: Boolean(grant.includeHealthConnect),
+      areas: grant.areas && typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : null,
     };
   },
 });

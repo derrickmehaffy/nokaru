@@ -1,0 +1,91 @@
+import { PER_USER_UIDS, type PerUserUid } from './per-user';
+
+/**
+ * The Claude connector's areas and levels (M7, docs/contracts/mcp-write.md §1). Each connection
+ * (an `mcp-grant`) has one level per area: `none`, `read` or `write`, and write implies read. An area
+ * a grant doesn't list is `none`. The plugin stores the levels opaquely; this file defines them,
+ * and lib/owned.ts enforces them on every read.
+ */
+export const LEVELS = ['none', 'read', 'write'] as const;
+export type Level = (typeof LEVELS)[number];
+
+const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
+
+/** Every area, with the highest level it can ever be given (write only where write tools exist). */
+export const AREAS = {
+  meals: 'write',
+  weights: 'write',
+  days_off: 'write',
+  gym: 'read',
+  checkins: 'read',
+  steps: 'read',
+  water: 'read',
+  targets: 'read',
+  health_connect: 'read',
+  hurt_reports: 'read',
+} as const satisfies Record<string, Level>;
+export type Area = keyof typeof AREAS;
+
+/** Health-sensitive areas: `none` by default, never in a preset, raised one at a time. */
+export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports'];
+
+/**
+ * The area of every per-user type. A type with no entry is `none` for every grant (an unmapped type
+ * reads as nothing), and a test checks every PER_USER_UIDS entry is mapped.
+ */
+export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
+  'api::meal-entry.meal-entry': 'meals',
+  'api::saved-meal.saved-meal': 'meals',
+  'api::weight-entry.weight-entry': 'weights',
+  'api::day-off.day-off': 'days_off',
+  'api::workout-session.workout-session': 'gym',
+  'api::gym.gym': 'gym',
+  'api::check-in.check-in': 'checkins',
+  'api::daily-step.daily-step': 'steps',
+};
+
+export type Areas = Partial<Record<Area, Level>>;
+
+const isArea = (key: string): key is Area => Object.prototype.hasOwnProperty.call(AREAS, key);
+const isLevel = (value: unknown): value is Level => typeof value === 'string' && (LEVELS as readonly string[]).includes(value);
+
+/**
+ * The legacy grant (from before areas, or consented on the read-only screen): every non-health
+ * area at `read` (never above its highest), and Health Connect only when it was shared. No `write`.
+ */
+export function legacyAreas(includeHealthConnect: boolean): Areas {
+  const out: Areas = {};
+  for (const area of Object.keys(AREAS) as Area[]) {
+    if (HEALTH_AREAS.includes(area)) continue;
+    out[area] = 'read';
+  }
+  if (includeHealthConnect) out.health_connect = 'read';
+  return out;
+}
+
+/**
+ * A grant's levels in effect: its stored `areas` when it has them, the legacy ones when it is null.
+ * Unknown areas and values are dropped (so they are `none`), and no level exceeds its area's highest.
+ */
+export function effectiveAreas(stored: unknown, includeHealthConnect: boolean): Areas {
+  if (stored === null || stored === undefined) return legacyAreas(includeHealthConnect);
+  if (typeof stored !== 'object' || Array.isArray(stored)) return {};
+  const out: Areas = {};
+  for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
+    if (!isArea(key) || !isLevel(value)) continue;
+    out[key] = RANK[value] > RANK[AREAS[key]] ? AREAS[key] : value;
+  }
+  return out;
+}
+
+/** The level of `area` (absent means `none`). */
+export const levelOf = (areas: Areas, area: Area): Level => areas[area] ?? 'none';
+
+/** Whether `areas` gives at least `need` on `area` (write implies read). */
+export const allows = (areas: Areas, area: Area, need: Exclude<Level, 'none'>): boolean => RANK[levelOf(areas, area)] >= RANK[need];
+
+/** The area of a per-user type, or null when it is unmapped (which means no access). */
+export const areaOfUid = (uid: string): Area | null => UID_AREA[uid as PerUserUid] ?? null;
+
+/** Every per-user type without an area (tests keep this empty). */
+export const unmappedUids = (): string[] => PER_USER_UIDS.filter((uid) => !UID_AREA[uid]);

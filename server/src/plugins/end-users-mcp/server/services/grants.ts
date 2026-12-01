@@ -105,7 +105,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const query = strapi.db.query(GRANT);
       const live = await query.findOne({ where: { user: input.userId, clientId: input.clientId, revokedAt: null } });
       // Memo 23: each consent is logged with its time and the wording version shown
-      const data = { clientHost: input.clientHost, scope: input.scope, includeHealthConnect: input.includeHealthConnect, lastUsedAt: now, consentVersion: CONSENT_WORDING_VERSION, consentedAt: now };
+      // A consent sets exactly what was picked: until the per-area consent screen (M7a, slice 1b),
+      // `areas` and `ceiling` are null, which the app reads as the legacy grant (every non-health
+      // area at read; Health Connect only when ticked), so a re-consent never keeps wider levels
+      const data = {
+        clientHost: input.clientHost,
+        scope: input.scope,
+        includeHealthConnect: input.includeHealthConnect,
+        areas: null,
+        ceiling: null,
+        lastUsedAt: now,
+        consentVersion: CONSENT_WORDING_VERSION,
+        consentedAt: now,
+      };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };
       return (await query.create({ data: { ...data, user: input.userId, clientId: input.clientId } })) as { id: number };
     },

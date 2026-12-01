@@ -4,7 +4,9 @@ import { z } from 'zod';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser, roleDocumentId, shareWithApps } from '../helpers/users';
+import { legacyAreas } from '../../src/lib/mcp-areas';
 import { listOwned } from '../../src/lib/owned';
+import { toolVisible } from '../../src/lib/mcp-tool-areas';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const HOST = 'localhost:1337';
@@ -48,6 +50,12 @@ const modernCall = (token: string, name: string, args: Record<string, unknown> =
 beforeAll(async () => {
   await setupStrapi();
   getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  // This file tests the plugin with its own test_ tools, which have no areas: list them, and keep
+  // the app's area rule for every other tool
+  getStrapi()
+    .plugin('end-users-mcp')
+    .service('registry')
+    .setVisibility((tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown }) => tool.name.startsWith('test_') || toolVisible(tool, grant));
   for (const [key, name] of [['alice', 'Alice Sample'], ['bob', 'Bob Sample']] as const) {
     const made = await createUser({ role: 'Member', name });
     const row = await userRow(made.documentId);
@@ -175,7 +183,7 @@ describe('the registry', () => {
       // Nothing reachable in the context is strapi or a query handle
       const reachable = [ctx, read, ctx.grant];
       for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
-      expect(Object.keys(ctx.grant as object).sort()).toEqual(['clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
     } finally {
       registry().unregisterTool('test_context');
     }
@@ -280,9 +288,9 @@ describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', (
   it('listOwned leaves Health Connect rows out unless the grant shares them, and refuses a caller-set source', async () => {
     await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 91, source: 'health_connect' } });
     const sources = async (includeHealthConnect: boolean) =>
-      (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
+      (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, areas: legacyAreas(includeHealthConnect) }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
     expect(await sources(false)).toEqual(['manual']);
     expect(await sources(true)).toEqual(['health_connect', 'manual']);
-    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect: false }, { fields: ['source'], where: { source: 'health_connect' }, limit: 5 })).rejects.toThrow(/source/);
+    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, areas: legacyAreas(false) }, { fields: ['source'], where: { source: 'health_connect' }, limit: 5 })).rejects.toThrow(/source/);
   });
 });

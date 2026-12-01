@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
-import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, localTime, num, round1, userSetup, userText, type Ctx } from './common';
+import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
 import { SESSION_FIELDS, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -42,38 +42,45 @@ export const nutritionTools = () => [
   {
     name: 'get_today',
     title: 'Today so far',
-    description: `Today in the user’s time zone: calories and protein eaten against their targets, the meals logged, today’s weigh-in if any, today’s gym session if done, and whether today is a day off. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Today in the user’s time zone: calories and protein eaten against their targets, the meals logged, today’s weigh-in if any, today’s gym session if done, and whether today is a day off. A part the user hasn’t shared with this connection is left out. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
+    // Each part is its area's (mcp-write.md §2.4): absent when the grant lacks it, never empty
     outputSchema: z.object({
       date: z.string(),
-      targets: Targets,
-      eaten: z.object({ calories: z.number(), proteinG: z.number() }),
-      remaining: z.object({ calories: z.number(), proteinG: z.number() }),
-      meals: z.array(Meal),
-      weight: z.object({ weightKg: z.number(), source: z.string() }).nullable(),
-      gymSession: SessionSummary.nullable(),
-      dayOff: z.boolean(),
+      targets: Targets.optional(),
+      eaten: z.object({ calories: z.number(), proteinG: z.number() }).optional(),
+      remaining: z.object({ calories: z.number(), proteinG: z.number() }).optional(),
+      meals: z.array(Meal).optional(),
+      weight: z.object({ weightKg: z.number(), source: z.string() }).nullable().optional(),
+      gymSession: SessionSummary.nullable().optional(),
+      dayOff: z.boolean().optional(),
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
-      const setup = await userSetup(ctx);
-      const today = localDateOf(new Date(), setup.timezone);
-      const meals = (await ctx.read.listAll(MEAL, { fields: MEAL_FIELDS, where: { localDate: today }, orderBy: 'eatenAt', max: 200 })).map((r) => mealOut(r, setup.timezone));
-      const weights = await ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 });
-      const sessions = await ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
-      const off = await ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 });
-      const eaten = totals(meals);
-      const w = weights.rows[0];
-      return {
-        date: today,
-        targets: setup.targets,
-        eaten,
-        remaining: { calories: setup.targets.calories - eaten.calories, proteinG: round1(setup.targets.proteinG - eaten.proteinG) },
-        meals,
-        weight: w ? { weightKg: round1(Number(w.weightKg)), source: w.source as string } : null,
-        gymSession: sessions.rows[0] ? sessionSummary(sessions.rows[0]) : null,
-        dayOff: off.rows.length > 0,
-      };
+      const { timezone } = await userPrefs(ctx);
+      const today = localDateOf(new Date(), timezone);
+      const setup = await granted(() => userSetup(ctx));
+      const meals = await granted(async () =>
+        (await ctx.read.listAll(MEAL, { fields: MEAL_FIELDS, where: { localDate: today }, orderBy: 'eatenAt', max: 200 })).map((r) => mealOut(r, timezone))
+      );
+      const weights = await granted(() => ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 }));
+      const sessions = await granted(() => ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 }));
+      const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
+      const out: Record<string, unknown> = { date: today };
+      if (setup) out.targets = setup.targets;
+      if (meals) {
+        const eaten = totals(meals);
+        out.eaten = eaten;
+        if (setup) out.remaining = { calories: setup.targets.calories - eaten.calories, proteinG: round1(setup.targets.proteinG - eaten.proteinG) };
+        out.meals = meals;
+      }
+      if (weights) {
+        const w = weights.rows[0];
+        out.weight = w ? { weightKg: round1(Number(w.weightKg)), source: w.source as string } : null;
+      }
+      if (sessions) out.gymSession = sessions.rows[0] ? sessionSummary(sessions.rows[0]) : null;
+      if (off) out.dayOff = off.rows.length > 0;
+      return out;
     },
   },
   {
@@ -83,22 +90,39 @@ export const nutritionTools = () => [
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg }),
+    // Per area, as get_today: a part the grant lacks is absent from every day
     outputSchema: z.object({
-      targets: Targets,
-      days: z.array(z.object({ date: z.string(), calories: z.number(), proteinG: z.number(), mealsLogged: z.number(), proteinDay: z.boolean(), dayOff: z.boolean() })),
+      targets: Targets.optional(),
+      days: z.array(
+        z.object({
+          date: z.string(),
+          calories: z.number().optional(),
+          proteinG: z.number().optional(),
+          mealsLogged: z.number().optional(),
+          proteinDay: z.boolean().optional(),
+          dayOff: z.boolean().optional(),
+        })
+      ),
     }),
     handler: async (args: { from: string; to: string }, ctx: Ctx) => {
       const dates = daysBetween(args.from, args.to);
-      const setup = await userSetup(ctx);
+      const setup = await granted(() => userSetup(ctx));
       const where = { localDate: { $gte: args.from, $lte: args.to } };
-      const meals = await ctx.read.listAll(MEAL, { fields: ['localDate', 'calories', 'proteinG'], where, max: 31 * 60 });
-      const offs = new Set((await ctx.read.listAll(DAY_OFF, { fields: ['localDate'], where, max: 31 })).map((r) => r.localDate as string));
+      const meals = await granted(() => ctx.read.listAll(MEAL, { fields: ['localDate', 'calories', 'proteinG'], where, max: 31 * 60 }));
+      const offRows = await granted(() => ctx.read.listAll(DAY_OFF, { fields: ['localDate'], where, max: 31 }));
+      const offs = offRows ? new Set(offRows.map((r) => r.localDate as string)) : undefined;
       const days = dates.map((date) => {
-        const mine = meals.filter((m) => m.localDate === date).map((m) => ({ calories: num(m.calories), proteinG: num(m.proteinG) }));
-        const t = totals(mine);
-        return { date, calories: t.calories, proteinG: t.proteinG, mealsLogged: mine.length, proteinDay: t.proteinG >= setup.targets.proteinDayG, dayOff: offs.has(date) };
+        const day: Record<string, unknown> = { date };
+        if (meals) {
+          const mine = meals.filter((m) => m.localDate === date).map((m) => ({ calories: num(m.calories), proteinG: num(m.proteinG) }));
+          const t = totals(mine);
+          Object.assign(day, { calories: t.calories, proteinG: t.proteinG, mealsLogged: mine.length });
+          if (setup) day.proteinDay = t.proteinG >= setup.targets.proteinDayG;
+        }
+        if (offs) day.dayOff = offs.has(date);
+        return day;
       });
-      return { targets: setup.targets, days };
+      return setup ? { targets: setup.targets, days } : { days };
     },
   },
   {
@@ -111,10 +135,10 @@ export const nutritionTools = () => [
     outputSchema: z.object({ meals: z.array(Meal), nextCursor: z.string().nullable() }),
     handler: async (args: { from: string; to: string; cursor?: string }, ctx: Ctx) => {
       daysBetween(args.from, args.to);
-      const setup = await userSetup(ctx);
+      const { timezone } = await userPrefs(ctx);
       const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
       const page = await ctx.read.list(MEAL, { fields: MEAL_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'eatenAt', limit: 50, after });
-      return { meals: page.rows.map((r) => mealOut(r, setup.timezone)), nextCursor: page.next ? ctx.cursor(page.next) : null };
+      return { meals: page.rows.map((r) => mealOut(r, timezone)), nextCursor: page.next ? ctx.cursor(page.next) : null };
     },
   },
   {

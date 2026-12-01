@@ -83,7 +83,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const grants = (await strapi.db.query(GRANT).findMany({ where: { user: { id: userId }, revokedAt: null }, select: ['id'] })) as Array<{ id: number }>;
     if (grants.length === 0) return 0;
     const ids = grants.map((g) => g.id);
-    await strapi.db.query(GRANT).updateMany({ where: { id: { $in: ids } }, data: { revokedAt: now } });
+    // SEC-054: a revoked grant keeps no areas or ceiling; a later connection starts from consent
+    await strapi.db.query(GRANT).updateMany({ where: { id: { $in: ids } }, data: { revokedAt: now, areas: {}, ceiling: {} } });
     const families = (await strapi.db.query(FAMILY).findMany({ where: { grant: { id: { $in: ids } } }, select: ['family'] })) as Array<{ family: string }>;
     for (const { family } of families) await revokeFamily(family, now);
     await strapi.db.query(TOKEN).updateMany({ where: { grant: { id: { $in: ids } }, revokedAt: null }, data: { revokedAt: now } });
@@ -245,7 +246,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
     /** Revokes one grant and every token of it (Connected apps). */
     async revokeGrant(grantId: number, now = new Date()): Promise<void> {
-      await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { revokedAt: now } });
+      await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { revokedAt: now, areas: {}, ceiling: {} } });
       const families = (await strapi.db.query(FAMILY).findMany({ where: { grant: { id: grantId } }, select: ['family'] })) as Array<{ family: string }>;
       for (const { family } of families) await revokeFamily(family, now);
       await strapi.db.query(TOKEN).updateMany({ where: { grant: { id: grantId }, revokedAt: null }, data: { revokedAt: now } });
