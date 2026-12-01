@@ -16,7 +16,7 @@ export const healthCopy = {
   'health.connect.read.steps': 'Steps',
   // deck
   'health.connect.read.steps.why': 'Your daily total, phone and watch combined',
-  // NEW, for PM approval (HC research #293, best-practices §11): on Android 14+, granting step
+  // PM approved (#298; HC research #293, best-practices §11): on Android 14+, granting step
   // access can turn on the phone's own step counting in Health Connect
   'health.connect.read.steps.counting': "Allowing this may also turn on your phone's own step counting.",
   // PM ruling (PR 17), replacing the deck's mockup line: true whoever runs the server
