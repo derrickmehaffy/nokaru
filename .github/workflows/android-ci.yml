@@ -4,6 +4,9 @@ name: android-ci
 # every PR (a filtered-out required check would block server-only PRs).
 on:
   pull_request:
+  # Merge queue entries (docs/ops/merge-queue.md): the required checks must run on the queue's
+  # temporary merge commit too, or the queue waits forever. Job names stay the same.
+  merge_group:
   push:
     branches: [main]
   # release-prepare starts the required checks on its release branch this way: a PR opened with
@@ -62,6 +65,7 @@ jobs:
 
   # Non-blocking: unit tests on Node 26.
   app-tests-node26:
+    if: github.event_name != 'merge_group' # non-blocking: not needed in the queue
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
