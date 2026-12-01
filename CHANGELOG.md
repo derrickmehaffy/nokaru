@@ -5,6 +5,29 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-01
+
+### Added
+
+- Import workouts from other apps through health connect (#349)
+- Favorite recipes on Today, and "Not for me" with restore (#350)
+- Ad-hoc workouts show in history, progress, check-in and today (#348)
+- Recipe library with fits today and "I made this" (#346)
+- Heart rate, calories and distance on workouts (#344)
+- Ad-hoc workouts — quick-start, live timer and summary (#343)
+- Heart-rate summaries on gym sessions and sets (#342)
+- Logged gym sets record when they were done (#336)
+- Activity session schemas, set doneAt, cardio startedAt (#337)
+- Activity sessions with Health Connect enrichment (#338)
+
+### Fixed
+
+- One tap of a change-email approval link at a time (#339)
+
+### Security
+
+- Security hardening (#341)
+
 ## [1.3.0] - 2026-12-01
 
 A big one: easier gym days on the folded screen, much finer control over food, water tracking, and Claude can now log for you if you allow it. Install it over 1.2.x; your data is kept.
@@ -108,6 +131,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.1.0...v1.2.0
