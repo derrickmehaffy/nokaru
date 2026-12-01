@@ -816,6 +816,19 @@ async function adoptExisting(db: Db, api: Api, o: OpRow, base: string, run: Run,
 }
 
 /**
+ * A row the server just answered outside the outbox (a photo meal saved by
+ * `POST /api/meal-entries/photo`, camera contract) stored as a pull would store it, so it shows
+ * at once instead of on the next pull. Ops it leaves for the flush are announced.
+ */
+export function storeServerRow(db: Db, entity: EntityName, srv: Record<string, unknown> & { documentId: string; updatedAt: string; clientId?: string }): void {
+  let enqueued = false;
+  db.transaction((tx) => {
+    enqueued = applyServerRow(tx as unknown as Db, entity, srv);
+  });
+  if (enqueued) emitEnqueued();
+}
+
+/**
  * POST got 409: the clientId exists on the server. If the GET by clientId finds it,
  * it's ours (an earlier send landed): treat as success. If it finds nothing, the
  * clientId belongs to another account (clientId is globally unique, server #4):
