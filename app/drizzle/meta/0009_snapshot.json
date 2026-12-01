@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "52d48bdd-d14e-4e13-8f05-63453221b4c0",
+  "id": "5ff842bb-f132-4599-ab7d-1f27690d9fb1",
   "prevId": "5b5d6b88-507f-40f9-b54a-9672a5af2d04",
   "tables": {
     "day_offs": {
@@ -217,6 +217,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "estimateExact": {
+          "name": "estimateExact",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {
@@ -1189,94 +1197,6 @@
           ],
           "isUnique": true,
           "where": "\"daily_steps\".\"deletedAt\" IS NULL"
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "water_entries": {
-      "name": "water_entries",
-      "columns": {
-        "clientId": {
-          "name": "clientId",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "documentId": {
-          "name": "documentId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "updatedAt": {
-          "name": "updatedAt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deletedAt": {
-          "name": "deletedAt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "loggedAt": {
-          "name": "loggedAt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "localDate": {
-          "name": "localDate",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "amountMl": {
-          "name": "amountMl",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "timeZone": {
-          "name": "timeZone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "water_entries_documentId_unique": {
-          "name": "water_entries_documentId_unique",
-          "columns": [
-            "documentId"
-          ],
-          "isUnique": true
-        },
-        "water_entries_localDate_idx": {
-          "name": "water_entries_localDate_idx",
-          "columns": [
-            "localDate"
-          ],
-          "isUnique": false
         }
       },
       "foreignKeys": {},
