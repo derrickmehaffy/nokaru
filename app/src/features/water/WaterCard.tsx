@@ -238,7 +238,8 @@ function OtherSheet({ visible, unit, onClose, onAdd }: { visible: boolean; unit:
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radii.lg, padding: 14, gap: 10 },
+  // The same card as Today's meal composer (LogBox: padding 16, gap 8), so the cards line up
+  card: { borderRadius: radii.lg, padding: 16, gap: 8 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, flexWrap: 'wrap' },
   track: { height: 8, borderRadius: radii.full, overflow: 'hidden' },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
