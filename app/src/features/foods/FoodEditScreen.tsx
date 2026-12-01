@@ -263,7 +263,8 @@ function NumberRow({
         maxFontSizeMultiplier={NUMBER_CELL_SCALE}
         style={[styles.cell, { color: t.text, borderColor: error ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
       />
-      <Text maxFontSizeMultiplier={NUMBER_CELL_SCALE} style={[caption, styles.unit, { color: t.muted }]}>
+      {/* Its own width, one line: a fixed width broke "kcal" in two at 200% (cover screen) */}
+      <Text numberOfLines={1} maxFontSizeMultiplier={NUMBER_CELL_SCALE} style={[caption, styles.unit, { color: t.muted }]}>
         {unit}
       </Text>
     </View>
@@ -288,7 +289,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
-  unit: { width: 28 },
+  unit: { minWidth: 28, flexShrink: 0 },
   message: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
