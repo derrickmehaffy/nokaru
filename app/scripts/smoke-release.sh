@@ -17,6 +17,8 @@
 # A release APK (app.nokaru) is refused: it would sign a test account in to production.
 # The test account must be a local throwaway one, with a profile (so Recipes shows "left today")
 # and recipes on that server. Its password may not contain spaces or quotes (adb input text).
+# The password is passed to adb on the command line, so other local users can see it in the
+# process list while it's typed: use a throwaway account only, never a real password.
 #
 # Emulator only: every adb call goes through adb-emu.sh. It uninstalls app.nokaru.qa first, so
 # that app's data on the emulator is lost. It folds the emulator and leaves it folded.
@@ -64,6 +66,15 @@ case "$SMOKE_PASSWORD$SMOKE_EMAIL" in
   *" "* | *"'"* | *'"'* | *'\'*) die "the test email and password can't contain spaces, quotes or backslashes" ;;
 esac
 
+# The screenshots show the test account's data: never inside the repo (it's public)
+# (or any other git checkout: a worktree's main checkout is the same repo)
+if [ -n "$out" ]; then
+  mkdir -p "$out"
+  if top="$(git -C "$out" rev-parse --show-toplevel 2>/dev/null)"; then
+    die "--out is inside the git checkout $top: use a folder outside any repo"
+  fi
+fi
+
 # 1. Both APKs are qa builds (aapt2 from the SDK)
 sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
 aapt2="$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2"
@@ -76,13 +87,12 @@ read -r new_pkg new_code new_name <<<"$(badge "$apk")"
 [ "$prev_code" -le "$new_code" ] || die "--prev ($prev_code) is newer than --apk ($new_code)"
 
 # 2. The local server, and the emulator through the guarded wrapper
+# Exactly http://127.0.0.1:<port> or http://localhost:<port>, checked before any request
+[[ "$server" =~ ^http://(127\.0\.0\.1|localhost):([0-9]{1,5})/?$ ]] ||
+  die "SMOKE_SERVER must be http://127.0.0.1:<port> or http://localhost:<port>, not '$server'"
+server_port="${BASH_REMATCH[2]}"
+server="${server%/}"
 curl -fsS -o /dev/null "$server/api/health" || die "no server at $server (/api/health)"
-case "$server" in
-  http://127.0.0.1:* | http://localhost:*) ;;
-  *) die "SMOKE_SERVER must be a local server (http://127.0.0.1:<port>), not '$server'" ;;
-esac
-server_port="${server##*:}"
-server_port="${server_port%%/*}"
 A() { "$adb_emu" "$@"; }
 A get-state >/dev/null || die "no emulator (adb-emu.sh refused)"
 
