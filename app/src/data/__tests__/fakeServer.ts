@@ -224,7 +224,10 @@ export function createFakeServer() {
       return row;
     }
     const fixed = ((row.items as Record<string, unknown>[] | null) ?? []).filter((it) => it.fixed);
-    const items = [...fixed, { name: String(row.description), portion: '1 serving', calories: 420, proteinG: 28 }];
+    // The model's estimate is for one serving: × servings (the amount eaten), fixed rows unscaled (#222)
+    const servings = typeof row.servings === 'number' ? row.servings : 1;
+    const estimate = { calories: Math.round(420 * servings), proteinG: Math.round(28 * servings * 10) / 10 };
+    const items = [...fixed, { name: String(row.description), portion: '1 serving', ...estimate }];
     Object.assign(row, {
       items,
       calories: items.reduce((a, it) => a + Number(it.calories), 0),

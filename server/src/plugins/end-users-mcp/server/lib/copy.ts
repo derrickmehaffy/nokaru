@@ -18,6 +18,13 @@ export const COPY = {
   'consent.healthConnect.label': 'Include Health Connect data',
   'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
   'consent.allow': 'Allow',
+  // Per-area consent (M7a): the "Read only" preset and Advanced
+  'consent.areasLead': 'Read only shares: {areas}. It can’t change anything.',
+  'consent.allowReadOnly': 'Allow (read only)',
+  'consent.advanced': 'Advanced: choose for each area',
+  'consent.allowChoices': 'Allow my choices',
+  'consent.level.none': 'Don’t share',
+  'consent.level.read': 'Read',
   'consent.deny': 'Don’t allow',
   'consent.privacyPolicy': 'Consumer health privacy policy',
   // Sign-in
@@ -53,6 +60,8 @@ export type CopyKey = keyof typeof COPY;
 
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
+/** The wording version of the per-area consent screen (M7a). */
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-A-areas-2026-12-01';
 
 /** A translator over the defaults and the app's overrides. */
 export const translator =
