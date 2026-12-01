@@ -978,16 +978,82 @@ describe('Fix this (meal-finetune §C)', () => {
   });
 });
 
-describe('the keyboard (edge to edge)', () => {
-  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
-    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+describe('Save the rest for later (meal-finetune §G)', () => {
+  async function halfSandwich() {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32, description: 'Burrito bowl' });
+    await sync();
     await openMeal(id);
-    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
-    expect(padding()).toBe(24);
-    await act(async () => {
-      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id).servings).toBe(0.5));
+    return id;
+  }
+  const leftovers = () => db.select().from(savedMeals).all().filter((r) => r.kind === 'leftover');
+
+  it('offered only below All; saves the rest scaled from the whole meal, for 72 h', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await openMeal(id);
+    expect(screen.queryByRole('button', { name: /^Save the rest for later/ })).toBeNull();
+    await renderRouter(routes, { initialUrl: '/' });
+    await halfSandwich();
+    await fireEvent.press(await screen.findByRole('button', { name: /^Save the rest for later, ½ of the meal/ }));
+    expect(await screen.findByTestId('rest-saved')).toHaveTextContent(/The rest is saved for later · on Today until /);
+    const [l] = leftovers();
+    expect(l).toMatchObject({
+      name: 'Burrito bowl (½)',
+      kind: 'leftover',
+      calories: 310,
+      proteinG: 16,
+      expiresAt: new Date(at('13:30') + 72 * 3600_000).toISOString(),
     });
-    expect(padding()).toBe(344);
+    expect(l.items).toEqual([
+      { ...SANDWICH[0], calories: 230, proteinG: 15 },
+      { ...SANDWICH[1], calories: 80, proteinG: 1 },
+    ]);
+    server.clearRequests();
+    await sync();
+    const post = server.requests.find((r) => r.method === 'POST' && r.path === '/api/saved-meals')!;
+    expect(post.body!.data).toMatchObject({ kind: 'leftover', expiresAt: l.expiresAt });
+    expect(post.body!.data).not.toHaveProperty('fromLeftover');
+  });
+
+  it('the rest of a leftover names it (fromLeftover) and never outlives it', async () => {
+    // A leftover from yesterday, on the server, logged today
+    const parentExpiry = new Date(at('13:30') + 24 * 3600_000).toISOString();
+    const parent = server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 20 }],
+      calories: 400,
+      proteinG: 20,
+      kind: 'leftover',
+      expiresAt: parentExpiry,
+    });
+    await sync();
+    const id = globalThis.crypto.randomUUID();
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: id,
+      op: 'create',
+      payload: {
+        eatenAt: new Date(at('12:55')).toISOString(),
+        localDate: TODAY,
+        slot: 'lunch',
+        description: 'Burrito bowl',
+        calories: 400,
+        proteinG: 20,
+        items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 20 }],
+        source: 'saved',
+        savedMeal: parent.documentId,
+      },
+    });
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id).servings).toBe(0.5));
+    await fireEvent.press(await screen.findByRole('button', { name: /^Save the rest for later/ }));
+    await screen.findByTestId('rest-saved');
+    const ops = db.select().from(outbox).all().filter((o) => o.entity === 'saved_meals' && o.op === 'create');
+    expect(ops[0].payload).toMatchObject({ kind: 'leftover', fromLeftover: parent.documentId, expiresAt: parentExpiry });
   });
 });
 

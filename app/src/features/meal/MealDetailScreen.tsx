@@ -25,6 +25,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { pickLabelPhoto, prepareLabelPhoto, readLabelPhoto, type LabelPhotoSource, type LabelReadResult } from '@/features/meal/labelPhoto';
+import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
+import { now } from '@/data/clock';
 import {
   amountOf,
   applyLabel,
@@ -37,11 +39,11 @@ import {
   labelDraftFromRead,
   labelPreview,
   EATEN_CHOICES,
+  EatenTooMuch,
   MAX_CORRECTION,
   MAX_SERVINGS,
-  needsRescaleConfirm,
-  EatenTooMuch,
   multiplierInput,
+  needsRescaleConfirm,
   parseEatenMultiplier,
   parseLabelDraft,
   ratioText,
@@ -239,6 +241,9 @@ function MealEditor({
   const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
   // "Fix this": the correction being typed while the sheet is open (null = closed).
   const [fixText, setFixText] = useState<string | null>(null);
+  // "Save the rest for later": the note once it's saved (this session, or earlier on this device).
+  const [restNote, setRestNote] = useState<string | null>(null);
+  const restSavedUntil = restNote ?? (restSaved(meal.clientId) ? 'The rest is saved for later · on Today' : null);
   // "Amount eaten": a choice waiting for a yes (it replaces unsaved edits).
   const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
@@ -438,6 +443,15 @@ function MealEditor({
       console.warn('meal: could not change the amount eaten', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const saveTheRest = () => {
+    setError(null);
+    saveRest(db, meal, now())
+      .then(({ expiresAt }) => setRestNote(`The rest is saved for later · on Today until ${expiryLabel(expiresAt)}`))
+      .catch((e: unknown) => {
+        console.warn('meal: could not save the rest', e);
+        setError("Couldn't save the rest. Try again.");
+      });
   };
   const chooseEaten = (fraction: number) => {
     if (Math.abs(fraction - meal.servings) < 0.005) return;
@@ -671,6 +685,23 @@ function MealEditor({
         </View>
 
         <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {meal.servings < 1 ? (
+          restSavedUntil ? (
+            <View testID="rest-saved" accessibilityLiveRegion="polite" style={styles.error}>
+              <Icon name="check_circle" size={16} color={t.text} />
+              <Text style={[caption, { color: t.text, flex: 1 }]}>{restSavedUntil}</Text>
+            </View>
+          ) : (
+            <Button
+              variant="secondary"
+              icon="takeout_dining"
+              title="Save the rest for later"
+              detail={`· ${restText(1 - meal.servings)} left`}
+              accessibilityLabel={`Save the rest for later, ${restText(1 - meal.servings)} of the meal. It shows on Today for 3 days.`}
+              onPress={saveTheRest}
+            />
+          )
+        ) : null}
         {pendingEaten != null ? (
           <Confirm
             message="Changing how much you ate replaces the changes you haven't saved."
@@ -1141,6 +1172,10 @@ function NumberCell({
 const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
 
 /** A button's place in a pair: side by side, or stacked from 1.3× text. */
+/** "Thu 7:30 PM": when a leftover leaves Today. */
+const expiryLabel = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
 function usePairStyle() {
   return useWindowDimensions().fontScale >= PAIR_STACK_SCALE ? styles.pairStacked : styles.pairButton;
 }
