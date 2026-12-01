@@ -100,7 +100,7 @@ export async function demoSetAccess(
   const raises = raisesBetween(app.areas, body.areas);
   if (raises.length && !steppedUp) {
     if (!body.stepUp) return { ok: false, reason: 'step_up_required' };
-    const v = 'totp' in body.stepUp ? body.stepUp.totp : body.stepUp.password;
+    const v = 'code' in body.stepUp ? body.stepUp.code : body.stepUp.password;
     if (!v || v === '000000' || v === 'wrong') return { ok: false, reason: 'step_up_failed' };
     steppedUp = true;
   }

@@ -124,10 +124,10 @@ beforeEach(() => {
       }
       const raise = Object.entries(next).some(([k, l]) => RANK[l] > RANK[cur[k] ?? 'none']);
       if (raise && !server.recent) {
-        const step = body!.stepUp as { totp?: string; password?: string } | undefined;
+        const step = body!.stepUp as { code?: string; password?: string } | undefined;
         if (!step) return json(401, { error: { status: 401, details: { code: 'step_up_required' } } });
         if (server.wrongs >= 3) return json(429, { error: { status: 429 } });
-        const good = mockTwoStep ? step.totp === '123456' : step.password === 'right horse';
+        const good = mockTwoStep ? step.code === '123456' : step.password === 'right horse';
         if (!good) {
           server.wrongs++;
           return json(401, { error: { status: 401 } });
@@ -191,7 +191,7 @@ it('two-step on: the 6-digit code; within 10 minutes of signing in, no step-up a
   await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), '12a3456');
   expect(screen.getByTestId('claude-stepup-input').props.value).toBe('123456');
   await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
-  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ stepUp: { totp: '123456' } }));
+  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ stepUp: { code: '123456' } }));
 });
 
 it('a lower needs no step-up (Read only confirms in words); a migrated grant needs a reconnect to write', async () => {

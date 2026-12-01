@@ -212,7 +212,7 @@ export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas
                   wrong={dialog.wrong}
                   busy={busy}
                   onCancel={() => setDialog(null)}
-                  onSubmit={(v) => void send(dialog.pending, dialog.useCode ? { totp: v } : { password: v })}
+                  onSubmit={(v) => void send(dialog.pending, dialog.useCode ? { code: v } : { password: v })}
                 />
               ) : (
                 <>

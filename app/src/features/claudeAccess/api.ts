@@ -80,7 +80,8 @@ export async function disconnectAll(): Promise<{ revoked: number }> {
 }
 
 /** Proof of a recent sign-in for a raise (spec §2): never logged, stored or shown back. */
-export type StepUp = { totp: string } | { password: string };
+/** As the server reads it (#262, connected-apps.ts): the 2FA code under `code`, or the password. */
+export type StepUp = { code: string } | { password: string };
 
 export type AccessResult =
   | { ok: true; areas: Levels }
@@ -111,6 +112,7 @@ export async function setAccess(
   } catch (e) {
     if (e instanceof ApiError) {
       if (e.code === 'step_up_required') return { ok: false, reason: body.stepUp ? 'step_up_failed' : 'step_up_required' };
+      if (e.code === 'step_up_failed') return { ok: false, reason: 'step_up_failed' };
       if (e.code === 'reconsent_required') return { ok: false, reason: 'reconsent_required' };
       if (e.status === 429) return { ok: false, reason: 'too_many_tries' };
       // A wrong step-up is one fixed 401 without a code
