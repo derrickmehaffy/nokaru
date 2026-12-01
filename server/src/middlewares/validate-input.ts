@@ -218,6 +218,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * write built from it can't straddle another phone's update (QA 2 on #352).
    */
   const lockedSession = async (ctx: Ctx, work: () => Promise<void>): Promise<void> => {
+    // Only the caller's own session takes a lock: another id goes on unlocked to its 404, so no one
+    // can hold up someone else's session (security on #356, as the meal re-estimate since #341)
+    if (!(await ownRow(ctx, ['id']))) return work();
     const key = `${SESSION}:arrays:${ctx.params?.id ?? ''}`;
     const release = await acquireLocalLock(key);
     try {
