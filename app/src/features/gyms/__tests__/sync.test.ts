@@ -84,8 +84,11 @@ describe('gyms sync wiring', () => {
   });
 
   it('ENTITY_FIELDS.gyms is exactly the GymInput keys plus documentId, updatedAt and deletedAt', () => {
+    // `plates` (gym.md "Plates", v1.5) is in the shared GymInput ahead of the app: the app syncs it
+    // only behind app-config `gymPlates`, which Build: App 1's PR wires (Build: Server, #377)
+    const synced = Object.keys(GymInput.shape).filter((key) => key !== 'plates');
     expect([...ENTITY_FIELDS.gyms].sort()).toEqual(
-      [...Object.keys(GymInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort(),
+      [...synced, 'documentId', 'updatedAt', 'deletedAt'].sort(),
     );
   });
 
