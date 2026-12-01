@@ -19,6 +19,7 @@ import { enqueue } from '@/data/outbox';
 import type { LeftoverRow, MealRow } from '@/data/queries';
 import { outbox, savedMeals, type MealItem, type Slot } from '@/data/schema';
 import { fullAmountsOf, scaleItems } from '@/features/meal/logic';
+import { savedForKey } from '@/features/leftovers/savedFor';
 import { deleteMeal, logExactMeal } from '@/features/today/logic';
 
 const MAX_NAME = 120;
@@ -43,7 +44,7 @@ function parentLeftover(db: Db, meal: Pick<MealRow, 'source' | 'savedMeal'>) {
   );
 }
 
-const savedKey = (mealClientId: string) => `leftover.savedFor.${mealClientId}`;
+const savedKey = savedForKey;
 
 /** The rest of this meal was already saved as a leftover (on this device). */
 export function restSaved(mealClientId: string): boolean {
@@ -130,10 +131,8 @@ export async function logLeftover(db: Db, l: LeftoverRow, p: { tz: string; at: n
 export async function undoLeftover(db: Db, mealClientId: string, l: LeftoverRow, at: number): Promise<void> {
   await deleteMeal(db, mealClientId);
   if (l.expiresAt && Date.parse(l.expiresAt) <= at) return;
-  if (l.documentId) {
-    db.update(savedMeals).set({ deletedAt: null }).where(eq(savedMeals.clientId, l.clientId)).run();
-    return;
-  }
+  // Synced: deleteMeal already showed it again (the server restores its own row)
+  if (l.documentId) return;
   // A create already sent (and its delete queued) is the server's to settle: left as it is
   const queued = db.select({ id: outbox.id }).from(outbox).where(and(eq(outbox.entity, 'saved_meals'), eq(outbox.clientId, l.clientId))).get();
   if (queued) return;

@@ -15,6 +15,9 @@ import { enqueue } from '@/data/outbox';
 import { mealEntries, outbox, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
+import type { LeftoverRow, MealRow } from '@/data/queries';
+import { logLeftover, saveRest } from '@/features/leftovers/logic';
+import { deleteMeal } from '@/features/today/logic';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -517,6 +520,45 @@ describe('Today', () => {
       expect(server.rows('meal-entries').filter((m) => !m.deletedAt)).toEqual([]);
       expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
       expect(server.violations).toEqual([]);
+    });
+
+    it('a rest saved from that meal goes with it: the restored leftover covers the whole rest (server #272)', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      // Half of it eaten, the rest saved for later
+      db.update(mealEntries).set({ servings: 0.5 }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.clientId)).toEqual([rest.clientId]);
+
+      await act(async () => {
+        await deleteMeal(db, mealId);
+      });
+      // At once: the original back, the rest gone
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, l.clientId)).get()?.deletedAt).toBeNull();
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.deletedAt).not.toBeNull();
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.documentId)).toEqual([leftover.documentId]);
+      expect(server.violations).toEqual([]);
+    });
+
+    it('deleting the meal later (not Undo) shows the leftover again too, offline', async () => {
+      const server = createFakeServer();
+      server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(liveMeals()).toHaveLength(1));
+      await pull(server);
+      server.offline = true;
+      await act(async () => {
+        await deleteMeal(db, liveMeals()[0].clientId);
+      });
+      expect(await screen.findByRole('button', { name: chipName })).toBeOnTheScreen();
     });
 
     it('expired by the time of Undo: the meal goes, the leftover stays gone', async () => {
