@@ -16,6 +16,7 @@ import { setDbChangeSource } from '@/data/live';
 import { reminderCopy } from '@/features/reminders/copy';
 import { resetReminderPrefs, setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { logWater, totalMl, waterOn } from '../data';
@@ -29,6 +30,10 @@ jest.mock('expo-network', () => ({
 }));
 
 const TZ = 'UTC';
+// The goal goes out at once after Save when online (QA 2 on #296); offline, sync sends it
+const mockFlush = jest.fn(async () => ({ result: 'sent' }));
+jest.mock('@/features/checkin/profileSync', () => ({ ...jest.requireActual('@/features/checkin/profileSync'), flushProfileNow: () => mockFlush() }));
+
 const DAY = '2026-12-01';
 let db: Db;
 let units: 'imperial' | 'metric' = 'imperial';
@@ -153,6 +158,25 @@ it('Settings › Water reminder: an end before the start is refused and says so;
   expect(screen.queryByTestId('water-reminder-backwards')).toBeNull();
   expect(useReminderPrefs.getState().prefs.water.to).toBe('22:00');
   resetReminderPrefs();
+});
+
+it('Settings › Water: a saved goal is sent at once when online, and left to sync when offline', async () => {
+  mockFlush.mockClear();
+  useNetwork.setState({ online: true });
+  await renderRouter(routes(), { initialUrl: '/settings/water' });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '80');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  useNetwork.setState({ online: false });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '70');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  // A refused goal sends nothing
+  useNetwork.setState({ online: true });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '5');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  useNetwork.setState({ online: null });
 });
 
 it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
