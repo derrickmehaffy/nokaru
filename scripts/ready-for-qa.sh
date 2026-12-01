@@ -11,15 +11,21 @@
 #   1. git fetch origin main, then merge origin/main into the branch. A conflict aborts the merge
 #      and fails: resolve it yourself. Never rebases, never pushes.
 #   2. App, when the branch touches app/ or server/src/shared/ (the app imports @nokaru/shared):
-#      typecheck, lint, and Jest on the related tests.
+#      typecheck, lint, and Jest on the related tests (the whole app suite if none are found).
 #   3. Server, when it touches server/: typecheck (app, tests and admin, as `npm run typecheck`),
-#      lint, and Jest on the related tests.
+#      lint, and Jest. The server's API suites reach src/ through dist/ over HTTP, so Jest's import
+#      graph finds no related tests for most middleware, service, route or schema changes: when it
+#      finds none (or only non-code files changed), the WHOLE server suite runs. Server Jest runs
+#      through `npm test --`, so `pretest` builds the plugins (without it every suite fails with
+#      "Metadata for plugin::end-users.user not found").
+#   A Jest step never reports ok having run no suites; the summary says how many ran.
 #   4. Repo hygiene: the tracked-files check and its tests (as the repo-hygiene workflow).
 #   5. Mergeable: the branch merges cleanly with origin/main, and GitHub's mergeable state for its PR
 #      when gh can see one.
 #
 # Jest runs with the team's resource limits: NODE_OPTIONS=--max-old-space-size=2048, --maxWorkers=4,
-# and a wall-clock timeout (READY_FOR_QA_TIMEOUT seconds, default 900) per suite.
+# and a wall-clock timeout per Jest run (all its suites together): READY_FOR_QA_TIMEOUT seconds for
+# related tests (default 900), READY_FOR_QA_FULL_TIMEOUT for a whole suite (default 1500).
 #
 # Not covered, so CI still matters: the Strapi generated-types typecheck, test:tz zone runs, the
 # owner-time-zone suite, Node 26 and Postgres jobs. Push afterwards with `git push`.
@@ -39,6 +45,7 @@ done
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
+full_timeout_s="${READY_FOR_QA_FULL_TIMEOUT:-1500}"
 summary=()
 note() { summary+=("$1"); }
 joined() { local out="" item; for item in "${summary[@]}"; do out+="${out:+ · }$item"; done; printf '%s' "$out"; }
@@ -87,11 +94,36 @@ changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
 app_files=$(printf '%s\n' "$changed" | grep -E '^(app/|server/src/shared/)' || true)
 server_files=$(printf '%s\n' "$changed" | grep -E '^server/' || true)
 
-jest() { # jest <dir> <files…>: related tests, or the whole suite with --full
+# run_jest <app|server> <absolute files…>: related suites, or the whole suite when --full, when no
+# code files changed, or when Jest finds no related suite. Sets `jest_note`. Never passes on 0 suites.
+jest_note=""
+run_jest() {
   local dir=$1; shift
-  local args=(--ci --maxWorkers=4)
-  if [ "$full" = 1 ]; then :; else args+=(--findRelatedTests --passWithNoTests "$@"); fi
-  (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$timeout_s" npx jest "${args[@]}")
+  local base=(--ci --maxWorkers=4) mode=related limit=$timeout_s suites=()
+  if [ "$full" = 1 ] || [ "$#" -eq 0 ]; then
+    mode=full
+  else
+    mapfile -t suites < <(cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 npx jest --listTests --findRelatedTests "$@" 2>/dev/null | grep -E '\S' || true)
+    [ "${#suites[@]}" -gt 0 ] || mode=fallback
+  fi
+  if [ "$mode" != related ]; then
+    limit=$full_timeout_s
+    mapfile -t suites < <(cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 npx jest --listTests 2>/dev/null | grep -E '\S' || true)
+    [ "${#suites[@]}" -gt 0 ] || finish fail "$dir Jest: no test suites found at all"
+  fi
+  local args=("${base[@]}")
+  [ "$mode" = related ] && args+=(--findRelatedTests "$@")
+  if [ "$dir" = server ]; then
+    # npm test runs `pretest` (build:plugins) first
+    (cd server && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npm test --silent -- "${args[@]}") || return 1
+  else
+    (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npx jest "${args[@]}") || return 1
+  fi
+  case "$mode" in
+    related) jest_note="${#suites[@]} related suites" ;;
+    fallback) jest_note="no related suites found, so the full suite: ${#suites[@]} suites" ;;
+    full) jest_note="full suite: ${#suites[@]} suites" ;;
+  esac
 }
 
 need_deps() { [ -d "$1/node_modules" ] || finish fail "$1/node_modules missing: run npm ci in $1 first"; }
@@ -104,10 +136,10 @@ if [ -n "$app_files" ]; then
   step "App: Jest"
   mapfile -t rel < <(printf '%s\n' "$app_files" | grep -E '\.(ts|tsx|js|jsx)$' | while IFS= read -r f; do printf '%s/%s\n' "$root" "$f"; done || true)
   if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
-    jest app "${rel[@]}" || finish fail "app Jest"
-    note "app: ok"
+    run_jest app "${rel[@]}" || finish fail "app Jest"
+    note "app: ok ($jest_note)"
   else
-    note "app: ok (no code files for Jest)"
+    note "app: ok (typecheck and lint; no code files changed, so no Jest)"
   fi
 else
   note "app: skipped (unchanged)"
@@ -120,12 +152,10 @@ if [ -n "$server_files" ]; then
   step "Server: lint"; (cd server && npm run --silent lint) || finish fail "server lint"
   step "Server: Jest"
   mapfile -t rel < <(printf '%s\n' "$server_files" | grep -E '\.(ts|tsx|js|mjs)$' | while IFS= read -r f; do printf '%s/%s\n' "$root" "$f"; done || true)
-  if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
-    jest server "${rel[@]}" || finish fail "server Jest"
-    note "server: ok"
-  else
-    note "server: ok (no code files for Jest)"
-  fi
+  # Non-code server changes (schemas, config) still change behaviour: with no code files, run_jest
+  # gets no files and runs the whole suite
+  run_jest server "${rel[@]}" || finish fail "server Jest"
+  note "server: ok ($jest_note)"
 else
   note "server: skipped (unchanged)"
 fi
