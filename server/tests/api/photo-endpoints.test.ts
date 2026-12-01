@@ -445,5 +445,16 @@ describe('receipt photos before the server has them (shared schemas first, photo
     const withPhoto = await createWithPhoto(A.token, entry({ calories: 500, proteinG: 30, photoKind: 'receipt' }));
     expect(withPhoto.status).toBe(201);
     expect(withPhoto.body.data).not.toHaveProperty('photoKind');
+    const stored = await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: withPhoto.body.data.documentId } });
+    expect(stored).not.toHaveProperty('photoKind');
+  });
+
+  it('a PUT sent with photoKind is 200, and photoKind is neither stored nor returned (QA 3 on #372)', async () => {
+    const id = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31 }) })).body.data.documentId as string;
+    const res = await request().put(`/api/meal-entries/${id}`).set(as(A.token)).send({ data: { photoKind: 'receipt', description: 'Sandwich' } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ description: 'Sandwich' });
+    expect(res.body.data).not.toHaveProperty('photoKind');
+    expect(await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: id } })).not.toHaveProperty('photoKind');
   });
 });
