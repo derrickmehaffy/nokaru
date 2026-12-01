@@ -4,6 +4,7 @@ import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
 import { accountSecurity } from '../src/auth/account-security';
 import { emailSendLimits } from '../src/auth/email-send-limits';
+import { authRateLimitStorage } from '../src/auth/rate-limit-storage';
 import { sessionPrivacy } from '../src/auth/session-privacy';
 import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
@@ -59,6 +60,9 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // Sign-up, "Require email verification" and the default role are admin settings in the
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
+        // SEC-065: Better Auth's rate limits keyed only as an HMAC, in the shared attempts table,
+        // never as the raw `<ip>|<path>` its own database storage kept (src/auth/rate-limit-storage.ts)
+        rateLimit: { customStorage: authRateLimitStorage },
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
         // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
         plugins: [
