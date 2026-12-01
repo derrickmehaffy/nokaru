@@ -43,14 +43,20 @@ const assertArea = (uid: string, reader: Reader) => {
 };
 
 /**
- * Health Connect numbers on a row (activity.md §2, §5): `enrichment` on an activity session and on
- * each cardio block of a gym session. Without the `health_connect` area they are null: the field is
- * filtered, not the row. Applied here on every read, so no tool can forget it.
+ * Health Connect numbers on a row (activity.md §2, §6): `enrichment` on an activity session, on a
+ * gym session and each of its cardio blocks, and each gym set's `hr`. Without the `health_connect`
+ * area they are null: the field is filtered, not the row. Applied here on every read, so no tool can forget it.
  */
 const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
   'api::activity-session.activity-session': (row) => ('enrichment' in row ? { ...row, enrichment: null } : row),
-  'api::workout-session.workout-session': (row) =>
-    Array.isArray(row.cardio) ? { ...row, cardio: row.cardio.map((b: unknown) => (b && typeof b === 'object' ? { ...(b as object), enrichment: null } : b)) } : row,
+  // A gym session: its own enrichment, each cardio block's, and each set's heart rate
+  'api::workout-session.workout-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if (Array.isArray(row.cardio)) out.cardio = row.cardio.map((b: unknown) => (b && typeof b === 'object' ? { ...(b as object), enrichment: null } : b));
+    if (Array.isArray(row.sets)) out.sets = row.sets.map((x: unknown) => (x && typeof x === 'object' ? { ...(x as object), hr: null } : x));
+    return out;
+  },
 };
 const redact = <T extends Record<string, unknown>>(uid: string, reader: Reader, row: T): T =>
   allows(reader.areas, 'health_connect', 'read') || !ENRICHED[uid] ? row : (ENRICHED[uid](row) as T);
