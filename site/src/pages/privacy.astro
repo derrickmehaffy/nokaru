@@ -113,8 +113,9 @@ const updated = '2026-12-01';
 
     <h3 id="voice">Speaking a meal</h3>
     <ul>
-      <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic to speak a meal. Nokaru asks for it the first time you do, and never listens in the background.</li>
-      <li><strong>Your speech is turned into text on your phone.</strong> The audio is never stored and never sent anywhere, not to Nokaru's server and not to Anthropic. Only the text, which you can edit, is used, exactly like a meal you type.</li>
+      <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic in Today's meal box. Nokaru asks for it the first time you tap, and never uses it in the background.</li>
+      <li><strong>Your speech is turned into text on your phone,</strong> by Android's on-device speech recognizer. The mic appears only on Android 13 and later, when your phone already has the speech model for your language, so speech is never sent to an online service.</li>
+      <li><strong>The audio is never stored or sent anywhere,</strong> not to Nokaru's server, not to Anthropic and not to anyone else. Only the recognized text goes into the box, where you can edit it, and it's sent like a meal you type when you press send.</li>
     </ul>
 
     <h2 id="connector">The Claude connector</h2>
