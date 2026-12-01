@@ -50,14 +50,14 @@ const issue = async (over: { kind?: string; resource?: string; scope?: string; e
 };
 
 const challenge = (error?: string) =>
-  `Bearer resource_metadata="${origin}${PRM}", scope="nokaru.read"${error ? `, error="${error}"` : ''}`;
+  `Bearer resource_metadata="${origin}${PRM}", scope="nokaru.read nokaru.write"${error ? `, error="${error}"` : ''}`;
 
 describe('discovery documents', () => {
   it('the protected-resource metadata, at the path-suffixed and the root form, is exact', async () => {
     const expected = {
       resource: `${origin}${MCP}`,
       authorization_servers: [origin],
-      scopes_supported: ['nokaru.read'],
+      scopes_supported: ['nokaru.read', 'nokaru.write'],
       bearer_methods_supported: ['header'],
       resource_name: 'Nokaru',
     };
@@ -85,7 +85,7 @@ describe('discovery documents', () => {
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       revocation_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['nokaru.read', 'offline_access'],
+      scopes_supported: ['nokaru.read', 'nokaru.write', 'offline_access'],
       client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
     });

@@ -54,6 +54,25 @@ const wait = (ms: number) =>
     jest.advanceTimersByTime(ms);
   });
 
+it('TalkBack turned on after mount (its listener): 15 s from the live state, though both queries say no (QA 2 on #279)', async () => {
+  // Both queries (at mount and per toast) say "no screen reader": only the listener knows
+  let changed: ((on: boolean) => void) | null = null;
+  jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((event: string, handler: (on: boolean) => void) => {
+    if (event === 'screenReaderChanged') changed = handler;
+    return { remove: jest.fn() };
+  }) as never);
+  await renderRouter(routes, { initialUrl: '/' });
+  await act(async () => undefined);
+  await act(async () => {
+    changed?.(true);
+  });
+  await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+  await wait(UNDO_MS + 1000);
+  expect(expire).not.toHaveBeenCalled();
+  await wait(SCREEN_READER_UNDO_MS - UNDO_MS);
+  expect(expire).toHaveBeenCalledTimes(1);
+});
+
 it('TalkBack on since mount, but never reported: the toast still gets 15 s', async () => {
   await mountThenDelete(() => {
     readerOn = true; // turned on later, with no screenReaderChanged event seen

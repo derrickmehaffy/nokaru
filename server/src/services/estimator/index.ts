@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { MAX_ITEMS, MealItem } from '../../shared/schemas';
 import { SYSTEM_PROMPT, decodeUserText, userPrompt } from './prompt';
+import { isRemoved } from '../../lib/item-merge';
 
 /**
  * What the model is asked to return (structured output). Bounds are checked after parsing with the
@@ -54,6 +55,11 @@ export interface EstimateInput {
    * data and come back exactly as they were, first in the answer.
    */
   items?: MealItem[];
+  /**
+   * Foods the user removed from the entry (meal-finetune.md §C addendum): the model is told to leave
+   * them out, and a row it returns with one of these names anyway is dropped.
+   */
+  removed?: string[];
 }
 
 export interface EstimateResult {
@@ -209,7 +215,8 @@ export function createEstimator(deps: {
       // The model was told to leave fixed rows out; one it returned anyway is dropped, not doubled
       const isFixed = (item: ModelEstimate['items'][number]) =>
         fixed.some((f) => f.name.trim() === decodeUserText(item.name).trim() && f.portion.trim() === decodeUserText(item.portion).trim());
-      const items = checked.data.items.filter((item) => !isFixed(item)).map((item) => toItem(item, input.servings));
+      // The same for a food the user removed: it never comes back (trimmed, case-insensitive)
+      const items = checked.data.items.filter((item) => !isFixed(item) && !isRemoved(decodeUserText(item.name), input.removed)).map((item) => toItem(item, input.servings));
       if (items.some((item) => item === null)) return { status: 'failed', items: [], error: 'model_output_invalid', usage };
       if (items.length === 0 && fixed.length === 0) return { status: 'failed', items: [], error: 'model', usage };
       if (fixed.length + items.length > MAX_ITEMS) return { status: 'failed', items: [], error: 'model_output_invalid', usage };

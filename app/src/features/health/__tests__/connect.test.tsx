@@ -145,6 +145,8 @@ describe('connect Health Connect', () => {
       await screen.findByText("Steps are saved to your Nokaru account. They're never sold or used for ads, and never sent to Google or Samsung."),
     ).toBeOnTheScreen();
     expect(screen.queryByText(/your own server only/)).toBeNull();
+    // HC research #293: granting step access may turn on the phone's own step counting
+    expect(screen.getByTestId('health-connect-counting')).toHaveTextContent("Allowing this may also turn on your phone's own step counting.");
     // The button label stays (PM)
     expect(screen.getByRole('button', { name: 'Connect Health Connect' })).toBeOnTheScreen();
   });
@@ -242,7 +244,7 @@ describe('connect Health Connect', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
     expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
     expect(hc.calls).not.toContain('requestStepsPermission');
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
     expect(listOps(mockDb)).toEqual([]);
   });
 });

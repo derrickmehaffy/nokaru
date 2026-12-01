@@ -4,6 +4,7 @@
  * One upsert per day, each a row plus an outbox op in one transaction; an unchanged total and a
  * 0-step day write nothing. Health Connect is faked through setHcForTests.
  */
+import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import { setClock } from '@/data/clock';
@@ -13,7 +14,8 @@ import { stepsBetween } from '../data';
 import { insertSampleSteps, removeSampleSteps } from '../devSteps';
 import { DEV_STEPS_KEY } from '../devSample';
 import { MAX_DAYS, setHcForTests, type LocalDaySteps } from '../hc';
-import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { clearHealthConnection, HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { dailySteps } from '../schema';
 import { readSteps, readStepsBeforeSync } from '../readSteps';
 import { USER_ID_KEY } from '@/auth/accountGuard';
 import { useSession } from '@/state/session';
@@ -95,6 +97,59 @@ describe('readSteps', () => {
     calls = [];
     await readSteps(db, { now: NOW, tz: UTC });
     expect(calls).toEqual([['2026-10-30', '2026-11-28', UTC]]);
+  });
+
+  // HC research #293 (best-practices §11): a day stayed inflated forever after a duplicate source
+  // was removed in Health Connect. This phone's own re-total may now lower its own day.
+  it("a re-total from this phone may lower its own day (a duplicate source removed)", async () => {
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: 9000 }));
+    await readSteps(db, { now: NOW, tz: UTC });
+    setHealthState({ lastSyncAt: NOW.toISOString() });
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: 6000 }));
+    const res = await readSteps(db, { now: NOW, tz: UTC });
+    expect(res.daysWritten).toBe(3);
+    expect(stepsBetween(db, '2026-11-25', '2026-11-28').map((d) => d.steps)).toEqual([9000, 6000, 6000, 6000]);
+    expect(readHealthState().written['2026-11-28']).toBe(6000);
+  });
+
+  it('between phones a day only rises: a total another phone raised is never lowered here', async () => {
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: 7000 }));
+    await readSteps(db, { now: NOW, tz: UTC });
+    setHealthState({ lastSyncAt: NOW.toISOString() });
+    // Another phone wrote 9,000 for today, and the pull brought it here
+    db.update(dailySteps).set({ steps: 9000 }).where(eq(dailySteps.localDate, '2026-11-28')).run();
+    const res = await readSteps(db, { now: NOW, tz: UTC });
+    expect(res.daysWritten).toBe(0);
+    expect(stepsBetween(db, '2026-11-28', '2026-11-28')[0].steps).toBe(9000);
+    // This phone then reads more: it rises (and becomes this phone's own again), and may come down later
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: localDate === '2026-11-28' ? 9500 : 7000 }));
+    await readSteps(db, { now: NOW, tz: UTC });
+    expect(stepsBetween(db, '2026-11-28', '2026-11-28')[0].steps).toBe(9500);
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: localDate === '2026-11-28' ? 8000 : 7000 }));
+    await readSteps(db, { now: NOW, tz: UTC });
+    expect(stepsBetween(db, '2026-11-28', '2026-11-28')[0].steps).toBe(8000);
+  });
+
+  it('a phone that never wrote a day (a fresh install) never lowers it', async () => {
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: 7000 }));
+    await readSteps(db, { now: NOW, tz: UTC });
+    // Reinstalled: the device forgets what it wrote; the rows came back from the server
+    setHealthState({ lastSyncAt: NOW.toISOString(), written: {} });
+    days = (from, to) => dates(from, to).map((localDate) => ({ localDate, steps: 5000 }));
+    const res = await readSteps(db, { now: NOW, tz: UTC });
+    expect(res.daysWritten).toBe(0);
+    expect(stepsBetween(db, '2026-11-28', '2026-11-28')[0].steps).toBe(7000);
+  });
+
+  it('what this phone wrote is kept for 40 days only, and forgotten with the connection', async () => {
+    setHealthState({ written: { '2026-09-01': 5000, '2026-11-20': 6000 } });
+    await readSteps(db, { now: NOW, tz: UTC });
+    const w = readHealthState().written;
+    expect(w['2026-09-01']).toBeUndefined();
+    expect(w['2026-11-28']).toBe(4280);
+    expect(Object.keys(w)).toHaveLength(30);
+    clearHealthConnection();
+    expect(readHealthState().written).toEqual({});
   });
 
   it('an unchanged total writes no outbox op', async () => {

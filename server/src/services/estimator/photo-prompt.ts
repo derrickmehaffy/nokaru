@@ -1,4 +1,5 @@
 import type { PhotoMode } from '../../shared/schemas';
+import { encodeUserText } from './prompt';
 
 /**
  * The photo prompt (spec §8.3a). The meal rules are prompt v2's (prompt.ts), adapted to a photo.
@@ -56,8 +57,11 @@ export interface PhotoPromptInput {
   unitHint?: 'lb' | 'kg';
 }
 
-/** A note can't open or close its own fence. */
-const fenced = (note: string): string => note.replace(/<\/?\s*note\s*>/gi, '');
+/**
+ * A note can't open or close its own fence: encoded like every user text in a data tag (#226;
+ * `&`, `<` and `>` become entities), so nothing the user typed writes outside `<note>` (security).
+ */
+const fenced = (note: string): string => encodeUserText(note);
 
 export const photoUserPrompt = ({ mode, note, unitHint }: PhotoPromptInput): string => {
   const parts = [MODE_LINE[mode]];
