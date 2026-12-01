@@ -1,7 +1,8 @@
 /** Camera contract S2: meal-photo calibration and the range. No paid calls: fake estimators. */
 import type { Estimator } from '../../src/services/estimator';
 import type { PhotoEstimateResult, PhotoEstimator } from '../../src/services/estimator/photo';
-import { calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../src/shared/photo-calibration';
+import { MAX_ITEM_KCAL, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../src/shared/photo-calibration';
+import { OUTPUT_CAPS } from '../../src/services/estimator';
 import type { PhotoEstimate } from '../../src/shared/schemas';
 import { uuid } from '../helpers/fixtures';
 import { solidJpeg } from '../helpers/images';
@@ -33,6 +34,13 @@ describe('the shared calibration', () => {
     expect(noteStatesAmount('one cup of rice')).toBe(true);
     expect(noteStatesAmount('pasta and garlic bread')).toBe(false);
     expect(noteStatesAmount(undefined)).toBe(false);
+  });
+
+  it('a calibrated item never exceeds the estimator’s own per-item cap (security on #291)', () => {
+    expect(MAX_ITEM_KCAL).toBe(OUTPUT_CAPS.itemKcal);
+    const c = calibrateMealPhoto([{ calories: 5000, proteinG: 1 }, { calories: 4500, proteinG: 1 }], { factor: 2, confidence: 'high' });
+    expect(c.items.map((i) => i.calories)).toEqual([5000, 5000]);
+    expect(c.calories).toBe(10000);
   });
 
   it('calories only, half up; totals are the sums; the range widens with low confidence', () => {
