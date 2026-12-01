@@ -435,6 +435,13 @@ export const copy = {
   'move.walk.rate': 'Rate your walk · {min} min',
   'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
 
+  // Quick wins (task QW): on the cover, the finished lifts fold into one row above the open card.
+  // App copy, pending PM confirmation: the row ({names}: "Leg press, Chest press, Seated row").
+  'lift.fold': '{n} done · {names}',
+  // App copy, pending PM confirmation: its spoken label, folded and open ({liftWord}: lift/lifts).
+  'lift.fold.a11y.show': '{n} {liftWord} done: {names}. Show them',
+  'lift.fold.a11y.hide': '{n} {liftWord} done: {names}. Hide them',
+
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
 } as const;
