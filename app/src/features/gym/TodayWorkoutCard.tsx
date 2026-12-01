@@ -100,8 +100,8 @@ export function nextLine({ draft }: Preview): NextLine {
  * weight shown ("Leg press 95 · Chest press 60 lb"); with none shown, no unit. Mixed units (a
  * lift in kg beside one in lb) keep each weight's own unit, so no number is misread.
  */
-export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lifts'>, k: number): string {
-  const units = n.units.slice(0, k);
+export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lifts'>, k: number, withUnit = true): string {
+  const units = withUnit ? n.units.slice(0, k) : [];
   const weighted = units.flatMap((u, i) => (u ? [i] : []));
   const mixed = new Set(weighted.map((i) => units[i])).size > 1;
   const last = weighted[weighted.length - 1];
@@ -114,15 +114,21 @@ export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lift
 export const LABEL_CHAR_DP = 6.2;
 
 /**
- * Line 3 for the room it has (dp, measured): as many names as fit on the one line, unit included,
- * so "+N" is never cut off (the cover fits "6 lifts · ~50 min · Leg press 95 lb · +5").
+ * Line 3 for the room it has (dp, measured), so "+N" is never cut off. For each count of names,
+ * most first (PM): the names with the unit ("… · Leg press 92.5 kg · +5"), else the same names
+ * without it ("… · Leg press 92.5 · +5"); the unit goes before a name does. With no name that
+ * fits, "6 lifts · ~50 min". Mixed units never drop theirs (a bare number could be misread).
  * Unmeasured: all of them.
  */
 export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1): string {
   if (roomDp === null) return n.line;
+  const fits = (line: string) => line.length * LABEL_CHAR_DP * fontScale <= roomDp;
+  const shownUnits = (k: number) => new Set(n.units.slice(0, k).filter((u) => u !== null));
   for (let k = n.names.length; k > 0; k--) {
     const line = lineWith(n, k);
-    if (line.length * LABEL_CHAR_DP * fontScale <= roomDp) return line;
+    if (fits(line)) return line;
+    const bare = lineWith(n, k, false);
+    if (bare !== line && shownUnits(k).size === 1 && fits(bare)) return bare;
   }
   return n.summary;
 }

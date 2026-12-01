@@ -712,15 +712,28 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(fitLine(n, null)).toBe(n.line);
     expect(fitLine(n, 400)).toBe(n.line);
     expect(fitLine(n, 260)).toBe(`6 lifts · ~50 min · Leg press 95 ${unit} · +5`);
-    // The unit counts: a width that fits the name alone but not with its unit drops the name.
+    // The unit counts, and goes before the name does (PM): a width that fits the name alone but
+    // not with its unit keeps the name without the unit; narrower still, the lifts and minutes.
     const bare = '6 lifts · ~50 min · Leg press 95 · +5'.length * LABEL_CHAR_DP;
-    expect(fitLine(n, bare)).toBe('6 lifts · ~50 min');
-    // A longer weight with its unit that doesn't fit the cover: the lifts and minutes, never a cut "+N".
-    // ("… · Leg press 92.5 kg · +5" is 42 characters, about 260.4 dp.)
-    expect(fitLine({ ...n, names: ['Leg press 92.5', 'Chest press 60'] }, 260)).toBe('6 lifts · ~50 min');
+    expect(fitLine(n, bare)).toBe('6 lifts · ~50 min · Leg press 95 · +5');
+    expect(fitLine(n, bare - 1)).toBe('6 lifts · ~50 min');
+    // Mixed units shown together never drop theirs: one name fewer, with its unit, instead.
+    const both = '6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4'.length * LABEL_CHAR_DP;
+    expect(fitLine(n, both)).toBe('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
+    expect(fitLine({ ...n, units: ['lb', 'kg'] }, both)).toBe('6 lifts · ~50 min · Leg press 95 lb · +5');
     // Not even one name: the lifts and minutes alone. Larger text needs more room.
     expect(fitLine(n, 120)).toBe('6 lifts · ~50 min');
     expect(fitLine(n, 260, 1.3)).toBe('6 lifts · ~50 min');
+  });
+
+  it('on the cover (260 dp), a half-step kg weight drops the unit and keeps the name: "Leg press 92.5 · +5"', () => {
+    const n = { title: '', summary: '6 lifts · ~50 min', names: ['Leg press 92.5', 'Chest press 60'], units: ['kg' as const, 'kg' as const], lifts: 6, line: '', said: '' };
+    n.line = lineWith(n, 2);
+    // "… · Leg press 92.5 kg · +5" is 42 characters, about 260.4 dp: just over the cover's room.
+    expect(lineWith(n, 1).length * LABEL_CHAR_DP).toBeGreaterThan(260);
+    expect(fitLine(n, 260)).toBe('6 lifts · ~50 min · Leg press 92.5 · +5');
+    // With room for the unit, it shows.
+    expect(fitLine(n, 270)).toBe('6 lifts · ~50 min · Leg press 92.5 kg · +5');
   });
 
   it('line 3: no weight shown, no unit; a name without a weight after one keeps the unit on the weight', () => {
