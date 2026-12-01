@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -19,9 +19,11 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::water-entry.water-entry': WaterEntryInput,
   'api::my-food.my-food': MyFoodInput,
   'api::activity-session.activity-session': ActivitySessionInput,
+  'api::user-recipe.user-recipe': UserRecipeInput,
 };
 
 const MY_FOOD = 'api::my-food.my-food';
+const USER_RECIPE = 'api::user-recipe.user-recipe';
 const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 const SESSION = 'api::workout-session.workout-session';
@@ -85,6 +87,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     ...(config.uid === MEAL ? { correction: Correction.nullable().optional() } : {}),
     // activity.md §2: heart-rate patches, write-only, applied to the stored arrays
     ...(config.uid === SESSION ? WorkoutSessionPatches : {}),
+    // user-recipes.md §3: write-only, read by recipe-estimate, never stored
+    ...(config.uid === USER_RECIPE ? { reestimate: z.literal(true).optional() } : {}),
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
