@@ -143,9 +143,11 @@ describe('withHealthPrivacyRationale', () => {
   it('declares exactly these Health Connect reads (the privacy page and docs/contracts/activity.md §4 name them)', () => {
     expect(HEALTH_READS).toEqual([
       'android.permission.health.READ_STEPS',
+      'android.permission.health.READ_EXERCISE',
       'android.permission.health.READ_HEART_RATE',
       'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
       'android.permission.health.READ_DISTANCE',
+      'android.permission.health.READ_HEALTH_DATA_HISTORY',
     ]);
     expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
   });

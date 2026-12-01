@@ -1,12 +1,12 @@
 /**
  * Re-reads (docs/contracts/activity.md §3): Zepp and other band apps write to Health Connect only
  * after the band syncs, so a workout saved straight after finishing usually has no numbers yet.
- * Each time the app comes to the foreground (at most every 10 minutes), Nokaru's own workouts
- * that ended in the last 48 hours and still have no numbers are read again. A read that finds
+ * Each time the app comes to the foreground (at most every 10 minutes), workouts (Nokaru's own
+ * and imported ones) that ended in the last 48 hours and still have no numbers are read again. A read that finds
  * numbers replaces `enrichment` through the outbox (with a new `readAt`). An empty read writes
  * nothing, so an idle app never churns the outbox.
  */
-import { and, eq, gte, isNull } from 'drizzle-orm';
+import { and, gte, isNull } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 import { AppState } from 'react-native';
 
@@ -29,7 +29,7 @@ export async function rereadWorkoutEnrichment(db: Db, now: number): Promise<numb
     const rows = db
       .select()
       .from(activitySessions)
-      .where(and(isNull(activitySessions.deletedAt), eq(activitySessions.source, 'nokaru'), gte(activitySessions.endedAt, since)))
+      .where(and(isNull(activitySessions.deletedAt), gte(activitySessions.endedAt, since)))
       .all()
       .filter((r) => enrichmentEmpty(r.enrichment));
     let updated = 0;
