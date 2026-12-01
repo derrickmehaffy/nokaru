@@ -3,10 +3,8 @@
  * `mode=receipt`; the answer is reviewed like a meal photo's; the save sends the reviewed numbers
  * and NO image: a receipt shows card digits, an address and a time, so nothing of it is kept.
  *
- * PROVISIONAL: photo.md's receipt section is being drafted by the server session. The answer shape
- * here follows what the app asked for (a meal-shaped estimate with `kind: "receipt"` and an
- * optional `place`). Wire the agreed fields before opening a PR; until then it is local only and
- * the screen offers Receipt only when the server announces `receiptPhoto: true`.
+ * Contract: docs/contracts/photo.md, "Receipt photos (v1.5)" (#364). The screen offers Receipt only
+ * when the server announces `receiptPhoto: true`.
  */
 import { MealItem } from '@nokaru/shared';
 import { z } from 'zod';
@@ -35,6 +33,9 @@ export const RECEIPT_COPY = {
   notReceipt: "That doesn't look like a receipt · try it as food, or type the meal",
   tryAsFood: 'Try it as food',
   fromReceipt: 'From a receipt',
+  placeLabel: 'Place',
+  placeA11y: 'Place, optional',
+  placePlaceholder: 'The restaurant, or leave it blank',
   estimated: (kcal: string) => `Read ${kcal} kcal from the receipt. Check the items, then save.`,
 } as const;
 
@@ -47,14 +48,18 @@ export type ReceiptReadResult =
   | { ok: true; read: ReceiptRead }
   | { ok: false; message: string; notReceipt?: boolean; offline?: boolean };
 
-/** PROVISIONAL: the receipt answer as the app asked for it (photo.md, pending). */
+/** At most this long, the restaurant's name (photo.md: `place`, ≤ 80). */
+export const MAX_PLACE = 80;
+
+/** The receipt answer (photo.md): a meal's shape plus `place`; `range` is display only. */
 const ReceiptEstimate = z.object({
   kind: z.literal('receipt'),
   items: z.array(MealItem).min(1).max(50),
-  calories: z.int().min(0).max(20000),
-  proteinG: z.number().min(0).max(2000),
+  calories: z.int().min(0).max(250000),
+  proteinG: z.number().min(0).max(25000),
   confidence: z.enum(['low', 'medium', 'high']),
-  place: z.string().trim().min(1).max(200).nullable().optional().catch(null),
+  place: z.string().trim().min(1).max(MAX_PLACE).nullable().optional().catch(null),
+  range: z.object({ low: z.int().min(0), high: z.int().min(0) }).optional().catch(undefined),
 });
 const ReceiptResponse = z.object({ data: z.union([ReceiptEstimate, z.object({ kind: z.string() }).loose()]) });
 
@@ -74,24 +79,29 @@ export async function readReceiptPhoto(jpeg: Uint8Array, note: string, signal?: 
     const parsed = ReceiptResponse.safeParse(raw);
     if (!parsed.success) return { ok: false, message: mealPhotoMessage(null) };
     const est = parsed.data.data;
+    // Not a receipt: `{ kind: "unknown", wanted: "receipt" }`. Any other kind reads the same here
     if (est.kind !== 'receipt' || !('items' in est)) return { ok: false, message: RECEIPT_COPY.notReceipt, notReceipt: true };
     const r = est as z.infer<typeof ReceiptEstimate>;
     return {
       ok: true,
-      read: { items: r.items, calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: null, place: r.place ?? null },
+      // No calibration factor on a receipt (photo.md): it names the dish
+      read: { items: r.items, calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: r.range ?? null, place: r.place ?? null },
     };
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'not_a_receipt') return { ok: false, message: RECEIPT_COPY.notReceipt, notReceipt: true };
     // The error only: never the photo or what was read
     if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('receipt photo: read failed', e instanceof Error ? e.message : e);
     return { ok: false, message: mealPhotoMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }
 
-/** The meal's description: the note, else the place and the items, else the items. */
-export function receiptDescription(note: string, place: string | null, items: readonly MealItem[]): string {
+/**
+ * The meal's description: the place and the items ("Sandwich shop: Turkey sub, Chips"), else the
+ * items. The note is not the description: it was an instruction to the reader, already applied.
+ */
+export function receiptDescription(place: string | null, items: readonly MealItem[]): string {
   const names = items.map((it) => it.name).join(', ');
-  return (note.trim() || (place ? `${place}: ${names}` : names)).slice(0, 500);
+  const p = place?.trim().slice(0, MAX_PLACE);
+  return (p ? `${p}: ${names}` : names).slice(0, 500);
 }
 
 /**

@@ -24,7 +24,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { adjustmentText, MAX_PHOTO_NOTE, queueMealPhoto, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
-import { readReceiptPhoto, RECEIPT_COPY, receiptDescription, saveReceiptMeal, type PhotoKind } from './receipt';
+import { MAX_PLACE, readReceiptPhoto, RECEIPT_COPY, receiptDescription, saveReceiptMeal, type PhotoKind } from './receipt';
 
 interface RowDraft {
   name: string;
@@ -87,6 +87,8 @@ export function MealPhotoScreen() {
   const receiptOn = useAppConfig((s) => s.receiptPhoto);
   const [choice, setChoice] = useState<PhotoKind>('food');
   const photoKind: PhotoKind = receiptOn ? choice : 'food';
+  // The restaurant as read, editable in the review (it goes in the description)
+  const [place, setPlace] = useState('');
   const [rows, setRows] = useState<RowDraft[]>([]);
   const [slot, setSlot] = useState<Slot>(() => useLogDraft.getState().slot ?? defaultSlot(new Date(now()), tz));
   const [error, setError] = useState<string | null>(null);
@@ -154,6 +156,7 @@ export function MealPhotoScreen() {
       return;
     }
     setRows(rowsOf(result.read.items));
+    setPlace(result.read.place ?? '');
     setStage({ kind: 'review', read: result.read, receipt: { place: result.read.place } });
     AccessibilityInfo.announceForAccessibility(RECEIPT_COPY.estimated(groupThousands(result.read.calories)));
   };
@@ -194,7 +197,7 @@ export function MealPhotoScreen() {
     const at = new Date(now());
     if (stage.receipt) {
       try {
-        await saveReceiptMeal(db, { description: receiptDescription(note, stage.receipt.place, parsed.items), items: parsed.items, slot, tz, at: at.getTime() });
+        await saveReceiptMeal(db, { description: receiptDescription(place, parsed.items), items: parsed.items, slot, tz, at: at.getTime() });
         leave();
       } catch (e) {
         console.warn('receipt photo: could not save', e instanceof Error ? e.message : e);
@@ -378,6 +381,21 @@ export function MealPhotoScreen() {
               <Text style={[caption, { color: t.muted }]}>Photos often miss protein. Change it if you know better.</Text>
               {stage.read.low ? <Text style={[caption, { color: t.text }]}>Hard to tell from this photo · check each item</Text> : null}
             </View>
+
+            {stage.receipt ? (
+              <View style={[styles.card, { backgroundColor: t.surface }]}>
+                <Text style={[label, { color: t.muted }]}>{RECEIPT_COPY.placeLabel}</Text>
+                <TextInput
+                  accessibilityLabel={RECEIPT_COPY.placeA11y}
+                  value={place}
+                  onChangeText={setPlace}
+                  maxLength={MAX_PLACE}
+                  placeholder={RECEIPT_COPY.placePlaceholder}
+                  placeholderTextColor={t.muted}
+                  style={[styles.textInput, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
+                />
+              </View>
+            ) : null}
 
             <View style={[styles.card, { backgroundColor: t.surface }]}>
               <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>

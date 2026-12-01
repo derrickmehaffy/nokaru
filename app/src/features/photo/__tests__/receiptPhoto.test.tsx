@@ -71,6 +71,7 @@ const RECEIPT = {
   confidence: 'medium',
   notes: null,
   place: 'Sandwich shop',
+  range: { low: 592, high: 925 },
 };
 
 let api: jest.SpyInstance;
@@ -119,11 +120,16 @@ it('reads a receipt with the note, reviews it without the photo, and saves the n
   api.mockResolvedValueOnce({ data: RECEIPT });
   await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
   expect(await screen.findByTestId('photo-total')).toHaveTextContent('740 kcal');
+  expect(screen.getByTestId('photo-range')).toHaveTextContent('Likely 592–925 kcal');
+  expect(screen.queryByTestId('photo-adjustment')).toBeNull();
   expect(api.mock.calls[0][0]).toBe('/api/estimate/photo');
   expect(fields()).toMatchObject({ mode: 'receipt', note: 'removed the onions and mayo' });
   // No photo on the review: nothing of the receipt is shown or kept
   expect(screen.queryByTestId('meal-photo-preview')).toBeNull();
 
+  // The place is editable (security on #364): it names the meal
+  expect(screen.getByLabelText('Place, optional')).toHaveDisplayValue('Sandwich shop');
+  await fireEvent.changeText(screen.getByLabelText('Place, optional'), 'Sub shop');
   await fireEvent.changeText(screen.getByLabelText('Chips, calories'), '160');
   await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
@@ -131,7 +137,7 @@ it('reads a receipt with the note, reviews it without the photo, and saves the n
   expect(api).toHaveBeenCalledTimes(1);
   const row = db.select().from(outbox).get()!;
   expect(row.entity).toBe('meal_entries');
-  expect(row.payload).toMatchObject({ slot: 'lunch', calories: 680, proteinG: 36, description: 'removed the onions and mayo' });
+  expect(row.payload).toMatchObject({ slot: 'lunch', calories: 680, proteinG: 36, description: 'Sub shop: Turkey sub, no onions, no mayo, Chips' });
   expect(JSON.stringify(row.payload)).not.toMatch(/photoFile|jpeg|image/i);
 });
 
@@ -139,7 +145,7 @@ it('says when the photo is not a receipt, and reads the same photo as food on re
   useAppConfig.setState({ receiptPhoto: true });
   await open();
   await fireEvent.press(screen.getByRole('radio', { name: 'Receipt' }));
-  api.mockResolvedValueOnce({ data: { kind: 'unknown', reason: 'A plate of food' } });
+  api.mockResolvedValueOnce({ data: { kind: 'unknown', reason: 'A plate of food', wanted: 'receipt' } });
   await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
   expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.notReceipt);
 
@@ -149,16 +155,6 @@ it('says when the photo is not a receipt, and reads the same photo as food on re
   expect(screen.getByText('Meal from a photo')).toBeOnTheScreen();
   expect(screen.getByTestId('meal-photo-preview')).toBeOnTheScreen();
   expect(append.mock.calls.filter(([k]) => k === 'mode').map(([, v]) => v)).toEqual(['receipt', 'meal']);
-});
-
-it('a server "not_a_receipt" reads the same as an unknown kind', async () => {
-  useAppConfig.setState({ receiptPhoto: true });
-  await open();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Receipt' }));
-  api.mockRejectedValueOnce(new apiClient.ApiError('server', { status: 422, body: { error: { details: { code: 'not_a_receipt' } } } }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
-  expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.notReceipt);
-  expect(screen.getByRole('button', { name: RECEIPT_COPY.tryAsFood })).toBeOnTheScreen();
 });
 
 it('offline, a receipt is not read or queued: nothing of it is kept', async () => {
@@ -173,11 +169,11 @@ it('offline, a receipt is not read or queued: nothing of it is kept', async () =
 });
 
 describe('receipt helpers', () => {
-  it('describes the meal by the note, else the place and items', () => {
+  it('describes the meal by the place and items, else the items (never the note)', () => {
     const items = RECEIPT.items;
-    expect(receiptDescription('  no mayo ', 'Sandwich shop', items)).toBe('no mayo');
-    expect(receiptDescription('', 'Sandwich shop', items)).toBe('Sandwich shop: Turkey sub, no onions, no mayo, Chips');
-    expect(receiptDescription('', null, items)).toBe('Turkey sub, no onions, no mayo, Chips');
+    expect(receiptDescription(' Sandwich shop ', items)).toBe('Sandwich shop: Turkey sub, no onions, no mayo, Chips');
+    expect(receiptDescription('', items)).toBe('Turkey sub, no onions, no mayo, Chips');
+    expect(receiptDescription(null, items)).toBe('Turkey sub, no onions, no mayo, Chips');
   });
 
   it('knows a receipt meal by either candidate mark', () => {
