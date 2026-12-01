@@ -22,7 +22,7 @@ const updated = '2026-11-30';
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
         <li>The person who runs that server can see what is stored on it, to operate and support the service, and uses it for nothing else.</li>
         <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
-        <li>If you connect Claude to your account, it can read your own entries, never change them. It's off until you connect it, and you can disconnect at any time.</li>
+        <li>If you connect Claude to your account, it can read your own entries, and, only if you allow it, log or change some of them. Each change shows "by Claude" in the app and can be undone. It's off until you connect it, and you can disconnect at any time.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
         <li>Your server keeps a record of each signed-in session: the device, and when you signed in and were last active. It doesn't store your IP address with it.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
@@ -85,17 +85,23 @@ const updated = '2026-11-30';
       {/* PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. */}
     </p>
 
+    {/* PM: draft for Claude write access (M7a and M7b, docs/contracts/mcp-write.md). Merge when M7b ships; bump the date then. */}
     <h2 id="connector">The Claude connector</h2>
     <p>
       You can connect Claude to your Nokaru account, so you can ask it about your progress (for
-      example "How did my protein look this week?"). It uses the Model Context Protocol (MCP).
+      example "How did my protein look this week?"), and, if you allow it, have it log a meal or a
+      weigh-in for you. It uses the Model Context Protocol (MCP).
       <strong>It's off until you connect it.</strong>
     </p>
     <ul>
-      <li><strong>You approve it.</strong> You sign in on your server's own pages and approve the connection on a consent screen. It says what Claude will be able to read and that it can't change anything. <em>Allow</em> and <em>Don't allow</em> are the same size. Sharing is off for every account until you allow it there.</li>
-      <li><strong>Health Connect data is off by default.</strong> It's only included if you tick that box on the consent screen.</li>
-      <li><strong>Your own data, read only.</strong> Each connection belongs to one account and reads only that account's entries: your food log, calories and protein, weight and trend, gym sessions, steps and targets. Claude can't add, change or delete anything. Meal photo thumbnails are never shared through it.</li>
+      <li><strong>You approve it.</strong> You sign in on your server's own pages and approve the connection on a consent screen. It lists each area of your data (meals, weight, days off, gym, steps, targets and so on) and whether Claude can read it, change it, or neither. You can pick <em>Read only</em>, <em>Read &amp; write all</em>, or choose area by area. <em>Allow</em> and <em>Don't allow</em> are the same size. Sharing is off for every account until you allow it there.</li>
+      <li><strong>Health areas are off unless you turn them on.</strong> Health Connect data is never included by a preset. It's shared only if you turn it on yourself, area by area, and Claude can never change it.</li>
+      <li><strong>Your own data, and only the areas you allow.</strong> Each connection belongs to one account and reads only that account's entries, in the areas you allowed: your food log, calories and protein, weight and trend, gym sessions, steps and targets. Meal photo thumbnails are never shared through it.</li>
+      <li><strong>What Claude can change, if you allow it:</strong> it can log, edit or delete meals, and log weigh-ins and days off. It can't edit or delete a weigh-in or a day off, and it can never change your gym sessions, steps, targets or health data. A meal Claude logs is estimated the same way as one you type. There's a daily limit on how many changes it can make.</li>
+      <li><strong>You can see and undo every change.</strong> Each entry Claude adds or edits shows "by Claude" in the app, and Settings › Claude lists its changes, with <em>Undo</em>. Undo doesn't overwrite an edit you made afterwards. If Claude deleted a meal, undoing it brings the meal back without its photo.</li>
+      <li><strong>Changing what it can do:</strong> in the app, you can lower any area, or turn write access off, at any time; it takes effect at once. Raising an area again asks for your password or two-step code, unless you signed in or confirmed it in the last 10 minutes. Going beyond what you approved in Claude needs a new consent there.</li>
       <li><strong>Where it goes:</strong> what Claude reads goes to your own Claude account at Anthropic, under your Claude account's terms and settings. Nokaru can't delete what Claude has already seen.</li>
+      <li><strong>Change records:</strong> so you can undo Claude's changes, the server keeps a record of each one: which entry, what it was before, and when. These records are kept for 30 days, then deleted, and they're deleted with your account.</li>
       <li><strong>Access tokens</strong> are stored only as hashes, and they expire: an hour for access, and a month for a refresh token that isn't used.</li>
       <li><strong>Disconnecting:</strong> in the app, go to Settings › Claude to open Claude access, and disconnect one app or all of them; access ends at once. Changing or resetting your password, or turning on two-step sign-in, also disconnects every app. Removing the connector in Claude stops Claude using it, but disconnect in Nokaru too to end the access at once.</li>
       <li><strong>Request log:</strong> for each request Claude makes, the server records which app and tool it was, when, whether it worked, how long it took and how long the answer was. It never records what was asked, the answer, or any of your health values. These records are deleted after 90 days.</li>
@@ -139,7 +145,7 @@ const updated = '2026-11-30';
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
         with, and the owner runs the same deletion and confirms by email.
       </li>
-      <li><strong>Connected apps:</strong> deleting your account removes every connection and its tokens. The connector's request records are kept, anonymised, until they're deleted after 90 days.</li>
+      <li><strong>Connected apps:</strong> deleting your account removes every connection and its tokens, and the records of Claude's changes. The connector's request records are kept, anonymised, until they're deleted after 90 days.</li>
       <li><strong>Estimate usage records</strong> are kept after your account is deleted, for the monthly budget, but anonymised: they no longer say who made them, and never held meal content.</li>
       <li><strong>Backups:</strong> deleted data is not removed from the hosting provider's database backups at once. A copy can remain in a backup until that backup expires, under Strapi Cloud's own backup policy.</li>
       <li>On a server you host yourself, you can also delete anything directly in the Strapi admin.</li>
