@@ -42,10 +42,15 @@ In both presets, **`health_connect` and `hurt_reports` stay `none`**. They are n
 and change only through **Advanced**. Advanced shows every area with its three-way choice, and a
 level above the area's highest isn't offered.
 
-**Storage:** `mcp-grant.areas` is a JSON object `{ [area]: 'none' | 'read' | 'write' }`. Every
-write validates it against the fixed table above.
-- **Migration:** every existing grant gets `read` for each non-health area, and `health_connect:
-  read` only if `includeHealthConnect` was on. Nothing widens.
+**Storage:** two JSON objects on the grant, each `{ [area]: 'none' | 'read' | 'write' }`, both
+validated against the fixed table above on every write:
+- **`ceiling`:** the most the user has **consented to in Claude**. Only a completed consent sets
+  it.
+- **`areas`:** the levels in effect now, each at or below the ceiling. The user moves them in the
+  app (§2).
+- **Migration:** every existing grant gets `areas` and `ceiling` of `read` for each non-health area,
+  and `health_connect: read` only if `includeHealthConnect` was on. **No migrated ceiling contains
+  `write`.** Nothing widens.
 - `includeHealthConnect` is derived from `areas` until a later PR drops it.
 
 **Scopes on the wire:** `nokaru.read` is always granted. **`nokaru.write`** is granted only when at
@@ -57,16 +62,30 @@ least one area is `write`, and the consent screen shows it.
 1. **Area levels live on the grant and are checked on every call.** The token's scope is the
    ceiling; the grant's `areas` decides. **A downgrade or a revoke** (in the app, or by SEC-054
    revocation) **takes effect at once, for live tokens too.**
-2. **Any upgrade needs fresh consent in Claude:** `none` to `read`, `read` to `write`, or turning
-   write back on after it was off. The app can only lower levels (or revoke).
-   - The consent screen lists **every area with the exact level** being granted, and the
-     presets.
-   - `grants.upsert` stores exactly what the user picked on that screen, and never more than the
-     requested scopes allow.
-   - **A refresh asking for a scope beyond the grant's is refused** with `invalid_scope`.
-3. **Health-sensitive areas default to `none`** on every consent and in both presets. Turning
-   `health_connect` on in the app still shows its disclosure (the PATCH carries
-   `healthConnectDisclosureShown: true`, otherwise 400).
+2. **The consented ceiling** (security's 7 conditions, accepted by the PM):
+   - **Raising the ceiling needs fresh consent in Claude.** The consent screen lists **every area
+     with the exact level**, and the presets. `grants.upsert` sets `ceiling` (and `areas`) to
+     exactly what the user picked there, never more than the requested scopes allow. **A refresh
+     asking for a scope beyond the grant's is refused** with `invalid_scope`.
+   - **In the app**, the user moves each area anywhere **from `none` up to the ceiling**, as often
+     as they like. So the owner's toggles are real both ways: write can be turned off and on again
+     without leaving the app, while it stays within what was consented. **Above the ceiling is
+     400 `reconsent_required`.**
+   - **Step-up for any raise in the app** (`none` to `read`, or `read` to `write`, within the
+     ceiling): the request is accepted only if the app session authenticated within the **last 10
+     minutes**. Otherwise it needs the **TOTP code** if two-factor is on, or else the
+     **password**, and answers 401 `step_up_required` until given. **Lowering never needs
+     step-up.**
+   - **The settings endpoints take an app session only.** An MCP access token presented there is
+     refused (401), tested.
+   - **Every raise and every lower writes an audit row**: the grant id, the area, and the levels
+     before and after. Ids and levels only.
+   - **SEC-054 revocation** (enrolment, a password change, a reset) **deletes the grant, its
+     ceiling with it.** A later connection starts from a new consent.
+3. **Health-sensitive areas default to `none`** on every consent and in both presets. **Presets
+   never touch them**, in Claude or in the app. In the app, a health area can be raised only
+   **within its ceiling, one area at a time, through Advanced**. Raising `health_connect` also needs
+   its disclosure: the PATCH carries `healthConnectDisclosureShown: true`, otherwise 400.
 4. **Tools follow the levels:**
    - a tool appears in `tools/list` only when its grant has every area it reads (at `read` or
      above) or writes (at `write`);
@@ -78,10 +97,14 @@ least one area is `write`, and the consent screen shows it.
      "hidden" counts, and no empty-but-present keys that differ by whether data exists.
 
 **Settings › Claude access (the app):**
-- `GET /api/me/connected-apps` adds `areas` and `writeAllowed`.
-- `PATCH /api/me/connected-apps/:id { areas }` can only **lower** levels. A raise answers 400
-  `reconsent_required`.
-- Every change is audited: the grant id, and the levels before and after. Ids and levels only.
+- `GET /api/me/connected-apps` adds `areas` and `ceiling` per connection.
+- `PATCH /api/me/connected-apps/:id { areas, preset?, stepUp? }`:
+  - `stepUp` is `{ totp }` or `{ password }`, needed only for a raise outside the 10-minute window;
+  - `preset` is `read_only` or `read_write_all`, applied within the ceiling and never to the health
+    areas;
+  - a level above the ceiling is 400 `reconsent_required`, and nothing is changed;
+  - a PATCH applies all its areas or none.
+- Every raise and lower is audited (ids and levels only).
 
 ## 3. Filtering (unchanged from the approved spec, renumbered)
 
@@ -217,9 +240,10 @@ while a snapshot exists.
 **For the app** (an app session):
 - **Settings › Claude access** shows:
   - the two presets;
-  - **Advanced**, with each area's none, read or write choice (a level above the area's highest
-    isn't shown; health areas off by default);
-  - "Reconnect in Claude to allow more", since the app can only lower levels;
+  - **Advanced**, with each area's none, read or write choice. A level above the area's highest
+    isn't shown, and one above the consented ceiling shows as "Reconnect in Claude to allow".
+    Health areas are off by default and raised one at a time, with the Health Connect disclosure;
+  - a step-up prompt (TOTP or password) for a raise when the session is older than 10 minutes;
   - the list of Claude's changes, each with Undo.
 - An entry with `addedBy` or `lastEditedBy` shows the badge. The app never sends those fields.
 
@@ -230,7 +254,18 @@ while a snapshot exists.
     changes nothing (security's C8 test 2);
   - a downgrade in the app hits a live token on its next call;
   - a revoke kills it;
-  - an upgrade by PATCH is 400 `reconsent_required`;
+- **The ceiling (security's 7):**
+  1. a PATCH above the ceiling is 400 `reconsent_required` and changes nothing; within it, it
+     applies;
+  2. a migrated grant's ceiling has no `write`, so a PATCH to `write` is 400;
+  3. an MCP access token on the settings endpoints is 401;
+  4. a raise with a session older than 10 minutes is 401 `step_up_required`; with the right TOTP
+     (2FA on) or password (2FA off) it applies; a wrong one is refused; a lower never asks;
+  5. presets leave the health areas as they are; a health raise works only within its ceiling,
+     one area at a time, with the disclosure flag (without it, 400);
+  6. every raise and lower writes an audit row with ids and levels only;
+  7. SEC-054 revocation deletes the grant and its ceiling, and the next connection needs a new
+     consent.
   - re-consent stores exactly what was picked;
   - a wider refresh gets `invalid_scope`;
   - health areas are `none` under both presets;
