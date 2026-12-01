@@ -16,7 +16,9 @@ import {
   addContainer,
   editContainer,
   MAX_CONTAINERS,
+  MAX_GOAL_ML,
   MAX_NAME,
+  MIN_GOAL_ML,
   moveContainer,
   QUICK_ADD_COUNT,
   removeContainer,
@@ -25,7 +27,7 @@ import {
   type Container,
   type ContainerError,
 } from './settings';
-import { amountNumber, formatAmount, spokenAmount, unitFor, type WaterUnit } from './units';
+import { amountNumber, formatAmount, fromMl, spokenAmount, unitFor, type WaterUnit } from './units';
 
 export const waterSettingsCopy = {
   title: 'Water',
@@ -33,7 +35,8 @@ export const waterSettingsCopy = {
   goalLabel: 'Goal ({unit} a day)',
   goalNote: 'A starting point: change it to whatever suits you.',
   goalSaved: 'Goal saved',
-  goalBad: 'Enter an amount above 0.',
+  // The profile's bounds (500–6,000 ml), in the user's unit
+  goalBad: 'Enter {min} to {max} {unit}.',
   save: 'Save',
   containers: 'My containers',
   containersNote: 'The first {n} are the buttons on Today, in this order. Long-press one there to add half.',
@@ -58,7 +61,14 @@ const ERR: Record<ContainerError, string> = {
 };
 const parse = (text: string) => Number(text.replace(',', '.'));
 
-/** Settings › Water: the daily goal and "My containers" (device settings, settings.ts). */
+/** The goal's bounds in `unit`, whole numbers inside 500–6,000 ml: "17 to 202 oz", "500 to 6,000 ml". */
+export function goalBounds(unit: WaterUnit): { min: string; max: string; unit: WaterUnit } {
+  const min = Math.ceil(fromMl(MIN_GOAL_ML, unit));
+  const max = Math.floor(fromMl(MAX_GOAL_ML, unit));
+  return { min: min.toLocaleString('en-US'), max: max.toLocaleString('en-US'), unit };
+}
+
+/** Settings › Water: the daily goal (on the profile too, so it follows the owner) and "My containers" (device settings, settings.ts). */
 export function WaterSettingsScreen() {
   const { t } = useTheme();
   const unit = unitFor(useProfile((s) => s.profile?.units));
@@ -88,7 +98,7 @@ export function WaterSettingsScreen() {
             <SmallButton
               testID="water-goal-save"
               text={waterSettingsCopy.save}
-              onPress={() => setGoalNote(setGoal(unit, parse(goalText)) ? waterSettingsCopy.goalSaved : waterSettingsCopy.goalBad)}
+              onPress={() => setGoalNote(setGoal(unit, parse(goalText)) ? waterSettingsCopy.goalSaved : sfmt(waterSettingsCopy.goalBad, goalBounds(unit)))}
             />
           </View>
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
