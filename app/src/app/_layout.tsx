@@ -17,8 +17,11 @@ import {
 import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
+import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
+import { installWorkoutRereads } from '@/features/activity/rereads';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 // Registers the gyms feature's first-pull step with core sync (side effect).
@@ -95,6 +98,11 @@ export default function RootLayout() {
 
   // The ad-hoc workout's ongoing notification follows the app to the background from any screen.
   useEffect(() => installWorkoutNotification(), []);
+  // Workouts saved before the band synced get their Health Connect numbers on a later foreground.
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutRereads(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
   useEffect(() => {
