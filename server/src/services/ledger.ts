@@ -31,6 +31,28 @@ export const budgetUsd = () => {
 };
 
 /**
+ * One user's cap on this UTC month's AI spend (camera contract S1), over every call on the ledger:
+ * AI_USER_MONTHLY_BUDGET_USD, default 3 (the owner). A value that isn't a number ≥ 0 falls back to 3.
+ */
+export const userBudgetUsd = () => {
+  const n = Number(process.env.AI_USER_MONTHLY_BUDGET_USD ?? 3);
+  return Number.isFinite(n) && n >= 0 ? n : 3;
+};
+
+/** One user's spend this calendar month (UTC): a SUM on `month`, filtered by owner. */
+export const userMonthSpentUsd = async (strapi: Core.Strapi, ownerId: number): Promise<number> => {
+  const meta = strapi.db.metadata.get(USAGE);
+  const { joinTable } = meta.attributes.owner as unknown as { joinTable: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } } };
+  const row = (await strapi.db
+    .connection(meta.tableName)
+    .where('month', utcMonth())
+    .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, ownerId))
+    .sum({ total: 'cost_usd' })
+    .first()) as { total: number | string | null } | undefined;
+  return Number(row?.total ?? 0);
+};
+
+/**
  * This calendar month's (UTC) spend over all users: one SUM on the indexed `month` column. A row
  * without `month` (none are written, but a hand-made one could exist) counts too: the budget
  * fails closed.
@@ -60,13 +82,15 @@ const exclusive = async <T>(key: number, run: () => Promise<T>): Promise<T> => {
 };
 
 export type Reservation = { id: number };
-export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'budget';
+export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'user_budget' | 'budget';
 
 /**
  * Reserves one attempt for `ownerId`, under the owner's lock:
  * - with a `clientId`: `saved` when a meal with it exists (the create answers 409, unbilled), and
  *   `in_flight` when this owner's estimate for it is still running;
- * - `daily_limit` at 60 attempts today (UTC), `budget` when the month's spend is at the cap;
+ * - `daily_limit` at 60 attempts today (UTC); `user_budget` when this user's spend this month is at
+ *   AI_USER_MONTHLY_BUDGET_USD (camera contract S1); `budget` when the month's spend (all users) is
+ *   at the cap. In that order;
  * - otherwise a ledger row at the worst-case cost of `model`.
  */
 export async function reserve(
@@ -87,6 +111,8 @@ export async function reserve(
 
     const today = await usage.count({ where: { owner: { id: ownerId }, localDate: utcDay() } });
     if (today >= DAILY_LIMIT) return 'daily_limit' as const;
+
+    if ((await userMonthSpentUsd(strapi, ownerId)) >= userBudgetUsd()) return 'user_budget' as const;
 
     if ((await monthSpentUsd(strapi)) >= budgetUsd()) return 'budget' as const;
 

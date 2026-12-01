@@ -102,6 +102,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       unitHint: hint?.success ? hint.data : undefined,
     });
     if (result === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (result === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
     if (result === 'budget') fail(429, 'budget', "This month's AI budget is spent");
     if (typeof result === 'string') fail(409, 'in_flight', 'An estimate is already running');
     const done = result as PhotoEstimateResult;
@@ -174,7 +175,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'label', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
+          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           if (r === 'daily_limit' || r === 'budget') {
             Object.assign(data, { source: 'label', estimateStatus: 'failed', estimateError: r, items: [], calories: null, proteinG: null });
           } else if (r.status === 'failed') {
@@ -199,7 +201,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
+          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
           const own = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
           if (r === 'daily_limit' || r === 'budget') {

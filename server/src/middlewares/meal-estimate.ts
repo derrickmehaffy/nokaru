@@ -196,8 +196,9 @@ const estimating = (strapi: Core.Strapi) => {
       conflict.name = 'ConflictError';
       throw conflict;
     }
-    if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation }, isCreate);
+    if (reservation === 'daily_limit' || reservation === 'budget' || reservation === 'user_budget') {
+      // A user's own monthly cap is stored as `budget`: 1.2.x parses estimateError strictly (S1)
+      apply(data, { status: 'failed', error: reservation === 'user_budget' ? 'budget' : reservation }, isCreate);
       return next();
     }
 
