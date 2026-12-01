@@ -449,3 +449,123 @@ export function clearCorrection(db: Db, clientId: string): Promise<void> {
 /** An outbox payload that makes the server re-estimate: a restaurant portion or a correction. */
 export const reestimates = (payload: Record<string, unknown> | null | undefined) =>
   payload?.restaurantPortion === true || typeof payload?.correction === 'string';
+
+// ---------------------------------------------------------------------------
+// "How much did you eat?" (docs/contracts/meal-finetune.md §H): the meal's `servings` is the part
+// eaten (All = 1, ½ = 0.5). Every item and the totals scale on the device, with no model call; a
+// label-exact meal scales its label's servings eaten and stays exact. The server already multiplies
+// any re-estimate by `servings`, so a later fix or restaurant portion keeps the part eaten.
+// A new choice scales from the full amounts, never from the last choice.
+
+/** "Amount eaten": less than the meal, all of it, or more (a second helping). */
+export const EATEN_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
+/** "Other": a multiplier in this range (the same range as an item rescale's confirm, U4). */
+export const MIN_EATEN = 0.1;
+export const MAX_EATEN = 10;
+/** LabelValues caps servings eaten at 20. */
+const MAX_LABEL_SERVINGS = 20;
+
+const round1 = (n: number) => Math.round((n + Number.EPSILON) * 10) / 10;
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const roundKcal = (n: number) => Math.round(n + Number.EPSILON);
+
+/** The meal at all of it: what `fraction` scales. Kept on the device so ½ → All is exact. */
+interface FullAmounts {
+  items: MealItem[] | null;
+  calories: number | null;
+  proteinG: number | null;
+  servingsEaten: number | null;
+  /** What was set from it last, to tell whether the meal has changed since (then it's stale). */
+  applied: { servings: number; calories: number | null; proteinG: number | null };
+}
+const fullKey = (clientId: string) => `meal.fullAmounts.${clientId}`;
+
+function readFull(m: Pick<MealRow, 'clientId' | 'servings' | 'calories' | 'proteinG'>): FullAmounts | null {
+  try {
+    const raw = Storage.getItemSync(fullKey(m.clientId));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as FullAmounts;
+    const a = v?.applied;
+    return a && a.servings === m.servings && a.calories === m.calories && a.proteinG === m.proteinG ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Items scaled by `f`: kcal half-up to whole numbers, protein to 0.1 g. */
+export const scaleItems = (items: MealItem[], f: number): MealItem[] =>
+  items.map((it) => ({ ...it, calories: roundKcal(it.calories * f), proteinG: round1(it.proteinG * f) }));
+const totalsOf = (items: MealItem[]) => ({
+  calories: items.reduce((a, it) => a + it.calories, 0),
+  proteinG: round1(items.reduce((a, it) => a + it.proteinG, 0)),
+});
+
+/** The full amounts: kept ones when the meal hasn't changed since, else the meal ÷ its servings. */
+export function fullAmountsOf(m: Pick<MealRow, 'clientId' | 'servings' | 'items' | 'calories' | 'proteinG' | 'label'>): Omit<FullAmounts, 'applied'> {
+  const kept = readFull(m);
+  if (kept) return kept;
+  const back = 1 / (m.servings > 0 ? m.servings : 1);
+  return {
+    items: m.items && m.items.length > 0 ? scaleItems(m.items, back) : m.items,
+    calories: m.calories == null ? null : roundKcal(m.calories * back),
+    proteinG: m.proteinG == null ? null : round1(m.proteinG * back),
+    servingsEaten: m.label ? round2(m.label.servingsEaten * back) : null,
+  };
+}
+
+/**
+ * Sets the part eaten: one update with `servings` and the scaled numbers (or, on a label-exact meal,
+ * the label with its servings eaten scaled). A meal still being estimated sends `servings` only: the
+ * server scales the estimate itself.
+ */
+export async function setEaten(db: Db, meal: MealRow, fraction: number): Promise<void> {
+  const f = Math.min(MAX_EATEN, Math.max(MIN_EATEN, round2(fraction)));
+  const full = fullAmountsOf(meal);
+  const payload: Record<string, unknown> = { servings: f };
+  let local: Partial<typeof mealEntries.$inferInsert> = {};
+  if (isLabelExact(meal) && meal.label && full.servingsEaten) {
+    const servingsEaten = round2(full.servingsEaten * f);
+    if (servingsEaten > MAX_LABEL_SERVINGS) throw new EatenTooMuch();
+    const label = { ...meal.label, servingsEaten: Math.max(0.01, servingsEaten) };
+    payload.label = label;
+    const t = labelTotals(label, meal.description);
+    local = { items: t.items, calories: t.calories, proteinG: t.proteinG };
+  } else if (full.items && full.items.length > 0) {
+    const items = scaleItems(full.items, f);
+    Object.assign(payload, { items, ...totalsOf(items) });
+  } else if (full.calories != null) {
+    Object.assign(payload, { calories: roundKcal(full.calories * f), proteinG: round1((full.proteinG ?? 0) * f) });
+  }
+  await enqueue(db, { entity: 'meal_entries', clientId: meal.clientId, op: 'update', payload });
+  if (Object.keys(local).length) db.update(mealEntries).set(local).where(eq(mealEntries.clientId, meal.clientId)).run();
+  const now = db.select().from(mealEntries).where(eq(mealEntries.clientId, meal.clientId)).get();
+  if (!now) return;
+  try {
+    const kept: FullAmounts = { ...full, applied: { servings: now.servings, calories: now.calories, proteinG: now.proteinG } };
+    Storage.setItemSync(fullKey(meal.clientId), JSON.stringify(kept));
+  } catch {
+    // Without it, the next change scales from the meal ÷ its servings (at most a calorie off).
+  }
+}
+
+/** A label meal can't go past 20 servings eaten (the label's cap). */
+export class EatenTooMuch extends Error {
+  constructor() {
+    super('A label meal holds up to 20 servings');
+  }
+}
+
+/** "Other": a multiplier, 0.1–10 ("1.25", "0.3"); null when it isn't one. */
+export function parseEatenMultiplier(text: string): number | null {
+  const t = text.replace(',', '.').trim();
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return null;
+  const n = Number.parseFloat(t);
+  return Number.isFinite(n) && n >= MIN_EATEN && n <= MAX_EATEN ? round2(n) : null;
+}
+
+/** Typing a multiplier: digits and one point, two decimals. */
+export function multiplierInput(s: string): string {
+  const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
+  const [whole, ...rest] = clean.split('.');
+  return rest.length === 0 ? whole.slice(0, 2) : `${whole.slice(0, 2)}.${rest.join('').slice(0, 2)}`;
+}

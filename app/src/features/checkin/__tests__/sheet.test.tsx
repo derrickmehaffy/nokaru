@@ -1,7 +1,8 @@
 /**
  * K5: the weekly check-in sheet (spec §8.5, §10; CheckInSheet-cover / -inner; copy-deck-checkin).
- * Dates are device-local (this suite runs under UTC, Pacific/Auckland and America/New_York), so
- * every clock below is a local wall time built with the local Date constructor.
+ * Dates are the profile's days (useProfileToday); the profile here is in the process zone (this
+ * suite runs under UTC, Pacific/Auckland and America/New_York), so every clock below is a local
+ * wall time built with the local Date constructor. profileDay.test.tsx splits the two zones.
  *
  * The fictional sample user (constraints.md): male basis, start 100 kg, goal 82 kg, 1,830 kcal,
  * TDEE 2,325, 145 g protein (protein day 120 g). Started Monday 2026-11-02, so Monday 2026-11-30
@@ -35,6 +36,7 @@ import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import { deviceTimeZone } from '@/setup/profile';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -113,7 +115,8 @@ const SAM: Profile = {
   proteinTargetG: null,
   stepsTarget: null,
   units: 'imperial',
-  timezone: 'America/Los_Angeles',
+  // The profile's zone is the phone's here (profileDay.test.tsx splits them)
+  timezone: deviceTimeZone(),
   theme: 'dark',
   favoriteRecipes: [],
 };

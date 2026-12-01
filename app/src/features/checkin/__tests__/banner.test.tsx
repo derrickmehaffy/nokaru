@@ -1,7 +1,8 @@
 /**
- * K4: the Monday check-in banner on Today. Dates are device-local (the process zone: this suite
- * runs under UTC, Pacific/Auckland and America/New_York), so every clock below is a local
- * wall time built with the local Date constructor.
+ * K4: the Monday check-in banner on Today. Dates are the profile's days (useProfileToday); the
+ * profile here is in the process zone (this suite runs under UTC, Pacific/Auckland and
+ * America/New_York), so every clock below is a local wall time built with the local Date
+ * constructor. profileDay.test.tsx covers a profile and a phone in different zones.
  */
 import { Stack } from 'expo-router';
 import { AppState, StyleSheet } from 'react-native';
@@ -21,6 +22,7 @@ import { completeCheckIn, saveCheckIn } from '@/features/checkin/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
+import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -87,7 +89,8 @@ const SAM: Profile = {
   proteinTargetG: null,
   stepsTarget: null,
   units: 'imperial',
-  timezone: 'America/Los_Angeles',
+  // The profile's zone is the phone's here (profileDay.test.tsx splits them)
+  timezone: deviceTimeZone(),
   theme: 'dark',
   favoriteRecipes: [],
 };
@@ -267,7 +270,7 @@ describe('the Monday check-in banner', () => {
     expect(checkInBannerState(db, { today: '2026-11-30', profile: null })).toBeNull();
   });
 
-  it('the Monday boundary is the device-local midnight', async () => {
+  it("the Monday boundary is the profile's midnight (here the phone's zone too)", async () => {
     const appStateSpy = jest.spyOn(AppState, 'addEventListener');
     useProfile.setState({ profile: { ...SAM, startDate: '2026-11-23' } });
     clockMs = local('2026-11-29', 23, 30);
