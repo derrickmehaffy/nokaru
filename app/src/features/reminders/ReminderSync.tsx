@@ -12,7 +12,7 @@ export const RESYNC_MS = 1000;
 
 /**
  * Keeps the reminders scheduled while signed in (mounted by the tabs layout): on mount, on
- * resume, on any meal or day-off change (a sync pull included) and on a pref change. Also routes
+ * resume, on any meal, day-off or water change (a sync pull included) and on a pref change. Also routes
  * a tapped reminder (warm, and the one that cold-started the app). Renders nothing.
  */
 export function ReminderSync() {
@@ -41,7 +41,7 @@ export function ReminderSync() {
     let off: () => void = () => undefined;
     try {
       off = subscribeTableChanges((table) => {
-        if (table === 'meal_entries' || table === 'day_offs') later();
+        if (table === 'meal_entries' || table === 'day_offs' || table === 'water_entries') later();
       });
     } catch (e) {
       console.warn('reminders: no change feed', e);

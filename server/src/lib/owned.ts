@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { allows, areaOfUid, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { isPerUser, type PerUserUid } from './per-user';
 
 /**
@@ -12,19 +13,38 @@ import { isPerUser, type PerUserUid } from './per-user';
 
 export type Where = Record<string, unknown>;
 
-/** Who is reading: the verified MCP grant (its user, and whether Health Connect rows are shared). */
+/** Who is reading: the verified MCP grant's user, and its levels per area in effect (lib/mcp-areas.ts). */
 export interface Reader {
   userId: number;
-  includeHealthConnect: boolean;
+  areas: Areas;
 }
 
 /**
- * Health Connect rows are left out unless the grant shares them (SEC-031), for every type whose
- * `source` can be `health_connect`: applied here, so no tool can forget it.
+ * A read of an area the grant doesn't have at `read` or above (M7, mcp-write.md §3). Tools that read
+ * several areas catch it and leave that part out (an absent key, never an empty one); a tool whose
+ * only area is denied is hidden from the grant in the first place.
+ */
+export class AreaDenied extends Error {
+  constructor(readonly area: Area | null) {
+    super('area not granted');
+    this.name = 'AreaDenied';
+  }
+}
+
+/** The type's area must be granted at `read`; an unmapped type is never readable (mcp-write.md req. 6). */
+const assertArea = (uid: string, reader: Reader) => {
+  const area = areaOfUid(uid);
+  if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+};
+
+/**
+ * Health Connect rows are left out unless the grant has the `health_connect` area (SEC-031), for
+ * every type whose `source` can be `health_connect`: applied here, so no tool can forget it, and it
+ * composes with the type's own area (req. 7).
  */
 const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
-  if (reader.includeHealthConnect) return {};
-  const source = strapi.contentType(uid as never)?.attributes?.source as { enum?: string[] } | undefined;
+  if (allows(reader.areas, 'health_connect', 'read')) return {};
+  const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };
 
@@ -63,6 +83,7 @@ const fieldsOf = (fields: string[], orderBy: string) => [...new Set(['id', order
 
 export async function listOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, opts: ListOptions): Promise<Page<T>> {
   assertUid(uid);
+  assertArea(uid, reader);
   assertWhere(opts.where);
   const orderBy = opts.orderBy ?? 'id';
   const dir = opts.direction ?? 'asc';
@@ -87,6 +108,7 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
 
 export async function getOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, documentId: string, fields: string[]): Promise<T | null> {
   assertUid(uid);
+  assertArea(uid, reader);
   return (await strapi.db.query(uid).findOne({
     select: fieldsOf(fields, 'id'),
     where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
@@ -104,6 +126,9 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
   } while (after && out.length < opts.max);
   return out;
 }
+
+/** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
+export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /** The user's own profile fields (the end-users profile), or null before setup. */
 export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
@@ -123,12 +148,53 @@ export interface OwnedReaders {
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
 }
 
+/** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
+export interface WriteAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing';
+}
+
+/**
+ * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
+ * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
+ * is no update or delete for them (mcp-write.md requirement 11).
+ */
+export interface OwnedWriters {
+  logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
+  markDayOff?(input: { clientId: string; localDate: string }): Promise<WriteAnswer>;
+  logMeal?(input: { clientId: string; text: string; localDate?: string; slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack' }): Promise<MealAnswer>;
+  /** A hand edit of the allowlisted fields only (mcp-write.md req. 12); never re-estimated. */
+  updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
+  /** A tombstone, as the app's delete (req. 10). */
+  deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+}
+
+/** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
+export interface MealAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing' | 'updated' | 'deleted';
+  calories?: number | null;
+  proteinG?: number | null;
+  estimateStatus?: string | null;
+}
+
 export const ownedReaders =
   (strapi: Core.Strapi) =>
-  (grant: Reader & { userDocumentId: string }): OwnedReaders =>
-    Object.freeze({
-      list: (uid, opts) => listOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, opts),
-      listAll: (uid, opts) => listAllOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, opts),
-      get: (uid, documentId, fields) => getOwned(strapi, uid, { userId: grant.userId, includeHealthConnect: grant.includeHealthConnect }, documentId, fields),
-      profile: (fields) => getOwnProfile(strapi, grant.userDocumentId, fields),
+  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown }): OwnedReaders => {
+    // The levels as stored on the grant this call verified (a change in the app applies at once)
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect) };
+    return Object.freeze({
+      list: (uid, opts) => listOwned(strapi, uid, reader, opts),
+      listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
+      get: (uid, documentId, fields) => getOwned(strapi, uid, reader, documentId, fields),
+      // Anything beyond the preferences is the targets area
+      profile: (fields) => {
+        if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        return getOwnProfile(strapi, grant.userDocumentId, fields);
+      },
     } as OwnedReaders);
+  };

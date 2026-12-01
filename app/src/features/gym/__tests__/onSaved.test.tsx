@@ -16,7 +16,9 @@ import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import * as data from '../data';
 import { sessionById } from '../reviewData';
+import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
@@ -84,14 +86,18 @@ afterEach(() => {
 
 
 /** Opens the gym day (with `onSaved` when given), logs one set and taps Finish. Returns the session's clientId. */
-async function finish(onSaved?: (clientId: string) => void) {
+async function renderDay(props: { onSaved?: (clientId: string) => void; onDone?: () => void } = {}) {
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>
-        <GymDayScreen db={db} onSaved={onSaved} />
+        <GymDayScreen db={db} {...props} />
       </ThemeProvider>
     </SafeAreaProvider>,
   );
+}
+
+async function finish(onSaved?: (clientId: string) => void) {
+  await renderDay({ onSaved });
   const clientId = loadDraft()!.clientId;
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
@@ -115,4 +121,34 @@ it('the gym day route opens the review after Finish, replacing the gym day, with
   const path = jest.requireActual<typeof import('path')>('path');
   const route = fs.readFileSync(path.join(__dirname, '../../../app/gym/day.tsx'), 'utf8');
   expect(route).toContain('onSaved={(clientId) => router.replace(`/history/session/${clientId}?done=1`)}');
+});
+
+it('Discard never calls onSaved: nothing is saved and the gym day leaves through onDone (QA on #216)', async () => {
+  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
+  const onSaved = jest.fn();
+  const onDone = jest.fn();
+  await renderDay({ onSaved, onDone });
+  const clientId = loadDraft()!.clientId;
+  await expand('chest-press');
+  await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+  await fireEvent.press(screen.getByTestId('discard'));
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(sessionById(db, clientId)).toBeNull();
+  expect(loadDraft()).toBeNull();
+});
+
+it('a failed save never calls onSaved: the draft and the gym day stay, with the error (QA on #216)', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+  jest.spyOn(data, 'saveSession').mockImplementation(() => {
+    throw new Error('disk full');
+  });
+  const onSaved = jest.fn();
+  const clientId = await finish(onSaved);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenLastCalledWith(copy['lift.saveFailed']);
+  expect(loadDraft()?.clientId).toBe(clientId);
+  expect(sessionById(db, clientId)).toBeNull();
+  expect(screen.queryByTestId('gym-summary')).toBeNull();
+  expect(screen.getByTestId('finish-save')).toBeOnTheScreen();
 });

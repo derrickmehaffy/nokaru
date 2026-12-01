@@ -68,6 +68,12 @@ export default {
           { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
         ],
       } },
+    { method: 'PATCH', path: '/me/connected-apps/:id', handler: 'connected-apps.setAreas', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
     { method: 'DELETE', path: '/me/connected-apps/:id', handler: 'connected-apps.revoke', config: {
         policies: [
           'plugin::end-users.is-authenticated',
@@ -75,6 +81,19 @@ export default {
         ],
       } },
     { method: 'POST', path: '/me/connected-apps/revoke-all', handler: 'connected-apps.revokeAll', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    // Claude's changes (M7b): the history and Undo, in the app only
+    { method: 'GET', path: '/me/claude-changes', handler: 'claude-changes.list', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'POST', path: '/me/claude-changes/:id/undo', handler: 'claude-changes.undo', config: {
         policies: [
           'plugin::end-users.is-authenticated',
           { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },

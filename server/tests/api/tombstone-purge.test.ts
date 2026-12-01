@@ -15,7 +15,7 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
-const uidOf = (path: string) => PER_USER_UIDS.find((uid) => path.endsWith(`/${getStrapi().contentType(uid as never).info.pluralName}`))!;
+const uidOf = (path: string) => PER_USER_UIDS.find((uid) => path.endsWith(`/${(getStrapi().contentType(uid as never) as unknown as { info: { pluralName: string } }).info.pluralName}`))!;
 
 it('deletes tombstones older than 90 days, keeps younger tombstones and live rows, in every per-user type', async () => {
   expect(TOMBSTONE_RETENTION_DAYS).toBe(90);

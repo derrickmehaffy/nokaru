@@ -1,10 +1,13 @@
 import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
-import type { EstimateResult, Estimator } from '../services/estimator';
+import { errors } from '@strapi/utils';
+
+import type { EstimateInput, EstimateResult, Estimator } from '../services/estimator';
+import type { MealItem } from '../shared/schemas';
 import { acquireOwnerLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { reserve, settle } from '../services/ledger';
+import { isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
 
 export { DAILY_LIMIT, monthSpentUsd } from '../services/ledger';
@@ -19,6 +22,9 @@ type Ctx = {
 };
 
 const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
+
+/** A meal's stored removed names, as a clean list. */
+const removedOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []);
 
 /** A description the meal-entry schema accepts (1–500 characters), or null. */
 const description = (v: unknown): string | null =>
@@ -41,7 +47,7 @@ const servings = (v: unknown): number | null => {
  * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
  *   else its own calories and protein (null when it sent none).
  */
-const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
+export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
   if (result.status === 'failed') {
     if (!isCreate) {
       Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
@@ -78,12 +84,20 @@ const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: '
  * inside the lock: a retried or concurrent `restaurantPortion: true` finds it already on and goes to
  * the controller without a model call. (A create is deduplicated by its clientId in the ledger
  * instead.) The lock is per instance, like the ledger's: Strapi Cloud runs one.
+ *
+ * A correction (meal-finetune.md §C) is the other trigger: a `PUT` with a non-null `correction`
+ * re-estimates from the description, the stored items (fixed rows kept as they are) and the
+ * correction, through the same ledger and limits. It is stored either way. One identical to the
+ * stored correction is stored with no model call while the last estimate didn't fail, so a retried
+ * `PUT` costs nothing and "Retry" after a failure does run. A label-exact entry (`estimateExact`)
+ * refuses both triggers (400 `label_exact`). The correction text is never logged or put in an error.
  */
 export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
   const estimateThenWrite = estimating(strapi);
   return async (ctx: Ctx, next: () => Promise<void>) => {
     const data = ctx.request.body?.data;
-    const reEstimates = ctx.request.method !== 'POST' && typeof data === 'object' && data?.restaurantPortion === true && !!ctx.params.id;
+    const reEstimates =
+      ctx.request.method !== 'POST' && typeof data === 'object' && !!ctx.params.id && (data?.restaurantPortion === true || typeof data?.correction === 'string');
     if (!reEstimates) return estimateThenWrite(ctx, next);
     const release = await acquireOwnerLock(`${MEAL}:re-estimate:${ctx.params.id}`);
     try {
@@ -100,11 +114,13 @@ const estimating = (strapi: Core.Strapi) => {
     const userDocumentId = ctx.state.user?.documentId;
     if (!data || typeof data !== 'object' || typeof userDocumentId !== 'string') return next();
 
-    // A label entry (meal-label.ts) is exact: never estimated
-    if (data.estimateExact === true) return next();
-
     const isCreate = ctx.request.method === 'POST';
-    let input: { description: string; servings: number; restaurantPortion: boolean } | null = null;
+    // A label entry (meal-label.ts) is exact: never estimated. (An update is checked below, where a
+    // trigger on a label entry is refused instead.)
+    if (isCreate && data.estimateExact === true) return next();
+    let input: EstimateInput | null = null;
+    // A hand-edited label entry that is re-estimated becomes an AI estimate (its label stays stored)
+    let fromLabel = false;
 
     if (isCreate) {
       if (data.calories !== null && data.calories !== undefined) {
@@ -115,17 +131,53 @@ const estimating = (strapi: Core.Strapi) => {
       const count = servings(data.servings);
       if (text === null || count === null) return next(); // the schema refuses it
       input = { description: text, servings: count, restaurantPortion: data.restaurantPortion === true };
-    } else if (data.restaurantPortion === true && ctx.params.id) {
+    } else if (ctx.params.id && (data.restaurantPortion === true || typeof data.correction === 'string')) {
       const current = (await strapi.db.query(MEAL).findOne({
         where: { documentId: ctx.params.id, owner: { documentId: userDocumentId } },
-        select: ['description', 'servings', 'restaurantPortion', 'label'],
-      })) as { description: string; servings: number; restaurantPortion: boolean; label: unknown } | null;
-      // Not the caller's entry: leave it to the controller, which answers 404. A label entry stays exact.
-      if (!current || current.restaurantPortion || current.label) return next();
+        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus', 'removedItems'],
+      })) as {
+        description: string;
+        servings: number;
+        restaurantPortion: boolean;
+        estimateExact: boolean | null;
+        source: string | null;
+        items: MealItem[] | null;
+        correction: string | null;
+        estimateStatus: string | null;
+        removedItems: unknown;
+      } | null;
+      // Not the caller's entry: leave it to the controller, which answers 404
+      if (!current) return next();
+      // A label-exact entry refuses both triggers (meal-finetune.md §C). Exactness, not the stored
+      // label, decides: a hand edit already made it non-exact. This PUT's own label change counts
+      // (meal-label.ts set `estimateExact` on the data: true for a new label, false for `label: null`).
+      if ('estimateExact' in data ? data.estimateExact === true : current.estimateExact === true) {
+        throw new errors.ValidationError('Invalid input', {
+          code: 'label_exact',
+          issues: [{ path: [typeof data.correction === 'string' ? 'correction' : 'restaurantPortion'], message: 'A label-exact entry: edit or clear the label first', code: 'custom' }],
+        });
+      }
+      const sent = typeof data.correction === 'string' ? data.correction : undefined;
+      const turnsOn = data.restaurantPortion === true && !current.restaurantPortion;
+      // A resend of the stored correction re-estimates only after a failure ("Retry")
+      const corrects = sent !== undefined && (sent !== current.correction || current.estimateStatus === 'failed');
+      if (!turnsOn && !corrects) return next();
       const text = description(data.description ?? current.description);
       const count = servings(data.servings ?? current.servings);
       if (text === null || count === null) return next();
-      input = { description: text, servings: count, restaurantPortion: true };
+      fromLabel = current.source === 'label';
+      const correction = sent ?? current.correction ?? undefined;
+      const items = Array.isArray(current.items) ? current.items : [];
+      input = {
+        description: text,
+        servings: count,
+        restaurantPortion: data.restaurantPortion === true || (data.restaurantPortion === undefined && current.restaurantPortion === true),
+        ...(correction ? { correction } : {}),
+        // With a correction the model sees every item; otherwise only the fixed rows it must keep
+        ...(correction ? { items } : items.some((i) => i.fixed) ? { items: items.filter((i) => i.fixed) } : {}),
+        // Foods the user removed: never brought back (meal-finetune.md §C addendum)
+        ...(removedOf(current.removedItems).length > 0 ? { removed: removedOf(current.removedItems) } : {}),
+      };
     }
 
     if (!input) return next();
@@ -150,8 +202,10 @@ const estimating = (strapi: Core.Strapi) => {
       conflict.name = 'ConflictError';
       throw conflict;
     }
-    if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation }, isCreate);
+    if (isRefusal(reservation)) {
+      // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added
+      // later, is stored as `budget`: 1.2.x parses estimateError strictly (S1)
+      applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
       return next();
     }
 
@@ -159,7 +213,11 @@ const estimating = (strapi: Core.Strapi) => {
 
     await settle(strapi, reservation, model, result.usage);
 
-    apply(data, result, isCreate);
+    applyEstimate(data, result, isCreate);
+    // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
+    if (fromLabel && result.status !== 'failed') data.source = 'ai';
+    // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)
+    if (!isCreate && result.status !== 'failed') data.estimateAdjustment = null;
     return next();
   };
 };

@@ -315,6 +315,8 @@ describe('Start now on the gym day', () => {
     await finishOpen('chest-press');
     await skipRest();
     expect(openSlots()).toEqual(['leg-press']);
+    // On the cover the finished lift is folded into one row (task QW): show it.
+    await fireEvent.press(screen.getByTestId('fold-done'));
     const done = screen.getByTestId('row-chest-press');
     expect(done.props.accessibilityLabel).toMatch(/Tap to open\.$/);
     expect(screen.queryByTestId('row-start-chest-press', hidden)).toBeNull();
@@ -354,7 +356,7 @@ describe('the Start now cue at large text', () => {
 });
 
 describe('"Busy, do later" on the open card', () => {
-  it('is a visible 56 dp button with a spoken name and hint, and does what ⋯ › Do later does', async () => {
+  it('is a small visible button beside ⋯ (48 dp) with a spoken name and hint, and does what ⋯ › Do later does', async () => {
     // Through the menu.
     const viaMenu = await openDay();
     await fireEvent.press(screen.getByTestId('more-leg-press'));
@@ -367,7 +369,8 @@ describe('"Busy, do later" on the open card', () => {
     // In one tap.
     await openDay();
     const busy = screen.getByTestId('busy-later-leg-press');
-    expect(within(busy).getByText(copy['lift.busyLater'])).toBeOnTheScreen();
+    // Task COVER: "Busy" beside ⋯; the spoken label is still the whole action.
+    expect(within(busy).getByText(copy['lift.busyLater.short'])).toBeOnTheScreen();
     expect(busy.props.accessibilityLabel).toBe(fmt('lift.busyLater.a11y', { machine: 'Leg press' }));
     expect(busy.props.accessibilityHint).toBe(fmt('lift.more.later.a11y.hint', { machine: 'Leg press' }));
     await fireEvent.press(busy);
@@ -380,6 +383,23 @@ describe('"Busy, do later" on the open card', () => {
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.later', { machine: 'Leg press' }))).toBeOnTheScreen();
     // Spoken as "Moved to later", never the bare "later" the row shows (PM)
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe('Start Leg press now. Moved to later.');
+  });
+
+  it('a swapped row is spoken "Start {shown} now, instead of {planned}.", moved or not (QA nit on #217)', async () => {
+    const other = swapOptions(fresh(), 'seated-row').find((x) => x.id !== 'seated-row')!;
+    const swapped = swapTo(fresh(), 'seated-row', other.id);
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify(swapped));
+    const first = await openDay();
+    expect(screen.getByTestId('row-seated-row').props.accessibilityLabel).toBe(
+      `Start ${other.name} now, instead of Seated row. 1 set.`,
+    );
+    await first.unmount();
+
+    Storage.setItemSync(DRAFT_KEY, JSON.stringify(doLater(swapped, 'seated-row')));
+    await openDay();
+    const label = screen.getByTestId('row-seated-row').props.accessibilityLabel as string;
+    expect(label).toBe(`Start ${other.name} now, instead of Seated row. Moved to later.`);
+    expect(label).not.toMatch(/Instead/);
   });
 
   it('on a Start now exercise: the choice goes, and current moves on as Do later does', async () => {

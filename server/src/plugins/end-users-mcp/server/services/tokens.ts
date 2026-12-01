@@ -16,8 +16,16 @@ export interface AccessGrant {
   userDocumentId: string;
   grantId: number;
   clientId: string;
+  /** The host the user saw on the consent screen: an MCP write marks its entries with it (`byClient`). */
+  clientHost: string;
   scope: string[];
   includeHealthConnect: boolean;
+  /**
+   * The level per area in effect now (M7, docs/contracts/mcp-write.md §1), read with the grant on
+   * every call, so a change in the app reaches live tokens at once. Opaque to the plugin: the app
+   * defines the areas and enforces them in its readers. Null on a grant from before areas.
+   */
+  areas: Record<string, string> | null;
 }
 
 /**
@@ -41,7 +49,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; user: null | { id: number; documentId: string } };
+      grant: null | { id: number; clientHost: string | null; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; user: null | { id: number; documentId: string } };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
@@ -63,8 +71,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       userDocumentId: grant.user.documentId,
       grantId: grant.id,
       clientId: row.clientId,
+      clientHost: String(grant.clientHost ?? '').slice(0, 255),
       scope: (row.scope ?? '').split(' ').filter(Boolean),
       includeHealthConnect: Boolean(grant.includeHealthConnect),
+      // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,
+      // an array) is malformed and reads as no areas at all: fail closed, never open (security)
+      areas: grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {},
     };
   },
 });

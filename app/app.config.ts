@@ -112,6 +112,10 @@ export const BLOCKED_PERMISSIONS = [
   // back (expo-screen-capture merged all three, and was dropped in FS).
   'android.permission.READ_MEDIA_IMAGES',
   'android.permission.DETECT_SCREEN_CAPTURE',
+  // expo-image-picker (label photos) takes stills only: no video, so no microphone. Its gallery is
+  // Android's photo picker, which needs no storage or media permission. CAMERA stays: the system
+  // camera may only be launched with it granted, asked on first "Photograph the label".
+  'android.permission.RECORD_AUDIO',
 ] as const;
 
 /**
@@ -196,6 +200,7 @@ const config: ExpoConfig = {
     'expo-sqlite',
     'expo-font',
     'expo-secure-store',
+    ['expo-image-picker', { microphonePermission: false }],
     // Health Connect (steps read). Ours FIRST: Expo runs mods in reverse plugin order, and ours
     // rewrites the library's rationale filters (see plugins/withHealthPrivacyRationale.js).
     './plugins/withHealthPrivacyRationale',

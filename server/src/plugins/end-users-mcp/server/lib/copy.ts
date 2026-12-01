@@ -5,7 +5,7 @@
  * string is HTML-escaped by the page.
  */
 export const COPY = {
-  // The consent screen (Draft A, read-only: no write opt-in is shown)
+  // The consent screen (Draft A; the write part only when the client asks for the write scope)
   'consent.title': 'Let {client} use your {resource} data?',
   'consent.read': '{client} will be able to read your food log, calories and protein, weight and trend, gym sessions, steps and targets, so you can ask it about your progress. It can’t change anything.',
   'consent.calledItself': 'It calls itself “{name}”.',
@@ -18,6 +18,17 @@ export const COPY = {
   'consent.healthConnect.label': 'Include Health Connect data',
   'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
   'consent.allow': 'Allow',
+  // Per-area consent (M7a): the "Read only" preset and Advanced
+  'consent.areasLead': 'Read only shares: {areas}. It can’t change anything.',
+  'consent.allowReadOnly': 'Allow (read only)',
+  'consent.advanced': 'Advanced: choose for each area',
+  'consent.allowChoices': 'Allow my choices',
+  'consent.level.none': 'Don’t share',
+  'consent.level.read': 'Read',
+  'consent.level.write': 'Read and write',
+  // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
+  'consent.write': 'With write, {client} can log meals, weigh-ins and days off, and change or delete meals. It can’t change your weights, days off or targets. You can see and undo every change in {resource}.',
+  'consent.allowReadWrite': 'Allow (read & write)',
   'consent.deny': 'Don’t allow',
   'consent.privacyPolicy': 'Consumer health privacy policy',
   // Sign-in
@@ -53,6 +64,10 @@ export type CopyKey = keyof typeof COPY;
 
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
+/** The wording version of the per-area consent screen (M7a). */
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-A-areas-2026-12-01';
+/** The wording version of a per-area consent that granted a `write` level (M7b). */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-A-areas-write-2026-12-01';
 
 /** A translator over the defaults and the app's overrides. */
 export const translator =

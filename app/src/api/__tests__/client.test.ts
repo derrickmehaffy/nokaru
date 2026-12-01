@@ -47,6 +47,32 @@ describe('apiFetch', () => {
     expect(h.get('content-type')).toBe('application/json');
   });
 
+  it('a FormData body (a photo) keeps its own multipart Content-Type', async () => {
+    fetchMock.mockResolvedValue(res(200, {}));
+    const form = new FormData();
+    form.append('mode', 'label');
+    await apiFetch('/api/estimate/photo', { method: 'POST', body: form });
+    const init = fetchMock.mock.calls[0][1];
+    expect(init.body).toBe(form);
+    expect(new Headers(init.headers).get('content-type')).toBeNull();
+  });
+
+  it('timeoutMs replaces the usual request timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_u: string, init: RequestInit) => new Promise((_r, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')))));
+      const p = apiFetch('/api/estimate/photo', { method: 'POST', timeoutMs: 60_000 });
+      const settled = jest.fn();
+      p.catch(settled);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(settled).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(30_000);
+      await expect(p).rejects.toMatchObject({ kind: 'offline' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('network failure → ApiError offline', async () => {
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
     await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'offline' });
@@ -63,6 +89,24 @@ describe('apiFetch', () => {
     resetUnauthorized();
     await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
     expect(l).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  // Found checking #256 against the real server: a raise answers 401 step_up_required, and the
+  // client signed the app out for it. A step-up is "confirm it's you", never a lost session.
+  it.each(['step_up_required', 'step_up_failed'])('401 %s keeps the session: no token delete, no sign-out', async (code) => {
+    const l = jest.fn();
+    const off = onUnauthorized(l);
+    getToken.mockResolvedValue('tok');
+    fetchMock.mockResolvedValue(res(401, { error: { status: 401, message: 'Confirm it’s you first', details: { code } } }));
+    await expect(apiFetch('/api/me/connected-apps/g1', { method: 'PATCH', body: '{}' })).rejects.toMatchObject({ kind: 'unauthorized', status: 401, code });
+    expect(deleteToken).not.toHaveBeenCalled();
+    expect(l).not.toHaveBeenCalled();
+    // Any other 401 still signs out
+    fetchMock.mockResolvedValue(res(401, { error: { details: { code: 'something_else' } } }));
+    await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(deleteToken).toHaveBeenCalled();
+    expect(l).toHaveBeenCalledTimes(1);
     off();
   });
 

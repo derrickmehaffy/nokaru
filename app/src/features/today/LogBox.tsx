@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 
 import { defaultSlot } from '@nokaru/shared';
 
@@ -8,7 +9,7 @@ import type { Slot } from '@/data/schema';
 import { useLogDraft } from '@/state/draft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, fonts, label } from '@/theme/type';
+import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { nextSlot, SLOT_LABEL } from './logic';
 
@@ -31,13 +32,14 @@ function useMinuteTick(): void {
   }, []);
 }
 
-/** Feature flags for the log box. The camera (phase 1b) stays off in this build. */
-export const features = { camera: false };
+/** Feature flags for the log box. The camera: a meal from a photo (camera step 2, `/photo`). */
+export const features = { camera: true };
 
 /**
- * Type and send, inline on Today. The slot chip comes first and defaults from the
- * time of day (`defaultSlot`); a tap moves to the next slot. The draft lives in a
- * store (state/draft.ts) so it survives fold/unfold.
+ * Type and send, inline on Today, in one row: the slot is the field's small top label (muted,
+ * defaulting from the time of day, `defaultSlot`; a tap moves to the next slot), send is an icon
+ * inside the field, enabled only with text, and the example sits under the field while it's
+ * empty. The draft lives in a store (state/draft.ts) so it survives fold/unfold.
  */
 export function LogBox({
   tz,
@@ -54,6 +56,7 @@ export function LogBox({
   chips?: ReactNode;
 }) {
   const { t } = useTheme();
+  const router = useRouter();
   const text = useLogDraft((s) => s.text);
   const picked = useLogDraft((s) => s.slot);
   useMinuteTick();
@@ -78,12 +81,24 @@ export function LogBox({
   };
 
   return (
-    <View style={[styles.box, { backgroundColor: t.surface }]}>
-      <View style={styles.inputRow}>
+    <View testID="log-box" style={[styles.box, { backgroundColor: t.surface }]}>
+      {/* The slot: the field's small top label, muted, no outline. Auto-picked by time of day. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${SLOT_LABEL[slot]} · tap to change`}
+        onPress={() => useLogDraft.getState().setSlot(nextSlot(slot))}
+        style={styles.slot}
+      >
+        <Text maxFontSizeMultiplier={1.6} style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>
+          {SLOT_LABEL[slot]}
+        </Text>
+        <Icon name="expand_more" size={20} color={t.muted} />
+      </Pressable>
+      <View style={[styles.field, { backgroundColor: t.surface2, borderColor: t.inputBorder }]}>
         <TextInput
           autoFocus={autoFocus}
           accessibilityLabel="What did you eat?"
-          placeholder={'What did you eat? e.g. "2 eggs, toast, coffee"'}
+          placeholder="What did you eat?"
           placeholderTextColor={t.muted}
           value={text}
           onChangeText={(v) => useLogDraft.getState().setText(v)}
@@ -93,69 +108,64 @@ export function LogBox({
           maxLength={500}
           maxFontSizeMultiplier={1.6}
           multiline
-          style={[styles.input, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
+          style={[styles.input, { color: t.text }]}
         />
         {features.camera ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Snap food, a label or the scale"
-            style={[styles.square, { backgroundColor: t.surface2 }]}
+            accessibilityLabel="Log a meal from a photo"
+            onPress={() => router.push('/photo' as Href)}
+            style={styles.icon}
           >
-            <Icon name="photo_camera" color={t.text} />
+            <Icon name="photo_camera" color={t.accent} />
           </Pressable>
         ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Log meal"
           accessibilityState={{ disabled: !canSend }}
+          disabled={!canSend}
           onPress={send}
-          style={({ pressed }) => [
-            styles.square,
-            { backgroundColor: canSend ? t.accent : t.surface2, opacity: pressed ? 0.85 : 1 },
-          ]}
+          style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.7 : 1 }]}
         >
-          <Icon name="arrow_upward" color={canSend ? t.onAccent : t.muted} />
+          {/* Keyed: Android drops the corner radius when a transparent view later gets a colour */}
+          <View key={canSend ? 'on' : 'off'} style={[styles.sendDot, { backgroundColor: canSend ? t.accent : 'transparent' }]}>
+            <Icon name="arrow_upward" size={20} color={canSend ? t.onAccent : t.muted} />
+          </View>
         </Pressable>
       </View>
-      <View style={styles.chipRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${SLOT_LABEL[slot]} · tap to change`}
-          onPress={() => useLogDraft.getState().setSlot(nextSlot(slot))}
-          style={[styles.slotChip, { borderColor: t.accent }]}
-        >
-          <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{SLOT_LABEL[slot]}</Text>
-          <Icon name="expand_more" size={18} color={t.accent} />
-        </Pressable>
-        {chips}
-      </View>
+      {text.length === 0 ? (
+        <Text testID="log-hint" maxFontSizeMultiplier={1.6} style={[caption, { color: t.muted }]}>
+          e.g. &quot;2 eggs, toast, coffee&quot;
+        </Text>
+      ) : null}
+      {chips ? <View style={styles.chipRow}>{chips}</View> : null}
     </View>
   );
 }
 
+/** Today's card spacing, shared with the cards around it (tell App B before changing it). */
+export const LOG_BOX_PADDING = 16;
+
 const styles = StyleSheet.create({
-  box: { borderRadius: radii.lg, padding: 12, gap: 12 },
-  inputRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
-  input: {
-    ...body,
-    flex: 1,
+  box: { borderRadius: radii.lg, padding: LOG_BOX_PADDING, gap: 8 },
+  // A 48 dp target; the negative margins keep the label visually tight above the field
+  slot: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 48, minWidth: 48, marginVertical: -12 },
+  field: {
+    flexDirection: 'row',
+    // Centred: the send icon sits with the text at any font scale (bottom-aligned it sat low)
+    alignItems: 'center',
     minHeight: 48,
     // A visible edge (3:1): the fill alone barely differs from the card
     borderWidth: 1,
-    maxHeight: 160,
     borderRadius: radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 4,
   },
-  square: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  slotChip: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
+  input: { ...body, flex: 1, maxHeight: 160, paddingHorizontal: 0, paddingVertical: 12 },
+  // 48 dp touch target inside the field
+  // 48 dp touch targets inside the field
+  icon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  sendDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 4 },
 });

@@ -34,6 +34,9 @@ export const copy = {
   'ready.result.start.cta': "Choose a start day",
   'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
   'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
+  // App copy, PM-approved: the intro when a readiness record already exists (a recheck), in
+  // place of ready.intro's "before your first gym session".
+  'readiness.intro.recheck': "A quick check on how you're feeling now.",
   // added
   'ready.back': 'Back',
   'ready.walk.card': 'For now: easy walks. Your steps still count, and the strength plan waits here.',
@@ -65,6 +68,11 @@ export const copy = {
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
+  // App copy, PM-approved: the plan preview's first time, by the exercise's load (firstTimeLine).
+  'lift.firstTime.loaded': 'Pick a weight you could lift about 15 times',
+  'lift.firstTime.bodyweight': 'Bodyweight · aim for {lo}–{hi}',
+  'lift.firstTime.assisted': 'Pick enough help to do about 12',
+  'lift.firstTime.band': 'Pick a band you could pull about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
   // A bodyweight, band or assisted pick: "half weight" doesn't apply (shared load).
   'lift.warmup.easy': 'One easy practice set first',
@@ -149,6 +157,10 @@ export const copy = {
   // App copy, PM-approved: that row's spoken label; {status} is the row's own words
   // after the name ("3 sets", "1 of 2 · 90 lb", "later").
   'lift.row.start.a11y': 'Start {machine} now. {status}.',
+  // App copy, PM-approved (QA nit on #217): the same for a swapped row, {machine} the exercise
+  // shown and {planned} the plan's ("Start One-arm dumbbell row now, instead of Seated row. 1 set.",
+  // moved: "… instead of Seated row. Moved to later.").
+  'lift.row.start.swap.a11y': 'Start {machine} now, instead of {planned}. {status}.',
   // App copy, PM-approved: a moved row's status for screen readers (the visible row says "later")
   'lift.row.later.spoken': 'Moved to later',
   // App copy, PM-approved: the current card's title, spoken ({machine} is its name,
@@ -159,6 +171,33 @@ export const copy = {
   'lift.busyLater': 'Busy, do later',
   // App copy, PM-approved: its spoken label (its hint is lift.more.later.a11y.hint).
   'lift.busyLater.a11y': '{machine} is busy, do it later',
+
+  // Cover layout (task COVER).
+  // App copy, PM-approved: Busy, do later as a small button beside ⋯ (its spoken
+  // label stays lift.busyLater.a11y).
+  'lift.busyLater.short': 'Busy',
+  // App copy, PM-approved: the setup toggle on an exercise this device never saved.
+  'lift.howTo.collapsed.first': 'How to set up (first time)',
+  // App copy, PM-approved: the warm-up set's visible row label (spoken: lift.warmupSet).
+  'lift.warmupSet.short': 'Warm-up',
+  // App copy, PM-approved: the one-line header under the top bar (what you're on).
+  'gym.now.set': '{machine} · Set {n} of {sets}',
+  'gym.now.warmupSet': '{machine} · Warm-up set',
+  'gym.now.done': '{machine} · Done',
+  'gym.now.warmup': 'Warm-up · {min} min',
+  'gym.now.finisher': 'Finisher · {min} min',
+  // App copy, PM-approved: the cover's one-row rest bar. {time} is the live countdown.
+  'rest.compact': 'Rest {time} · Next: {machine}',
+  // App copy, PM-approved: its Skip button's visible text (the spoken label keeps the hold:
+  // rest.bar.skip.a11y "Skip rest. Press and hold.").
+  'rest.bar.skip.short': 'Skip',
+
+  // App copy, PM-approved: the units as a screen reader says them (accessibility
+  // labels only; the visible text keeps "lb" and "kg").
+  'unit.lb.spoken': 'pounds',
+  'unit.lb.spoken.one': 'pound',
+  'unit.kg.spoken': 'kilograms',
+  'unit.kg.spoken.one': 'kilogram',
 
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
@@ -172,6 +211,21 @@ export const copy = {
   'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
   'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
   'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // App copy, PM-approved: in place of an increase while the readiness result says
+  // start light (the weight field keeps last time's weight then).
+  'hint.startLight': 'Same as last time: your readiness check said start light',
+  'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
+  // App copy, PM-approved: in place of the hint when the weight field started at the
+  // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
+  // normal step; {weight}: today's).
+  'lift.today.addWeight': 'Up {step} from last time: 12 on every set',
+  'lift.today.backOff': 'Down to {weight}: under 8 reps after the last increase',
+  'lift.today.reduceAssist': '{step} less help: 12 on every set',
+  'lift.today.backOff.assist': 'Back to {weight} of help: under 8 reps after the last change',
+  // App copy, PM-approved: the same when snapping to the plate grid made the change a different
+  // amount from the normal step (41 to 42.5 kg): name today's weight, never "Up 1.5 kg".
+  'lift.today.addWeight.to': 'Up to {weight}: 12 on every set',
+  'lift.today.reduceAssist.to': 'Help down to {weight}: 12 on every set',
   // Bodyweight and band: no weight is ever suggested.
   'hint.repsTo12': 'Next time: aim for 12 on every set',
   'hint.harder': 'Next time: make it a little harder',
@@ -214,6 +268,12 @@ export const copy = {
   'rest.bar.of': 'of {total}',
   'rest.bar.next': 'Next: {exercise}',
   'rest.bar.add': '+30 s',
+  // App copy, PM-approved: +30 s's spoken label.
+  'rest.bar.add.a11y': 'Add 30 seconds to the rest',
+  // App copy, PM-approved: −15 s beside +30 s on the opened rest bar and the inner dock (a real
+  // minus sign, U+2212), and its spoken label (the screen reader would say "minus 15 s").
+  'rest.bar.sub': '−15 s',
+  'rest.bar.sub.a11y': 'Take 15 seconds off the rest',
   'rest.bar.skip': 'Skip (hold)',
   'rest.bar.skip.a11y': 'Skip rest. Press and hold.',
   'rest.bar.a11y': 'Rest, {m:ss} left of {total}. Next: {exercise}.',
@@ -338,6 +398,43 @@ export const copy = {
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume session {n}',
+  // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
+  // (not while a session is open, nor before the readiness check is cleared).
+  'move.seePlan': 'See the plan',
+  // App copy, pending PM confirmation: Move's nudge when the answers that hold increases are
+  // 14 or more days old, its spoken label, and the line after a recheck that lifts the hold.
+  'move.recheck': 'Recheck how you feel',
+  'move.recheck.a11y': 'Recheck how you feel. Takes the quick readiness check again.',
+  'move.recheck.lifted': 'Hold lifted. Increases resume next session.',
+  // App copy, PM-approved: the preview's pinned button (opens the gym day, as Start does).
+  'plan.start': 'Start session',
+  // App copy, PM-approved: a lift's row ({sets}: plan.sets, "2 × 10–12").
+  'plan.row': '{machine} · {sets}',
+  'plan.sets': '{sets} × {lo}–{hi}',
+  // App copy, PM-approved: the row as a screen reader says it, before the weight and
+  // the why line ("Leg press, 2 sets of 10 to 12").
+  'plan.row.a11y': '{machine}, {sets} {setsWord} of {lo} to {hi}',
+  // App copy, PM-approved: the inner screen's detail pane, today's starting weight.
+  'plan.detail.start': 'Start at {weight}',
+  // App copy, PM-approved: the preview is about today, so a lift that isn't changing says so
+  // ({weight}: "100 lb"; {help}: "40 lb").
+  'plan.today.same': 'Same as last time: {weight}',
+  'plan.today.same.assist': 'Same as last time: {help} of help',
+  // App copy, PM-approved: the same at no help, and for a band (no weight to name).
+  'plan.today.same.noHelp': 'Same as last time: no help',
+  'plan.today.same.band': 'Same band as last time',
+  // App copy, PM-approved: (4b) Today's "Next session" card. Line 2's kind, before
+  // the gym button; line 3 ("6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4").
+  'today.next.kind': 'Full body',
+  'today.next.line': '{n} {liftWord} · ~{min} min',
+  'today.next.more': '+{n}',
+  // App copy, PM-approved: the card as a screen reader says it
+  // ("Next session, Session 4 · Week 2. Full body. 6 lifts, about 50 minutes. Leg press 95
+  // pounds, Chest press 60 pounds, and 4 more"), and the gym button's hint.
+  'today.next.a11y': 'Next session, {title}',
+  'today.next.line.a11y': '{n} {liftWord}, about {min} minutes',
+  'today.next.more.a11y': 'and {n} more',
+  'today.next.gym.hint': 'Choose the gym',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
@@ -355,6 +452,36 @@ export const copy = {
   'move.walk.resume.paused': 'Resume walk · paused · {min} min left',
   'move.walk.rate': 'Rate your walk · {min} min',
   'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
+  // App copy, PM-approved: (4c) the row under Today's gym card once a session is
+  // saved today. {row} is History's row (historyRowText) after "Today's": "Today's gym session ·
+  // 52 min · 15 sets", "Today's incline walk · 25 min". Spoken with the units in words:
+  // "Today's gym session, 52 minutes, 15 sets".
+  'today.done.row': "Today's {row}",
+  'today.done.a11y': "Today's {title}, {detail}",
+  'today.done.minutes.a11y': '{n} {minuteWord}',
+  'today.done.sets.a11y': '{n} {setsWord}',
+
+  // Quick wins (task QW): on the cover, the finished lifts fold into one row above the open card.
+  // App copy, PM-approved: the row ({names}: "Leg press, Chest press, Seated row").
+  'lift.fold': '{n} done · {names}',
+  // App copy, PM-approved: its spoken label, folded and open ({liftWord}: lift/lifts).
+  'lift.fold.a11y.show': '{n} {liftWord} done: {names}. Show them',
+  'lift.fold.a11y.hide': '{n} {liftWord} done: {names}. Hide them',
+
+  // One exercise at a time (task ONEPAGE): a device setting; on the cover, the gym day shows the
+  // open card and one line for what's next.
+  // App copy, PM-approved: the Settings › Gym switch and its one-line description.
+  'settings.onePage': 'One exercise at a time',
+  'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  // App copy, PM-approved: the line under the open card ({k}: the lifts after {name}),
+  // and its form with nothing after {name}.
+  'gym.upNext': 'Up next: {name} · {k} more',
+  'gym.upNext.last': 'Up next: {name}',
+  // App copy, PM-approved: its spoken label (one stop; a tap shows every exercise).
+  'gym.upNext.a11y': 'Up next: {name}, then {k} more. Show all exercises',
+  'gym.upNext.last.a11y': 'Up next: {name}. Show all exercises',
+  // App copy, PM-approved: the same line with every exercise shown (visible and spoken).
+  'gym.showOne': 'Show one exercise',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',

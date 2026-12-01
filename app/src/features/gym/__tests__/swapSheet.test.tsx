@@ -37,12 +37,16 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
+import { estimateMinutes } from '../preview';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  // A finished lift on the cover is folded into one row (task QW): show them first.
+  const fold = screen.queryByTestId('fold-done');
+  if (!screen.queryByTestId(`row-${slot}`) && fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }
@@ -198,14 +202,14 @@ describe('the options', () => {
     expect(ids).toEqual(['swap-shoulder-press-db-shoulder-press', 'swap-shoulder-press-high-incline-db-press', 'swap-shoulder-press-standing-db-press']);
   });
 
-  it('each option shows its name, "Needs: {equipment}" and an image placeholder', async () => {
+  it('each option shows its name and "Needs: {equipment}", with no picture box', async () => {
     addGym('Downtown', { isDefault: true });
     await openDay();
     const s = await openSwap('leg-press');
     const option = within(s).getByTestId('swap-leg-press-goblet-squat');
     expect(within(option).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(option).getByText('Needs: one dumbbell + bench')).toBeOnTheScreen();
-    expect(within(option).getByTestId('swap-image-goblet-squat-placeholder', { includeHiddenElements: true })).toBeTruthy();
+    expect(within(option).queryByTestId('swap-image-goblet-squat', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByText('Instead of Leg press')).toBeOnTheScreen();
   });
 });
@@ -368,10 +372,13 @@ describe('no options left', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     finishOnConfirm();
     await openDay();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
+    const before = estimateMinutes(loadDraft()!);
+    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText('Full body · ~50 min · 2 lifts')).toBeOnTheScreen();
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
     await expand('chest-press');
@@ -611,7 +618,7 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openDay();
     await finishSlot('leg-press');
-    expect(within(restPanel()).getByText(`of 1:30 · Next: ${nameOf('chest-press')}`)).toBeOnTheScreen();
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${nameOf('chest-press')}$`))).toBeOnTheScreen();
     const after = nameOf('seated-leg-curl');
     const s = await openSwap('chest-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));

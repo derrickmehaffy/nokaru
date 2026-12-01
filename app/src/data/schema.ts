@@ -13,6 +13,7 @@
 import type {
   EstimateError as SharedEstimateError,
   EstimateStatus as SharedEstimateStatus,
+  FoodUnit as SharedFoodUnit,
   MealSource as SharedMealSource,
   SlotSchema,
   WeightSource as SharedWeightSource,
@@ -27,11 +28,12 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type EstimateStatus = z.infer<typeof SharedEstimateStatus>;
 export type EstimateError = z.infer<typeof SharedEstimateError>;
 /**
- * Meal sources come from the shared schema. Since server #12 it includes 'photo' and 'label'
- * (camera capture, roadmap 1b); the app does not produce them yet.
- * TODO(1b): the local-only `label` column (LOCAL_ONLY_FIELDS) must become the shared LabelValues.
+ * Meal sources come from the shared schema. Since server #12 it includes 'photo' and 'label'.
+ * The app writes a meal's `label` ("Use the label numbers", docs/contracts/meal-finetune.md §A);
+ * the server then sets `source: 'label'` and `estimateExact`.
  */
 export type MealSource = z.infer<typeof SharedMealSource>;
+export type FoodUnit = z.infer<typeof SharedFoodUnit>;
 export type WeightSource = z.infer<typeof SharedWeightSource>;
 export type OutboxOpKind = 'create' | 'update' | 'delete';
 /**
@@ -45,7 +47,9 @@ export type OutboxStatus = 'pending' | 'failed';
 /**
  * Synced per-user entities. `workout_sessions` is defined in features/gym/schema.ts,
  * `gyms` in features/gyms/schema.ts (contract: docs/contracts/gym.md), `check_ins` in
- * features/checkin/schema.ts and `daily_steps` in features/health/schema.ts. Recipes are NOT here: read-only shared data is
+ * features/checkin/schema.ts, `daily_steps` in features/health/schema.ts and `water_entries` in
+ * features/water/schema.ts (contract: docs/contracts/water.md, draft), and `my_foods` in
+ * features/foods/schema.ts (docs/contracts/my-foods.md). Recipes are NOT here: read-only shared data is
  * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
  */
 export type EntityName =
@@ -56,13 +60,38 @@ export type EntityName =
   | 'gyms'
   | 'workout_sessions'
   | 'check_ins'
-  | 'daily_steps';
+  | 'daily_steps'
+  | 'water_entries'
+  | 'my_foods';
 
 export interface MealItem {
   name: string;
   portion: string;
   calories: number;
   proteinG: number;
+  /** The amount the numbers are for (meal-finetune.md §B): both or neither. */
+  quantity?: number | null;
+  unit?: FoodUnit | null;
+  /** The user set this row's numbers (`hand`) or took them from a label (`label`); re-estimates keep it. */
+  fixed?: 'hand' | 'label' | null;
+  /** The food it came from (My foods, docs/contracts/my-foods.md §3): its documentId. */
+  food?: string | null;
+  /** Label nutrients for the whole row (§1): only on a `fixed: 'label'` row. */
+  nutrients?: Nutrients | null;
+  /**
+   * Server-owned (§3): a label row's values for one serving, as reads return them. Kept so the
+   * app can rescale offline the way the server does; never sent.
+   */
+  perServing?: { kcal: number; proteinG: number; nutrients?: Nutrients | null } | null;
+}
+
+/** Label nutrients (my-foods.md §1): each a number ≥ 0, or absent. */
+export interface Nutrients {
+  fatG?: number;
+  carbsG?: number;
+  sugarG?: number;
+  fibreG?: number;
+  sodiumMg?: number;
 }
 export interface MealLabel {
   servingSize: string;
@@ -100,6 +129,14 @@ export const mealEntries = sqliteTable(
     estimateStatus: text('estimateStatus').$type<EstimateStatus>().notNull().default('pending'),
     estimateError: text('estimateError').$type<EstimateError>(),
     notes: text('notes'),
+    /** Server-owned: the totals come from a nutrition label (docs/contracts/photo.md). Never sent. */
+    estimateExact: integer('estimateExact', { mode: 'boolean' }).notNull().default(false),
+    /** The owner's last correction ("Fixed: …", meal-finetune.md §C). Never logged. */
+    correction: text('correction'),
+    /** Server-owned: a 512 px photo is kept (`GET /api/meal-entries/:documentId/photo`). Never sent. */
+    hasPhoto: integer('hasPhoto', { mode: 'boolean' }).notNull().default(false),
+    /** Server-owned: the meal-photo calorie factor applied (camera contract S2), or null. Never sent. */
+    estimateAdjustment: real('estimateAdjustment'),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );
@@ -130,6 +167,13 @@ export const savedMeals = sqliteTable('saved_meals', {
   items: text('items', { mode: 'json' }).$type<MealItem[]>().notNull(),
   calories: integer('calories').notNull(),
   proteinG: real('proteinG').notNull(),
+  /** Server-owned (#215): when it was last logged, and how often. Never sent; ranks "My usuals". */
+  lastUsedAt: text('lastUsedAt'),
+  useCount: integer('useCount').notNull().default(0),
+  /** meal-finetune.md §G: null or 'usual' is a usual; 'leftover' is the rest of a meal, for later. Fixed at create. */
+  kind: text('kind').$type<'usual' | 'leftover'>(),
+  /** A leftover's end: hidden after it, even offline (the server tombstones it). Fixed at create. */
+  expiresAt: text('expiresAt'),
 });
 
 export const dayOffs = sqliteTable(

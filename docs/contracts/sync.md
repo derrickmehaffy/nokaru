@@ -6,7 +6,9 @@ Owner: Server session. Changes go through the PM.
 
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`, `gyms`
 ([`gym.md`](gym.md)), `check-ins` and `daily-steps` (phase 2; shapes in `CheckInInput` and
-`DailyStepsInput` in `server/src/shared/schemas.ts`) (all under `/api`, Bearer, role **Member**).
+`DailyStepsInput` in `server/src/shared/schemas.ts`), `water-entries` (v1.3.0, [`water.md`](water.md)) and
+`my-foods` ([`my-foods.md`](my-foods.md))
+(all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
 token, and with any token (Pending included). The app should call them **without**

@@ -12,12 +12,19 @@ export interface ReminderPref {
   /** "HH:MM", 24 h, in the phone's time zone. */
   time: string;
 }
-export type ReminderPrefs = Record<ReminderKey, ReminderPref>;
+/** Water (owner request): every 2 h between `from` and `to`, phone-local; off by default. */
+export interface WaterReminderPref {
+  on: boolean;
+  from: string;
+  to: string;
+}
+export type ReminderPrefs = Record<ReminderKey, ReminderPref> & { water: WaterReminderPref };
 
 export const REMINDERS_KEY = 'reminders.v1';
 export const DEFAULT_PREFS: ReminderPrefs = {
   evening: { on: false, time: '20:00' },
   checkin: { on: false, time: '09:00' },
+  water: { on: false, from: '09:00', to: '21:00' },
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -35,7 +42,13 @@ export function parsePrefs(raw: string | null): ReminderPrefs {
     on: o[k]?.on === true,
     time: typeof o[k]?.time === 'string' && TIME.test(o[k]?.time as string) ? (o[k]?.time as string) : DEFAULT_PREFS[k].time,
   });
-  return { evening: one('evening'), checkin: one('checkin') };
+  const w = (o.water ?? {}) as { on?: unknown; from?: unknown; to?: unknown };
+  const t = (v: unknown, d: string) => (typeof v === 'string' && TIME.test(v) ? v : d);
+  let from = t(w.from, DEFAULT_PREFS.water.from);
+  let to = t(w.to, DEFAULT_PREFS.water.to);
+  // A window that ends before it starts is the default window
+  if (from >= to) ({ from, to } = DEFAULT_PREFS.water);
+  return { evening: one('evening'), checkin: one('checkin'), water: { on: w.on === true, from, to } };
 }
 
 function read(): ReminderPrefs {
@@ -60,7 +73,22 @@ export function setReminderPref(key: ReminderKey, patch: Partial<ReminderPref>):
   return prefs;
 }
 
-/** Both off again, as on a new install (sign-out, account wipe). */
+/** Updates the water reminder (on, or its window; a window that ends before it starts is refused). */
+export function setWaterReminderPref(patch: Partial<WaterReminderPref>): ReminderPrefs {
+  const cur = useReminderPrefs.getState().prefs;
+  const water = { ...cur.water, ...patch };
+  if (water.from >= water.to) return cur;
+  const prefs = { ...cur, water };
+  useReminderPrefs.setState({ prefs });
+  try {
+    Storage.setItemSync(REMINDERS_KEY, JSON.stringify(prefs));
+  } catch {
+    // keep the in-memory value for this run
+  }
+  return prefs;
+}
+
+/** Every reminder off again, as on a new install (sign-out, account wipe). */
 export function resetReminderPrefs(): void {
   try {
     Storage.removeItemSync(REMINDERS_KEY);

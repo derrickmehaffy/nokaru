@@ -2,6 +2,7 @@ export * from './checkin';
 export * from './dates';
 export * from './gym';
 export * from './label';
+export * from './portion';
 export * from './schemas';
 export * from './sync';
 export * from './targets';

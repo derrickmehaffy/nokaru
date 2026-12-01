@@ -1,4 +1,4 @@
-import { Alert, AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
+import { Alert, AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { setImageSourcesForTests } from '../images';
+import { imageSearchUrl, machineSearchUrl } from '@/features/exercises/imageSearch';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
@@ -220,6 +220,29 @@ describe('ReadinessGate', () => {
     expect(screen.getByTestId('gym-content')).toBeTruthy();
   });
 
+  it('the first time (no readiness record), the intro is about the first gym session', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['ready.intro']);
+    expect(screen.queryByText(copy['readiness.intro.recheck'])).toBeNull();
+  });
+
+  it('a recheck (a readiness record exists): "A quick check on how you\'re feeling now."', async () => {
+    // A held plan's "Quick readiness check" redo.
+    setReadiness({ tier: 'hold', date: '2026-11-20', cleared: false, notes: { disease: false, joint: false } });
+    const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await fireEvent.press(screen.getByTestId('ready-redo'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['readiness.intro.recheck']);
+    await view.unmount();
+
+    // The gym day's readiness link, with a cleared record.
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent("A quick check on how you're feeling now.");
+    expect(screen.queryByText(/before your first gym session/)).toBeNull();
+  });
+
   it('shows the disease note for known disease while already active', async () => {
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     await answer({ disease: 'yes', active: 'yes' });
@@ -286,8 +309,24 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
+  });
+
+  it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    const intro = screen.getByTestId('ready-intro');
+    // Walk up from the check's text: a SafeAreaProvider sits between it and the Modal, so the
+    // check reads the Modal window's insets, not the outer provider's.
+    const chain: string[] = [];
+    for (let n = intro.parent; n; n = n.parent) chain.push(typeof n.type === 'string' ? n.type : (n.type as { displayName?: string; name?: string }).displayName ?? (n.type as { name?: string }).name ?? '');
+    const provider = chain.indexOf('RNCSafeAreaProvider');
+    const modal = chain.findIndex((t) => /Modal/.test(t));
+    expect(provider).toBeGreaterThanOrEqual(0);
+    expect(modal).toBeGreaterThan(provider);
+    expect(screen.getByTestId('readiness-modal-safe-area')).toContainElement(intro);
   });
 
   it('offers the re-check after a year', async () => {
@@ -505,6 +544,9 @@ describe('swap sheet', () => {
     expect(screen.getByTestId('name-leg-press').props.children).toBe('Goblet squat to a bench');
     await expand('leg-press');
     expect(screen.getByTestId('swapped-leg-press')).toBeTruthy();
+    // How to set up starts closed (task COVER): the swap's own cue is in it.
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    await expand('leg-press');
     expect(screen.getByText('Hold a dumbbell at your chest, feet a bit wider than hips.')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('30');
@@ -523,24 +565,60 @@ describe('swap sheet', () => {
     expect(screen.getByText('1 min · 1 set')).toBeTruthy();
   });
 
-  it('each machine card shows a decorative exercise image that follows the swap', async () => {
-    const goblet = { uri: 'file:///fixtures/goblet-squat.png' };
-    setImageSourcesForTests({ 'goblet-squat': goblet });
+  it('each machine card has "What it looks like ↗", an image search that follows the swap', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     try {
       await render(wrap(<GymDayScreen db={createDb('memory')} />));
-      const hidden = { includeHiddenElements: true } as const;
       for (const id of ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']) {
         await expand(id);
-        expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
+        expect(screen.getByTestId(`look-${id}`)).toHaveTextContent('What it looks like ↗');
+        // No picture box any more
+        expect(screen.queryByTestId(`image-${id}`, { includeHiddenElements: true })).toBeNull();
       }
       await expand('leg-press');
-      expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
+      await fireEvent.press(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('leg-press'));
       await openSwapMenu('leg-press');
       await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
       await expand('leg-press');
-      expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
+      await fireEvent.press(screen.getByTestId('look-leg-press'));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
     } finally {
-      setImageSourcesForTests(null);
+      open.mockRestore();
+    }
+  });
+
+  it('a swap changes the link: it searches for what is done now (PM on #225)', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      await expand('leg-press');
+      expect(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeTruthy();
+      await openSwapMenu('leg-press');
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      await expand('leg-press');
+      expect(screen.queryByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeNull();
+      await fireEvent.press(screen.getByRole('link', { name: /^Search images of Goblet squat/ }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("the warm-up and finisher cards link to their machine's image search when opened", async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      // Collapsed: no link (the cover stays short); opened: the machine's search
+      expect(screen.queryByTestId('warmup-card-look')).toBeNull();
+      await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
+      expect(screen.getByTestId('warmup-card-look')).toHaveTextContent('What it looks like ↗');
+      await fireEvent.press(screen.getByTestId('warmup-card-look'));
+      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('bike'));
+      await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
+      expect(screen.getByTestId('finisher-card-look')).toBeTruthy();
+    } finally {
+      open.mockRestore();
     }
   });
 
@@ -595,7 +673,7 @@ describe('weight input and notifications', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('92.5');
     expect(screen.queryByTestId('weight-cap-chest-press')).toBeNull();
     // +5 from an off-grid 92.5 snaps up to the next plate (95), not 97.5 (owner's 1.2.1 feedback)
-    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 lb'));
+    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 pounds'));
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('95');
   });

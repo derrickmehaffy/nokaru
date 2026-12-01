@@ -8,8 +8,8 @@
  * Only app-side extensions live here, each an explicit `.extend()` / `.strict()`:
  *  - strict: an unknown key is an error locally. The server drops unknown keys
  *    silently, so without this a typo would be stored on the device and lost upstream.
- *  - meal `label` (LOCAL_ONLY_FIELDS in sync.ts): allowed and shape-checked locally,
- *    stripped from every request (the phase-1 server has no such attribute).
+ *  - meal `label` is the shared LabelValues, sent like any field (meal-finetune.md §A).
+ *  - meal `correction` (meal-finetune.md §C): on an update only, 1–200 characters or null.
  *  - meal `notes` is NOT accepted: the contract lists it as server-owned and ignored
  *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
  *  - updates: the create schema without clientId, `.partial()` (the contract's update
@@ -26,7 +26,10 @@
  */
 import {
   CheckInInput,
+  Correction,
   DailyStepsInput,
+  WaterEntryInput,
+  MyFoodInput,
   DayOffInput,
   EquipmentProfile,
   GymInput,
@@ -41,21 +44,16 @@ import type { OutboxValidator, PushEntity } from './outbox';
 
 export { MAX_ITEMS } from '@nokaru/shared';
 
-/** Local-only: stored on the device, never sent until the server has the attribute. */
-export const MealLabel = z.strictObject({
-  servingSize: z.string(),
-  kcalPerServing: z.number().min(0),
-  proteinPerServing: z.number().min(0),
-  servingsEaten: z.number().positive(),
-});
-
 /**
- * Local extension: the nutrition-label scan (never sent).
  * `notes` is deliberately NOT added: the contract (docs/contracts/sync.md, "Ignored,
  * never refused") makes it server-owned and ignored on writes, so .strict() refuses it
  * at enqueue rather than store an edit the server would drop (PM ruling, B4 follow-up).
  */
-const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional() }).strict();
+/**
+ * `photoFile`: a meal queued with its photo while offline keeps the photo's local file on its
+ * create (sync.ts PHOTO_FILE). It never reaches the server: the flush sends the photo itself.
+ */
+const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000).optional() }).strict();
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
@@ -64,6 +62,17 @@ const WorkoutSessionCreate = WorkoutSessionInput.strict();
 const CheckInCreate = CheckInInput.strict();
 const DailyStepsCreate = DailyStepsInput.strict();
 const DailyStepsUpdate = DailyStepsInput.pick({ steps: true, source: true, timeZone: true }).partial().strict();
+// Water (draft contract): a drink is created and deleted; an update may only correct the amount
+const WaterCreate = WaterEntryInput.strict();
+const WaterUpdate = WaterEntryInput.pick({ amountMl: true }).partial().strict();
+// My foods (docs/contracts/my-foods.md §2): nutrients only on a label food, as the server checks
+const noNutrientsUnlessLabel = (v: { source?: string; nutrients?: unknown }, ctx: z.RefinementCtx) => {
+  if (v.source === 'manual' && v.nutrients != null) {
+    ctx.addIssue({ code: 'custom', path: ['nutrients'], message: 'A food of your own numbers has no label nutrients' });
+  }
+};
+const MyFoodCreate = MyFoodInput.strict().superRefine(noNutrientsUnlessLabel);
+const MyFoodUpdate = MyFoodInput.omit({ clientId: true }).partial().strict().superRefine(noNutrientsUnlessLabel);
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -83,7 +92,7 @@ const GymCreate = GymFields.superRefine(costNeedsCurrency);
 const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
-  meal_entries: { create: MealCreate, update: updateOf(MealCreate) },
+  meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
   saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
   day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },
@@ -91,6 +100,8 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
   check_ins: { create: CheckInCreate, update: updateOf(CheckInCreate) },
   daily_steps: { create: DailyStepsCreate, update: DailyStepsUpdate },
+  water_entries: { create: WaterCreate, update: WaterUpdate },
+  my_foods: { create: MyFoodCreate, update: MyFoodUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

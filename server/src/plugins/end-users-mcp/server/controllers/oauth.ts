@@ -6,6 +6,7 @@ import { PLUGIN_PATH, allScopes, endpoints } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
 import { translator, type CopyKey } from '../lib/copy';
+import { READ_OFFER, WRITE_OFFER, isAllow, levelsFromForm, type ConsentArea } from '../lib/consent-areas';
 import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
@@ -212,9 +213,26 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
       loopbackOnly: toLoopback,
       redirectOrigin: redirect.origin,
       privacyPolicyUrl: config.privacyPolicyUrl,
+      areas: svc('registry').consentAreas(),
+      writeOffered: asksWrite(req.scope),
     })
   );
 }
+
+/** Whether the request asked for the write scope (M7b), so the consent screen offers `write`. */
+const asksWrite = (scope: string): boolean => {
+  const write = pluginConfig().writeScope;
+  return Boolean(write) && scope.split(' ').includes(write);
+};
+
+/** The scope a consent grants: the write scope only with a `write` level picked. */
+const grantedScope = (scope: string, wrote: boolean): string => {
+  const write = pluginConfig().writeScope;
+  return scope
+    .split(' ')
+    .filter((s) => s && (wrote || s !== write))
+    .join(' ');
+};
 
 export default () => ({
   /** GET /authorize: validates the request, then the sign-in, pending or consent page. */
@@ -295,9 +313,16 @@ export default () => ({
     if (!user || user.needsSecondFactor) return showStep(ctx, req);
     if (!user.mayGrant) return send(ctx, pendingPage(tr(), pluginConfig().resourceName));
     ctx.set('Cache-Control', 'no-store');
-    if (form.decision !== 'allow') {
+    if (!isAllow(form.decision)) {
       return ctx.redirect(redirectWith(req.redirectUri, { error: 'access_denied', error_description: 'The user did not allow access', state: req.state }, issuer));
     }
+    // Per-area levels (M7a): exactly what this screen offered and the user picked; none registered
+    // means the old screen and the legacy grant
+    const consentAreas = svc('registry').consentAreas() as ConsentArea[];
+    const areas = consentAreas.length > 0 ? levelsFromForm(form, consentAreas, form.decision, asksWrite(req.scope) ? WRITE_OFFER : READ_OFFER) : undefined;
+    // M7b: the write scope is granted only when the user picked at least one `write` level (never
+    // on the old screen), whatever the client asked for
+    const scope = grantedScope(req.scope, Boolean(areas && Object.values(areas).includes('write')));
     // D7 / memo 23: this dedicated screen is the separate sharing consent; Allow is its clear
     // affirmative act, so it turns sharing on (logged on the grant with the wording version)
     if (!(await svc('sharing').isOn(user.documentId))) await svc('sharing').turnOn(user.documentId);
@@ -305,8 +330,9 @@ export default () => ({
       userId: user.id,
       clientId: req.client.clientId,
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : new URL(req.redirectUri).hostname,
-      scope: req.scope,
-      includeHealthConnect: form.include_health_connect === '1',
+      scope,
+      includeHealthConnect: areas ? areas.health_connect === 'read' : form.include_health_connect === '1',
+      areas,
     });
     await svc('clients').touch(req.client.clientId);
     const code = await svc('oauth').createCode({
@@ -315,7 +341,7 @@ export default () => ({
       redirectUri: req.redirectUri,
       codeChallenge: req.codeChallenge,
       resource: req.resource,
-      scope: req.offline ? `${req.scope} offline_access` : req.scope,
+      scope: req.offline ? `${scope} offline_access` : scope,
     });
     ctx.redirect(redirectWith(req.redirectUri, { code, state: req.state }, issuer));
   },

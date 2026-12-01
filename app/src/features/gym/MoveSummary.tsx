@@ -24,7 +24,8 @@
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { weekOf } from '@nokaru/shared';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -39,6 +40,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
+import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
@@ -48,11 +50,13 @@ import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToda
 import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
-import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
-import { WalkingCard } from './ReadinessGate';
+import { profileToday, useProfileToday } from './profileDate';
+import { getReadiness, holdRecheckDue, holdsIncrease, isCleared, localToday, setReadiness, useReadiness } from './readiness';
+import { ReadinessFlow, WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
-const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
+// Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
+const done = (s: { sets: readonly CountedSet[] }) => doneWorkingSets(s.sets);
 
 /** A bonus walk (or its no-treadmill finisher): a session with cardio and no sets. */
 const walkMinutes = (s: WorkoutSessionRow): number | null =>
@@ -72,9 +76,9 @@ function recentRow(s: WorkoutSessionRow): string {
 export const MOVE_DATE_CHECK_MS = 60_000;
 
 /**
- * The device-local date (what Start's session uses), re-checked when the app comes to the
- * foreground and every minute, like Today's date. After midnight the chip then reads the
- * new day's pick and trip, matching what Start will use.
+ * The device-local date, re-checked when the app comes to the foreground and every minute.
+ * Daily steps only (PM ruling: steps use the phone's days). The gym uses the profile's day
+ * (useProfileToday in profileDate.ts), which is what Start's session uses.
  */
 export function useDeviceToday(): string {
   const [today, setToday] = useState(() => localToday(clockNow()));
@@ -196,6 +200,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
 export function MoveSummary({
   db,
   onStart,
+  onPlan,
   onAddGym,
   onWalk,
   refreshKey,
@@ -203,6 +208,8 @@ export function MoveSummary({
 }: {
   db: Db;
   onStart: () => void;
+  /** "See the plan" beside Start (4a): open the plan preview. No button without it. */
+  onPlan?: () => void;
   /** The bonus incline walk card (from week 5): open the walk. No card without it. */
   onWalk?: () => void;
   /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
@@ -214,7 +221,7 @@ export function MoveSummary({
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const today = useDeviceToday();
+  const today = useProfileToday();
   const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
     () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
@@ -265,6 +272,17 @@ export function MoveSummary({
     bumpGym();
   };
 
+  // "Recheck how you feel": the same questions and flow as the gym day's readiness check. A recheck
+  // stores new answers dated today (readiness.ts), so one that no longer holds increases lifts the
+  // hold from the next session on; a held one keeps it and restarts the 14 days.
+  const [recheckOpen, setRecheckOpen] = useState(false);
+  const [lifted, setLifted] = useState(false);
+  const recheckDone = () => {
+    setRecheckOpen(false);
+    const after = getReadiness();
+    setLifted(after !== null && isCleared(after) && !holdsIncrease(after));
+  };
+
   let main;
   if (!readiness) {
     main = (
@@ -285,7 +303,7 @@ export function MoveSummary({
         <GymButton
           testID="move-held-cleared"
           label={copy['move.held.cleared']}
-          onPress={() => setReadiness({ ...readiness, cleared: true, date: localToday() })}
+          onPress={() => setReadiness({ ...readiness, cleared: true, date: profileToday() })}
         />
       </>
     );
@@ -308,6 +326,23 @@ export function MoveSummary({
           label={resuming ? fmt('move.resume', { n: next }) : copy['move.start']}
           onPress={onStart}
         />
+        {/* The plan before Start (4a); Start stays one tap. Not while a session is open: Resume
+            goes straight to the gym day, which is the plan. */}
+        {onPlan && !resuming ? <GymButton testID="move-see-plan" label={copy['move.seePlan']} onPress={onPlan} /> : null}
+        {/* The answers that hold increases are 14+ days old: a quiet link under the buttons (Start
+            stays where it was), never a modal or a notification. */}
+        {holdRecheckDue(readiness, today) ? (
+          <Pressable
+            testID="move-recheck"
+            accessibilityRole="button"
+            accessibilityLabel={copy['move.recheck.a11y']}
+            onPress={() => setRecheckOpen(true)}
+            style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 4 }}
+          >
+            <Text style={[label, { color: t.text, textDecorationLine: 'underline' }]}>{copy['move.recheck']}</Text>
+          </Pressable>
+        ) : null}
+        {lifted && !holdsIncrease(readiness) ? <Muted testID="move-recheck-lifted">{copy['move.recheck.lifted']}</Muted> : null}
       </>
     );
   }
@@ -337,6 +372,13 @@ export function MoveSummary({
           </View>
         ))
       )}
+      {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
+          check's title clears the status bar (the outer provider's insets read 0 in here). */}
+      <Modal visible={recheckOpen} animationType="slide" onRequestClose={() => setRecheckOpen(false)}>
+        <SafeAreaProvider>
+          <ReadinessFlow onDone={recheckDone} onExit={() => setRecheckOpen(false)} />
+        </SafeAreaProvider>
+      </Modal>
       <GymPicker
         open={picker.open || returned !== null}
         ask={returned ?? picker.ask}

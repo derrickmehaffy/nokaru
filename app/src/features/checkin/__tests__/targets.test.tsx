@@ -3,7 +3,9 @@
  * "Keep {old}", the step-back offer and medication mode, each applied through the offline profile
  * patch with its `stepsChange` answer (recorded once the server has the profile).
  *
- * Dates are device-local (this suite runs under UTC, Pacific/Auckland and America/New_York).
+ * Dates are the profile's days (useProfileToday). The profile here is in the process zone (this
+ * suite runs under UTC, Pacific/Auckland and America/New_York), so the local clocks below are its
+ * days too; profileDay.test.tsx covers a profile and a phone in different zones.
  * Fictional sample user (constraints.md), started Monday 2026-11-02: Monday 2026-11-30 is the
  * week-4 check-in, and the steps baseline / ramp read weeks 3–4 (tracking days 15–28).
  */
@@ -28,6 +30,7 @@ import { flushProfileNow } from '@/features/checkin/profileSync';
 import { buildCheckInWeek, checkInStepsSource, resetCheckInWeekCache } from '@/features/checkin/model';
 import { applyStepsAtCheckIn, canTryAutoSteps, clearStepsAutoMarks, resetStepsTries, stepsView } from '@/features/checkin/stepsTarget';
 import { saveDaySteps } from '@/features/health/data';
+import { deviceTimeZone } from '@/setup/profile';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -83,7 +86,8 @@ const SAM: Profile = {
   proteinTargetG: null,
   stepsTarget: null,
   units: 'imperial',
-  timezone: 'America/Los_Angeles',
+  // The profile's zone is the phone's here (profileDay.test.tsx splits them)
+  timezone: deviceTimeZone(),
   theme: 'dark',
   favoriteRecipes: [],
 };

@@ -51,6 +51,8 @@ async function seed(user: U) {
   for (const cost of [0.25, 0.5]) {
     await strapi.db.query(USAGE).create({ data: { owner: id, clientId: uuid(), month, localDate: day, inputTokens: 1, outputTokens: 1, costUsd: cost, model: 'm' } });
   }
+  // Claude's change log (M7b): deleted with the account
+  await strapi.db.query('api::mcp-change.mcp-change').create({ data: { owner: id, grantId: 1, tool: 'log_weight', type: 'weight', entryDocumentId: 'x', entryUpdatedAt: new Date() } });
   return id;
 }
 

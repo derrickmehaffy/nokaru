@@ -1,7 +1,8 @@
 /**
  * K5: the weekly check-in sheet (spec §8.5, §10; CheckInSheet-cover / -inner; copy-deck-checkin).
- * Dates are device-local (this suite runs under UTC, Pacific/Auckland and America/New_York), so
- * every clock below is a local wall time built with the local Date constructor.
+ * Dates are the profile's days (useProfileToday); the profile here is in the process zone (this
+ * suite runs under UTC, Pacific/Auckland and America/New_York), so every clock below is a local
+ * wall time built with the local Date constructor. profileDay.test.tsx splits the two zones.
  *
  * The fictional sample user (constraints.md): male basis, start 100 kg, goal 82 kg, 1,830 kcal,
  * TDEE 2,325, 145 g protein (protein day 120 g). Started Monday 2026-11-02, so Monday 2026-11-30
@@ -25,6 +26,9 @@ import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
 import { flushProfileNow } from '@/features/checkin/profileSync';
+import { logWater } from '@/features/water/data';
+import { resetWaterSettingsForTests } from '@/features/water/settings';
+import { toMl } from '@/features/water/units';
 import { completeCheckIn, findCheckIn } from '@/features/checkin/data';
 import * as inputsModule from '@/features/checkin/inputs';
 import { buildCheckInWeek, resetCheckInWeekCache } from '@/features/checkin/model';
@@ -35,6 +39,7 @@ import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import { deviceTimeZone } from '@/setup/profile';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -113,7 +118,8 @@ const SAM: Profile = {
   proteinTargetG: null,
   stepsTarget: null,
   units: 'imperial',
-  timezone: 'America/Los_Angeles',
+  // The profile's zone is the phone's here (profileDay.test.tsx splits them)
+  timezone: deviceTimeZone(),
   theme: 'dark',
   favoriteRecipes: [],
 };
@@ -284,6 +290,7 @@ function colours(node: unknown, out: string[] = []): string[] {
 const AVOID = [/great progress/i, /crushing it/i, /plateau/i, /stalled/i, /\bstuck\b/i, /failed to/i, /warning/i, /danger/i, /alarming/i, /cut calories/i, /broke your plan/i, /skinny jab/i, /cheating/i];
 
 beforeEach(() => {
+  resetWaterSettingsForTests();
   mockFlags.ui = true;
   mockFlags.med = false;
   seq = 0;
@@ -512,6 +519,26 @@ describe('hero and stats', () => {
     expect(stats.getByText('50 of 150 active minutes')).toBeOnTheScreen();
     expect(stats.getByText('Strength 1 of 3 · bonus 1')).toBeOnTheScreen();
     expect(stats.getByText('6 of 7 days logged')).toBeOnTheScreen();
+  });
+
+  // Owner request: the week's average water, read-only, next to the other stats
+  it('a week with water logged shows its average a day (in oz), with a day-by-day mini chart', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 3 });
+    // The week in review (days 22–28): 2 days with water, 64 and 32 oz; a drink the week before doesn't count
+    await logWater(db, { ml: toMl(64, 'oz'), tz: SAM.timezone, at: local(day(22)) });
+    await logWater(db, { ml: toMl(16, 'oz'), tz: SAM.timezone, at: local(day(23), 9) });
+    await logWater(db, { ml: toMl(16, 'oz'), tz: SAM.timezone, at: local(day(23), 15) });
+    await logWater(db, { ml: toMl(100, 'oz'), tz: SAM.timezone, at: local(day(21)) });
+    await openSheet();
+    const stats = within(screen.getByTestId('card-stats'));
+    expect(await stats.findByText('48 oz of water a day on average')).toBeOnTheScreen();
+    expect(stats.getByTestId('stat-Average water')).toBeOnTheScreen();
+  });
+
+  it('a week with no water has no water line (it is optional)', async () => {
+    seedWeeks({ kgPerWeek: 0.5, weeks: 3 });
+    await openSheet();
+    expect(screen.queryByText(/of water a day on average/)).toBeNull();
   });
 
   it('a stat with no data reads "Nothing logged for this yet"', async () => {
