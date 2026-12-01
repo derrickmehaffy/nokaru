@@ -60,7 +60,7 @@ const updated = '2026-12-02';
       <li><strong>Meal photos:</strong> for a meal logged from a photo, a 512 px thumbnail, so you can see what the meal was (details in <a href="#photos">Meal and label photos</a>).</li>
       <li><strong>Water:</strong> each drink's amount and when you logged it, and your daily water goal.</li>
       <li><strong>Body and activity:</strong> weigh-ins, gym workouts and the sets you log (with when each set was ticked done, and when each cardio block started), steps per day (read from Health Connect, if you connect it), days off, and weekly check-ins.</li>
-      <li><strong>Other workouts</strong> (a walk, run, ride and so on, timed in Nokaru or imported from Health Connect): the type, start and end time, moving time and pauses, distance, how it felt, your note, and, for an import, the Health Connect record it came from and the name of the app that wrote it.</li>
+      <li><strong>Other workouts</strong> (a walk, run, ride and so on, timed in Nokaru or imported from Health Connect): the type, start and end time, moving time and pauses, distance, how it felt, your note, and, for one imported or matched from Health Connect, the Health Connect record it came from and the name of the app that wrote it.</li>
       <li><strong>Workout heart rate, calories and distance</strong> from Health Connect, if you allow them: for each workout or gym cardio block, the average and maximum heart rate, active calories, distance, which apps the numbers came from, and when they were read. The individual heart-rate readings aren't stored on the server. Active calories are shown with the workout and never added to what you've eaten.</li>
       <li><strong>Estimate usage:</strong> for each estimate, the date, the model used and the number of tokens and cost. This enforces the daily limit, a monthly limit per person and the overall monthly budget. It holds no meal content and no photo.</li>
     </ul>
@@ -140,13 +140,13 @@ const updated = '2026-12-02';
         <ul>
           <li><strong>Steps</strong> (Settings › Health Connect): your daily step count.</li>
           <li><strong>Exercise:</strong> workouts other apps recorded, such as a watch or band's app, so they can appear in Nokaru, or fill in a workout you timed here. Without it, nothing is imported; your own workouts still save.</li>
-          <li><strong>Heart rate:</strong> a workout's average and maximum heart rate. Without it, they're left blank.</li>
+          <li><strong>Heart rate:</strong> a workout's average and maximum heart rate, and your heart rate around each gym set you tick done and the rest after it. Without it, they're left blank.</li>
           <li><strong>Active calories burned:</strong> a workout's active calories. Without it, they're left blank.</li>
           <li><strong>Distance:</strong> a workout's distance. Without it, you can still type one.</li>
           <li><strong>Health data history</strong> (Android 14 and later): only if you choose to import workouts from more than 30 days ago.</li>
         </ul>
       </li>
-      <li><strong>Only for your workouts' times.</strong> Heart rate, calories and distance are read only for the time of a workout or a gym cardio block, not all day.</li>
+      <li><strong>Only for your workouts' times.</strong> Heart rate, calories and distance are read only for the time of a workout, a gym cardio block, or a gym set and the rest after it, not all day. Heart rate around a set is worked out on your phone when you look at it; the server keeps only when each set was ticked done.</li>
       <li>What Nokaru reads is stored on your phone and synced to your server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising. The Claude connector leaves it out unless you allow Health Connect data.</li>
       <li>You can revoke any permission in Android's Health Connect settings at any time. What's already synced stays on your server until you delete it.</li>
     </ul>
