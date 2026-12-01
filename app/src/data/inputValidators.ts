@@ -8,8 +8,7 @@
  * Only app-side extensions live here, each an explicit `.extend()` / `.strict()`:
  *  - strict: an unknown key is an error locally. The server drops unknown keys
  *    silently, so without this a typo would be stored on the device and lost upstream.
- *  - meal `label` (LOCAL_ONLY_FIELDS in sync.ts): allowed and shape-checked locally,
- *    stripped from every request (the phase-1 server has no such attribute).
+ *  - meal `label` is the shared LabelValues, sent like any field (meal-finetune.md §A).
  *  - meal `notes` is NOT accepted: the contract lists it as server-owned and ignored
  *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
  *  - updates: the create schema without clientId, `.partial()` (the contract's update
@@ -41,21 +40,12 @@ import type { OutboxValidator, PushEntity } from './outbox';
 
 export { MAX_ITEMS } from '@nokaru/shared';
 
-/** Local-only: stored on the device, never sent until the server has the attribute. */
-export const MealLabel = z.strictObject({
-  servingSize: z.string(),
-  kcalPerServing: z.number().min(0),
-  proteinPerServing: z.number().min(0),
-  servingsEaten: z.number().positive(),
-});
-
 /**
- * Local extension: the nutrition-label scan (never sent).
  * `notes` is deliberately NOT added: the contract (docs/contracts/sync.md, "Ignored,
  * never refused") makes it server-owned and ignored on writes, so .strict() refuses it
  * at enqueue rather than store an edit the server would drop (PM ruling, B4 follow-up).
  */
-const MealCreate = MealEntryInput.extend({ label: MealLabel.nullable().optional() }).strict();
+const MealCreate = MealEntryInput.strict();
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
