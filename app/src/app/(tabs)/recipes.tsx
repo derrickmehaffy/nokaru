@@ -1,5 +1,6 @@
-import { PlaceholderScreen } from '@/ui/PlaceholderScreen';
+import { UsualsScreen } from '@/features/usuals/UsualsScreen';
 
+/** The Recipes tab: "My usuals" for now (meal-finetune.md §D). */
 export default function Recipes() {
-  return <PlaceholderScreen title="Recipes" message="Saved meals and recipes arrive soon" />;
+  return <UsualsScreen />;
 }
