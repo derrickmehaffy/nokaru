@@ -9,7 +9,8 @@
  *      never the card's tap;
  *   3. "6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4", from the plan preview (the
  *      same draft Start creates, and the same estimate as the gym day); the unit once, after the
- *      last weight shown (PM). Above 1.3× text, only "6 lifts · ~50 min".
+ *      last weight shown (PM). It names what fits, by measuring each candidate in a hidden row
+ *      (fitLine). Above 1.3× text, only "6 lifts · ~50 min".
  * The whole card opens the preview (`onPlan`), the chevron centred. It speaks as one label, and
  * the gym button as its own.
  *
@@ -110,27 +111,45 @@ export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lift
   return [n.summary, ...shown, ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])].join(' · ');
 }
 
-/** About how wide a Label character is, in dp at 1× text (Inter 13; COVER's estimate). */
+/**
+ * About how wide a Label character is, in dp at 1× text (Inter 13; COVER's estimate). Only the
+ * first frame's guess now: line 3 is fitted by measuring its candidates (fitLine's `measured`).
+ */
 export const LABEL_CHAR_DP = 6.2;
+/** The hidden measuring row's width: wider than any line 3, so each candidate lays out uncut. */
+export const MEASURE_WIDTH = 4000;
 
 /**
- * Line 3 for the room it has (dp, measured), so "+N" is never cut off. For each count of names,
- * most first (PM): the names with the unit ("… · Leg press 92.5 kg · +5"), else the same names
- * without it ("… · Leg press 92.5 · +5"); the unit goes before a name does. With no name that
- * fits, "6 lifts · ~50 min". Mixed units never drop theirs (a bare number could be misread).
- * Unmeasured: all of them.
+ * Line 3's candidates, in fit order (PM): for each count of names, most first, the names with
+ * the unit ("… · Leg press 92.5 kg · +5"), then the same names without it ("… · Leg press 92.5 ·
+ * +5"); the unit goes before a name does. Mixed units never drop theirs (a bare number could be
+ * misread). "K lifts · ~X min" (the summary), the last resort, isn't one of them.
  */
-export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1): string {
-  if (roomDp === null) return n.line;
-  const fits = (line: string) => line.length * LABEL_CHAR_DP * fontScale <= roomDp;
+export function fitCandidates(n: NextLine): string[] {
   const shownUnits = (k: number) => new Set(n.units.slice(0, k).filter((u) => u !== null));
+  const out: string[] = [];
   for (let k = n.names.length; k > 0; k--) {
     const line = lineWith(n, k);
-    if (fits(line)) return line;
+    out.push(line);
     const bare = lineWith(n, k, false);
-    if (bare !== line && shownUnits(k).size === 1 && fits(bare)) return bare;
+    if (bare !== line && shownUnits(k).size === 1) out.push(bare);
   }
-  return n.summary;
+  return out;
+}
+
+/**
+ * Line 3 for the room it has (dp, the line's own width), so "+N" is never cut off: the first of
+ * fitCandidates that fits whole, else the summary. `measured` gives each candidate's laid-out
+ * width (dp, at the current text size); until every candidate is measured, the first frame uses
+ * the LABEL_CHAR_DP estimate. Unmeasured room: all of them.
+ */
+export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1, measured?: (line: string) => number | undefined): string {
+  if (roomDp === null) return n.line;
+  const lines = fitCandidates(n);
+  const widths = measured ? lines.map(measured) : [];
+  const exact = measured !== undefined && widths.every((w) => w !== undefined);
+  const width = (line: string, i: number) => (exact ? (widths[i] as number) : line.length * LABEL_CHAR_DP * fontScale);
+  return lines.find((line, i) => width(line, i) <= roomDp) ?? n.summary;
 }
 
 export function TodayWorkoutCard({
@@ -169,6 +188,9 @@ export function TodayWorkoutCard({
   const [picker, setPicker] = useState(false);
   // Line 3's width, so it names only the lifts that fit (and "+N" is never cut).
   const [room, setRoom] = useState<number | null>(null);
+  // Each candidate's measured width, keyed by text size and words (a new size re-measures).
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const measureKey = (line: string) => `${fontScale}|${line}`;
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const gymRef = useRef<ComponentRef<typeof View>>(null);
   const measure = () =>
@@ -201,6 +223,7 @@ export function TodayWorkoutCard({
   if (preview) {
     const n = nextLine(preview);
     const names = fontScale <= NAMES_MAX_FONT_SCALE;
+    const candidates = names ? fitCandidates(n) : [];
     const gymWords = gym ? gym.name : chipText;
     const spoken = [fmt('today.next.a11y', { title: n.title }), copy['today.next.kind'], n.said, walk].filter(Boolean).join('. ');
     return (
@@ -255,8 +278,34 @@ export function TodayWorkoutCard({
               onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
               style={[label, { color: t.text, alignSelf: 'stretch' }]}
             >
-              {names ? fitLine(n, room, fontScale) : n.summary}
+              {names ? fitLine(n, room, fontScale, (line) => widths[measureKey(line)]) : n.summary}
             </Text>
+            {/* Line 3's candidates laid out uncut and unseen, to read their widths: never shown,
+                touched or spoken. Their widths don't depend on the line shown, so no loop. */}
+            {candidates.length > 0 ? (
+              <View
+                testID="today-next-measure"
+                pointerEvents="none"
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+                style={{ position: 'absolute', left: 0, top: 0, width: MEASURE_WIDTH, opacity: 0, alignItems: 'flex-start' }}
+              >
+                {candidates.map((line, i) => (
+                  <Text
+                    key={measureKey(line)}
+                    testID={`today-next-measure-${i}`}
+                    numberOfLines={1}
+                    onLayout={(e) => {
+                      const w = e.nativeEvent.layout.width;
+                      setWidths((was) => (was[measureKey(line)] === w ? was : { ...was, [measureKey(line)]: w }));
+                    }}
+                    style={[label, { color: t.text }]}
+                  >
+                    {line}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
             {walkLine}
           </View>
           {chevron}
