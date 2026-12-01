@@ -224,6 +224,25 @@ describe('cardio enrichment on gym sessions (activity.md §2)', () => {
     expect(after[0].doneAt ?? null).toBeNull();
   });
 
+  it('a set’s hr is kept like doneAt; the session’s own enrichment stays when a PUT leaves it out', async () => {
+    const set = (setIndex: number, extra: Record<string, unknown> = {}) => ({ exerciseId: 'goblet-squat', setIndex, warmup: false, weight: 35, unit: 'lb', reps: 10, done: true, ...extra });
+    const res = await request()
+      .post(session.path)
+      .set(as(A.token))
+      .send({ data: { ...session.input(), enrichment: ENRICHMENT, sets: [set(0, { hr: { avg: 120, max: 141, recoveryDrop: 22 } }), set(1, { hr: { avg: 131, max: 150 } })] } });
+    expect(res.status).toBe(201);
+    const id = res.body.data.documentId as string;
+    // A 1.3.0 PUT: sets without hr, set 1 un-ticked; no enrichment key at all
+    await put(id, { sets: [set(0, { reps: 11 }), set(1, { done: false })], notes: 'Edited on an old phone' }, A, session.path);
+    const row = await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: id } });
+    expect((row.sets as Array<Record<string, unknown>>).map((x) => x.hr ?? null)).toEqual([{ avg: 120, max: 141, recoveryDrop: 22 }, null]);
+    expect(row.enrichment).toEqual(ENRICHMENT);
+    await put(id, { enrichment: null, sets: [set(0, { hr: null })] }, A, session.path);
+    const cleared = await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: id } });
+    expect(cleared.enrichment).toBeNull();
+    expect((cleared.sets as Array<Record<string, unknown>>)[0].hr ?? null).toBeNull();
+  });
+
   it('only from the caller’s own stored session: another user’s id is 404 and copies nothing', async () => {
     const s = await newSession([block('finisher', { enrichment: ENRICHMENT })]);
     const B = await createUser({ role: 'Member' });

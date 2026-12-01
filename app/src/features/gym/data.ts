@@ -29,6 +29,7 @@ export interface SessionDraftInput {
   startedAt: string;
   endedAt: string;
   sequenceNo: number;
+  /** A done set may carry `doneAt` and a timed cardio block `startedAt` (ISO with offset); never null from the app. */
   sets: WorkoutSet[];
   cardio: WorkoutCardio[];
   notes?: string | null;

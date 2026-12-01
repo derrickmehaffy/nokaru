@@ -7,6 +7,8 @@ import {
   CardioBlock,
   MAX_ACTIVITY_PAUSES,
   MAX_ACTIVITY_SESSIONS_PER_DAY,
+  SetHeartRate,
+  WorkoutSessionInput,
   WorkoutSet,
   activityIssues,
 } from '../../src/shared/schemas';
@@ -129,5 +131,23 @@ describe('gym sessions: the new optional fields', () => {
   it('a doneAt or startedAt without an offset is refused', () => {
     expect(WorkoutSet.safeParse({ ...set, doneAt: '2026-11-28T08:12:00' }).success).toBe(false);
     expect(CardioBlock.safeParse({ ...block, startedAt: 'yesterday' }).success).toBe(false);
+  });
+});
+
+describe('heart-rate summaries (activity.md §2)', () => {
+  it('a set’s hr: numbers only, bounded, max at least avg; unknown keys (raw samples) dropped', () => {
+    expect(SetHeartRate.parse({ avg: 128, max: 151, recoveryDrop: 24, samples: [120, 130] })).toEqual({ avg: 128, max: 151, recoveryDrop: 24 });
+    expect(SetHeartRate.parse({})).toEqual({});
+    for (const bad of [{ avg: 19 }, { max: 251 }, { recoveryDrop: -1 }, { recoveryDrop: 201 }, { avg: 140, max: 130 }, { avg: 120.5 }]) {
+      expect(SetHeartRate.safeParse(bad).success).toBe(false);
+    }
+    expect(WorkoutSet.parse({ exerciseId: 'goblet-squat', setIndex: 0, warmup: false, weight: 35, unit: 'lb', reps: 10, done: true, hr: { avg: 120 } }).hr).toEqual({ avg: 120 });
+  });
+
+  it('a session’s own enrichment is optional and nullable', () => {
+    const session = { clientId: '6f1d3c4e-2b7a-4c1d-9e8f-0a1b2c3d4e5f', localDate: '2026-11-29', startedAt: '2026-11-29T17:00:00.000Z', endedAt: null, sequenceNo: 1, planWeek: 1 };
+    expect(WorkoutSessionInput.parse(session)).not.toHaveProperty('enrichment');
+    expect(WorkoutSessionInput.parse({ ...session, enrichment }).enrichment).toEqual(enrichment);
+    expect(WorkoutSessionInput.parse({ ...session, enrichment: null }).enrichment).toBeNull();
   });
 });

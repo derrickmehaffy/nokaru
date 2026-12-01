@@ -126,8 +126,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
    * stored session; `null` clears it; with no stored match there is none.
    * - `cardio[].enrichment` and `cardio[].startedAt`: the block at the same index with the same `kind`;
-   * - `sets[].doneAt`: the set with the same `exerciseId` and `setIndex`, only while the sent set is
-   *   still done (an un-tick by an old app drops it).
+   * - `sets[].doneAt` and `sets[].hr`: the set with the same `exerciseId` and `setIndex`, only while
+   *   the sent set is still done (an un-tick by an old app drops them).
    */
   const keepSessionExtras = async (ctx: Ctx, raw: Record<string, unknown>, kept: Record<string, unknown>) => {
     const omits = (list: unknown, i: number, key: string) => {
@@ -137,7 +137,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
     const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
-    const needSets = !!sets?.some((set, i) => set.done === true && omits(raw.sets, i, 'doneAt'));
+    const SET_KEPT = ['doneAt', 'hr'];
+    const needSets = !!sets?.some((set, i) => set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key)));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -154,9 +155,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     if (sets && needSets) {
       const stored = Array.isArray(row.sets) ? (row.sets as Array<Record<string, unknown> | null>) : [];
       kept.sets = sets.map((set, i) => {
-        if (set.done !== true || !omits(raw.sets, i, 'doneAt')) return set;
+        if (set.done !== true) return set;
         const before = stored.find((s) => s && s.exerciseId === set.exerciseId && s.setIndex === set.setIndex);
-        return before?.doneAt != null ? { ...set, doneAt: before.doneAt } : set;
+        if (!before) return set;
+        const out = { ...set };
+        for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        return out;
       });
     }
   };
