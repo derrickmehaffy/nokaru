@@ -24,7 +24,7 @@ import { deleteUsual, logUsual, usesText } from './logic';
 import { usePendingUsualDelete } from './pendingDelete';
 
 /** The Recipes tab: "My usuals" (meal-finetune.md §D), then a line about recipes to come. */
-export function UsualsScreen() {
+export function UsualsScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
@@ -77,7 +77,8 @@ export function UsualsScreen() {
 
   return (
     <View testID="usuals" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title="My usuals" />
+      {/* Embedded under the Recipes tab's "Recipes | My usuals" switch, which has the header */}
+      {embedded ? null : <ScreenHeader title="My usuals" />}
       <ScrollView contentContainerStyle={styles.content}>
         {done || error ? (
           <View accessibilityLiveRegion="polite" style={[styles.note, { backgroundColor: t.surfaceHi }]}>
@@ -137,7 +138,6 @@ export function UsualsScreen() {
           </Pressable>
         ) : null}
 
-        <Text style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>Recipes arrive in a later release.</Text>
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
     </View>
