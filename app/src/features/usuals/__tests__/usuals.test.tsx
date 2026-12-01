@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -170,6 +170,23 @@ describe('My usuals', () => {
     const put = server.requests.find((r) => r.method === 'PUT')!;
     expect(Object.keys(put.body!.data).sort()).toEqual(['calories', 'items', 'name', 'proteinG']);
     expect(server.violations).toEqual([]);
+  });
+
+  it('a large rescale asks under its row and holds Save until answered (as on a meal, QA #228)', async () => {
+    const id = await seedUsual('Oat bowl');
+    await sync();
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    await screen.findByTestId('usual-edit');
+    const oats = screen.getByLabelText('Rolled oats, portion');
+    await fireEvent(oats, 'focus');
+    await fireEvent.changeText(oats, '10 cups');
+    await fireEvent(oats, 'submitEditing');
+    expect(within(screen.getByTestId('rescale-confirm')).getByText(/^That's 20× the amount it was/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep numbers' }));
+    expect(screen.queryByTestId('rescale-confirm')).toBeNull();
+    expect(screen.getByLabelText('Rolled oats, calories')).toHaveDisplayValue('150');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('Delete removes it from the list; meals logged from it stay', async () => {

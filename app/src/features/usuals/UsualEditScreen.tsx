@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -60,7 +60,8 @@ function Editor({ usual }: { usual: UsualRow }) {
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const [name, setName] = useState(usual.name);
   const [draft, setDraft] = useState(() => draftFrom({ ...usual, slot: 'lunch' }));
-  const [portionBase, setPortionBase] = useState<(ItemDraft & { i: number }) | null>(null);
+  // A ref: Enter and the blur after it both end the edit, and only the first may act.
+  const portionBase = useRef<(ItemDraft & { i: number }) | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,8 +70,8 @@ function Editor({ usual }: { usual: UsualRow }) {
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
     setDraft((d) => ({ ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
   const endPortion = (i: number) => {
-    const before = portionBase?.i === i ? portionBase : null;
-    setPortionBase(null);
+    const before = portionBase.current?.i === i ? portionBase.current : null;
+    portionBase.current = null;
     const now_ = draft.items[i];
     if (!before || !now_) return;
     const r = rescaleItem(before, now_.portion);
@@ -82,6 +83,10 @@ function Editor({ usual }: { usual: UsualRow }) {
     if (needsRescaleConfirm(r.ratio)) setPending(next);
     else changeItem(i, { calories: next.calories, proteinG: next.proteinG, quantity: next.quantity, unit: next.unit });
   };
+
+  useEffect(() => {
+    if (pending) AccessibilityInfo.announceForAccessibility(question(pending.ratio));
+  }, [pending]);
 
   const total = draftTotals(draft);
   const hasItems = draft.items.some((it) => !blankItem(it));
@@ -100,6 +105,17 @@ function Editor({ usual }: { usual: UsualRow }) {
       setMessage("Couldn't save that. Check the numbers.");
       setBusy(false);
     }
+  };
+  /** Answer to a large rescale: change the numbers, or keep them (they now belong to the new amount). */
+  const answer = (change: boolean) => {
+    if (!pending) return;
+    changeItem(
+      pending.i,
+      change
+        ? { calories: pending.calories, proteinG: pending.proteinG, quantity: pending.quantity, unit: pending.unit }
+        : { quantity: pending.quantity, unit: pending.unit },
+    );
+    setPending(null);
   };
   const logNow = () =>
     logUsual(db, usual, { tz, at: now() })
@@ -144,7 +160,8 @@ function Editor({ usual }: { usual: UsualRow }) {
           {draft.items.map((it, i) => {
             const label_ = it.name.trim() || `Item ${i + 1}`;
             return (
-              <View key={i} style={styles.itemRow}>
+              <Fragment key={i}>
+              <View style={styles.itemRow}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <TextInput
                     accessibilityLabel={`Item ${i + 1} name`}
@@ -162,14 +179,20 @@ function Editor({ usual }: { usual: UsualRow }) {
                     placeholderTextColor={t.muted}
                     maxLength={200}
                     onChangeText={(v) => changeItem(i, { portion: v })}
-                    onFocus={() => setPortionBase({ ...it, i })}
+                    onFocus={() => {
+                      portionBase.current = { ...it, i };
+                    }}
+                    onSubmitEditing={() => endPortion(i)}
                     onBlur={() => endPortion(i)}
+                    returnKeyType="done"
                     style={[caption, styles.cellText, { color: t.muted }]}
                   />
                 </View>
                 <Cell label={`${label_}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v) })} integer />
                 <Cell label={`${label_}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v) })} />
               </View>
+              {pending?.i === i ? <RescaleQuestion pending={pending} onAnswer={answer} /> : null}
+              </Fragment>
             );
           })}
           {draft.items.length < MAX_ITEMS ? (
@@ -202,32 +225,6 @@ function Editor({ usual }: { usual: UsualRow }) {
           <Text style={[caption, { color: t.muted }]}>Change a portion and its numbers follow when the amount reads the same way.</Text>
         </View>
 
-        {pending ? (
-          <View accessibilityLiveRegion="polite" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
-            <Text style={[body, { color: t.text }]}>{`That's ${ratioText(pending.ratio)} the amount it was. Change the numbers to match?`}</Text>
-            <View style={styles.buttons}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  variant="secondary"
-                  title="Keep numbers"
-                  onPress={() => {
-                    changeItem(pending.i, { quantity: pending.quantity, unit: pending.unit });
-                    setPending(null);
-                  }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Change numbers"
-                  onPress={() => {
-                    changeItem(pending.i, { calories: pending.calories, proteinG: pending.proteinG, quantity: pending.quantity, unit: pending.unit });
-                    setPending(null);
-                  }}
-                />
-              </View>
-            </View>
-          </View>
-        ) : null}
 
         {message ? (
           <View accessibilityLiveRegion="polite" style={styles.message}>
@@ -245,7 +242,28 @@ function Editor({ usual }: { usual: UsualRow }) {
           <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Delete</Text>
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Button title="Save" busy={busy} onPress={() => void save()} />
+          {/* Held while a large rescale is unanswered (QA on #228) */}
+          <Button title="Save" busy={busy} disabled={pending != null} onPress={() => void save()} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const question = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
+
+/** A large rescale's question, right under its row, announced to TalkBack. */
+function RescaleQuestion({ pending, onAnswer }: { pending: Pending; onAnswer: (change: boolean) => void }) {
+  const { t } = useTheme();
+  return (
+    <View testID="rescale-confirm" accessibilityLiveRegion="assertive" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
+      <Text style={[body, { color: t.text }]}>{question(pending.ratio)}</Text>
+      <View style={styles.buttons}>
+        <View style={{ flex: 1 }}>
+          <Button variant="secondary" title="Keep numbers" onPress={() => onAnswer(false)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title="Change numbers" onPress={() => onAnswer(true)} />
         </View>
       </View>
     </View>
