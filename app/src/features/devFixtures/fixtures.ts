@@ -83,7 +83,7 @@ export function applyFixture(scenario: string, params: Record<string, string | u
       if (first) {
         const ex = d.exercises[first];
         let left = done;
-        ex.sets = ex.sets.map((s) => (left > 0 && !s.done ? (left--, { ...s, done: true }) : s));
+        ex.sets = ex.sets.map((s) => (left > 0 && !s.done ? (left--, { ...s, done: true, doneAt: now }) : s));
         if (params.rest === '1') {
           const rest = { endAt: now + restSec * 1000, durationMs: restSec * 1000, nextLabel: '', afterSlot: first, afterIndex: 0 };
           d.rest = { ...rest, nextLabel: restNextLabel(d, rest) };

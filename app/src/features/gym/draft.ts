@@ -4,6 +4,8 @@
  * Timers store their end timestamp, never a tick count.
  */
 import Storage from 'expo-sqlite/kv-store';
+
+import { isoWithOffset } from '@/data/clock';
 import {
   PRESETS,
   SLOTS,
@@ -17,12 +19,11 @@ import {
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
-import type { LastWeight, SessionDraftInput } from './data';
+import type { LastWeight, SessionCardio, SessionDraftInput, SessionSet } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, MAX_WEIGHT, warmupWeight } from './plan';
 import { startWeightText } from './progress';
-import type { WorkoutCardio, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
 
@@ -31,6 +32,24 @@ export interface DraftSet {
   warmup: boolean;
   reps: number;
   done: boolean;
+  /**
+   * Epoch ms (the app clock) the set was last ticked done; absent while not done, and in
+   * drafts from before it. For per-set heart rate from Health Connect later (spec §6).
+   */
+  doneAt?: number;
+}
+
+/**
+ * The sets with set `index` ticked or unticked. Ticking records when (`at`, re-ticking
+ * records a new time); unticking drops it. Every other set, and the set's reps, are kept.
+ */
+export function toggleSetDone(sets: DraftSet[], index: number, at: number): DraftSet[] {
+  return sets.map((s, i) => {
+    if (i !== index) return s;
+    if (!s.done) return { ...s, done: true, doneAt: at };
+    const { doneAt: _dropped, ...rest } = s;
+    return { ...rest, done: false };
+  });
 }
 
 export interface DraftExercise {
@@ -55,7 +74,10 @@ export interface SlotDraft extends DraftExercise {
 export interface CardioTimer {
   /** Epoch ms the running countdown ends at, or null when not running. */
   endAt: number | null;
-  /** Epoch ms the countdown was started (for "stopped early" minutes). */
+  /**
+   * Epoch ms the countdown was started (for "stopped early" minutes). Kept once the block is
+   * done (cardioDone), so the session says when it started; null when ticked without the timer.
+   */
   startedAt: number | null;
   /** Minutes credited once marked done; null while not done. */
   doneMinutes: number | null;
@@ -230,6 +252,11 @@ export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numb
 /** The rest's "next" name for the draft as it is now (recomputed: see nextSlotAfter). */
 export function restNextLabel(d: GymDraft, rest: RestState): string {
   return rest.afterSlot ? nextLabelAfter(d, rest.afterSlot, rest.afterIndex) : rest.nextLabel;
+}
+
+/** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
+export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
+  return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes };
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
@@ -468,10 +495,11 @@ export function doneSetCount(draft: GymDraft): number {
 /**
  * The session to save: `exerciseId` is always the slot, `swapId` the exercise when it
  * isn't the slot's main one; skipped slots send no sets. It carries the gym (`gymId`,
- * the gym's clientId; null for none) and never the equipment snapshot.
+ * the gym's clientId; null for none) and never the equipment snapshot. A done set carries
+ * `doneAt` and a timed cardio block `startedAt`, ISO with the device's offset; absent otherwise.
  */
 export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
-  const sets: WorkoutSet[] = [];
+  const sets: SessionSet[] = [];
   for (const slot of possibleSlots(draft)) {
     const d = draft.exercises[slot];
     const weight = parseWeight(d.weightText);
@@ -485,15 +513,20 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
+        ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
       });
     }
   }
-  const cardio: WorkoutCardio[] = [];
-  if (draft.warmup.doneMinutes !== null) {
-    cardio.push({ kind: 'warmup', minutes: Math.min(90, draft.warmup.doneMinutes) });
-  }
-  if (draft.finisher.doneMinutes !== null) {
-    cardio.push({ kind: 'finisher', minutes: Math.min(90, draft.finisher.doneMinutes) });
+  const cardio: SessionCardio[] = [];
+  for (const kind of ['warmup', 'finisher'] as const) {
+    const t = draft[kind];
+    if (t.doneMinutes === null) continue;
+    cardio.push({
+      kind,
+      minutes: Math.min(90, t.doneMinutes),
+      // Only when its timer ran: a block ticked without it has no known start.
+      ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
+    });
   }
   return {
     clientId: draft.clientId,
