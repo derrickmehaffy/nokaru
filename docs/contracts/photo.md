@@ -173,7 +173,12 @@ Server-owned fields sent by a client are ignored, not refused.
 
 ## Camera logging, step 2 (post-release)
 
-Status: **draft; decisions taken by the PM and the owner (2026-12-01)**.
+Status: **agreed (the PM and the owner, 2026-12-01); being built in slices** (the server doesn't
+freeze; each slice is additive):
+- **S1:** #287;
+- **S2:** next;
+- **S3:** #283.
+
 Built after v1.3.0 is cut. Sources: the photo session's plan, §4, §5, §7 and §8, S1–S3. Every
 change is additive. Nothing else in the answers above changes:
 - label prefill uses the existing `mode=label` answer;
@@ -244,8 +249,9 @@ change is additive. Nothing else in the answers above changes:
 
 - **`AI_FAKE=1`** replaces both estimators (text and photo) at bootstrap.
 - **It can never take effect in production.** The server **refuses to start** with `AI_FAKE` set
-  when `NODE_ENV=production` **or** it runs on Strapi Cloud (`CLOUD_APP_URL` set, which Cloud
-  always sets). It is a startup error that names the variable, not a silent ignore, so a
+  when `NODE_ENV=production`, **or** it runs on Strapi Cloud (`CLOUD_APP_URL` set, which Cloud
+  always sets), **or** its public URL is https on a host other than localhost, 127.0.0.1, ::1 or
+  the emulator's 10.0.2.2 (security, on #283). It is a startup error that names the variable, not a silent ignore, so a
   misconfigured deploy fails loudly instead of answering canned estimates. In every other
   environment it logs a warning at startup.
 - **`X-Fake-Kind` is inert unless the fake is installed:** the header is read only by the fake
@@ -258,7 +264,7 @@ change is additive. Nothing else in the answers above changes:
     kind.
   - `mode=auto` returns `kind: "unknown"`, unless the request carries **`X-Fake-Kind: meal | label
     | scale | unknown`**. The header is read **only when `AI_FAKE=1`**, and ignored otherwise.
-  - **An optional override for server tests that upload exact bytes:** a fixture map,
+  - **Not built (not needed yet): an optional override for server tests that upload exact bytes**, a fixture map,
     `server/tests/fixtures/fake-estimator/answers.json` (`{ "<sha256>": PhotoEstimate }`), checked
     first. The e2e seed images will be open-licence ones from #22's `photos/open-set.json`, which
     already records each image's sha256. No owner photos are involved.
