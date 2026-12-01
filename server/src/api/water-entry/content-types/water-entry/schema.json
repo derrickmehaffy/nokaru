@@ -1,0 +1,86 @@
+{
+  "kind": "collectionType",
+  "collectionName": "water_entries",
+  "info": {
+    "singularName": "water-entry",
+    "pluralName": "water-entries",
+    "displayName": "Water entry",
+    "description": "One drink of water, stored in ml."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "loggedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "amountMl": {
+      "type": "decimal",
+      "required": true,
+      "min": 0,
+      "max": 5000,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          6,
+          1
+        ]
+      }
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "manual"
+      ],
+      "required": true
+    },
+    "timeZone": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "water_entries_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "water_entries_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}
