@@ -25,6 +25,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
+import { now } from '@/data/clock';
 import {
   amountOf,
   applyLabel,
@@ -36,11 +38,11 @@ import {
   labelDraftFrom,
   labelPreview,
   EATEN_CHOICES,
+  EatenTooMuch,
   MAX_CORRECTION,
   MAX_SERVINGS,
-  needsRescaleConfirm,
-  EatenTooMuch,
   multiplierInput,
+  needsRescaleConfirm,
   parseEatenMultiplier,
   parseLabelDraft,
   ratioText,
@@ -236,6 +238,9 @@ function MealEditor({
   const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
   // "Fix this": the correction being typed while the sheet is open (null = closed).
   const [fixText, setFixText] = useState<string | null>(null);
+  // "Save the rest for later": the note once it's saved (this session, or earlier on this device).
+  const [restNote, setRestNote] = useState<string | null>(null);
+  const restSavedUntil = restNote ?? (restSaved(meal.clientId) ? 'The rest is saved for later · on Today' : null);
   // "Amount eaten": a choice waiting for a yes (it replaces unsaved edits).
   const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
@@ -314,6 +319,12 @@ function MealEditor({
   // Item rows are shown while any exist; totals are the sum only while one has content.
   const hasRows = draft.items.length > 0;
   const hasItems = draft.items.some((it) => !blankItem(it));
+  // "From label" only while the numbers on screen are still the label's (QA 1 on #268: a removed
+  // row or a changed number makes it a hand edit at once, not only after Save)
+  const exactShown =
+    labelExact &&
+    (edit === null ||
+      (edit.items.length === (base.items?.length ?? 0) && total.calories === base.calories && total.proteinG === base.proteinG));
   const atCap = draft.items.length >= MAX_ITEMS;
   const hasNumbers = meal.calories != null;
 
@@ -401,6 +412,15 @@ function MealEditor({
       console.warn('meal: could not change the amount eaten', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const saveTheRest = () => {
+    setError(null);
+    saveRest(db, meal, now())
+      .then(({ expiresAt }) => setRestNote(`The rest is saved for later · on Today until ${expiryLabel(expiresAt)}`))
+      .catch((e: unknown) => {
+        console.warn('meal: could not save the rest', e);
+        setError("Couldn't save the rest. Try again.");
+      });
   };
   const chooseEaten = (fraction: number) => {
     if (Math.abs(fraction - meal.servings) < 0.005) return;
@@ -493,7 +513,7 @@ function MealEditor({
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
               {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
             </Text>
-            {labelExact ? (
+            {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>From label</Text>
               </View>
@@ -613,7 +633,8 @@ function MealEditor({
                 ? `Total ${total.calories != null ? `${groupThousands(total.calories)} kcal` : 'kcal not set'}, ${
                     total.proteinG != null ? `${total.proteinG} g protein` : 'protein not set'
                   }`
-                : undefined
+                : // Empty, not undefined: Android keeps the last label otherwise (QA 1 on #268)
+                  ''
             }
             style={[styles.totalRow, { borderTopColor: t.border }]}
           >
@@ -642,11 +663,28 @@ function MealEditor({
             </View>
           ) : null}
           <Text style={[caption, { color: t.muted }]}>
-            {labelExact ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
+            {exactShown ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
           </Text>
         </View>
 
         <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {meal.servings < 1 ? (
+          restSavedUntil ? (
+            <View testID="rest-saved" accessibilityLiveRegion="polite" style={styles.error}>
+              <Icon name="check_circle" size={16} color={t.text} />
+              <Text style={[caption, { color: t.text, flex: 1 }]}>{restSavedUntil}</Text>
+            </View>
+          ) : (
+            <Button
+              variant="secondary"
+              icon="takeout_dining"
+              title="Save the rest for later"
+              detail={`· ${restText(1 - meal.servings)} left`}
+              accessibilityLabel={`Save the rest for later, ${restText(1 - meal.servings)} of the meal. It shows on Today for 3 days.`}
+              onPress={saveTheRest}
+            />
+          )
+        ) : null}
         {pendingEaten != null ? (
           <Confirm
             message="Changing how much you ate replaces the changes you haven't saved."
@@ -684,7 +722,7 @@ function MealEditor({
         ) : null}
 
         <LabelCard
-          exact={labelExact}
+          exact={exactShown}
           servings={meal.label?.servingsEaten ?? 1}
           sheet={labelSheet}
           description={meal.description}
@@ -1080,6 +1118,10 @@ function NumberCell({
 const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
 
 /** A button's place in a pair: side by side, or stacked from 1.3× text. */
+/** "Thu 7:30 PM": when a leftover leaves Today. */
+const expiryLabel = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
 function usePairStyle() {
   return useWindowDimensions().fontScale >= PAIR_STACK_SCALE ? styles.pairStacked : styles.pairButton;
 }

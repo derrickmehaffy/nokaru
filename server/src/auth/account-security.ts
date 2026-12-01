@@ -20,12 +20,13 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { BetterAuthPlugin } from 'better-auth';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
 import { symmetricDecrypt, symmetricEncrypt, verifyJWT } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { clearStepUpsOf, recordStepUp } from '../lib/step-up';
 import { OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
@@ -356,11 +357,87 @@ const challengedUserId = async (ctx: HookContext): Promise<string | null> => {
   return verification?.value ?? null;
 };
 
+/** Step-up's password limits (M7, mcp-write.md §2.2): per user and per client IP, as DELETE /api/me. */
+// On global keys, like the step-up map, so every loaded copy of this file counts the same attempts
+const LIMITERS = Symbol.for('nokaru.stepUpLimiters');
+const limiterHolder = globalThis as unknown as Record<symbol, { byUser: ReturnType<typeof createAttemptLimiter>; byIp: ReturnType<typeof createAttemptLimiter> } | undefined>;
+const limiters = (limiterHolder[LIMITERS] ??= {
+  byUser: createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 }),
+  byIp: createAttemptLimiter({ max: 20, windowMs: 15 * 60 * 1000 }),
+});
+export const stepUpPasswordByUser = limiters.byUser;
+export const stepUpPasswordByIp = limiters.byIp;
+
+/** The one answer to any wrong step-up: it never says which part was wrong, or whether 2FA is on. */
+const stepUpFailed = () => refuse('UNAUTHORIZED', 'STEP_UP_FAILED', 'That could not be verified.');
+const stepUpLimited = () => refuse('TOO_MANY_REQUESTS', 'TOO_MANY_ATTEMPTS', 'Too many attempts: try again later.');
+
+/** The client address Koa resolved, passed on as x-forwarded-for (security B); never a raw header chain. */
+const clientIp = (headers: Headers | undefined): string => (headers?.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+
+/**
+ * POST /api/auth/nokaru/step-up (M7, mcp-write.md §2.2): proves the signed-in user is present before
+ * a connector area is raised in the app. A session is required.
+ * - **Two-factor on:** `{ code }` only, checked by `spendCode`: the same guard as turning 2FA off
+ *   (the TOTP time step claimed once, backup codes by compare-and-swap, wrong codes counting towards
+ *   the one shared lockout, so guesses can't be split across step-up, disable and sign-in). A
+ *   password is refused, with the same answer as a wrong code (security).
+ * - **Two-factor off:** `{ secret }` (the password), checked as DELETE /api/me checks it, limited per
+ *   user and per client IP. Not named `password`, so end-users' password-policy hook (which refuses
+ *   a short `password` with a distinguishable 400 before this runs) never sees it: every attempt
+ *   reaches the limiters and gets the same fixed 401 (security).
+ * Answers 204, or the fixed 401, or 429. Nothing else comes back, and the values are never logged.
+ * Success records this session's step-up time (lib/step-up.ts).
+ */
+const stepUpEndpoint = createAuthEndpoint('/nokaru/step-up', { method: 'POST' }, async (ctx) => {
+  const engine = strapi().plugin('end-users').service('engine').get() as {
+    lookupSession(headers: Headers): Promise<{ session: { id: string; userId: string } | null }>;
+  };
+  const headers = (ctx as { headers?: Headers }).headers;
+  const { session } = headers ? await engine.lookupSession(headers) : { session: null };
+  if (!session) throw refuse('UNAUTHORIZED', 'SESSION_REQUIRED', 'Sign in first.');
+  const body = bodyOf(ctx as unknown as HookContext);
+  const row = await twoFactorRow(session.userId);
+  const twoFactorOn = !!row?.secret && (row as TwoFactorRow & { verified?: boolean | null }).verified !== false;
+
+  if (twoFactorOn) {
+    if (typeof body.code !== 'string' || body.code.trim() === '' || body.code.length > 64) throw stepUpFailed();
+    try {
+      await spendCode(ctx as unknown as HookContext, session.userId, body.code);
+    } catch (error) {
+      if (error instanceof APIError && error.status === 'TOO_MANY_REQUESTS') throw stepUpLimited();
+      throw stepUpFailed();
+    }
+  } else {
+    if (typeof body.secret !== 'string' || body.secret === '' || body.secret.length > 256) throw stepUpFailed();
+    const ip = clientIp(headers);
+    // Counted before the check (one synchronous step each), forgiven on success, as DELETE /api/me
+    if (!stepUpPasswordByIp.consume(ip)) throw stepUpLimited();
+    if (!stepUpPasswordByUser.consume(session.userId)) throw stepUpLimited();
+    if (!(await passwordMatches(session.userId, body.secret))) throw stepUpFailed();
+    stepUpPasswordByUser.reset(session.userId);
+    stepUpPasswordByIp.reset(ip);
+  }
+  recordStepUp(session.id, session.userId);
+  // An empty 204: nothing about the user comes back
+  return new Response(null, { status: 204 });
+});
+
 export const accountSecurity = (): BetterAuthPlugin => ({
   id: 'nokaru-account-security',
 
+  endpoints: { nokaruStepUp: stepUpEndpoint },
+
   hooks: {
     before: [
+      {
+        // M7: a sign-out or any session revoke drops the user's step-up freshness (security A)
+        matcher: (c) => ['/sign-out', '/revoke-session', '/revoke-sessions', '/revoke-other-sessions'].includes(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = await signedInUserId(ctx);
+          if (userId) clearStepUpsOf(userId);
+        }),
+      },
       {
         // SEC-045: a trusted device is a cookie, of no use to the app, and skips the second factor
         matcher: (c) => VERIFY_PATHS.has(c.path as string),

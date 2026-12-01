@@ -34,6 +34,8 @@ export const checkinCopy = {
   'checkin.stat.kcal': '{n} kcal a day on average',
   'checkin.stat.protein': '{n} of {m} protein days',
   'checkin.stat.steps': '{n} steps a day on average',
+  // Water (owner request): device-local, shown only in a week with some water logged
+  'checkin.stat.water': '{amount} of water a day on average',
   'checkin.stat.active': '{n} of 150 active minutes',
   'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
   'checkin.stat.logged': '{n} of 7 days logged',
@@ -43,6 +45,7 @@ export const checkinCopy = {
   'checkin.stat.name.kcal': 'Average calories',
   'checkin.stat.name.protein': 'Protein days',
   'checkin.stat.name.steps': 'Average steps',
+  'checkin.stat.name.water': 'Average water',
   'checkin.stat.name.active': 'Active minutes',
   'checkin.stat.name.strength': 'Strength sessions',
   'checkin.stat.name.logged': 'Days logged',

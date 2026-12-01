@@ -51,6 +51,10 @@
     "resultChars": {
       "type": "integer",
       "min": 0
+    },
+    "grantId": {
+      "type": "integer",
+      "min": 0
     }
   },
   "indexes": [
