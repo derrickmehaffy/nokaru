@@ -261,9 +261,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
-      // photoKind is in the shared schema ahead of the server (photo.md "Receipt photos"): dropped,
-      // as an unknown key was, until the receipt server PR stores it
-      if (config.uid === MEAL) delete created.photoKind;
+      // photo.md "Receipt photos": photoKind marks a photo meal only
+      if (config.uid === MEAL && created.photoKind != null && created.source !== 'photo') {
+        refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
+      }
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
@@ -279,7 +280,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
+
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
@@ -305,6 +306,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
       if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
+      // photo.md "Receipt photos": photoKind marks a photo meal only, on the row as it will be stored
+      if (config.uid === MEAL && (sent.has('photoKind') || sent.has('source'))) {
+        const stored = await ownRow(ctx, ['source', 'photoKind']);
+        const next = { ...(stored ?? {}), ...kept };
+        if (next.photoKind != null && next.source !== 'photo') refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
+      }
       // activity.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
