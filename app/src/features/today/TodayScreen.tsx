@@ -254,7 +254,12 @@ export function TodayScreen() {
   }
   // Favorite recipes (REC-03): one tap logs a serving, exact
   for (const r of favoriteRecipes) {
-    quickChips.push({ key: `recipe-${r.documentId}`, title: `★ ${r.title}`, onPress: () => quickLog(recipeMeal(r, 1)) });
+    quickChips.push({
+      key: `recipe-${r.documentId}`,
+      title: `★ ${r.title}`,
+      a11y: `Favorite recipe, ${r.title}. Log one serving`,
+      onPress: () => quickLog(recipeMeal(r, 1)),
+    });
   }
 
   // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----

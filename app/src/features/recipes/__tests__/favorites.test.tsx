@@ -154,7 +154,7 @@ describe('favorites and hiding on screen', () => {
     expect(await screen.findByRole('button', { name: /^Chicken tacos, favorite,/ })).toBeOnTheScreen();
 
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByRole('button', { name: '★ Chicken tacos' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Favorite recipe, Chicken tacos. Log one serving' }));
     await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
     expect(db.select().from(outbox).get()!.payload).toMatchObject({
       slot: 'lunch',
@@ -177,7 +177,7 @@ describe('favorites and hiding on screen', () => {
 
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.queryByRole('button', { name: '★ Chicken tacos' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Chicken tacos/ })).toBeNull();
 
     await renderRouter(routes, { initialUrl: '/settings/hidden-recipes' });
     await fireEvent.press(await screen.findByRole('button', { name: 'Restore Chicken tacos' }));
