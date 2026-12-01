@@ -4,6 +4,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 import { z } from 'zod';
 
+import { aiFakeOn } from '../../../lib/ai-fake';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
 import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
@@ -38,6 +39,13 @@ const field = (ctx: Ctx, name: string): string | undefined => {
 };
 
 const Note = z.string().max(MAX_NOTE);
+
+const FakeKind = z.enum(['meal', 'label', 'scale', 'unknown']);
+/** `X-Fake-Kind`, for the fake estimator only. */
+const fakeKindOf = (ctx: Ctx) => {
+  const parsed = FakeKind.safeParse(ctx.request.headers['x-fake-kind']);
+  return parsed.success ? parsed.data : undefined;
+};
 const UnitHint = z.enum(['lb', 'kg']);
 
 export default ({ strapi }: { strapi: Core.Strapi }) => {
@@ -100,6 +108,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       mode,
       note: note?.success ? note.data || undefined : undefined,
       unitHint: hint?.success ? hint.data : undefined,
+      // Read only while the fake estimator is on (camera contract S3); ignored otherwise
+      ...(aiFakeOn() ? { fakeKind: fakeKindOf(ctx) } : {}),
     });
     if (result === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
     if (result === 'budget') fail(429, 'budget', "This month's AI budget is spent");
