@@ -20,8 +20,8 @@ case "$*" in
   "api --paginate repos/"*"/files?per_page=100 --jq .[] | .filename, (.previous_filename // empty)") printf '%b' "$FAKE_PATHS" ;;
   "api --paginate repos/"*"/files?per_page=100 --jq .[].filename") printf '%b' "$FAKE_NAMES" ;;
   "api repos/"*" --jq .changed_files") echo "$FAKE_TOTAL" ;;
-  *"--json headRefName"*) echo feature ;;
-  *"--json title"*) echo "docs: a title" ;;
+  *"--json headRefName"*) echo "\${FAKE_BRANCH:-feature}" ;;
+  *"--json title"*) echo "\${FAKE_TITLE:-docs: a title}" ;;
   *"--json headRefOid"*)
     # FAKE_HEADS: space-separated heads returned by successive calls (the last one repeats)
     n=$(( $(cat "$FAKE_LOG.heads" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_LOG.heads"
@@ -53,7 +53,7 @@ before(() => {
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Runs the script with a fake PR; returns { status, stderr, calls, merged }. */
-function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', heads, env = {} } = {}) {
+function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', heads, branch, title, env = {} } = {}) {
   const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
   const lines = (a) => a.map((x) => `${x}\\n`).join('');
   const r = spawnSync('bash', [SCRIPT, pr], {
@@ -67,6 +67,8 @@ function run({ files = ['docs/a.md'], previous = [], total, branchChanged = file
       FAKE_BRANCH_CHANGED: lines(branchChanged),
       FAKE_MAIN_CHANGED: lines(mainChanged),
       ...(heads ? { FAKE_HEADS: heads.join(' ') } : {}),
+      ...(branch !== undefined ? { FAKE_BRANCH: branch } : {}),
+      ...(title !== undefined ? { FAKE_TITLE: title } : {}),
       ...env,
     },
   });
@@ -170,6 +172,23 @@ describe('pm-automerge.sh', () => {
     assert.match(r.calls, new RegExp(`git fetch -q origin main ${HEAD}`));
     assert.match(r.calls, new RegExp(`git diff --name-only BASE ${HEAD}`));
     assert.doesNotMatch(r.calls, /origin\/feature/);
+  });
+
+  it('refuses a release PR by branch or by title (exit 5), pointing at --merge, before any file check', () => {
+    for (const [branch, title] of [['release/v1.3.0', 'release: v1.3.0'], ['release/v1.3.0', 'docs: x'], ['feature', 'release: v1.3.0']]) {
+      const r = run({ branch, title });
+      assert.equal(r.status, 5, `${branch} / ${title}`);
+      assert.match(r.stderr, /release PR/);
+      assert.match(r.stderr, /gh pr merge 42 --repo derrickmehaffy\/nokaru --merge/);
+      assert.ok(!r.merged);
+      assert.doesNotMatch(r.calls, /\/files\?per_page/, 'refused before listing files');
+    }
+  });
+
+  it('a branch or title that only contains "release" is not a release PR', () => {
+    for (const [branch, title] of [['fix/release-notes', 'fix(release): notes'], ['feature', 'docs: release checklist'], ['releases/x', 'chore: x']]) {
+      assert.equal(run({ branch, title }).status, 0, `${branch} / ${title}`);
+    }
   });
 
   it('NOKARU_REPO overrides the repository', () => {
