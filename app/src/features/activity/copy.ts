@@ -1,0 +1,57 @@
+/** Ad-hoc workouts' copy (house plain style). */
+import type { ActivityType } from './timer';
+
+export const activityCopy = {
+  start: 'Start a workout',
+  startSub: 'Walk, run, ride and more',
+  pick: 'What are you doing?',
+  paused: 'paused',
+  pausedLabel: 'Paused',
+  pause: 'Pause',
+  resume: 'Resume',
+  holdToFinish: 'Hold to finish',
+  holdA11y: 'Finish workout',
+  holdHint: 'Press and hold to finish',
+  notifBody: 'Tap to open your workout',
+  moving: 'Moving time',
+  summary: 'Workout done',
+  distance: 'Distance (optional)',
+  feel: 'How did it feel?',
+  feelEasy: 'Easy',
+  feelOk: 'OK',
+  feelHard: 'Hard',
+  notes: 'Notes (optional)',
+  save: 'Save',
+  discard: 'Discard',
+  discardTitle: 'Discard this workout?',
+  discardBody: "It won't be saved.",
+  cancel: 'Cancel',
+  inProgress: 'Workout in progress',
+  backToIt: 'Back to it',
+} as const;
+
+const NAMES: Record<ActivityType, string> = {
+  walk: 'Walk',
+  run: 'Run',
+  ride: 'Ride',
+  hike: 'Hike',
+  elliptical: 'Elliptical',
+  row: 'Row',
+  swim: 'Swim',
+  yoga: 'Yoga',
+  other: 'Workout',
+};
+export const typeName = (t: ActivityType): string => NAMES[t];
+
+/** Material Symbols names for the type tiles. */
+export const TYPE_ICON: Record<ActivityType, string> = {
+  walk: 'directions_walk',
+  run: 'directions_run',
+  ride: 'directions_bike',
+  hike: 'hiking',
+  elliptical: 'elliptical',
+  row: 'rowing',
+  swim: 'pool',
+  yoga: 'self_improvement',
+  other: 'exercise',
+};

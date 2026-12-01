@@ -1,0 +1,81 @@
+import Storage from 'expo-sqlite/kv-store';
+
+import {
+  ACTIVITY_DRAFT_KEY,
+  chronometerBase,
+  clearActivityDraft,
+  clockText,
+  finish,
+  isPaused,
+  loadActivityDraft,
+  MAX_SESSION_MS,
+  movingMs,
+  pause,
+  resume,
+  saveActivityDraft,
+  start,
+} from '../timer';
+
+const T = Date.parse('2026-12-02T15:00:00.000Z');
+const MIN = 60_000;
+
+describe('workout timer', () => {
+  it('moving time excludes pauses, an open pause counts to now, and the end freezes it', () => {
+    let d = start('walk', 'c1', T);
+    expect(movingMs(d, T + 10 * MIN)).toBe(10 * MIN);
+    d = pause(d, T + 10 * MIN);
+    expect(isPaused(d)).toBe(true);
+    expect(movingMs(d, T + 15 * MIN)).toBe(10 * MIN);
+    d = resume(d, T + 15 * MIN);
+    expect(isPaused(d)).toBe(false);
+    expect(movingMs(d, T + 20 * MIN)).toBe(15 * MIN);
+    d = finish(d, T + 30 * MIN);
+    expect(movingMs(d, T + 99 * MIN)).toBe(25 * MIN);
+  });
+
+  it('finishing while paused closes the pause at the end', () => {
+    let d = pause(start('run', 'c1', T), T + 5 * MIN);
+    d = finish(d, T + 9 * MIN);
+    expect(d.pauses).toEqual([{ from: T + 5 * MIN, to: T + 9 * MIN }]);
+    expect(movingMs(d, T + 9 * MIN)).toBe(5 * MIN);
+  });
+
+  it('pause and resume are idempotent; nothing changes after the end', () => {
+    let d = start('ride', 'c1', T);
+    d = resume(d, T + MIN);
+    expect(d.pauses).toEqual([]);
+    d = pause(pause(d, T + MIN), T + 2 * MIN);
+    expect(d.pauses).toHaveLength(1);
+    const done = finish(d, T + 3 * MIN);
+    expect(pause(done, T + 4 * MIN)).toBe(done);
+    expect(finish(done, T + 9 * MIN)).toBe(done);
+  });
+
+  it('the chronometer base is the start plus the paused time (now − base = moving time)', () => {
+    let d = start('walk', 'c1', T);
+    d = resume(pause(d, T + 2 * MIN), T + 5 * MIN);
+    const now = T + 12 * MIN;
+    expect(now - chronometerBase(d, now)).toBe(movingMs(d, now));
+  });
+
+  it('a session is capped at 24 h', () => {
+    const d = finish(start('hike', 'c1', T), T + 30 * 3600_000);
+    expect(d.endedAt).toBe(T + MAX_SESSION_MS);
+    expect(movingMs(d, T + 40 * 3600_000)).toBe(MAX_SESSION_MS);
+  });
+
+  it('clock text: m:ss under an hour, h:mm:ss after', () => {
+    expect([clockText(0), clockText(754_000), clockText(3_723_000)]).toEqual(['0:00', '12:34', '1:02:03']);
+  });
+
+  it('persists across a restart; a malformed draft reads as none', () => {
+    clearActivityDraft();
+    expect(loadActivityDraft()).toBeNull();
+    const d = pause(start('swim', 'c1', T), T + MIN);
+    saveActivityDraft(d);
+    expect(loadActivityDraft()).toEqual(d);
+    Storage.setItemSync(ACTIVITY_DRAFT_KEY, JSON.stringify({ ...d, type: 'skydive' }));
+    expect(loadActivityDraft()).toBeNull();
+    clearActivityDraft();
+  });
+});

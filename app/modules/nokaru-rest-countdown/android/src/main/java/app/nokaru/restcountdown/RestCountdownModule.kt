@@ -28,6 +28,22 @@ class RestCountdownModule : Module() {
       appContext.reactContext?.let { clear(it) }
       Unit
     }
+
+    // The ad-hoc workout (count-up): running from `baseMs`, or paused (no time shown)
+    Function("showWorkout") { baseMs: Double, title: String, body: String ->
+      appContext.reactContext?.let { post(it, WorkoutSpecs.running(baseMs.toLong(), title, body), WorkoutSpecs.CHANNEL_NAME) }
+      Unit
+    }
+
+    Function("showWorkoutPaused") { title: String, body: String ->
+      appContext.reactContext?.let { post(it, WorkoutSpecs.paused(title, body), WorkoutSpecs.CHANNEL_NAME) }
+      Unit
+    }
+
+    Function("clearWorkout") {
+      appContext.reactContext?.let { cancel(it, WorkoutSpecs.NOTIFICATION_ID) }
+      Unit
+    }
   }
 
   private fun show(context: Context, endAtMs: Long, title: String, body: String) {
@@ -36,19 +52,23 @@ class RestCountdownModule : Module() {
       clear(context)
       return
     }
+    post(context, spec, RestCountdownSpecs.CHANNEL_NAME)
+  }
+
+  private fun post(context: Context, spec: RestCountdownSpec, channelName: String) {
     val manager = NotificationManagerCompat.from(context)
     // POST_NOTIFICATIONS is asked by the rest-alert flow (notify.ts); never asked here.
     if (!manager.areNotificationsEnabled()) return
     try {
       manager.createNotificationChannel(
         NotificationChannelCompat.Builder(spec.channelId, NotificationManagerCompat.IMPORTANCE_LOW)
-          .setName(RestCountdownSpecs.CHANNEL_NAME)
+          .setName(channelName)
           .setShowBadge(false)
           .setVibrationEnabled(false)
           .setSound(null, null)
           .build(),
       )
-      val notification = NotificationCompat.Builder(context, spec.channelId)
+      val builder = NotificationCompat.Builder(context, spec.channelId)
         .setSmallIcon(smallIcon(context))
         .setContentTitle(spec.title)
         .setContentText(spec.body)
@@ -60,11 +80,10 @@ class RestCountdownModule : Module() {
         .setOnlyAlertOnce(spec.onlyAlertOnce)
         .setSilent(spec.silent)
         .setVisibility(spec.visibility)
-        .setTimeoutAfter(spec.timeoutAfterMs)
         .setPriority(NotificationCompat.PRIORITY_LOW)
-        .setContentIntent(openAppIntent(context))
-        .build()
-      manager.notify(spec.notificationId, notification)
+        .setContentIntent(openAppIntent(context, spec.notificationId))
+      if (spec.timeoutAfterMs > 0) builder.setTimeoutAfter(spec.timeoutAfterMs)
+      manager.notify(spec.notificationId, builder.build())
     } catch (_: SecurityException) {
       // Notifications revoked between the check and the post.
     } catch (_: RuntimeException) {
@@ -72,9 +91,11 @@ class RestCountdownModule : Module() {
     }
   }
 
-  private fun clear(context: Context) {
+  private fun clear(context: Context) = cancel(context, RestCountdownSpecs.NOTIFICATION_ID)
+
+  private fun cancel(context: Context, id: Int) {
     try {
-      NotificationManagerCompat.from(context).cancel(RestCountdownSpecs.NOTIFICATION_ID)
+      NotificationManagerCompat.from(context).cancel(id)
     } catch (_: RuntimeException) {
       // ignore
     }
@@ -87,12 +108,12 @@ class RestCountdownModule : Module() {
   }
 
   /** Tapping it brings the existing task (the gym day) to the front. */
-  private fun openAppIntent(context: Context): PendingIntent? {
+  private fun openAppIntent(context: Context, requestCode: Int): PendingIntent? {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     return PendingIntent.getActivity(
       context,
-      RestCountdownSpecs.NOTIFICATION_ID,
+      requestCode,
       intent,
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

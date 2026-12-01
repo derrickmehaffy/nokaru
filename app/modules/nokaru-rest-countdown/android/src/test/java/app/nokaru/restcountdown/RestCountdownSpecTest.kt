@@ -57,4 +57,28 @@ class RestCountdownSpecTest {
     val b = RestCountdownSpecs.build(now + 30_000, now, "Rest", "b")!!
     assertEquals(a.notificationId, b.notificationId)
   }
+
+  @Test
+  fun aRunningWorkoutCountsUpFromItsBaseAndNeverTimesOut() {
+    val spec = WorkoutSpecs.running(now - 754_000, "Walk", "Paused 0 min")
+    assertEquals("workout", spec.channelId)
+    assertEquals(WorkoutSpecs.NOTIFICATION_ID, spec.notificationId)
+    assertTrue(spec.notificationId != RestCountdownSpecs.NOTIFICATION_ID)
+    assertEquals(now - 754_000, spec.whenMs)
+    assertTrue(spec.usesChronometer)
+    assertTrue(!spec.chronometerCountDown)
+    assertEquals(0L, spec.timeoutAfterMs)
+    assertTrue(spec.ongoing)
+    assertTrue(spec.silent)
+    assertEquals(NotificationCompat.VISIBILITY_PRIVATE, spec.visibility)
+  }
+
+  @Test
+  fun aPausedWorkoutShowsNoTime() {
+    val spec = WorkoutSpecs.paused("Walk · paused", "12:34")
+    assertTrue(!spec.usesChronometer)
+    assertTrue(!spec.showWhen)
+    assertEquals(0L, spec.timeoutAfterMs)
+    assertTrue(spec.ongoing)
+  }
 }
