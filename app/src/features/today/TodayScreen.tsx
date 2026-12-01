@@ -256,7 +256,8 @@ export function TodayScreen() {
   for (const r of favoriteRecipes) {
     quickChips.push({
       key: `recipe-${r.documentId}`,
-      title: `★ ${r.title}`,
+      title: r.title,
+      icon: 'star',
       a11y: `Favorite recipe, ${r.title}. Log one serving`,
       onPress: () => quickLog(recipeMeal(r, 1)),
     });

@@ -44,7 +44,7 @@ const trend = points
         protein fills in a moment later. Every row stays editable.
       </p>
       <ul class="ticks">
-        <li>Coming soon: photograph a plate, or a nutrition label for exact numbers.</li>
+        <li>Photograph a plate for an estimate you review before saving, or a nutrition label for exact numbers.</li>
         <li>Re-log a usual meal or a saved recipe in one tap, with undo.</li>
         <li>Works offline. Nothing waits on the network.</li>
       </ul>
@@ -102,8 +102,8 @@ const trend = points
         small step up only when every set felt manageable.
       </p>
       <p>
-        A "lighter week" button is always there. Coming soon: your daily steps from Health
-        Connect, arriving on their own with no typing.
+        A "lighter week" button is always there. Your daily steps come in from Health Connect on
+        their own, with no typing.
       </p>
     </div>
     <figure class="art" aria-label="Example week: strength on Monday, Wednesday and Friday, an optional walk on Tuesday and Thursday, and rest at the weekend.">
@@ -128,22 +128,58 @@ const trend = points
         sees only their own entries. There are no ads, no trackers and no third-party analytics.
       </p>
       <p>
-        Connect Claude to your account through a per-user, read-only connector (MCP), available
-        now. Ask how your week went, and it reads your own entries to answer. You can disconnect it
+        Connect Claude to your account through a per-user connector (MCP), available now. It's
+        read-only unless you allow it to log or change some entries (meals, weigh-ins, days off). Ask how your week went, and it
+        reads your own entries to answer. You can disconnect it
         any time in Settings › Claude. <a href={`${REPO}/blob/main/docs/mcp-connect.md`}>How to
         connect Claude</a>.
       </p>
       <p><a href="/privacy/">Read the privacy policy</a></p>
     </div>
-    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only.">
+    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only unless you allow it to log or change some entries.">
       <div class="flow">
         <div class="node"><Icon name="android" size={22} />Nokaru app</div>
         <div class="link" aria-hidden="true"><span>sync</span></div>
         <div class="node hi"><Icon name="dns" size={22} />Your server</div>
-        <div class="link" aria-hidden="true"><span>read-only</span></div>
+        <div class="link" aria-hidden="true"><span>read, or what you allow</span></div>
         <div class="node"><Icon name="shield_lock" size={22} />Claude (MCP)</div>
       </div>
     </figure>
+  </section>
+
+  {/* What's new in 1.4, from the v1.4.0 CHANGELOG (release PR #353); 1.3's highlights below it. User-facing items only. */}
+  <section id="whats-new" class="news wrap" aria-labelledby="news-title">
+    <h2 id="news-title">What's new in 1.4</h2>
+    <p>Recipes to help you decide what to eat, and quick workouts for walks, runs and rides, with heart rate and calories from your band.</p>
+    <div class="news-cols">
+      <div>
+        <h3><Icon name="edit_note" size={20} /> Recipes</h3>
+        <ul class="ticks">
+          <li><strong>A recipe library</strong> on the Recipes tab: simple high-protein recipes with calories, protein and prep time, filtered by meal, quick, meal-prep or protein powder.</li>
+          <li><strong>Fits today.</strong> Recipes sorted by what fits the calories and protein you have left today, showing "fits" or how far over each one goes.</li>
+          <li><strong>I made this.</strong> Pick the servings and log it with the recipe's exact numbers, no estimate.</li>
+          <li><strong>Favorites.</strong> Star a recipe, and up to three show as one-tap chips on Today. Hide the ones you don't like with "Not for me".</li>
+        </ul>
+      </div>
+      <div>
+        <h3><Icon name="fitness_center" size={20} /> Workouts</h3>
+        <ul class="ticks">
+          <li><strong>Start a workout</strong> from Today or Move: a walk, run, ride, hike, elliptical, row, swim, yoga or something else.</li>
+          <li><strong>A live timer</strong> sized for the folded screen, with Pause and hold-to-finish. It keeps going with the screen off.</li>
+          <li><strong>A summary</strong> when you finish: moving time, an optional distance, how it felt, and a note.</li>
+          <li><strong>Heart rate, calories and distance</strong> from Health Connect fill in after your band or watch syncs, labelled with where they came from, like "from Zepp".</li>
+          <li><strong>Import workouts</strong> other apps record, like Zepp or Samsung Health. One that overlaps a workout you started in Nokaru is merged, not counted twice.</li>
+          <li>Workouts show in History, as active minutes on Progress, in the weekly check-in and on Today. Each Health Connect permission is optional and asked the first time you need it.</li>
+        </ul>
+      </div>
+    </div>
+    <h3 class="news-earlier">Also new in 1.3</h3>
+    <ul class="ticks">
+      <li><strong>Meals:</strong> log a meal from a photo, read a nutrition label, keep My foods and My usuals, fine-tune amounts or correct an estimate in words, and save leftovers.</li>
+      <li><strong>Water and progress:</strong> water with your own containers and an optional goal and reminder; nutrition by day, week and month; lift charts and personal bests.</li>
+      <li><strong>The gym:</strong> a preview of the day, one exercise at a time on the cover screen, start any exercise now, the suggested weight, and a review after each session.</li>
+      <li><strong>Account and Claude:</strong> two-step sign-in, and choose what Claude can read or change, area by area, with every change listed and undoable.</li>
+    </ul>
   </section>
 
   <section id="get" class="get wrap" aria-labelledby="get-title">
@@ -174,9 +210,9 @@ const trend = points
       <div>
         <h3>Updates</h3>
         <p>
-          Coming soon: the app will check GitHub for a newer release and offer a one-tap update.
-          It will never force one, or interrupt a workout. Until then, download each new release
-          from GitHub, or use Obtainium.
+          If your version gets too old for the server, the app says so calmly and links to the
+          latest release. It never forces an update. To get each release as it comes out, use
+          Obtainium, or download it from GitHub.
         </p>
         <p>
           Prefer to manage updates yourself? Add Nokaru to
@@ -444,6 +480,49 @@ const trend = points
     transform: translateY(-50%);
     font-size: 0.8125rem;
     color: var(--muted);
+  }
+
+  .news {
+    padding-block: clamp(2.5rem, 6vw, 4.5rem);
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 1rem;
+  }
+
+  .news > p {
+    color: var(--muted);
+    max-width: 62ch;
+  }
+
+  .news-cols {
+    display: grid;
+    gap: 2rem;
+    margin-top: 2rem;
+  }
+
+  @media (min-width: 760px) {
+    .news-cols {
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+    }
+  }
+
+  .news h3 {
+    margin-top: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .news h3 :global(.icon) {
+    color: var(--accent);
+  }
+
+  .news h3.news-earlier {
+    margin-top: 2.5rem;
+  }
+
+  .news li + li {
+    margin-top: 0.75rem;
   }
 
   .get {
