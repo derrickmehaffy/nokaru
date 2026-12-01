@@ -1,6 +1,6 @@
 /** Water entries on the phone: log, remove, and a day's list and total (offline-first, the outbox syncs them). */
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { localDateOf } from '@nokaru/shared';
+import { localDateOf, MAX_WATER_ENTRIES_PER_DAY } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -8,10 +8,20 @@ import { enqueue } from '@/data/outbox';
 import { waterEntries, type WaterEntryRow } from './schema';
 import { roundMl } from './units';
 
-/** Logs a drink of `ml` at `at` (epoch ms) in `tz`. Returns its clientId. */
+/** A day already holds the most drinks the server keeps (MAX_WATER_ENTRIES_PER_DAY, `too_many_water_entries`). */
+export class WaterDayFullError extends Error {
+  constructor() {
+    super('too_many_water_entries');
+  }
+}
+
+const dayFull = (db: Db, localDate: string) => waterOn(db, localDate).length >= MAX_WATER_ENTRIES_PER_DAY;
+
+/** Logs a drink of `ml` at `at` (epoch ms) in `tz`. Returns its clientId. Refused (WaterDayFullError) at the day's cap. */
 export async function logWater(db: Db, p: { ml: number; tz: string; at: number }): Promise<string> {
   const clientId = newClientId();
   const at = new Date(p.at);
+  if (dayFull(db, localDateOf(at, p.tz))) throw new WaterDayFullError();
   await enqueue(db, {
     entity: 'water_entries',
     clientId,
@@ -28,6 +38,7 @@ export function removeWater(db: Db, clientId: string): Promise<void> {
 
 /** Puts a removed drink back (Undo): the same amount and time, as a new entry. */
 export async function relogWater(db: Db, row: Pick<WaterEntryRow, 'amountMl' | 'loggedAt' | 'localDate' | 'timeZone'>): Promise<string> {
+  if (dayFull(db, row.localDate)) throw new WaterDayFullError();
   const clientId = newClientId();
   await enqueue(db, {
     entity: 'water_entries',

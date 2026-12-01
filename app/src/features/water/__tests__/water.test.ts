@@ -13,7 +13,7 @@ import { outbox } from '@/data/schema';
 import { flush, getPullErrors, resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
 import { useSession } from '@/state/session';
-import { logWater, relogWater, removeWater, totalMl, waterOn } from '../data';
+import { logWater, relogWater, removeWater, totalMl, WaterDayFullError, waterOn } from '../data';
 import {
   addContainer,
   defaults,
@@ -107,6 +107,14 @@ describe('entries', () => {
     expect(waterOn(db, '2026-12-01').map((r) => r.amountMl)).toEqual([236.6]);
     await relogWater(db, row);
     expect(waterOn(db, '2026-12-01').map((r) => r.amountMl)).toEqual([499.8, 236.6]);
+  });
+
+  it('refuses the 101st drink of a day (the server cap, too_many_water_entries); removed ones free a place', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 100; i++) ids.push(await logWater(db, { ml: 10, tz: TZ, at: T0 + i }));
+    await expect(logWater(db, { ml: 10, tz: TZ, at: T0 + 200 })).rejects.toBeInstanceOf(WaterDayFullError);
+    await removeWater(db, ids[0]);
+    await expect(logWater(db, { ml: 10, tz: TZ, at: T0 + 300 })).resolves.toEqual(expect.any(String));
   });
 
   it('refuses an amount the contract would refuse', async () => {

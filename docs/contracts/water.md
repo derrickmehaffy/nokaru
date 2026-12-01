@@ -1,7 +1,8 @@
 # Water contract: `water-entries` (per-user)
 
-Status: **draft** (App B, 2026-12-01), for the server session to build. Until it lands the app keeps
-water entries on the phone and their outbox ops pending (see "Before the server has it").
+Status: **approved** (PM, 2026-12-01). The server builds it (#237); the app ships against it (#240).
+Until the server is deployed the app keeps water entries on the phone and their outbox ops pending
+(see "Before the server has it").
 Owner: Server session once built. Changes go through the PM.
 
 `/api/water-entries`, Bearer, role **Member**, with **every rule in [`sync.md`](sync.md)**:
@@ -13,19 +14,24 @@ Owner: Server session once built. Changes go through the PM.
 - Pending and anonymous callers get 403.
 
 One row per drink, modelled on `weight-entries` and `daily-steps`. Shared schemas in
-`@nokaru/shared`: `WaterEntryInput` (what the app sends) and `WaterEntry` (what the server answers).
+`@nokaru/shared`: `WaterEntryInput` (what the app sends), `WaterEntry` (what the server answers) and
+`MAX_WATER_ENTRIES_PER_DAY`.
 
 | Field | Type | Rules |
 |---|---|---|
 | `clientId` | uuid v4 | fixed at create (ignored on update) |
 | `loggedAt` | ISO datetime with offset | when it was logged (the tap) |
 | `localDate` | `YYYY-MM-DD` | a real calendar date: the day in the phone's zone when logged |
-| `amountMl` | number, > 0 and ≤ 5000, at most one decimal | the amount drunk, **always millilitres** (16.9 fl oz is sent as 499.8). The app converts for display; the server never converts |
+| `amountMl` | number, above 0, at most 5000, at most one decimal | the amount drunk, **always millilitres** (16.9 fl oz is sent as 499.8). The app converts for display; the server never converts |
 | `source` | `manual` | the only value for now (`health_connect` is reserved for later) |
 | `timeZone` | IANA zone name, or null/absent | optional, as on `daily-steps` |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 - **No uniqueness** beyond `clientId`: a person drinks many times a day.
+- **At most 100 live entries per owner and `localDate`** (`MAX_WATER_ENTRIES_PER_DAY`). The next
+  create (or a `PUT` that brings a tombstone back to life on a full day) is **400** with
+  `error.details.code` `too_many_water_entries`. Tombstones don't count. The app refuses a 101st
+  drink itself, so it never queues one the server would refuse.
 - **No names on the server.** "My containers" (Glass, Bottle, "Yeti") are a device-local
   convenience; an entry stores the amount only.
 - **Indexes:** `(updated_at, document_id)` for the pull, `local_date` for day views, the unique

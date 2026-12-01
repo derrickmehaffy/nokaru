@@ -341,13 +341,10 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
 
-/** The most one water entry can hold, in ml (docs/contracts/water.md). */
-export const MAX_WATER_ML = 5000;
+/** At most this many live water entries per owner and `localDate` (400 `too_many_water_entries`). */
+export const MAX_WATER_ENTRIES_PER_DAY = 100;
 
-/**
- * One drink (docs/contracts/water.md, draft): the amount always in ml, to one decimal (16.9 fl oz is
- * 499.8). No name: "My containers" are a device-local convenience.
- */
+/** One drink of water (v1.3.0). Always ml: above 0, at most 5000, at most 1 decimal. */
 export const WaterEntryInput = z.object({
   clientId: ClientId,
   loggedAt: IsoDateTime,
@@ -355,9 +352,10 @@ export const WaterEntryInput = z.object({
   amountMl: z
     .number()
     .positive()
-    .max(MAX_WATER_ML)
-    .refine((n) => Math.round(n * 10) === n * 10, 'At most one decimal'),
+    .max(5000)
+    .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal'),
   source: z.enum(['manual']),
+  /** The phone's IANA zone when it was logged (optional, stored as sent). */
   timeZone: Nullable(IanaTimeZone),
 });
 export type WaterEntryInput = z.infer<typeof WaterEntryInput>;

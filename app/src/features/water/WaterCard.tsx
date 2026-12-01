@@ -10,7 +10,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { logWater, relogWater, removeWater, totalMl, waterOn } from './data';
+import { logWater, relogWater, removeWater, totalMl, WaterDayFullError, waterOn } from './data';
 import { halfOf, QUICK_ADD_COUNT, useWaterSettings, type Container } from './settings';
 import { amountNumber, formatAmount, spokenAmount, toMl, type WaterUnit } from './units';
 
@@ -29,6 +29,7 @@ export const waterCopy = {
   logged: '{amount} of water logged',
   loggedHalf: 'Half a {name} logged ({amount})',
   removed: '{amount} of water removed',
+  full: "That's the most one day can hold (100 drinks).",
   listTitle: "Today's water",
   listEmpty: 'Nothing logged yet today.',
   remove: 'Remove',
@@ -71,7 +72,10 @@ export function WaterCard({
   const add = (ml: number, message: string) => {
     logWater(db, { ml, tz, at: now() })
       .then((id) => onToast(message, () => void removeWater(db, id).catch(() => undefined)))
-      .catch((e: unknown) => console.warn('water: could not log', e));
+      .catch((e: unknown) => {
+        if (e instanceof WaterDayFullError) onToast(waterCopy.full, () => undefined);
+        else console.warn('water: could not log', e);
+      });
   };
   const remove = (row: (typeof rows)[number]) => {
     setList(false);
