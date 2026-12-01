@@ -12,6 +12,8 @@
  *  - America/Los_Angeles (UTC-8/-7): the owner's own zone, behind UTC, where an early-UTC instant is
  *    still the day before. The same date suites run there; CI also runs the whole suite there
  *    (android-ci.yml, app-tests-owner-tz).
+ *  - America/Los_Angeles and Pacific/Auckland: the gym's dates follow a UTC profile, not the phone
+ *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days).
  */
 import { spawnSync } from 'node:child_process';
 
@@ -34,6 +36,8 @@ const RUNS = [
   ['America/Los_Angeles', 'src/features/checkin/__tests__/steps.test.ts'],
   ['America/Los_Angeles', 'src/features/health/__tests__/readSteps.test.ts'],
   ['America/Los_Angeles', 'src/features/checkin/__tests__/targets.test.tsx'],
+  ['America/Los_Angeles', 'src/features/gym/__tests__/profileDate.test.tsx'],
+  ['Pacific/Auckland', 'src/features/gym/__tests__/profileDate.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);
