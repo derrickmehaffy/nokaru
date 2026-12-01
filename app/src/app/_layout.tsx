@@ -30,6 +30,20 @@ import { SystemBars } from '@/ui/SystemBars';
 
 void SplashScreen.preventAutoHideAsync();
 
+/**
+ * Developer fixtures for the cover-screen screenshots: __DEV__ only. Required at module level behind
+ * `__DEV__ ? … : null`, the form the release build strips (an early-return `if (!__DEV__)` left the
+ * module in the bundle); scripts/check-release-bundle.sh checks the built release bundle.
+ */
+const installDevFixtures: (() => () => void) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/devFixtures/listen') as typeof import('@/features/devFixtures/listen')).installDevFixtures
+  : null;
+
+function useDevFixtures() {
+  useEffect(() => installDevFixtures?.(), []);
+}
+
 function ThemedStack() {
   const { t } = useTheme();
   return (
@@ -56,6 +70,7 @@ export default function RootLayout() {
     () => useSettings.persist.hasHydrated(),
   );
   const { ready: dbReady, error: dbError } = useDbMigrations();
+  useDevFixtures();
   // A gym re-key whose follow-up a kill interrupted (data/rekeyMap) is caught up once the
   // database is ready and BEFORE the tree renders: the draft, the trip and the pick are
   // translated outside any render, so no screen reads (or renders over) a stale clientId.

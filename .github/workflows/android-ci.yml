@@ -60,6 +60,22 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test -- --ci
 
+  # Developer-only code (the cover-screen fixtures) never ships: builds the release JS bundle as
+  # the APK embeds it and fails if a fixture marker is in it (app/scripts/check-release-bundle.sh).
+  # Its own job, in parallel, so app-checks' time is unchanged.
+  release-bundle-dev-free:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/check-release-bundle.sh
+
   # Non-blocking: unit tests on Node 26.
   app-tests-node26:
     runs-on: ubuntu-latest
