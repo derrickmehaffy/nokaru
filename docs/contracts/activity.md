@@ -101,8 +101,8 @@ the same on an activity session and on a gym session's cardio block.
   not only fit the length.
 - Unknown keys are dropped. An object with every number null is allowed; it means "read, nothing
   there yet".
-- **Gym sessions gain three optional fields** (App B and the app session, for design goal 6). All
-  are additive, and all **keep the stored value when a `PUT` omits them**, because 1.3.0 replaces
+- **Gym sessions gain optional fields** (App B and the app session, for design goal 6). All are
+  additive, and all **keep the stored value when a `PUT` omits them**, because 1.3.0 replaces
   `sets` and `cardio` whole and doesn't know them:
 
   | Field | Type | Kept from the stored session when omitted, matched by… |
@@ -110,6 +110,25 @@ the same on an activity session and on a gym session's cardio block.
   | `cardio[].enrichment` | `ActivityEnrichment` or null | the same index **and** the same `kind` |
   | `cardio[].startedAt` | ISO datetime with offset, or null: when the block started, so its Health Connect window is exact | the same index **and** the same `kind` |
   | `sets[].doneAt` | ISO datetime with offset, or null: when the set was ticked done (per-set heart rate) | the same `exerciseId` **and** `setIndex`, and only while the sent set is still `done` (an un-tick by an old app drops it) |
+  | `sets[].hr` | `SetHeartRate` or null (below): the set's heart-rate summary | as `doneAt` |
+  | `enrichment` (the session's own) | `ActivityEnrichment` or null: the whole session's window | a top-level field, so a `PUT` that leaves it out changes nothing (as every field) |
+
+  **`SetHeartRate`** (PM, 2026-12-01: synced so it survives a reinstall and reaches a second
+  device; Health Connect reads only about 30 days back without the history permission, so it can't
+  be worked out again later). Numbers only, **never raw samples**. Unknown keys are dropped.
+
+  | Field | Type | Meaning |
+  |---|---|---|
+  | `avg` | integer 20–250, or null | average bpm over the set |
+  | `max` | integer 20–250, or null | highest bpm over the set; at least `avg` when both are set |
+  | `recoveryDrop` | integer 0–200, or null | how far the rate fell in the minute after the set, in bpm |
+
+  These are **health data**, like every `enrichment`:
+  - On the connector they need `health_connect` at read. Without it they're null, and the field
+    is filtered, not the row (§6, `lib/owned.ts`).
+  - They're never logged, and validation messages name the field, never the value.
+  - They're in the account export and removed by account deletion, with the session they belong
+    to.
 
   - Sending `null` clears the field. A block or set with no stored match gets none.
   - Copying happens only from the caller's own stored session.
@@ -190,14 +209,16 @@ them, as for water. The server ships before the app, so in practice this never h
     - `userNote`: user data, as `userNote` on sessions;
     - `enrichment`: `{ avgHr, maxHr, activeKcal, distanceKm }` or null.
   - Never returned: `hcRecordId`, `hcOrigin`, `enrichment.from`, `pauses`, `clientId`.
-- **`cardio[].enrichment`**: the same object, on gym sessions.
+- **On gym sessions:** `cardio[].enrichment` and the session's own `enrichment` (the same object),
+  and each set's `hr` as `{ avg, max, recoveryDrop }` or null. All three are null without
+  `health_connect`.
 - **Areas** ([`mcp-write.md`](mcp-write.md) §1):
   - Activities need **`gym` at read**, the same area as gym sessions.
   - Rows with `source: health_connect` are left out unless the grant has **`health_connect` at
     read**. This is the existing SEC-031 filter in `lib/owned.ts`, which applies on its own
     because the type's `source` enum includes `health_connect`.
-  - **`enrichment` is Health Connect data**, on activities and cardio alike. It's null unless the
-    grant has `health_connect` at read. Like `somethingHurt`, the field is filtered, not the row.
+  - **`enrichment` and a set's `hr` are Health Connect data**, on activities, gym sessions and
+    cardio alike. They're null unless the grant has `health_connect` at read. Like `somethingHurt`, the field is filtered, not the row.
   - **Only grants consented on the 1.4.0 wording see activities** (security, on #334).
     - The `gym` area's consent label becomes "workouts (gym sessions, activities) and gyms", with
       new consent wording versions: the read and the write screen each get a new version.
@@ -230,8 +251,8 @@ them, as for water. The server ships before the app, so in practice this never h
      importing the same record can't both create a row.
    - **A rescale or edit of `enrichment` and a fresh read.** The server doesn't need to tell them
      apart: a read always replaces the whole object, and `readAt` says when.
-   - **An older app omitting cardio `enrichment`, `startedAt` or a set's `doneAt`, and a newer
-     app clearing it.** Omitting keeps it; `null` clears it (§2).
+   - **An older app omitting cardio `enrichment`, `startedAt`, or a set's `doneAt` or `hr`, and a
+     newer app clearing it.** Omitting keeps it; `null` clears it (§2).
    - **Which phone's merge came first.** The 409 names the row that holds the record, and §3 says
      what the app does next.
 2. **Older apps (1.2.x and 1.3.0):**

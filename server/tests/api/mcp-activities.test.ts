@@ -27,7 +27,18 @@ beforeAll(async () => {
   await q(ACTIVITY).create({ data: { ...base, clientId: uuid(), type: 'ride', startedAt: '2026-11-28T17:00:00.000Z', endedAt: '2026-11-28T17:40:00.000Z', source: 'health_connect', hcRecordId: 'hc-import-1', hcOrigin: 'com.sec.android.app.shealth', enrichment: ENRICHMENT } });
   await q(ACTIVITY).create({ data: { ...base, clientId: uuid(), type: 'run', startedAt: '2026-11-28T19:00:00.000Z', endedAt: '2026-11-28T19:30:00.000Z', source: 'nokaru', deletedAt: new Date() } });
   await q(SESSION).create({
-    data: { owner: u.id, clientId: uuid(), localDate: '2026-11-28', startedAt: '2026-11-28T08:00:00.000Z', endedAt: '2026-11-28T09:00:00.000Z', sequenceNo: 1, planWeek: 1, sets: [], cardio: [{ kind: 'finisher', minutes: 10, inclinePct: null, speed: null, enrichment: ENRICHMENT }] },
+    data: {
+      owner: u.id,
+      clientId: uuid(),
+      localDate: '2026-11-28',
+      startedAt: '2026-11-28T08:00:00.000Z',
+      endedAt: '2026-11-28T09:00:00.000Z',
+      sequenceNo: 1,
+      planWeek: 1,
+      enrichment: ENRICHMENT,
+      sets: [{ exerciseId: 'goblet-squat', setIndex: 0, warmup: false, weight: 35, unit: 'lb', reps: 10, done: true, hr: { avg: 128, max: 151, recoveryDrop: 24 } }],
+      cardio: [{ kind: 'finisher', minutes: 10, inclinePct: null, speed: null, enrichment: ENRICHMENT }],
+    },
   });
 });
 afterAll(async () => {
@@ -64,6 +75,9 @@ it('the 1.4.0 wording: Nokaru activities listed, the Health Connect import hidde
     { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, feel: 'easy', userNote: expect.anything(), enrichment: null },
   ]);
   expect(out.sessions[0].cardio[0].enrichment).toBeNull();
+  // The session's own enrichment and each set's heart rate: health data, null without health_connect
+  expect(out.sessions[0].enrichment).toBeNull();
+  expect(out.sessions[0].exercises[0].sets[0].hr).toBeNull();
 });
 
 it('with health_connect: the import is listed and enrichment shows heart rate, kcal and distance', async () => {
@@ -72,6 +86,8 @@ it('with health_connect: the import is listed and enrichment shows heart rate, k
   const summary = { avgHr: 118, maxHr: 151, activeKcal: 212.5, distanceKm: 3.15 };
   expect(out.activities[0].enrichment).toEqual(summary);
   expect(out.sessions[0].cardio[0].enrichment).toEqual(summary);
+  expect(out.sessions[0].enrichment).toEqual(summary);
+  expect(out.sessions[0].exercises[0].sets[0].hr).toEqual({ avg: 128, max: 151, recoveryDrop: 24 });
 });
 
 it('never returns hcOrigin, from, hcRecordId, pauses or clientId', async () => {
