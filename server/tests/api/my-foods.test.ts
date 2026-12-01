@@ -286,6 +286,13 @@ describe('a new label row’s per-serving values are exact (QA 2 on #327)', () =
     expect(res.body.data.items[0]).toMatchObject({ fixed: 'label', nutrients: { sodiumMg: 285 } });
   });
 
+  it('a lossy row: 0.25 servings of a 5 mg food is stored as 1 mg, which would derive to 4; the food’s own 5 is kept (QA 3)', async () => {
+    const pinch = await food({ name: 'Soup', servingSize: '1 cup', kcalPerServing: 120, proteinPerServing: 6, nutrients: { sodiumMg: 5, fatG: 0.3 } });
+    // 5 × 0.25 = 1.25 → 1 mg; 0.3 × 0.25 = 0.075 → 0.1 g: derived, 4 mg and 0.4 g
+    const m = await logMeal([row(pinch.documentId, 0.25, 1, { nutrients: { sodiumMg: 1, fatG: 0.1 } })]);
+    expect((await stored(MEAL, m.documentId)).items[0].perServing).toEqual({ kcal: 120, proteinG: 6, nutrients: { sodiumMg: 5, fatG: 0.3 } });
+  });
+
   it('without a food (or with another user’s): derived from the row, rounded as scaleNutrients rounds', async () => {
     const theirs = await food({ nutrients: { sodiumMg: 1 } }, B);
     for (const ref of [null, theirs.documentId]) {
