@@ -280,7 +280,7 @@ describe('D. compact rest bar', () => {
       expect(time.props.accessibilityLabel).toBe(fmt('rest.bar.a11y', { 'm:ss': '1:30', total: '1:30', exercise: 'Chest press' }));
       expect(within(bar).getByTestId('rest-next')).toHaveTextContent(' · Next: Chest press');
       const skip = within(bar).getByTestId('rest-skip');
-      expect(skip).toHaveTextContent(copy['rest.bar.skip']);
+      expect(skip).toHaveTextContent(copy['rest.bar.skip.short']);
       expect(skip.props.accessibilityLabel).toBe(copy['rest.bar.skip.a11y']);
       for (const b of [within(bar).getByTestId('rest-add'), skip]) expect(flat(b).minHeight).toBeGreaterThanOrEqual(48);
       await fireEvent.press(within(bar).getByTestId('rest-add'));

@@ -120,6 +120,11 @@ describe('two panes whenever both fit (the root cause)', () => {
     expect(paneLayout(752)).toEqual({ wide: true, listWidth: LIST_PANE_DP });
     // Display size "Larger" on the emulator's inner screen: still two panes, the list narrower.
     expect(paneLayout(564)).toEqual({ wide: true, listWidth: 564 - 36 - CARD_PANE_MIN_DP });
+    // PM: the content-based cutoff (556 dp) holds either side: 540 dp is one column
+    expect(TWO_PANE_MIN_DP).toBe(556);
+    expect(paneLayout(556).wide).toBe(true);
+    expect(paneLayout(540).wide).toBe(false);
+    expect(paneLayout(360).wide).toBe(false);
     expect(paneLayout(TWO_PANE_MIN_DP).wide).toBe(true);
     expect(paneLayout(TWO_PANE_MIN_DP - 1).wide).toBe(false);
     // QA 2's folded screen (1080 px at 390 dpi) and the cover stay one column.
@@ -237,6 +242,10 @@ describe.each([
     expect(flat(remaining).fontSize).toBe(18);
     // Skip still needs a hold.
     expect(screen.getByTestId('rest-skip').props.onPress).toBeUndefined();
+    // "Skip" visibly; the spoken label keeps the hold (PM)
+    expect(screen.getByTestId('rest-skip')).toHaveTextContent('Skip');
+    expect(screen.getByTestId('rest-skip')).not.toHaveTextContent('Skip (hold)');
+    expect(screen.getByTestId('rest-skip').props.accessibilityLabel).toBe('Skip rest. Press and hold.');
     // The dock's measured height becomes the room only for the one row.
     await layout('rest-dock', 90);
     const room = listPadding();

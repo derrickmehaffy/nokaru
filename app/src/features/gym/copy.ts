@@ -161,21 +161,24 @@ export const copy = {
   'lift.busyLater.a11y': '{machine} is busy, do it later',
 
   // Cover layout (task COVER).
-  // App copy, pending PM confirmation: Busy, do later as a small button beside ⋯ (its spoken
+  // App copy, PM-approved: Busy, do later as a small button beside ⋯ (its spoken
   // label stays lift.busyLater.a11y).
   'lift.busyLater.short': 'Busy',
-  // App copy, pending PM confirmation: the setup toggle on an exercise this device never saved.
+  // App copy, PM-approved: the setup toggle on an exercise this device never saved.
   'lift.howTo.collapsed.first': 'How to set up (first time)',
-  // App copy, pending PM confirmation: the warm-up set's visible row label (spoken: lift.warmupSet).
+  // App copy, PM-approved: the warm-up set's visible row label (spoken: lift.warmupSet).
   'lift.warmupSet.short': 'Warm-up',
-  // App copy, pending PM confirmation: the one-line header under the top bar (what you're on).
+  // App copy, PM-approved: the one-line header under the top bar (what you're on).
   'gym.now.set': '{machine} · Set {n} of {sets}',
   'gym.now.warmupSet': '{machine} · Warm-up set',
   'gym.now.done': '{machine} · Done',
   'gym.now.warmup': 'Warm-up · {min} min',
   'gym.now.finisher': 'Finisher · {min} min',
-  // App copy, pending PM confirmation: the cover's one-row rest bar. {time} is the live countdown.
+  // App copy, PM-approved: the cover's one-row rest bar. {time} is the live countdown.
   'rest.compact': 'Rest {time} · Next: {machine}',
+  // App copy, PM-approved: its Skip button's visible text (the spoken label keeps the hold:
+  // rest.bar.skip.a11y "Skip rest. Press and hold.").
+  'rest.bar.skip.short': 'Skip',
 
   // App copy, PM-approved: the units as a screen reader says them (accessibility
   // labels only; the visible text keeps "lb" and "kg").

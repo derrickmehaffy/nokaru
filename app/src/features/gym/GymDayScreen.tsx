@@ -1599,7 +1599,7 @@ function CompactRestBar({
         <GymButton
           compact
           testID="rest-skip"
-          label={copy['rest.bar.skip']}
+          label={copy['rest.bar.skip.short']}
           accessibilityLabel={copy['rest.bar.skip.a11y']}
           onLongPress={onSkip}
         />
