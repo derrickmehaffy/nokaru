@@ -1,5 +1,5 @@
 /**
- * Task ONEPAGE: "One exercise at a time". A device setting (kv, off by default) under Settings › Gym.
+ * Task ONEPAGE: "One exercise at a time". A device setting (kv, on by default) under Settings › Gym.
  * On, and only in the cover's single column, the gym day's list is a page: the warm-up, the fold row
  * of done lifts, the open card, and one "Up next: {name} · {k} more" line under it. A tap on the line
  * shows every row for this visit. Skipped and pending rows are hidden while paging; the finisher
@@ -156,10 +156,17 @@ const FULL_COVER = [
   ...FINISH_BLOCK,
 ];
 
-describe('off by default', () => {
-  it('the setting is off, and the cover list is unchanged: every row, the finisher, no Up next line', async () => {
-    expect(onePageOn()).toBe(false);
+describe('on by default', () => {
+  it('with nothing stored the setting is on, and the cover pages', async () => {
     expect(Storage.getItemSync(ONE_PAGE_KEY)).toBeNull();
+    expect(onePageOn()).toBe(true);
+    await openDay();
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...FINISH_BLOCK]);
+  });
+
+  it('turned off, the cover list is unchanged: every row, the finisher, no Up next line', async () => {
+    setOnePage(false);
+    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBe('0');
     await openDay();
     expect(listIds()).toEqual(FULL_COVER);
     expect(screen.queryByTestId('up-next')).toBeNull();
@@ -358,25 +365,26 @@ describe('the inner two panes', () => {
 });
 
 describe('the setting (Settings › Gym)', () => {
-  it('a switch row, off by default; it persists in kv and survives a re-read', async () => {
+  it('a switch row, on by default; turning it off stores 0 and survives a re-read', async () => {
     await render(wrap(<OnePageRow />));
     const row = screen.getByTestId('one-page-row');
     expect(row.props.accessibilityRole).toBe('switch');
     expect(row.props.accessibilityLabel).toBe('One exercise at a time, On the folded screen, show just the current exercise');
-    expect(row.props.accessibilityState).toMatchObject({ checked: false });
+    expect(row.props.accessibilityState).toMatchObject({ checked: true });
     await fireEvent.press(row);
-    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBe('1');
-    expect(screen.getByTestId('one-page-row').props.accessibilityState).toMatchObject({ checked: true });
+    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBe('0');
+    expect(screen.getByTestId('one-page-row').props.accessibilityState).toMatchObject({ checked: false });
     // A relaunch reads it back.
     resetOnePageCache();
-    expect(onePageOn()).toBe(true);
-    await fireEvent.press(screen.getByTestId('one-page-row'));
-    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBeNull();
-    resetOnePageCache();
     expect(onePageOn()).toBe(false);
+    await fireEvent.press(screen.getByTestId('one-page-row'));
+    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBe('1');
+    resetOnePageCache();
+    expect(onePageOn()).toBe(true);
   });
 
   it('turned on mid-visit, the cover pages at once; off again, the full list is back', async () => {
+    setOnePage(false);
     await openDay();
     expect(listIds()).toEqual(FULL_COVER);
     await act(async () => setOnePage(true));
