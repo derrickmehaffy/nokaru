@@ -522,6 +522,29 @@ describe('Today', () => {
       expect(server.violations).toEqual([]);
     });
 
+    it.each([
+      // A leftover with no description is logged under its own name ("Burrito bowl (½)")
+      ['', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['Leftover: Burrito bowl (½)', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['', 0.6, 'Burrito bowl (40%)', 'Burrito bowl (16%)'],
+    ])('the rest of a leftover meal (description %j, eaten %s of %s) is named %s: no prefix, no fraction twice (QA 2 on #279)', async (description, eaten, name, restName) => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', {
+        clientId: globalThis.crypto.randomUUID(),
+        ...LEFTOVER,
+        name,
+        description,
+        expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+      });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      db.update(mealEntries).set({ servings: eaten }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.name).toBe(restName);
+    });
+
     it('a rest saved from that meal goes with it: the restored leftover covers the whole rest (server #272)', async () => {
       const server = createFakeServer();
       const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
