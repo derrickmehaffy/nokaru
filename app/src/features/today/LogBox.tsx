@@ -122,7 +122,8 @@ export function LogBox({
           onPress={send}
           style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.7 : 1 }]}
         >
-          <View style={[styles.sendDot, { backgroundColor: canSend ? t.accent : 'transparent' }]}>
+          {/* Keyed: Android drops the corner radius when a transparent view later gets a colour */}
+          <View key={canSend ? 'on' : 'off'} style={[styles.sendDot, { backgroundColor: canSend ? t.accent : 'transparent' }]}>
             <Icon name="arrow_upward" size={20} color={canSend ? t.onAccent : t.muted} />
           </View>
         </Pressable>
@@ -145,7 +146,8 @@ const styles = StyleSheet.create({
   slot: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 24 },
   field: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    // Centred: the send icon sits with the text at any font scale (bottom-aligned it sat low)
+    alignItems: 'center',
     minHeight: 48,
     // A visible edge (3:1): the fill alone barely differs from the card
     borderWidth: 1,
@@ -156,6 +158,6 @@ const styles = StyleSheet.create({
   input: { ...body, flex: 1, maxHeight: 160, paddingHorizontal: 0, paddingVertical: 12 },
   // 48 dp touch target inside the field
   icon: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
-  sendDot: { width: 32, height: 32, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  sendDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 4 },
 });
