@@ -30,6 +30,7 @@ import { inclineFeedback } from '../inclineSchema';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY, markStopSignsSeen } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY } from '../setupSeen';
+import { GYM_HR_AT_KEY } from '../hrRereads';
 import { pickBusy } from '../swap';
 
 jest.mock('expo-secure-store', () => ({
@@ -135,6 +136,7 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: true } });
   useGymChoice.getState().set(gym.clientId, '2026-11-29');
   useGymPickerReturn.getState().start('move');
+  Storage.setItemSync(GYM_HR_AT_KEY, '1796150000000'); // the heart-rate read throttle (B3)
   for (const k of KEPT_KEYS) Storage.setItemSync(k, k === 'gym.restNotifId' ? 'notif-1' : '1');
 
   // A rated walk (week 5), then its pain answer.
@@ -222,7 +224,7 @@ describe('device-only gym state', () => {
 
   it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, and keeps the check-in reminder preference', () => {
     writeDeviceOnlyState();
-    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY];
+    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY, GYM_HR_AT_KEY];
     for (const k of cleared) expect(Storage.getItemSync(k)).not.toBeNull();
     expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'caution', notes: { joint: true } });
     expect(useGymPickerReturn.getState().host).toBe('move');

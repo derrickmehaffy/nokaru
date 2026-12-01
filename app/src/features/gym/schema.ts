@@ -3,7 +3,7 @@
  * Same common sync columns as every other per-user table (src/data/schema.ts).
  */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
+import type { ActivityEnrichment, CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
 
 /** Validation is the shared contract schema (docs/contracts/gym.md); no local copy. */
 export { WorkoutSessionInput } from '@nokaru/shared';
@@ -27,6 +27,11 @@ export const workoutSessions = sqliteTable(
     sets: text('sets', { mode: 'json' }).$type<WorkoutSet[]>().notNull(),
     cardio: text('cardio', { mode: 'json' }).$type<WorkoutCardio[]>().notNull(),
     notes: text('notes'),
+    /**
+     * Health Connect numbers for the whole session's window (activity.md §2, v1.4.0): heart rate,
+     * active calories, the apps they came from. Null until read; a later read replaces it whole.
+     */
+    enrichment: text('enrichment', { mode: 'json' }).$type<ActivityEnrichment>(),
     /**
      * The gym it was at: the gym's documentId once synced (a plain id, like a meal's
      * `recipe`; a dangling one is kept). Null for sessions from before My gyms.

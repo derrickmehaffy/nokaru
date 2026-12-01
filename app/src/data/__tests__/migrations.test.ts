@@ -63,6 +63,8 @@ const statements = (file: string) =>
     .filter(Boolean);
 
 const T = '2026-11-28T12:00:00.000Z';
+/** Columns later migrations add to workout_sessions, as an upgraded row holds them (0017). */
+const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null });
 const SESSION_ID = 'b0000000-0000-4000-8000-000000000001';
 
 /** A 0001-era database with a session, a pull cursor and a pending op, as the phase 1 APK leaves it. */
@@ -84,7 +86,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0016 in order, 0016_activity_sessions last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0017 in order, 0017_session_enrichment last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -104,8 +106,9 @@ describe('migrations (append-only)', () => {
       '0014_my_foods',
       '0015_meal_photo_fields',
       '0016_activity_sessions',
+      '0017_session_enrichment',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -114,7 +117,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -210,6 +213,20 @@ describe('migrations (append-only)', () => {
       'CREATE INDEX `activity_sessions_localDate_idx` ON `activity_sessions`',
       'CREATE INDEX `activity_sessions_hcRecordId_idx` ON `activity_sessions`',
     ]);
+  });
+
+  it('0017 only adds the nullable session enrichment to workout_sessions', () => {
+    expect(statements('0017_session_enrichment.sql')).toEqual(['ALTER TABLE `workout_sessions` ADD `enrichment` text;']);
+  });
+
+  it('upgrading a 0016 database to 0017 keeps every gym session, with no enrichment yet', () => {
+    const h = memoryDbUpTo('0016_activity_sessions');
+    h.db.run(sql`insert into workout_sessions (clientId, documentId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio)
+      values ('a7000000-0000-4000-8000-000000000001', 'wdoc', ${T}, '2026-12-02', ${T}, 3, 1, '[]', '[]')`);
+    const before = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
+    h.upgrade();
+    const after = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
+    expect(after).toEqual(before.map((r) => ({ ...r, enrichment: null })));
   });
 
   it('upgrading a 0015 database to 0016 keeps every meal and session, and starts with no activities', () => {
@@ -398,7 +415,7 @@ describe('migrations (append-only)', () => {
     const tables = ['workout_sessions', 'gyms', 'rekey_map', 'sync_state', 'outbox'];
     const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
     h.upgrade();
-    expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
+    expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before.map((rows, i) => (tables[i] === 'workout_sessions' ? rows.map(laterSessionColumns) : rows)));
     expect(h.db.all(sql`select * from incline_feedback`)).toEqual([]);
   });
 
@@ -412,7 +429,7 @@ describe('migrations (append-only)', () => {
     const sessions = h.db.all(sql`select * from workout_sessions`);
     const gymRows = h.db.all(sql`select * from gyms`);
     h.upgrade();
-    expect(h.db.all(sql`select * from workout_sessions`)).toEqual(sessions);
+    expect(h.db.all(sql`select * from workout_sessions`)).toEqual(sessions.map(laterSessionColumns));
     expect(h.db.all(sql`select * from gyms`)).toEqual(gymRows);
     expect(h.db.all(sql`select * from rekey_map`)).toEqual([]);
   });
@@ -427,7 +444,7 @@ describe('migrations (append-only)', () => {
     const sessions = h.db.all(sql`select * from workout_sessions`);
     const gymRows = h.db.all(sql`select * from gyms`);
     h.upgrade();
-    expect(h.db.all(sql`select * from workout_sessions`)).toEqual([{ ...(sessions[0] as object), gymClientId: null }]);
+    expect(h.db.all(sql`select * from workout_sessions`)).toEqual([{ ...laterSessionColumns(sessions[0]), gymClientId: null }]);
     expect(h.db.all(sql`select * from gyms`)).toEqual(gymRows);
   });
 
@@ -436,7 +453,7 @@ describe('migrations (append-only)', () => {
     const before = db.all(sql`select * from workout_sessions`);
     upgrade();
     const after = db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
-    expect(after).toEqual([{ ...(before[0] as object), gymId: null, gymClientId: null }]);
+    expect(after).toEqual([{ ...laterSessionColumns(before[0]), gymId: null, gymClientId: null }]);
   });
 
   it('upgrading a 0001 database keeps sync_state cursors, with pulledAt null', () => {

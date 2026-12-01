@@ -401,3 +401,50 @@ export async function exerciseSessions(startIso: string, endIso: string): Promis
   return out;
 }
 
+// ── Gym heart rate (1.4.0, docs/contracts/activity.md §2: per-set summaries) ────────────────────
+
+/** One heart-rate reading: the instant (ms) and beats per minute. */
+export interface HrSample {
+  at: number;
+  bpm: number;
+}
+
+/** At most this many samples are read for one gym session (a band writes about one a second). */
+export const MAX_HR_SAMPLES = 30_000;
+
+/**
+ * Every heart-rate sample in [startIso, endIso], oldest first, at most MAX_HR_SAMPLES. Samples
+ * outside the window or not a positive number are dropped. [] when Health Connect is missing or a
+ * read fails (no permission, a quota): the summaries just stay null. Never logged.
+ */
+export async function heartRateSamples(startIso: string, endIso: string): Promise<HrSample[]> {
+  if (fake?.heartRateSamples) return fake.heartRateSamples(startIso, endIso);
+  const from = Date.parse(startIso);
+  const to = Date.parse(endIso);
+  const out: HrSample[] = [];
+  try {
+    if (!(await usable())) return [];
+    let pageToken: string | undefined;
+    do {
+      const res = await readRecords('HeartRate', {
+        timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+        ascendingOrder: true,
+        pageSize: 1000,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      for (const r of res.records) {
+        for (const smp of r.samples ?? []) {
+          const at = Date.parse(smp.time);
+          const bpm = smp.beatsPerMinute;
+          if (Number.isFinite(at) && at >= from && at <= to && typeof bpm === 'number' && bpm > 0) out.push({ at, bpm });
+          if (out.length >= MAX_HR_SAMPLES) return out.sort((a, b) => a.at - b.at);
+        }
+      }
+      pageToken = res.pageToken || undefined;
+    } while (pageToken);
+  } catch {
+    return [];
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+

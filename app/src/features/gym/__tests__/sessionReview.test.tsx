@@ -21,7 +21,9 @@ import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { saveSession } from '../data';
 import { candidatesFor, exerciseInfo } from '../library';
-import type { WorkoutSet } from '../schema';
+import { eq } from 'drizzle-orm';
+import { setHcForTests } from '@/features/health/hc';
+import { workoutSessions, type WorkoutSet } from '../schema';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -160,6 +162,26 @@ it('a session that is not on this phone says so', async () => {
   expect(await screen.findByTestId('session-review-missing')).toHaveTextContent("This session isn't on this phone.");
 });
 
+it('shows each set’s heart rate and the session’s numbers once Health Connect has them', async () => {
+  setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set() });
+  const row = db.select().from(workoutSessions).where(eq(workoutSessions.clientId, S1)).get()!;
+  db.update(workoutSessions)
+    .set({
+      sets: row.sets.map((x) => (x.exerciseId === A && x.setIndex === 1 ? { ...x, hr: { avg: 128, max: 151, recoveryDrop: 24 } } : x)),
+      enrichment: { avgHr: 131, maxHr: 162, activeKcal: 310, distanceM: null, from: ['com.huami.watch.hmwatchmanager'], readAt: '2026-11-26T03:00:00.000Z' },
+    })
+    .where(eq(workoutSessions.clientId, S1))
+    .run();
+  await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+  await screen.findByTestId('session-review-totals');
+  expect(screen.getByText('128 avg · 151 max · −24 in 1 min')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Set 1: 90 lb × 10. Heart rate 128 average, 151 highest, fell 24 in the minute after')).toBeOnTheScreen();
+  expect(screen.getAllByTestId(/^review-hr-/)).toHaveLength(1);
+  expect(screen.getByText('Avg 131 bpm · max 162 · 310 kcal')).toBeOnTheScreen();
+  expect(screen.getByText('from Zepp')).toBeOnTheScreen();
+  setHcForTests(null);
+});
+
 it('is read-only: the review never writes (no inputs, no session or outbox writes)', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
@@ -167,4 +189,8 @@ it('is read-only: the review never writes (no inputs, no session or outbox write
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     expect([f, /TextInput|\.insert\(|\.update\(|\.delete\(|enqueue|saveSession/.test(src)]).toEqual([f, false]);
   }
+  // Its one side effect: reading Health Connect's heart rate for a finished session (design goal
+  // 6), which goes out through gym/hrRereads.ts, never an edit of what was logged
+  const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
+  expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
 });

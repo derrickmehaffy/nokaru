@@ -18,11 +18,12 @@ import { TRIP_KEY } from './gymToday';
 import { WALK_KEY } from './incline';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
 import { SETUP_SEEN_KEY } from './setupSeen';
+import { GYM_HR_AT_KEY } from './hrRereads';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
   clearDraft();
-  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY]) {
+  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY, GYM_HR_AT_KEY]) {
     try {
       Storage.removeItemSync(key);
     } catch {

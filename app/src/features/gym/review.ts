@@ -8,7 +8,7 @@
  * A slot with no sets in a strength session was skipped; why (not here, nothing possible, all
  * busy) and "Do later" aren't stored.
  */
-import { exerciseLoad, SLOTS } from '@nokaru/shared';
+import { exerciseLoad, SLOTS, type SetHeartRate } from '@nokaru/shared';
 
 import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
@@ -17,6 +17,13 @@ import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const reviewCopy = {
   title: 'Gym session',
+  'hr.avg': '{n} avg',
+  'hr.max': '{n} max',
+  'hr.drop': '−{n} in 1 min',
+  'hr.a11y': 'Heart rate {parts}',
+  'hr.a11y.avg': '{n} average',
+  'hr.a11y.max': '{n} highest',
+  'hr.a11y.drop': 'fell {n} in the minute after',
   'title.walk': 'Incline walk',
   'eyebrow.session': 'Session {n} · Week {week}',
   'at.gym': 'At {gym}',
@@ -63,10 +70,12 @@ export interface ReviewSet {
   text: string;
   done: boolean;
   warmup: boolean;
+  /** Its heart rate (activity.md §2), once Health Connect has it; null otherwise. */
+  hr: SetHeartRate | null;
 }
 
 export type ReviewItem =
-  | { kind: 'cardio'; cardio: WorkoutCardio['kind']; name: string; minutes: number }
+  | { kind: 'cardio'; cardio: WorkoutCardio['kind']; name: string; minutes: number; enrichment: WorkoutCardio['enrichment'] | null }
   | {
       kind: 'exercise';
       slot: SlotId;
@@ -142,6 +151,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
     cardio: c.kind,
     name: reviewCopy[`cardio.${c.kind}`],
     minutes: c.minutes,
+    enrichment: c.enrichment ?? null,
   });
 
   for (const c of cardio) if (c.kind === 'warmup') items.push(cardioItem(c));
@@ -166,6 +176,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
         text: setText(s, swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
+        hr: s.done ? (s.hr ?? null) : null,
       }));
       const working = rows.filter((r) => !r.warmup);
       // The one count (setCount.ts), as Move's recent sessions and the saved card
@@ -242,3 +253,25 @@ export function clockLabel(iso: string, tz: string, uses24h: boolean): string {
     new Date(iso),
   );
 }
+
+/** A set's heart-rate line ("128 avg · 151 max · −24 in 1 min") and how it's read aloud; null without numbers. */
+export function setHrText(hr: SetHeartRate | null): { text: string; spoken: string } | null {
+  if (!hr) return null;
+  const text: string[] = [];
+  const spoken: string[] = [];
+  if (hr.avg != null) {
+    text.push(rfmt('hr.avg', { n: hr.avg }));
+    spoken.push(rfmt('hr.a11y.avg', { n: hr.avg }));
+  }
+  if (hr.max != null) {
+    text.push(rfmt('hr.max', { n: hr.max }));
+    spoken.push(rfmt('hr.a11y.max', { n: hr.max }));
+  }
+  if (hr.recoveryDrop != null) {
+    text.push(rfmt('hr.drop', { n: hr.recoveryDrop }));
+    spoken.push(rfmt('hr.a11y.drop', { n: hr.recoveryDrop }));
+  }
+  if (text.length === 0) return null;
+  return { text: text.join(' · '), spoken: rfmt('hr.a11y', { parts: spoken.join(', ') }) };
+}
+

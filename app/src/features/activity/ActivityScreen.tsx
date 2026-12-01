@@ -13,7 +13,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
 import { ensurePermission } from '@/features/gym/notify';
-import { askWorkoutReadsOnce, enrichmentEmpty, readEnrichment, sourceNames } from './enrichment';
+import { askWorkoutReadsOnce, readEnrichment } from './enrichment';
+import { EnrichmentLine } from './EnrichmentLine';
 import { clearWorkoutNotification } from './notification';
 import type { ActivityEnrichment } from './schema';
 import {
@@ -177,30 +178,6 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
           </Pressable>
         </View>
       </View>
-    </View>
-  );
-}
-
-/** "Avg 128 bpm · max 151 · 220 kcal" and "from Zepp", or "Waiting for strap data" while it's empty. */
-export function EnrichmentLine({ e, units }: { e: ActivityEnrichment; units: 'imperial' | 'metric' }) {
-  const { t } = useTheme();
-  if (enrichmentEmpty(e)) {
-    return (
-      <Text testID="activity-enrichment-waiting" style={[caption, { color: t.muted }]}>
-        {activityCopy.waitingForStrap}
-      </Text>
-    );
-  }
-  const parts: string[] = [];
-  if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
-  if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
-  if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
-  if (e.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(e.distanceM / 1000) : activityCopy.mi(e.distanceM / 1609.344));
-  const from = sourceNames(e.from);
-  return (
-    <View testID="activity-enrichment" style={{ gap: 2 }}>
-      <Text style={[body, { color: t.text }]}>{parts.join(' · ')}</Text>
-      {from ? <Text style={[caption, { color: t.muted }]}>{activityCopy.fromApp(from)}</Text> : null}
     </View>
   );
 }
