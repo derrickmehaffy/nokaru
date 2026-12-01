@@ -272,6 +272,9 @@ change is additive. Nothing else in the answers above changes:
 - **`X-Fake-Kind` is inert unless the fake is installed:** the header is read only by the fake
   estimator. With `AI_FAKE` off (and so always in production), it's ignored and never reaches the
   real estimator or the prompt.
+- **The text estimator** returns one canned meal for any description, except that a description
+  containing **`[fake:fail]`** returns `{ status: 'failed', error: 'model' }`, so QA seeds
+  (`app/scripts/qa-seed/`) can make a "Couldn't estimate" meal on demand.
 - **Photo answers are keyed by `mode`**, not by the image: the app resizes and re-encodes every
   photo on the device, so the uploaded bytes' hash can't be predicted from a seed file (the photo
   session's catch).
