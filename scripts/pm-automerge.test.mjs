@@ -156,6 +156,22 @@ describe('pm-automerge.sh', () => {
     assert.match(r.calls, new RegExp(`--match-head-commit ${HEAD}`));
   });
 
+  it('fails closed when changed_files is not a plain count (exit 2)', () => {
+    for (const total of ['null', '', 'abc']) {
+      const r = run({ total });
+      assert.equal(r.status, 2, `changed_files=${JSON.stringify(total)}`);
+      assert.ok(!r.merged);
+    }
+  });
+
+  it('the overlap check fetches and diffs the head sha that was read, not the branch', () => {
+    const r = run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.calls, new RegExp(`git fetch -q origin main ${HEAD}`));
+    assert.match(r.calls, new RegExp(`git diff --name-only BASE ${HEAD}`));
+    assert.doesNotMatch(r.calls, /origin\/feature/);
+  });
+
   it('NOKARU_REPO overrides the repository', () => {
     const r = run({ env: { NOKARU_REPO: 'nokaru-app/nokaru' } });
     assert.equal(r.status, 0, r.stderr);

@@ -29,6 +29,11 @@ HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
 PATHS=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
 LISTED=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[].filename' | grep -c . || true)
 TOTAL=$(gh api "repos/$R/pulls/$N" --jq .changed_files)
+# Fail closed on anything that isn't a plain count
+if ! [[ "$TOTAL" =~ ^[0-9]+$ && "$LISTED" =~ ^[0-9]+$ ]]; then
+  echo "REFUSED: #$N: couldn't read its changed-file count. Merge it by hand." >&2
+  exit 2
+fi
 if [ "$LISTED" -lt "$TOTAL" ]; then
   echo "REFUSED: #$N has $TOTAL changed files but only $LISTED could be listed. Merge it by hand." >&2
   exit 2
@@ -37,10 +42,10 @@ if printf '%s\n' "$PATHS" | grep -q '^\.github/'; then
   echo "REFUSED: #$N touches .github/. Merge it by hand after QA and security." >&2
   exit 2
 fi
-B=$(gh pr view "$N" --repo "$R" --json headRefName --jq .headRefName)
-git fetch -q origin main "$B"
-MB=$(git merge-base origin/main "origin/$B")
-OV=$(comm -12 <(git diff --name-only "$MB" "origin/$B"|sort) <(git diff --name-only "$MB" origin/main|sort))
+# The overlap check diffs the exact head read above, not whatever the branch points at now
+git fetch -q origin main "$HEAD"
+MB=$(git merge-base origin/main "$HEAD")
+OV=$(comm -12 <(git diff --name-only "$MB" "$HEAD"|sort) <(git diff --name-only "$MB" origin/main|sort))
 if [ -n "$OV" ] && [ "${FORCE_OVERLAP:-}" != 1 ]; then
   echo "REFUSED: #$N overlaps files changed on main since its base. Ask the author to merge main, then get a QA re-stamp:" >&2
   echo "$OV" >&2
