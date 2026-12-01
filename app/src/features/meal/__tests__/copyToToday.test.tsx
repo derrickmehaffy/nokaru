@@ -1,0 +1,182 @@
+/**
+ * Copy a meal, or a past day, to today (#384 P2): exact numbers as new meals, no estimate, with
+ * Undo. A meal without numbers can't be copied; a copy never names a saved meal (a leftover).
+ */
+import { Stack } from 'expo-router';
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import type { Profile } from '@nokaru/shared';
+
+import HistoryDayRoute from '@/app/history/[date]';
+import MealRoute from '@/app/meal/[clientId]';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { enqueue } from '@/data/outbox';
+import { mealEntries } from '@/data/schema';
+import { resetSyncRuntime } from '@/data/sync';
+import { canCopy, copiedMeal } from '@/features/meal/copyToToday';
+import { TodayScreen } from '@/features/today/TodayScreen';
+import { usePendingDelete } from '@/features/today/pendingDelete';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 }, listeners: new Set<() => void>() };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const TODAY = '2026-11-28';
+const WED = '2026-11-25';
+const PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-01',
+  calorieTarget: 1860,
+  proteinTargetG: 145,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = {
+  _layout: Root,
+  index: TodayScreen,
+  'history/[date]': HistoryDayRoute,
+  'meal/[clientId]': MealRoute,
+};
+
+async function meal(date: string, calories: number | null, proteinG: number | null, hhmm: string, description = 'Meal', slot = 'lunch') {
+  const clientId = globalThis.crypto.randomUUID();
+  await enqueue(db, {
+    entity: 'meal_entries',
+    clientId,
+    op: 'create',
+    payload: {
+      eatenAt: new Date(`${date}T${hhmm}:00-08:00`).toISOString(),
+      localDate: date,
+      slot,
+      description,
+      calories,
+      proteinG,
+      source: calories == null ? 'ai' : 'manual',
+    },
+  });
+  return clientId;
+}
+const todays = () => db.select().from(mealEntries).all().filter((m) => m.localDate === TODAY && m.deletedAt == null);
+
+beforeEach(() => {
+  setClock(() => Date.parse(`${TODAY}T10:00:00-08:00`));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: PROFILE });
+  useLogDraft.getState().reset();
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  usePendingDelete.setState({ clientId: null, localDate: null, claims: {} });
+  mockDims.value = { ...mockDims.value, width: 360, fontScale: 1 };
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+  jest.useRealTimers();
+});
+
+describe('copiedMeal', () => {
+  const base = { clientId: 'x', slot: 'dinner' as const, description: 'Stew', items: [{ name: 'Stew', portion: '1 bowl', calories: 400, proteinG: 30 }], calories: 400, proteinG: 30 };
+  it('keeps the numbers and a recipe, and never a saved meal (a leftover would be used up again)', () => {
+    expect(copiedMeal({ ...base, recipe: null })).toEqual({ description: 'Stew', items: base.items, calories: 400, proteinG: 30, source: 'manual', savedMeal: null, recipe: null });
+    expect(copiedMeal({ ...base, recipe: 'rec-1' })).toMatchObject({ source: 'recipe', recipe: 'rec-1', savedMeal: null });
+    expect(canCopy({ calories: null, proteinG: null })).toBe(false);
+  });
+});
+
+describe('Log again today (meal detail)', () => {
+  it('logs the same numbers today in the meal chosen, with Undo', async () => {
+    const id = await meal(WED, 520, 41, '12:30', 'Chicken bowl');
+    await renderRouter(routes, { initialUrl: `/meal/${id}` });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Log again today' }));
+    const card = within(screen.getByTestId('meal-log-again'));
+    expect(card.getByRole('radio', { name: 'Lunch' })).toBeChecked();
+    await fireEvent.press(card.getByRole('radio', { name: 'Dinner' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Log it' }));
+    await waitFor(() => expect(todays()).toHaveLength(1));
+    expect(todays()[0]).toMatchObject({ description: 'Chicken bowl', calories: 520, proteinG: 41, slot: 'dinner', source: 'manual', savedMeal: null });
+    expect(await screen.findByText('Logged again today · Dinner')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(todays()).toHaveLength(0));
+  });
+
+  it("isn't offered for a meal without numbers", async () => {
+    const id = await meal(WED, null, null, '12:30', 'Something');
+    await renderRouter(routes, { initialUrl: `/meal/${id}` });
+    await screen.findByTestId('meal-detail');
+    expect(screen.queryByRole('button', { name: 'Log again today' })).toBeNull();
+  });
+});
+
+describe('Copy this day to today (History)', () => {
+  it('copies the ticked meals, each in its own meal, skipping one without numbers, with Undo', async () => {
+    await meal(WED, 350, 25, '08:00', 'Oats', 'breakfast');
+    await meal(WED, 600, 45, '12:30', 'Wrap', 'lunch');
+    await meal(WED, null, null, '19:00', 'Pasta', 'dinner');
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByLabelText('Day menu'));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'Copy this day to today' }));
+    expect(await screen.findByRole('checkbox', { name: /^Breakfast: Oats/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Dinner: Pasta, No numbers yet/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy 2 meals' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('checkbox', { name: /^Lunch: Wrap/ }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Copy 1 meal' }));
+    await waitFor(() => expect(todays()).toHaveLength(1));
+    expect(todays()[0]).toMatchObject({ description: 'Oats', calories: 350, proteinG: 25, slot: 'breakfast' });
+    expect(await screen.findByText('Copied 1 meal to today')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(todays()).toHaveLength(0));
+  });
+
+});
