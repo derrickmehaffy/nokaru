@@ -29,7 +29,7 @@ export const RECEIPT_COPY = {
   reading: 'Reading the receipt…',
   title: 'Meal from a receipt',
   hint: 'One receipt counts as one estimate. The photo is never kept; you check the numbers before anything is saved.',
-  offline: 'Receipts need a connection to read. Try again when you’re online, or type the meal.',
+  offline: "Needs a connection: receipts aren't stored on your phone",
   notReceipt: "That doesn't look like a receipt · try it as food, or type the meal",
   tryAsFood: 'Try it as food',
   fromReceipt: 'From a receipt',
