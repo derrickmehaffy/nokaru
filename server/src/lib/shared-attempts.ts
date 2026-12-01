@@ -11,7 +11,7 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  *   IP, a user id): `keyHash`. Keyed, so the IPv4 space can't be hashed to find one (security, #341).
  * - A check and its count run in one transaction under the key's lock (lib/owner-lock.ts), so
  *   concurrent attempts can't all pass the check before any is counted, on any instance.
- * - Rows carry `expiresAt`; the daily purge (config/cron-tasks.ts) deletes the expired ones, and
+ * - Rows carry `expiresAt`; the hourly purge (config/cron-tasks.ts) deletes the expired ones, and
  *   nothing reads them after that.
  */
 export const ATTEMPT = 'api::attempt.attempt';
@@ -142,6 +142,30 @@ export async function consumeRate(strapi: Core.Strapi, scope: string, key: strin
   });
 }
 
+/**
+ * Better Auth's rate limits (SEC-065 B, src/auth/rate-limit-storage.ts) on the shared table: one
+ * counter row per key, as Better Auth's own database storage keeps them, with its semantics. A key
+ * quiet for `windowMs` since its last request starts again at 1; at `max` the next request is
+ * refused until the window has passed. `at` is the last request, `expiresAt` when its window ends
+ * (the hourly purge deletes it then). Read and written under the key's lock, in one transaction.
+ */
+export async function consumeCounter(strapi: Core.Strapi, scope: string, key: string, max: number, windowMs: number, now = Date.now()): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
+  return locked(strapi, scope, key, async () => {
+    const keyHash = hash(key);
+    const row = (await query(strapi).findOne({ where: { scope, keyHash }, select: ['id', 'count', 'at'] })) as { id: number; count: number | null; at: number | string } | null;
+    const last = row ? Number(row.at) : NaN;
+    if (!row || !(now - last < windowMs)) {
+      if (row) await query(strapi).update({ where: { id: row.id }, data: { count: 1, at: now, expiresAt: now + windowMs } });
+      else await query(strapi).create({ data: { scope, keyHash, count: 1, at: now, expiresAt: now + windowMs } });
+      return { ok: true };
+    }
+    const count = Number(row.count ?? 0);
+    if (count >= max) return { ok: false, retryAfter: Math.max(1, Math.ceil((last + windowMs - now) / 1000)) };
+    await query(strapi).update({ where: { id: row.id }, data: { count: count + 1, at: now, expiresAt: now + windowMs } });
+    return { ok: true };
+  });
+}
+
 /** Step-ups (lib/step-up.ts) on the shared table: one row per step-up, keyed by session, with its user. */
 export const stepUps = {
   async record(strapi: Core.Strapi, sessionId: string, userId: string, freshMs: number, now = Date.now()): Promise<void> {
@@ -160,7 +184,7 @@ export const stepUps = {
   },
 };
 
-/** The daily purge: every row past its `expiresAt`. */
+/** The hourly purge (config/cron-tasks.ts): every row past its `expiresAt`. */
 export async function purgeAttempts(strapi: Core.Strapi, now = Date.now()): Promise<number> {
   const { count } = (await query(strapi).deleteMany({ where: { expiresAt: { $lt: now } } })) as { count: number };
   return count;
