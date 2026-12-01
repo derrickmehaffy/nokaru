@@ -162,6 +162,29 @@ describe('hold to finish and the first-use ask', () => {
     expect(loadActivityDraft()?.endedAt).toBeNull();
   });
 
+  it('after a hold, one tap on Save saves (no second tap needed)', async () => {
+    const onDone = jest.fn();
+    await renderIt(onDone);
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    await advance(90_000);
+    await holdToFinish();
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(loadActivityDraft()).toBeNull();
+  });
+
+  it('notifications denied: the workout still runs, finishes and saves', async () => {
+    mockEnsurePermission.mockResolvedValueOnce(false);
+    const onDone = jest.fn();
+    await renderIt(onDone);
+    await fireEvent.press(screen.getByTestId('activity-type-run'));
+    await advance(65_000);
+    expect(screen.getByTestId('activity-elapsed')).toHaveTextContent('1:05');
+    await holdToFinish();
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it('starting a workout asks for notifications (the shared, once-only ask)', async () => {
     mockEnsurePermission.mockClear();
     await renderIt();
