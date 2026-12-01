@@ -145,6 +145,27 @@ describe('pulls: a Nokaru workout always beats an import row', () => {
     expect(server.liveRows('activity-sessions').map((r) => [r.clientId, r.hcRecordId])).toEqual([[cid(1), 'hc-1']]);
   });
 
+  it('our workout not on the server yet, merging the record, and a pulled import row: the workout stays (QA mutant on #349)', async () => {
+    // Timed and merged offline: its create and the merge are both still queued (no documentId)
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(1), op: 'create', payload: fields() });
+    await merge('hc-1');
+    expect(local(cid(1))?.documentId).toBeNull();
+    server.seed('activity-sessions', { clientId: cid(9), ...imported('hc-1') });
+    await pull(db, server.api, 'activity_sessions');
+    // The generic rule would drop a never-sent rival (the workout itself); a Nokaru workout always wins
+    expect(local(cid(1))).toMatchObject({ deletedAt: null, hcRecordId: 'hc-1' });
+    expect(local(cid(9))?.deletedAt).toBeTruthy();
+    expect(db.select().from(outbox).all().map((o) => [o.clientId, o.op])).toEqual(
+      expect.arrayContaining([
+        [cid(1), 'create'],
+        [cid(9), 'delete'],
+      ]),
+    );
+    await flush(db, server.api);
+    expect(failedCount(db)).toBe(0);
+    expect(server.liveRows('activity-sessions').map((r) => [r.clientId, r.hcRecordId])).toEqual([[cid(1), 'hc-1']]);
+  });
+
   it('two workouts on two phones merging one record: ours drops the merge, both workouts stay', async () => {
     await myWorkout();
     await merge('hc-1');

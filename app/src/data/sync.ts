@@ -869,6 +869,11 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
         const taken = alreadyExists(entity, e);
+        // A Nokaru workout created with a merged record (timed and merged offline): it's never
+        // adopted away for an import row holding that record, the import row goes (activity.md §3)
+        if (taken?.field === 'hcRecordId' && entity === 'activity_sessions' && o.payload.source === 'nokaru' && typeof o.payload.hcRecordId === 'string') {
+          return await resolveActivityMerge(db, api, o, base, run, taken.documentId);
+        }
         if (taken) return await adoptExisting(db, api, o, base, run, taken);
         return await resolveConflict(db, api, o, base, run);
       }
@@ -909,11 +914,20 @@ function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string; f
   return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId, field: d.field } : null;
 }
 
-/** Merge ops already retried once after tombstoning an import row (a second 409 drops the merge). */
-const mergeRetried = new Set<number>();
+/**
+ * Merge ops already retried once after tombstoning an import row, per flush pass (a second 409 in
+ * the same pass drops the merge). The retry runs in the same pass, so nothing outlives it.
+ */
+const mergeRetried = new WeakMap<Run, Set<number>>();
+const retriedIn = (run: Run) => {
+  let set = mergeRetried.get(run);
+  if (!set) mergeRetried.set(run, (set = new Set()));
+  return set;
+};
 
 /**
- * A merge PUT (an activity session taking a Health Connect record) got 409 `already_exists`: the
+ * A merge PUT (an activity session taking a Health Connect record), or the POST of a Nokaru
+ * workout created with one, got 409 `already_exists`: the
  * server already has a live row holding that record, which this phone hasn't pulled yet
  * (docs/contracts/activity.md §3):
  *  - an import row: tombstone it on the server, then send the merge again, once;
@@ -922,7 +936,8 @@ const mergeRetried = new Set<number>();
  */
 async function resolveActivityMerge(db: Db, api: Api, o: OpRow, base: string, run: Run, documentId: string): Promise<Outcome> {
   const recordId = o.payload.hcRecordId as string;
-  if (!mergeRetried.has(o.id)) {
+  const retried = retriedIn(run);
+  if (!retried.has(o.id)) {
     const q = encode([
       ['filters[documentId][$eq]', documentId],
       ['pagination[start]', '0'],
@@ -933,7 +948,7 @@ async function resolveActivityMerge(db: Db, api: Api, o: OpRow, base: string, ru
     const found = (await call<Many>(run, api, `${base}?${q}`)).data[0];
     if (!found || found.deletedAt) return 'retry'; // gone meanwhile: the merge can go now
     if (found.source === 'health_connect') {
-      mergeRetried.add(o.id);
+      retried.add(o.id);
       const gone = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams('activity_sessions'))}`, {
         method: 'PUT',
         body: json({ data: { deletedAt: nowIso() } }),
@@ -944,7 +959,7 @@ async function resolveActivityMerge(db: Db, api: Api, o: OpRow, base: string, ru
       return 'retry';
     }
   }
-  mergeRetried.delete(o.id);
+  retried.delete(o.id);
   db.transaction((tx) => dropActivityMerge(tx as unknown as Db, o.clientId, recordId));
   return 'retry';
 }

@@ -143,7 +143,7 @@ describe('imports: exercise sessions and their permissions', () => {
     metadata: { id, dataOrigin: origin },
   });
 
-  it('reads every page, oldest first, keeping paused and rest segments only', async () => {
+  it('reads every page, newest first, keeping paused and rest segments only', async () => {
     m.readRecords
       .mockResolvedValueOnce(
         page(
@@ -164,10 +164,27 @@ describe('imports: exercise sessions and their permissions', () => {
     ]);
     expect(m.readRecords).toHaveBeenNthCalledWith(1, 'ExerciseSession', {
       timeRangeFilter: { operator: 'between', startTime: START, endTime: END },
-      ascendingOrder: true,
+      ascendingOrder: false,
       pageSize: 100,
     });
     expect(m.readRecords).toHaveBeenNthCalledWith(2, 'ExerciseSession', expect.objectContaining({ pageToken: 'next' }));
+  });
+
+  it('past 500 it keeps the newest: a year of history never blocks today’s workout (QA on #349)', async () => {
+    const DAY = 86_400_000;
+    const now = Date.parse('2026-12-01T18:00:00.000Z');
+    // 600 sessions, one a day apart enough to be distinct; Health Connect answers in the order asked
+    const all = Array.from({ length: 600 }, (_, i) => session(`r${i}`, ZEPP, new Date(now - (i + 1) * DAY / 2).toISOString(), new Date(now - (i + 1) * DAY / 2 + 1_800_000).toISOString()));
+    m.readRecords.mockImplementation((async (_t: string, o: { ascendingOrder?: boolean; pageToken?: string }) => {
+      const sorted = o.ascendingOrder ? [...all].reverse() : all;
+      const start = Number(o.pageToken ?? 0);
+      const next = start + 100;
+      return { records: sorted.slice(start, next), pageToken: next < sorted.length ? String(next) : undefined };
+    }) as never);
+    const out = await exerciseSessions(new Date(now - 365 * DAY).toISOString(), new Date(now).toISOString());
+    expect(out).toHaveLength(500);
+    expect(out.map((r) => r.id)).toContain('r0'); // the newest
+    expect(out.map((r) => r.id)).not.toContain('r599'); // the oldest waits
   });
 
   it('skips records without an id, an origin or a positive span; rethrows a native error', async () => {

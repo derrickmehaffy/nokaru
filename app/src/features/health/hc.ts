@@ -363,9 +363,12 @@ const PAGE_SIZE = 100;
 const PAUSED_SEGMENTS = new Set([39, 44]);
 
 /**
- * Exercise sessions that started in [startIso, endIso], oldest first, at most MAX_EXERCISE_READS.
- * Records without an id, an origin or a positive span are skipped. [] when Health Connect is
- * missing; a native error (no permission, a quota) is rethrown so the import can stop for now.
+ * Exercise sessions in [startIso, endIso], newest first, at most MAX_EXERCISE_READS: past the cap
+ * it's the oldest that wait, never the newest (QA on #349: oldest first, a year of history over
+ * 500 sessions read the same 500 every pass and new workouts never came in). The import plans them
+ * in its own fixed order. Records without an id, an origin or a positive span are skipped. [] when
+ * Health Connect is missing; a native error (no permission, a quota) is rethrown so the import can
+ * stop for now.
  */
 export async function exerciseSessions(startIso: string, endIso: string): Promise<HcExercise[]> {
   if (fake?.exerciseSessions) return fake.exerciseSessions(startIso, endIso);
@@ -375,7 +378,7 @@ export async function exerciseSessions(startIso: string, endIso: string): Promis
   do {
     const res = await readRecords('ExerciseSession', {
       timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
-      ascendingOrder: true,
+      ascendingOrder: false,
       pageSize: PAGE_SIZE,
       ...(pageToken ? { pageToken } : {}),
     });
