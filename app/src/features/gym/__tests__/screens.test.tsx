@@ -220,6 +220,29 @@ describe('ReadinessGate', () => {
     expect(screen.getByTestId('gym-content')).toBeTruthy();
   });
 
+  it('the first time (no readiness record), the intro is about the first gym session', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['ready.intro']);
+    expect(screen.queryByText(copy['readiness.intro.recheck'])).toBeNull();
+  });
+
+  it('a recheck (a readiness record exists): "A quick check on how you\'re feeling now."', async () => {
+    // A held plan's "Quick readiness check" redo.
+    setReadiness({ tier: 'hold', date: '2026-11-20', cleared: false, notes: { disease: false, joint: false } });
+    const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await fireEvent.press(screen.getByTestId('ready-redo'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['readiness.intro.recheck']);
+    await view.unmount();
+
+    // The gym day's readiness link, with a cleared record.
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent("A quick check on how you're feeling now.");
+    expect(screen.queryByText(/before your first gym session/)).toBeNull();
+  });
+
   it('shows the disease note for known disease while already active', async () => {
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     await answer({ disease: 'yes', active: 'yes' });

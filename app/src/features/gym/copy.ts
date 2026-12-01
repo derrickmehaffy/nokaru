@@ -34,6 +34,9 @@ export const copy = {
   'ready.result.start.cta': "Choose a start day",
   'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
   'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
+  // App copy, PM-approved: the intro when a readiness record already exists (a recheck), in
+  // place of ready.intro's "before your first gym session".
+  'readiness.intro.recheck': "A quick check on how you're feeling now.",
   // added
   'ready.back': 'Back',
   'ready.walk.card': 'For now: easy walks. Your steps still count, and the strength plan waits here.',
