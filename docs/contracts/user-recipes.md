@@ -61,7 +61,11 @@ A per-user collection type: `GET/POST/PUT /api/user-recipes` and `GET /api/user-
 - **Text is plain text.** No HTML or markdown is rendered anywhere. The server stores it as sent,
   trimmed, after the caps.
 - **At most 200 live recipes per owner.** The next create, or a `PUT` that brings back a tombstone,
-  is 400 `too_many_user_recipes`. Tombstones don't count.
+  is 400 `too_many_user_recipes`. Tombstones don't count. A create at the cap is never estimated.
+- **The values are per serving.** A `PUT` that changes `servings` without `caloriesPerServing` or
+  `proteinPerServing` rescales both by old ÷ new, rounded as stored, so the recipe's total stays
+  (2 → 4 servings halves them). Null values stay null. Values sent with it are the user's and are
+  stored as sent. The app needn't rescale itself.
 - **Indexes:** `(updated_at, document_id)` for the pull, the unique `client_id`, and the owner link.
 - **Shared schemas** in `@nokaru/shared`, landing first as their own small PR (COMMON §3):
   `UserRecipeInput`, `UserRecipe`, `MAX_USER_RECIPES`, and the caps above as constants.
@@ -77,6 +81,9 @@ the write, as `meal-estimate` does for meals. There's no new endpoint.
   - **What it stores:** the result divided by `servings`, rounded (kcal whole, protein 0.1 g), with
     `estimate` set.
   - **The answer** is the stored recipe.
+  - **A retried create** whose `clientId` already has an estimate but no saved recipe (its save
+    failed, or the first request is still running) is saved without one, as on failure below. It's
+    never a 409 for a recipe that doesn't exist, and never billed twice.
   - **On failure** (`failed`, the daily limit, or the monthly budget) the recipe is still saved
     with null values and `estimate.status = 'failed'`. The app shows "Add calories yourself", and
     the save never fails because of the estimator.

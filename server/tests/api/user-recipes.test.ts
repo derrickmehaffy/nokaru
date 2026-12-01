@@ -116,6 +116,47 @@ describe(`at most ${MAX_USER_RECIPES} live recipes per owner`, () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => create({ clientId: uuid() }, user)));
     expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400, 400, 400]);
   });
+
+  it('a create without values at the cap is never estimated or billed, and its retry is 400 again, not 409 (QA on #382)', async () => {
+    const user = await createUser({ role: 'Member' });
+    await fill(user, MAX_USER_RECIPES);
+    const usage = await usageCount();
+    const clientId = uuid();
+    for (let i = 0; i < 2; i++) {
+      const res = await create({ clientId, caloriesPerServing: null, proteinPerServing: null }, user);
+      expect(res.status).toBe(400);
+      expect(res.body.error.details.code).toBe('too_many_user_recipes');
+    }
+    expect(calls).toHaveLength(0);
+    expect(await usageCount()).toBe(usage);
+  });
+});
+
+describe('servings (user-recipes.md §2): the values are per serving, so a new count rescales them (QA on #382)', () => {
+  it('2 → 4 servings halves both values; 4 → 3 scales from the stored row', async () => {
+    const id = (await create()).body.data.documentId as string;
+    const four = await put(id, { servings: 4 });
+    expect(four.status).toBe(200);
+    expect(four.body.data).toMatchObject({ servings: 4, caloriesPerServing: 260, proteinPerServing: 21 });
+    const three = await put(id, { servings: 3 });
+    expect(three.body.data).toMatchObject({ servings: 3, caloriesPerServing: 347, proteinPerServing: 28 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('values sent with the new count are the user’s; null values stay null; the same count changes nothing', async () => {
+    const id = (await create()).body.data.documentId as string;
+    expect((await put(id, { servings: 4, caloriesPerServing: 300 })).body.data).toMatchObject({ servings: 4, caloriesPerServing: 300, proteinPerServing: 42 });
+    expect((await put(id, { servings: 4, title: 'Bowl' })).body.data).toMatchObject({ caloriesPerServing: 300, proteinPerServing: 42 });
+    const none = (await create({ caloriesPerServing: 1, proteinPerServing: null })).body.data.documentId as string;
+    expect((await put(none, { servings: 1 })).body.data).toMatchObject({ servings: 1, caloriesPerServing: 2, proteinPerServing: null });
+  });
+
+  it('another user’s recipe is 404 and unchanged', async () => {
+    const id = (await create()).body.data.documentId as string;
+    const B = await createUser({ role: 'Member' });
+    expect((await put(id, { servings: 4 }, B)).status).toBe(404);
+    expect(await getStrapi().db.query(UID).findOne({ where: { documentId: id } })).toMatchObject({ servings: 2, caloriesPerServing: 520 });
+  });
 });
 
 describe('the estimator (user-recipes.md §3)', () => {
@@ -136,6 +177,20 @@ describe('the estimator (user-recipes.md §3)', () => {
     const again = await create({ clientId: res.body.data.clientId, caloriesPerServing: null });
     expect(again.status).toBe(409);
     expect(calls).toHaveLength(0);
+  });
+
+  it('a create whose clientId has an estimate but no recipe (a failed save, or one still running) is saved unestimated, never 409 (QA on #382)', async () => {
+    const user = await createUser({ role: 'Member' });
+    const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId }, select: ['id'] });
+    const clientId = uuid();
+    const day = new Date().toISOString().slice(0, 10);
+    await getStrapi().db.query(USAGE).create({ data: { owner: row.id, clientId, month: day.slice(0, 7), localDate: day, inputTokens: 0, outputTokens: 0, costUsd: 0, model: 'x' } });
+    const usage = await usageCount();
+    const res = await create({ clientId, caloriesPerServing: null, proteinPerServing: null }, user);
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ clientId, caloriesPerServing: null, proteinPerServing: null, estimate: { status: 'failed' } });
+    expect(calls).toHaveLength(0);
+    expect(await usageCount()).toBe(usage);
   });
 
   it('a failure never fails the save: null values and estimate failed', async () => {

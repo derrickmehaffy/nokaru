@@ -4,6 +4,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
 import { withSharedLock } from '../lib/owner-lock';
+import { MAX_USER_RECIPES } from '../shared/schemas';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { type EstimateResult, type Estimator } from '../services/estimator';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
@@ -35,20 +36,28 @@ const recipeText = (title: unknown, ingredients: unknown, servings: number): str
 const estimateKeyOf = (title: unknown, ingredients: unknown, servings: number): string =>
   createHash('sha256').update(JSON.stringify([title, ingredients, servings])).digest('hex');
 
-/** The result per serving, rounded as stored (kcal whole and at least 1, protein to 0.1 g). */
+/** Whole-recipe totals per serving, rounded as stored (kcal whole and 1–5,000, protein to 0.1 g and ≤ 500). */
+const roundPerServing = (calories: number | null, proteinG: number | null, servings: number) => ({
+  caloriesPerServing: calories === null ? null : Math.min(5_000, Math.max(1, Math.round(calories / servings))),
+  proteinPerServing: proteinG === null ? null : Math.min(500, Math.round((proteinG / servings) * 10) / 10),
+});
+
+/** The result per serving, rounded as stored. */
 const perServing = (result: EstimateResult, servings: number) => {
   const { calories, proteinG } = totalsOf(result.items);
-  return {
-    caloriesPerServing: Math.min(5_000, Math.max(1, Math.round(calories / servings))),
-    proteinPerServing: Math.min(500, Math.round((proteinG / servings) * 10) / 10),
-  };
+  return roundPerServing(calories, proteinG, servings);
 };
 
 /**
  * Route middleware on user-recipe create and update, after validate-input (user-recipes.md §3):
  * - **create** without `caloriesPerServing`: estimated inline; on any failure (the model, the
  *   daily limit, the budget) the recipe is still saved with null values and `estimate.status:
- *   failed`. A create whose `clientId` is already saved skips it, so a retry is never billed twice.
+ *   failed`. A create whose `clientId` is already saved skips it, so a retry is never billed twice,
+ *   and so does one at the 200 cap (the cap answers its 400). A create whose `clientId` already has
+ *   an estimate (still running, or one whose save failed) is saved without one: never a 409 for a
+ *   recipe that doesn't exist (QA on #382).
+ * - **update** that changes `servings` without values of the user's own: both per-serving values
+ *   are rescaled by old ÷ new, so the recipe's total stays (QA on #382).
  * - **update** with `reestimate: true` (write-only, removed here) and no values of the user's own:
  *   the caller's own recipe only, then under its lock. The same inputs as the last good estimate
  *   reuse it (a retried PUT is billed once); over a limit it's 429 `daily_limit` or `budget`; a
@@ -82,11 +91,14 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       if (data.caloriesPerServing != null || typeof data.clientId !== 'string') return next();
       // A retry of a saved create: no second estimate, the controller answers its 409
       if (await strapi.db.query(RECIPE).findOne({ where: { clientId: data.clientId }, select: ['id'] })) return next();
+      // At the cap: no estimate for a create the cap middleware refuses (a hint; the cap is exact)
+      if ((await strapi.db.query(RECIPE).count({ where: { owner: { documentId: user }, deletedAt: null } })) >= MAX_USER_RECIPES) return next();
       const owner = await ownerId(user);
       if (owner === null) return next();
       const servings = Number(data.servings) || 1;
       const result = await run(owner, data.clientId, recipeText(data.title, data.ingredients, servings));
-      if (result === 'in_flight') throw Object.assign(createError(409, 'A recipe with this clientId already exists'), { name: 'ConflictError' });
+      // `in_flight` (an estimate for this clientId in the last 2 minutes, with no recipe saved) is
+      // saved unestimated like any refusal: a 409 would tell the app it was synced
       if (typeof result === 'string' || result.status === 'failed') {
         Object.assign(data, { caloriesPerServing: null, proteinPerServing: null, estimate: { status: 'failed', at: now } });
       } else {
@@ -97,10 +109,24 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
 
     const reestimate = data.reestimate === true;
     delete data.reestimate;
-    // Values the user sends are theirs, and an edit of them never re-estimates
-    if (!reestimate || 'caloriesPerServing' in data || 'proteinPerServing' in data) return next();
     const id = ctx.params.id;
-    if (!id) return next();
+    // Values the user sends are theirs, and an edit of them never re-estimates or rescales
+    if (!id || 'caloriesPerServing' in data || 'proteinPerServing' in data) return next();
+    if ('servings' in data) {
+      // The values are per serving: a new count rescales them, so the recipe's total stays. Both
+      // are written with the new servings, so concurrent edits keep a consistent row
+      const row = (await strapi.db.query(RECIPE).findOne({
+        where: { documentId: id, owner: { documentId: user } },
+        select: ['servings', 'caloriesPerServing', 'proteinPerServing'],
+      })) as { servings: number | string; caloriesPerServing: number | null; proteinPerServing: number | string | null } | null;
+      const before = Number(row?.servings);
+      const after = Number(data.servings);
+      if (row && before > 0 && after > 0 && before !== after) {
+        const total = (v: number | string | null) => (v === null ? null : Number(v) * before);
+        Object.assign(data, roundPerServing(total(row.caloriesPerServing), total(row.proteinPerServing), after));
+      }
+    }
+    if (!reestimate) return next();
     // The caller's own recipe before any lock: another id goes on to its 404 (security on #368)
     const mine = await strapi.db.query(RECIPE).count({ where: { documentId: id, owner: { documentId: user } } });
     if (!mine) return next();
