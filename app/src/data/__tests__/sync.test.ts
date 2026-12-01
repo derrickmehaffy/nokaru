@@ -24,6 +24,7 @@ import { workoutSessions } from '../../features/gym/schema';
 import { gyms } from '../../features/gyms/schema';
 import { checkIns } from '../../features/checkin/schema';
 import { dailySteps } from '../../features/health/schema';
+import { myFoods } from '@/features/foods/schema';
 import { waterEntries } from '@/features/water/schema';
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
@@ -581,6 +582,7 @@ describe('pull', () => {
       check_ins: checkIns,
       daily_steps: dailySteps,
       water_entries: waterEntries,
+      my_foods: myFoods,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

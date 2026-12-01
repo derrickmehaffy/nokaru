@@ -61,6 +61,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   check_ins: 'check-ins',
   daily_steps: 'daily-steps',
   water_entries: 'water-entries',
+  my_foods: 'my-foods',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -75,6 +76,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'workout_sessions',
   'daily_steps',
   'water_entries',
+  'my_foods',
   'check_ins',
 ];
 /**

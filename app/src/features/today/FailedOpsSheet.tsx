@@ -20,6 +20,7 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   check_ins: 'Weekly check-in',
   daily_steps: 'Steps',
   water_entries: 'Water',
+  my_foods: 'Food',
 };
 
 /** What the op is about, in words: the meal's description when it is a meal. */
