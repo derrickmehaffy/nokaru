@@ -45,7 +45,7 @@ const LABEL = {
   kcalPerServing: 190,
   proteinPerServing: 10,
   confidence: 'high',
-  notes: [],
+  notes: null,
 };
 
 let fetchSpy: jest.SpyInstance;
@@ -163,6 +163,16 @@ describe('readLabelPhoto', () => {
     const text = Buffer.from(body).toString('latin1');
     expect(text).toContain('content-disposition: form-data; name="image"; filename="label.jpg"\r\ncontent-type: image/jpeg\r\n\r\n\xff\xd8');
     expect(text).toContain('name="mode"\r\n\r\nlabel\r\n');
+  });
+
+  it('nutrients a label read carries are kept; malformed ones are dropped, never a failed read', async () => {
+    fetchSpy.mockResolvedValue({ data: { ...LABEL, nutrients: { fatG: 7, sodiumMg: 150 } } });
+    const ok = await readLabelPhoto(JPEG);
+    expect(ok.ok && ok.read.nutrients).toEqual({ fatG: 7, sodiumMg: 150 });
+    fetchSpy.mockResolvedValue({ data: { ...LABEL, nutrients: { fatG: -1, vitaminC: 3 } } });
+    const odd = await readLabelPhoto(JPEG);
+    expect(odd.ok).toBe(true);
+    expect(odd.ok && odd.read.nutrients).toBeUndefined();
   });
 
   it('a low-confidence read asks for a check', async () => {

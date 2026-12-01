@@ -619,7 +619,7 @@ describe('Use the label numbers (meal-finetune §A)', () => {
   });
 
   describe('Photograph the label', () => {
-    const READ = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, confidence: 'high', notes: [] };
+    const READ = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, confidence: 'high', notes: null };
     let read: jest.SpyInstance;
     beforeEach(() => {
       read = jest.spyOn(apiClient, 'apiFetch');

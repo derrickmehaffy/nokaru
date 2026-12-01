@@ -7,7 +7,7 @@
 import { File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { PhotoEstimate } from '@nokaru/shared';
+import { Nutrients, PhotoEstimate } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -96,7 +96,13 @@ export async function prepareLabelPhoto(photo: { uri: string; width: number; hei
   }
 }
 
-const LabelReadResponse = z.object({ data: PhotoEstimate });
+/**
+ * The read. A label may also carry `nutrients` per serving, transcribed from the label (my-foods.md
+ * §5), when the server sends them; malformed ones are ignored, never a failed read.
+ */
+const LabelReadResponse = z.object({
+  data: z.intersection(PhotoEstimate, z.object({ nutrients: Nutrients.optional().catch(undefined) })),
+});
 
 export interface LabelRead {
   servingSize: string;
@@ -104,6 +110,8 @@ export interface LabelRead {
   proteinPerServing: number;
   /** The model wasn't sure: the sheet asks for a check. */
   low: boolean;
+  /** Per serving, only those the label prints and the server read (none yet from today's server). */
+  nutrients?: Nutrients;
 }
 
 export type LabelReadResult = { ok: true; read: LabelRead } | { ok: false; message: string };
@@ -130,14 +138,11 @@ export async function readLabelPhoto(jpeg: Uint8Array, signal?: AbortSignal): Pr
   // Native's { uri } parts are refused by it ("Unsupported FormDataPart implementation")
   form.append('image', { name: 'label.jpg', type: 'image/jpeg', bytes: async () => jpeg } as unknown as Blob);
   try {
-    const res = await apiFetch('/api/estimate/photo', {
-      method: 'POST',
-      body: form,
-      schema: LabelReadResponse,
-      signal,
-      timeoutMs: LABEL_READ_TIMEOUT_MS,
-    });
-    const est = res.data;
+    const raw = await apiFetch('/api/estimate/photo', { method: 'POST', body: form, signal, timeoutMs: LABEL_READ_TIMEOUT_MS });
+    // Checked here (not by apiFetch's schema) so an answer we can't read is the same plain failure
+    const res = LabelReadResponse.safeParse(raw);
+    if (!res.success) return { ok: false, message: labelReadMessage(null) };
+    const est = res.data.data;
     if (est.kind !== 'label') return { ok: false, message: NOT_A_LABEL };
     return {
       ok: true,
@@ -146,6 +151,7 @@ export async function readLabelPhoto(jpeg: Uint8Array, signal?: AbortSignal): Pr
         kcalPerServing: est.kcalPerServing,
         proteinPerServing: est.proteinPerServing,
         low: est.confidence === 'low',
+        ...(est.nutrients && Object.keys(est.nutrients).length > 0 ? { nutrients: est.nutrients } : {}),
       },
     };
   } catch (e) {
