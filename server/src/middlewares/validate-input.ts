@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
-import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item } from '../lib/item-merge';
+import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
@@ -86,6 +86,24 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     return row ? { items: row.items ?? null, servings: Number(row.servings ?? 1) || 1, removedItems: row.removedItems } : null;
   };
 
+  /**
+   * The per-serving values of the caller's own live label foods that `items` name (my-foods.md §3):
+   * a new label row from a food keeps the food's own values, exactly as printed. One owner-scoped
+   * query; any other id (another user's, a deleted one, unknown) is simply not in the map.
+   */
+  const ownFoods = async (ctx: Ctx, items: Item[]): Promise<Map<string, PerServing>> => {
+    const ids = [...new Set(items.filter((i) => i.fixed === 'label' && typeof i.food === 'string').map((i) => i.food as string))];
+    const user = ctx.state?.user?.documentId;
+    if (ids.length === 0 || typeof user !== 'string') return new Map();
+    const rows = (await strapi.db.query(MY_FOOD).findMany({
+      where: { documentId: { $in: ids }, owner: { documentId: user }, deletedAt: null, source: 'label' },
+      select: ['documentId', 'kcalPerServing', 'proteinPerServing', 'nutrients'],
+    })) as Array<{ documentId: string; kcalPerServing: number | string; proteinPerServing: number | string; nutrients?: PerServing['nutrients'] | null }>;
+    return new Map(
+      rows.map((r) => [r.documentId, { kcal: Number(r.kcalPerServing), proteinG: Number(r.proteinPerServing), ...(r.nutrients && Object.keys(r.nutrients).length > 0 ? { nutrients: r.nutrients } : {}) }])
+    );
+  };
+
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
@@ -115,7 +133,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
       if (hasItems && Array.isArray(created.items)) {
-        created.items = labelRows((created.items as Item[]).map(tidyItem), { servings: Number(created.servings ?? 1) || 1 });
+        const tidy = (created.items as Item[]).map(tidyItem);
+        created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
         checkItemNutrients(created.items);
       }
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
@@ -139,10 +158,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(kept.items)) {
         const stored = await storedRow(ctx);
         // §E, then a label row's rescale or hand edit (my-foods.md §3)
-        kept.items = labelRows(mergeItems(kept.items as Item[], stored?.items), {
+        const merged = mergeItems(kept.items as Item[], stored?.items);
+        kept.items = labelRows(merged, {
           servings: 'servings' in kept ? Number(kept.servings) || 1 : (stored?.servings ?? 1),
           stored: stored?.items,
           storedServings: stored?.servings ?? 1,
+          foods: await ownFoods(ctx, merged),
         });
         checkItemNutrients(kept.items);
         // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
