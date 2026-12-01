@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
+import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
 import { mergeItems, tidyItem, type Item } from '../lib/item-merge';
 import { CheckInInput, Correction, DailyStepsInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
@@ -62,6 +63,28 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
+  /**
+   * The record date being **set** must be within a year of today (lib/date-window.ts): on a create,
+   * or an update that changes it. Edits and tombstones of existing old rows always pass.
+   */
+  const checkDates = async (ctx: Ctx, data: Record<string, unknown>, isCreate: boolean) => {
+    for (const field of RECORD_DATE_FIELDS) {
+      const value = data[field];
+      if (typeof value !== 'string' || inDateWindow(value)) continue;
+      if (!isCreate) {
+        const id = ctx.params?.id;
+        const user = ctx.state?.user?.documentId;
+        const row =
+          id && typeof user === 'string'
+            ? ((await strapi.db.query(config.uid).findOne({ where: { documentId: id, owner: { documentId: user } }, select: [field] })) as Record<string, unknown> | null)
+            : null;
+        if (row && row[field] === value) continue;
+      }
+      const { from, to } = dateWindow();
+      refuse('date_out_of_range', field, `Must be between ${from} and ${to}`);
+    }
+  };
+
   /** The stored items of the caller's own row, for the §E merge; none when it isn't theirs. */
   const storedItems = async (ctx: Ctx): Promise<Item[] | null> => {
     const id = ctx.params?.id;
@@ -84,6 +107,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
+      await checkDates(ctx, created, true);
       if (hasItems && Array.isArray(created.items)) created.items = (created.items as Item[]).map(tidyItem);
       body.data = created;
     } else {
@@ -93,6 +117,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      await checkDates(ctx, kept, false);
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
