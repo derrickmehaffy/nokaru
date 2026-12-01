@@ -2,7 +2,7 @@
  * The Today tab's workout card (the Main / Today-inner mockups' card that opens Move, PM
  * carry-in on PR 11). It shows what the Move card shows, read-only: the next session (or
  * Resume) and the gym chip with the same words, gym and date handling (useNextSessionGym,
- * useDeviceToday: a "This session" pick, trip, default or most recent, re-read after
+ * useProfileToday: a "This session" pick, trip, default or most recent, re-read after
  * midnight). Tapping anywhere opens Move, where the gym is picked. Before the readiness
  * check, or while the plan is held, it shows the Move card's way in and no chip.
  *
@@ -20,7 +20,8 @@ import { body, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { GymChip } from './GymChip';
-import { useDeviceToday, useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
+import { useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
+import { useProfileToday } from './profileDate';
 import { weekLabel } from './plan';
 import { isCleared, useReadiness } from './readiness';
 import { GYM_TARGET } from './ui';
@@ -28,7 +29,7 @@ import { GYM_TARGET } from './ui';
 export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: () => void; refreshKey?: unknown }) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const today = useDeviceToday();
+  const today = useProfileToday();
   const { next, resuming, chipText } = useNextSessionGym(db, today, refreshKey);
   const cleared = readiness !== null && isCleared(readiness);
   const walkState = useWalkResume(refreshKey);
