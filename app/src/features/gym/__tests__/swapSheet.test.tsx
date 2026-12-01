@@ -44,6 +44,9 @@ import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readi
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  // A finished lift on the cover is folded into one row (task QW): show them first.
+  const fold = screen.queryByTestId('fold-done');
+  if (!screen.queryByTestId(`row-${slot}`) && fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }

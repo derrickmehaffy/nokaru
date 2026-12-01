@@ -315,6 +315,8 @@ describe('Start now on the gym day', () => {
     await finishOpen('chest-press');
     await skipRest();
     expect(openSlots()).toEqual(['leg-press']);
+    // On the cover the finished lift is folded into one row (task QW): show it.
+    await fireEvent.press(screen.getByTestId('fold-done'));
     const done = screen.getByTestId('row-chest-press');
     expect(done.props.accessibilityLabel).toMatch(/Tap to open\.$/);
     expect(screen.queryByTestId('row-start-chest-press', hidden)).toBeNull();
