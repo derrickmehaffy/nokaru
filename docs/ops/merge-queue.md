@@ -1,6 +1,6 @@
 # Merge queue for `main`
 
-**Status, 2026-12-02: prepared, not on.** GitHub offers merge queues only for repositories owned by an **organization** (public repos), or by Enterprise Cloud organizations. `derrickmehaffy/nokaru` is owned by a personal account, so the queue can't be turned on there. The owner created the org **`nokaru-app`**, and the repository moves to `nokaru-app/nokaru` after v1.3.0 publishes ([repo-transfer.md](repo-transfer.md)). The queue is turned on after that.
+**Status, 2026-12-01: prepared, not on.** GitHub offers merge queues only for repositories owned by an **organization** (public repos), or by Enterprise Cloud organizations. `derrickmehaffy/nokaru` is owned by a personal account, so the queue can't be turned on there. The owner created the org **`nokaru-app`**, and the repository moves to `nokaru-app/nokaru` after v1.3.0 publishes ([repo-transfer.md](repo-transfer.md)). The queue is turned on after that.
 
 [GitHub: merging a pull request with a merge queue](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request-with-a-merge-queue), checked 2026-12-01.
 
@@ -35,7 +35,7 @@
 
 ### Check on the first queue entry (GitHub's docs don't say)
 
-GitHub's docs, checked 2026-12-02, don't settle these. Check each on the first test PR, and turn the queue off (Rollback, below) if one fails:
+GitHub's docs, checked 2026-12-01, don't settle these. Check each on the first test PR, and turn the queue off (Rollback, below) if one fails:
 
 - [ ] **The branch name.** The queue branch looks like `gh-readonly-queue/main/pr-<N>-<40-hex sha>`. If it doesn't, every entry fails with "Unrecognised merge queue branch" (it can't pass by mistake); fix `parseQueueRef` and retry.
 - [ ] **A commit status counts.** The `qa-gate` **status** on the queue commit satisfies the required check (GitHub names "check runs or commit statuses" for `merge_group`). Look at the queue entry's checks.

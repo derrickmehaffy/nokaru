@@ -220,14 +220,14 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
     writeFileSync(join(dir, 'gh'), FAKE_GH);
     chmodSync(join(dir, 'gh'), 0o755);
   };
-  const run = ({ ref = `refs/heads/gh-readonly-queue/main/pr-42-${'e'.repeat(40)}`, sha = QSHA, pull = {}, comments, files = [{ filename: 'docs/a.md' }], extra = [], compare = { status: 'ahead', behind_by: 0 } } = {}) => {
+  const run = ({ ref = `refs/heads/gh-readonly-queue/main/pr-42-${'e'.repeat(40)}`, sha = QSHA, pull = {}, comments, files = [{ filename: 'docs/a.md' }], extra = [], compare = { status: 'ahead', behind_by: 0 }, env = {} } = {}) => {
     if (!dir) setup();
     const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
     const p = { state: 'open', base: { ref: 'main' }, head: { sha: HEAD, repo: { full_name: REPO } }, changed_files: files.length, auto_merge: null, ...pull };
     const cs = comments ?? [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
     const r = spawnSync(process.execPath, [SCRIPT, '--repo', REPO, ...extra, '--queue-ref', ref, '--queue-sha', sha], {
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_PULL: JSON.stringify(p), FAKE_COMMENTS: JSON.stringify([cs]), FAKE_FILES: JSON.stringify([files]), FAKE_COMPARE: JSON.stringify(compare) },
+      env: { PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_PULL: JSON.stringify(p), FAKE_COMMENTS: JSON.stringify([cs]), FAKE_FILES: JSON.stringify([files]), FAKE_COMPARE: JSON.stringify(compare), ...env },
     });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
     const posts = calls.filter((x) => x[1] === '-X');
@@ -236,7 +236,7 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
   const posted = (r) => {
     assert.equal(r.posts.length, 1, r.stderr + r.stdout);
     const [, , , url, ...rest] = r.posts[0];
-    return { url, state: rest.find((x) => x.startsWith('state='))?.slice(6), context: rest.find((x) => x.startsWith('context='))?.slice(8) };
+    return { url, state: rest.find((x) => x.startsWith('state='))?.slice(6), context: rest.find((x) => x.startsWith('context='))?.slice(8), description: rest.find((x) => x.startsWith('description='))?.slice(12) };
   };
 
   it('posts success on the queue commit (not the PR head) when the PR is approved at its head', () => {
@@ -287,6 +287,27 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
     assert.equal(posted(run({ compare: { status: 'identical', behind_by: 0 } })).state, 'success');
     for (const compare of [{ status: 'diverged', behind_by: 1 }, { status: 'behind', behind_by: 2 }, { status: 'ahead', behind_by: 1 }, {}]) {
       assert.equal(posted(run({ compare })).state, 'failure', JSON.stringify(compare));
+    }
+  });
+
+  it('a PR head that is missing or not 40 hex fails the containment check, with no compare call', () => {
+    for (const sha of [undefined, 'abc', HEAD.slice(0, 39), HEAD.toUpperCase()]) {
+      const r = run({ pull: { head: { sha, repo: { full_name: REPO } } } });
+      const p = posted(r);
+      assert.equal(p.state, 'failure', String(sha));
+      assert.match(p.description, /does not contain the approved PR head/, String(sha));
+      assert.ok(!r.calls.some((x) => /\/compare\//.test(x[1] ?? '')), String(sha));
+    }
+  });
+
+  it('an error while judging posts failure on the queue commit, then exits non-zero', () => {
+    for (const bad of [{ FAKE_PULL: 'not json' }, { FAKE_COMMENTS: '' }, { FAKE_COMPARE: '{' }]) {
+      const r = run({ env: bad });
+      assert.notEqual(r.status, 0, JSON.stringify(bad));
+      const p = posted(r);
+      assert.equal(p.url, `repos/${REPO}/statuses/${QSHA}`);
+      assert.equal(p.state, 'failure');
+      assert.match(p.description, /could not judge/);
     }
   });
 

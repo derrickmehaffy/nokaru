@@ -176,6 +176,19 @@ async function main(argv) {
       return post(queueSha, 'failure', 'Unrecognised merge queue branch: merge by hand');
     }
   }
+  if (!queue) return judge({ opts, repo, gh, post, queue, queueSha });
+  // In the queue, an error (API failure, bad JSON) must not leave the entry waiting out the timeout
+  try {
+    return await judge({ opts, repo, gh, post, queue, queueSha });
+  } catch (e) {
+    console.log('The gate could not judge this queue entry: qa-gate = failure.');
+    post(queueSha, 'failure', 'The gate could not judge this entry: re-queue it');
+    throw e;
+  }
+}
+
+/** Judges one PR (or one queue entry's PR) and posts the qa-gate status. */
+async function judge({ opts, repo, gh, post, queue, queueSha }) {
   const pr = queue ? queue.pr : String(opts.pr ?? '');
   if (!/^\d+$/.test(pr)) throw new Error('--pr <number> is required');
   const where = queue ? `queue entry ${queueSha.slice(0, 7)} for PR #${pr}` : `PR #${pr}`;
