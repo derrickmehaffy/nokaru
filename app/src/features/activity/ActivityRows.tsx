@@ -23,13 +23,13 @@ const FEEL: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: 'F
 /** "Run · 9:41 AM · 32 min · 3.10 mi" (pure, for tests and screen readers). */
 export function activityRowText(r: ActivitySessionRow, tz: string, units: 'imperial' | 'metric'): string {
   const parts = [typeName(r.type), timeLabel(r.startedAt, tz), `${movingMinutes(r)} min`];
-  if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.rowKm(r.distanceM / 1000) : activityCopy.rowMi(r.distanceM / 1609.344));
+  if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(r.distanceM / 1000) : activityCopy.mi(r.distanceM / 1609.344));
   return parts.join(' · ');
 }
 
 /** "from Zepp", or how it felt; null when there's neither. */
 export function activityRowNote(r: ActivitySessionRow): string | null {
-  if (r.hcOrigin) return activityCopy.rowFrom(appName(r.hcOrigin));
+  if (r.hcOrigin) return activityCopy.fromApp(appName(r.hcOrigin));
   return r.feel ? FEEL[r.feel] : null;
 }
 

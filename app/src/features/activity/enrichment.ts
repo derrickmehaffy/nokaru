@@ -15,6 +15,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { isoWithOffset } from '@/data/clock';
 import { grantedWorkoutReads, hcStatus, requestWorkoutReads, workoutWindowTotals, type WindowTotals } from '@/features/health/hc';
 import type { ActivityEnrichment } from './schema';
+import { appName } from './sources';
 
 /** Set once the workout reads have been asked for (never asked again; Settings can change them). */
 export const WORKOUT_READS_ASKED_KEY = 'hc.workoutReadsAsked';
@@ -86,29 +87,13 @@ export async function readEnrichment(startMs: number, endMs: number, now: number
   }
 }
 
-/** Friendly names for the apps that usually write workout data; else the package name's last part. */
-const APP_NAMES: Record<string, string> = {
-  'com.huami.watch.hmwatchmanager': 'Zepp',
-  'com.xiaomi.wearable': 'Mi Fitness',
-  'com.mi.health': 'Mi Fitness',
-  'com.google.android.apps.fitness': 'Fit',
-  'com.samsung.android.app.health': 'Samsung Health',
-  'com.sec.android.app.shealth': 'Samsung Health',
-  'com.fitbit.FitbitMobile': 'Fitbit',
-  'com.garmin.android.apps.connectmobile': 'Garmin Connect',
-  'com.strava': 'Strava',
-  'com.ouraring.oura': 'Oura',
-  'com.whoop.android': 'WHOOP',
-  'com.polar.polarflow': 'Polar Flow',
-};
-
 /** "Zepp", "Zepp and Strava": the source apps, without Nokaru itself. */
 export function sourceNames(from: readonly string[], ownPackage = 'app.nokaru'): string {
   const names = [
     ...new Set(
       from
         .filter((p) => p !== ownPackage && !p.startsWith(`${ownPackage}.`))
-        .map((p) => APP_NAMES[p] ?? p.split('.').pop()!.replace(/^./, (c) => c.toUpperCase())),
+        .map(appName),
     ),
   ];
   if (names.length <= 1) return names[0] ?? '';
