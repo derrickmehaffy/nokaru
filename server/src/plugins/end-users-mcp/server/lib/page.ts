@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { OFFERED, areaField, type ConsentArea } from './consent-areas';
 import type { CopyKey } from './copy';
 
 /** The page's translator: a copy key (and its placeholders) to text. */
@@ -26,7 +27,8 @@ border:1px solid #333845;background:#0f1115;color:#e7e9ee;font:inherit}.check{di
 .warn{background:#3a2a12;border:1px solid #6b4a17;color:#f3d29b;border-radius:10px;padding:10px 12px}
 .error{background:#3a1717;border:1px solid #6b2626;color:#f3b0b0;border-radius:10px;padding:10px 12px}
 .row{display:flex;gap:10px;margin-top:16px}button{flex:1;padding:11px;border-radius:10px;border:0;font:inherit;font-weight:600;cursor:pointer}
-.primary{background:#7cc4a4;color:#0f1115}.secondary{background:#262a33;color:#e7e9ee}strong{color:#e7e9ee}a{color:#7cc4a4}`;
+.primary{background:#7cc4a4;color:#0f1115}.secondary{background:#262a33;color:#e7e9ee}strong{color:#e7e9ee}a{color:#7cc4a4}
+fieldset{border:1px solid #262a33;border-radius:10px;margin:0 0 10px;padding:8px 12px}details{margin-top:14px}summary{cursor:pointer;color:#b9bec9}`;
 
 export interface Page {
   status: number;
@@ -113,7 +115,45 @@ export interface ConsentView {
   redirectOrigin: string;
   /** A link to the consumer health privacy policy, when the app has one. */
   privacyPolicyUrl?: string;
+  /** The app's areas (M7a): with any, the screen offers a level per area; none keeps the old screen. */
+  areas?: ConsentArea[];
 }
+
+/** A health area's own checkbox, off unless ticked, with its disclosure (never in a preset). */
+const healthBox = (t: T, a: ConsentArea, vars: Record<string, string>) => {
+  const hc = areaField(a) === 'include_health_connect';
+  const label = hc ? t('consent.healthConnect.label', vars) : a.label;
+  const disclosure = hc ? t('consent.healthConnect.disclosure', vars) : (a.disclosure ?? '');
+  return `<label class="check"><input type="checkbox" name="${escape(areaField(a))}" value="1"><span><strong>${escape(label)}</strong>${disclosure ? `<br>${escape(disclosure)}` : ''}</span></label>`;
+};
+
+/** One non-health area's choice in Advanced: a radio per offered level, `read` checked (the preset). */
+const areaChoice = (t: T, a: ConsentArea) => {
+  const levels = OFFERED.filter((l) => l === 'none' || l === 'read' || a.highest === 'write');
+  const radios = levels
+    .map((l) => `<label class="check"><input type="radio" name="${escape(areaField(a))}" value="${l}"${l === 'read' ? ' checked' : ''}><span>${escape(t(`consent.level.${l}` as CopyKey))}</span></label>`)
+    .join('');
+  return `<fieldset><legend><strong>${escape(a.label)}</strong></legend>${radios}</fieldset>`;
+};
+
+/**
+ * The per-area part of the consent form (M7a slice 1b). No scripts, so the "Read only" preset is its
+ * own submit button (`decision=allow`) and Advanced is a second one (`decision=allow_custom`) under
+ * a details element. Health areas are checkboxes of their own, in neither preset.
+ */
+const areasForm = (t: T, v: ConsentView, vars: Record<string, string>) => {
+  const areas = v.areas ?? [];
+  const plain = areas.filter((a) => !a.health);
+  const health = areas.filter((a) => a.health);
+  return `<p>${escape(t('consent.areasLead', { ...vars, areas: plain.map((a) => a.label).join(', ') }))}</p>
+${health.map((a) => healthBox(t, a, vars)).join('\n')}
+<div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allowReadOnly', vars))}</button></div>
+<details><summary>${escape(t('consent.advanced', vars))}</summary>
+${plain.map((a) => areaChoice(t, a)).join('\n')}
+<div class="row"><button class="primary" type="submit" name="decision" value="allow_custom">${escape(t('consent.allowChoices', vars))}</button></div>
+</details>`;
+};
 
 /**
  * The consent screen (memo 23, Draft A, the owner's choice). Read-only: no write opt-in is shown
@@ -128,16 +168,20 @@ export const consentPage = (t: T, v: ConsentView) => {
     t('consent.title', vars),
     `<h1>${escape(t('consent.title', vars))}</h1>
 ${v.clientName ? `<p>${escape(t(v.verified ? 'consent.calledItself' : 'consent.unverified', vars))}</p>` : ''}
-<p>${escape(t('consent.read', vars))}</p>
+${v.areas && v.areas.length > 0 ? '' : `<p>${escape(t('consent.read', vars))}</p>`}
 <p>${escape(t('consent.redirect', vars))}</p>
 ${v.loopbackOnly ? `<p class="warn">${escape(t('consent.loopbackWarning', vars))}</p>` : ''}
 <p>${escape(t('consent.destination', vars))}</p>
 <p>${escape(t('consent.noSale', vars))}</p>
 <p>${escape(t('consent.withdraw', vars))}</p>
 <form method="post" action="${escape(v.action)}">${hiddenFields(v.fields)}
-<label class="check"><input type="checkbox" name="include_health_connect" value="1"><span><strong>${escape(t('consent.healthConnect.label', vars))}</strong><br>${escape(t('consent.healthConnect.disclosure', vars))}</span></label>
+${
+  v.areas && v.areas.length > 0
+    ? areasForm(t, v, vars)
+    : `<label class="check"><input type="checkbox" name="include_health_connect" value="1"><span><strong>${escape(t('consent.healthConnect.label', vars))}</strong><br>${escape(t('consent.healthConnect.disclosure', vars))}</span></label>
 <div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
-<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allow', vars))}</button></div></form>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allow', vars))}</button></div>`
+}</form>
 <p>${policy.replace(/^ · /, '')}</p>`,
     [v.redirectOrigin]
   );

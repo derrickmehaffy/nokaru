@@ -135,7 +135,7 @@ describe('lastWeights at a gym', () => {
     gym('Downtown', true);
     await openDay();
     expect(screen.queryByTestId('last-leg-press')).toBeNull();
-    // Only the open card shows its setup (gym density A); each card says it when opened.
+    // Only the open card says it (gym density A), under its plan line; each card says it when opened.
     expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);
     await expand('shoulder-press');
     expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);

@@ -46,6 +46,12 @@
       "type": "boolean",
       "default": false
     },
+    "areas": {
+      "type": "json"
+    },
+    "ceiling": {
+      "type": "json"
+    },
     "lastUsedAt": {
       "type": "datetime"
     },

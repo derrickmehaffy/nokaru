@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 
+import type { ConsentArea } from '../lib/consent-areas';
 import { createCursors, CursorError } from '../lib/cursor';
 import { allScopes } from '../config';
 import { pluginConfig } from '../routes';
@@ -53,6 +54,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   const tools = new Map<string, ToolDefinition>();
   /** The app's grant-bound readers (setReaders); none until set, so a tool can't run unbound. */
   let readersFor: ((grant: AccessGrant) => unknown) | null = null;
+  /**
+   * The app's per-grant visibility (setVisibility): a tool is listed, and callable, only when this
+   * answers true for the grant (M7: the areas it reads). Default: every tool the scope allows.
+   */
+  let visibleFor: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
+  /** The app's areas for the per-area consent screen (setConsentAreas); none means the old screen. */
+  let areas: ConsentArea[] = [];
   const secret = () => createHash('sha256').update(`end-users-mcp cursor|${(strapi.config.get('server.app.keys') as string[] | undefined)?.join(',') ?? ''}`).digest('hex');
 
   const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant) => {
@@ -120,6 +128,20 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       readersFor = factory;
     },
 
+    /** The app's areas, offered on the consent screen (M7a slice 1b). */
+    setConsentAreas(defs: ConsentArea[]) {
+      areas = defs.map((d) => Object.freeze({ ...d }));
+    },
+
+    consentAreas(): ConsentArea[] {
+      return areas;
+    },
+
+    /** The app's per-grant tool visibility (its areas), checked whenever a server is built for a call. */
+    setVisibility(predicate: (tool: ToolDefinition, grant: AccessGrant) => boolean) {
+      visibleFor = predicate;
+    },
+
     unregisterTool(name: string) {
       tools.delete(name);
     },
@@ -133,7 +155,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const config = pluginConfig();
       const server = new McpServer({ name: config.resourceName, version: '1.0.0' }, { capabilities: { tools: {} } });
       // A grant sees only the tools its scopes cover
-      for (const tool of [...tools.values()].filter((t) => grant.scope.includes(t.scope))) {
+      // A grant sees only the tools its scopes cover and its areas allow. A hidden tool isn't
+      // registered on this server, so calling it by name is the SDK's "unknown tool" and runs nothing
+      for (const tool of [...tools.values()].filter((t) => grant.scope.includes(t.scope) && visibleFor(t, grant))) {
         const meta = { title: tool.title, description: tool.description, annotations: { ...ANNOTATIONS, title: tool.title } };
         if (tool.inputSchema) {
           server.registerTool(tool.name, { ...meta, inputSchema: tool.inputSchema as never, outputSchema: tool.outputSchema as never }, (async (args: Record<string, unknown>) => call(tool, args ?? {}, grant)) as never);
