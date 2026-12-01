@@ -18,6 +18,18 @@ export const activityCopy = {
   km: (n: number) => `${n.toFixed(2)} km`,
   mi: (n: number) => `${n.toFixed(2)} mi`,
   fromApp: (name: string) => `from ${name}`,
+  importTitle: 'Workouts from other apps',
+  importSub: 'Brings in walks, runs and rides that Zepp, Samsung Health and other apps save to Health Connect. One that overlaps a workout you timed here fills in its numbers instead.',
+  importHistoryTitle: 'Include older workouts',
+  importHistorySub: 'Up to a year back. Health Connect asks to share your history.',
+  importNeedsExercise: 'To import, allow Exercise for Nokaru in Health Connect.',
+  importNeedsHistory: 'Older workouts need history access in Health Connect. The last 30 days still come in.',
+  importNothingNew: 'Nothing new to bring in right now.',
+  importDone: (created: number, merged: number) =>
+    [created ? `Brought in ${created} workout${created === 1 ? '' : 's'}` : '', merged ? `filled in ${merged} of yours` : '']
+      .filter(Boolean)
+      .join(', ')
+      .replace(/^./, (c) => c.toUpperCase()) + '.',
   holdA11y: 'Finish workout',
   holdHint: 'Press and hold to finish',
   notifBody: 'Tap to open your workout',

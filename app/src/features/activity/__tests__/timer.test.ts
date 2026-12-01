@@ -89,6 +89,19 @@ describe('account wipe', () => {
     clearAccountDeviceState();
     expect(loadActivityDraft()).toBeNull();
   });
+
+  it('and the import setting: the next account opts in itself (security, B2)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { clearAccountDeviceState } = require('@/auth/accountDeviceState') as typeof import('@/auth/accountDeviceState');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const imp = require('../import') as typeof import('../import');
+    imp.setImportOn(true);
+    imp.setImportHistory(true);
+    expect(imp.importOn()).toBe(true);
+    clearAccountDeviceState();
+    expect(imp.importOn()).toBe(false);
+    expect(imp.importHistoryOn()).toBe(false);
+  });
 });
 
 describe('type tile icons', () => {

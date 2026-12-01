@@ -24,6 +24,7 @@ import {
   requestPermission,
   SdkAvailabilityStatus,
 } from 'react-native-health-connect';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 export type HcStatus = 'available' | 'needsUpdate' | 'unavailable';
 
@@ -280,6 +281,123 @@ export async function workoutWindowTotals(startIso: string, endIso: string, read
     }
   }
   out.origins = [...origins].sort();
+  return out;
+}
+
+// ── Imports (1.4.0, docs/contracts/activity.md §3 and §4) ──────────────────────────────────────
+
+export interface ImportGrants {
+  /** READ_EXERCISE: other apps' workouts can be read. */
+  exercise: boolean;
+  /** READ_HEALTH_DATA_HISTORY (Android 14+): reads reach past the last 30 days. */
+  history: boolean;
+}
+
+const EXERCISE_READ = { accessType: 'read', recordType: 'ExerciseSession' } as const;
+const HISTORY_READ = { accessType: 'read', recordType: 'ReadHealthDataHistory' } as const;
+const HISTORY_PERMISSION = 'android.permission.health.READ_HEALTH_DATA_HISTORY';
+
+/**
+ * The library (4.1.3) can request the history permission but never lists it among the granted ones
+ * (PermissionUtils.mapPermissionResult only maps record types and background access). From Android 14
+ * Health Connect permissions are runtime permissions, so Android itself answers.
+ */
+async function historyGranted(listed: boolean): Promise<boolean> {
+  if (listed) return true;
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 34) return false;
+  try {
+    return await PermissionsAndroid.check(HISTORY_PERMISSION as Parameters<typeof PermissionsAndroid.check>[0]);
+  } catch {
+    return false;
+  }
+}
+
+const importGrants = async (ps: readonly unknown[]): Promise<ImportGrants> => {
+  const list = ps as { recordType?: string; accessType?: string }[];
+  const has = (t: string) => list.some((p) => p.accessType === 'read' && p.recordType === t);
+  return { exercise: has(EXERCISE_READ.recordType), history: await historyGranted(has(HISTORY_READ.recordType)) };
+};
+
+/** What Nokaru holds for imports. Both false when Health Connect is missing or the check fails. */
+export async function grantedImportReads(): Promise<ImportGrants> {
+  if (fake?.grantedImportReads) return fake.grantedImportReads();
+  try {
+    if (!(await usable())) return { exercise: false, history: false };
+    return await importGrants(await getGrantedPermissions());
+  } catch {
+    return { exercise: false, history: false };
+  }
+}
+
+/**
+ * Health Connect's sheet for importing: exercise, plus the workout reads (an import's numbers come
+ * from the same window reads), plus history only when `history`. Resolves to what's held after.
+ */
+export async function requestImportReads(history: boolean): Promise<ImportGrants> {
+  if (fake?.requestImportReads) return fake.requestImportReads(history);
+  try {
+    if (!(await usable())) return { exercise: false, history: false };
+    await requestPermission([EXERCISE_READ, ...WORKOUT_READS.map(readOf), ...(history ? [HISTORY_READ] : [])]);
+    return await importGrants(await getGrantedPermissions());
+  } catch {
+    return { exercise: false, history: false };
+  }
+}
+
+/** An exercise session another app wrote to Health Connect, as the import needs it. */
+export interface HcExercise {
+  id: string;
+  /** Package name of the app that wrote it. */
+  origin: string;
+  exerciseType: number;
+  startTime: string;
+  endTime: string;
+  /** Segments marked paused (or rest), as written. */
+  paused: { startTime: string; endTime: string }[];
+}
+
+/** At most this many exercise sessions are read in one pass (Health Connect pages them). */
+export const MAX_EXERCISE_READS = 500;
+const PAGE_SIZE = 100;
+/** ExerciseSegmentType.PAUSE and REST in Health Connect (library 4.1.3 constants). */
+const PAUSED_SEGMENTS = new Set([39, 44]);
+
+/**
+ * Exercise sessions in [startIso, endIso], newest first, at most MAX_EXERCISE_READS: past the cap
+ * it's the oldest that wait, never the newest (QA on #349: oldest first, a year of history over
+ * 500 sessions read the same 500 every pass and new workouts never came in). The import plans them
+ * in its own fixed order. Records without an id, an origin or a positive span are skipped. [] when
+ * Health Connect is missing; a native error (no permission, a quota) is rethrown so the import can
+ * stop for now.
+ */
+export async function exerciseSessions(startIso: string, endIso: string): Promise<HcExercise[]> {
+  if (fake?.exerciseSessions) return fake.exerciseSessions(startIso, endIso);
+  if (!(await usable())) return [];
+  const out: HcExercise[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await readRecords('ExerciseSession', {
+      timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+      ascendingOrder: false,
+      pageSize: PAGE_SIZE,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const r of res.records) {
+      const id = r.metadata?.id;
+      const origin = r.metadata?.dataOrigin;
+      if (!id || !origin || !(Date.parse(r.endTime) > Date.parse(r.startTime))) continue;
+      out.push({
+        id,
+        origin,
+        exerciseType: r.exerciseType,
+        startTime: r.startTime,
+        endTime: r.endTime,
+        paused: (r.segments ?? []).filter((g) => PAUSED_SEGMENTS.has(g.segmentType)).map((g) => ({ startTime: g.startTime, endTime: g.endTime })),
+      });
+      if (out.length >= MAX_EXERCISE_READS) return out;
+    }
+    pageToken = res.pageToken || undefined;
+  } while (pageToken);
   return out;
 }
 

@@ -116,7 +116,7 @@ describe('re-reads after the band syncs', () => {
     setHcForTests({ grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']), workoutWindowTotals: async () => totals(t) });
   const queued = (db: ReturnType<typeof createMemoryDb>) => db.select().from(outbox).all();
 
-  it('a recent workout still waiting gets its numbers through the outbox; others are left alone', async () => {
+  it('recent workouts still waiting (own or imported) get their numbers through the outbox; others are left alone', async () => {
     const db = createMemoryDb();
     const filled = toEnrichment(totals({ avgHr: 99 }), T - 3_600_000);
     db.insert(activitySessions)
@@ -130,10 +130,12 @@ describe('re-reads after the band syncs', () => {
       ])
       .run();
     reading({ avgHr: 131, maxHr: 150, origins: [ZEPP] });
-    await expect(rereadWorkoutEnrichment(db, T)).resolves.toBe(2);
+    await expect(rereadWorkoutEnrichment(db, T)).resolves.toBe(3);
     const ops = queued(db);
+    // Imported workouts are re-read too (their app's numbers can also arrive late)
     expect(ops.map((o) => [o.clientId, o.op]).sort()).toEqual([
       ['empty-read', 'update'],
+      ['imported', 'update'],
       ['waiting', 'update'],
     ]);
     const stored = db.select().from(activitySessions).all().find((r) => r.clientId === 'waiting')!;

@@ -20,6 +20,7 @@ import { MemberSync } from '@/auth/memberSync';
 import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
+import { installWorkoutImports } from '@/features/activity/import';
 import { installWorkoutRereads } from '@/features/activity/rereads';
 import { installGymHeartRate } from '@/features/gym/hrRereads';
 import { useAppConfig } from '@/features/appConfig/appConfig';
@@ -28,6 +29,8 @@ import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
@@ -108,6 +111,16 @@ export default function RootLayout() {
   useEffect(() => {
     if (!dbReady) return undefined;
     return installGymHeartRate(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
+  // Other apps' workouts from Health Connect, once the user turns it on (Settings › Health Connect).
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutImports(
+      getAppDb(),
+      now,
+      () => useProfile.getState().profile?.timezone ?? deviceTimeZone(),
+      () => useAppConfig.getState().activities,
+    );
   }, [dbReady]);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
