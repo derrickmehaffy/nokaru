@@ -7,9 +7,9 @@
  *   2. "Full body · Big-box gym ▾" (muted), the gym a small inline text button in its own 48 dp
  *      row (no vertical hitSlop, so it never overlaps lines 1 and 3) that opens the gym picker and
  *      never the card's tap;
- *   3. "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4", from the plan preview (the same
- *      draft Start creates, and the same estimate as the gym day). Above 1.3× text, only
- *      "6 lifts · ~50 min".
+ *   3. "6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4", from the plan preview (the
+ *      same draft Start creates, and the same estimate as the gym day); the unit once, after the
+ *      last weight shown (PM). Above 1.3× text, only "6 lifts · ~50 min".
  * The whole card opens the preview (`onPlan`), the chevron centred. It speaks as one label, and
  * the gym button as its own.
  *
@@ -19,7 +19,7 @@
  *
  * Dates: the profile's day (useProfileToday), like the gym day and the preview.
  */
-import { exerciseLoad } from '@nokaru/shared';
+import { exerciseLoad, type WeightUnit } from '@nokaru/shared';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
@@ -53,9 +53,11 @@ export interface NextLine {
   summary: string;
   /** "Leg press 95", "Chest press 60" (at most NAMED_LIFTS); a lift with no starting weight is its name. */
   names: string[];
+  /** Each name's weight unit, null for a name without a weight (lineWith adds it once, after the weights). */
+  units: (WeightUnit | null)[];
   /** The lifts possible at this gym (the "6" of "6 lifts"). */
   lifts: number;
-  /** The whole of line 3 with every name in `names`: "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4". */
+  /** The whole of line 3 with every name in `names`: "6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4". */
   line: string;
   /** Line 3 as a screen reader says it ("6 lifts, about 50 minutes. Leg press 95 pounds, …"). */
   said: string;
@@ -80,21 +82,30 @@ export function nextLine({ draft }: Preview): NextLine {
     const variantId = x.exercise ?? slot;
     const info = exerciseInfo(variantId)?.name ?? variantId;
     const weighted = exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '';
-    if (!weighted) return { shown: info, said: info };
+    if (!weighted) return { shown: info, said: info, unit: null };
     const w = parseWeight(x.weightText);
-    return { shown: `${info} ${formatWeight(w)}`, said: `${info} ${spokenWeight(w, x.unit)}` };
+    return { shown: `${info} ${formatWeight(w)}`, said: `${info} ${spokenWeight(w, x.unit)}`, unit: x.unit };
   });
   const rest = slots.length - named.length;
   const names = named.map((x) => x.shown);
-  const line = lineWith({ summary, names, lifts: slots.length }, names.length);
+  const units = named.map((x) => x.unit);
+  const line = lineWith({ summary, names, units, lifts: slots.length }, names.length);
   const saidNames = named.map((x) => x.said).join(', ') + (rest > 0 ? `, ${fmt('today.next.more.a11y', { n: rest })}` : '');
   const said = [fmt('today.next.line.a11y', { n: slots.length, liftWord: liftWord(slots.length), min }), saidNames].filter(Boolean).join('. ');
-  return { title, summary, names, lifts: slots.length, line, said };
+  return { title, summary, names, units, lifts: slots.length, line, said };
 }
 
-/** Line 3 naming the first `k` lifts, the rest as "+N". */
-export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'lifts'>, k: number): string {
-  const shown = n.names.slice(0, k);
+/**
+ * Line 3 naming the first `k` lifts, the rest as "+N". The unit is said once, after the last
+ * weight shown ("Leg press 95 · Chest press 60 lb"); with none shown, no unit. Mixed units (a
+ * lift in kg beside one in lb) keep each weight's own unit, so no number is misread.
+ */
+export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lifts'>, k: number): string {
+  const units = n.units.slice(0, k);
+  const weighted = units.flatMap((u, i) => (u ? [i] : []));
+  const mixed = new Set(weighted.map((i) => units[i])).size > 1;
+  const last = weighted[weighted.length - 1];
+  const shown = n.names.slice(0, k).map((name, i) => (units[i] && (mixed || i === last) ? `${name} ${units[i]}` : name));
   const rest = n.lifts - shown.length;
   return [n.summary, ...shown, ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])].join(' · ');
 }
@@ -103,8 +114,9 @@ export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'lifts'>, k: nu
 export const LABEL_CHAR_DP = 6.2;
 
 /**
- * Line 3 for the room it has (dp, measured): as many names as fit on the one line, so "+N" is
- * never cut off (the cover fits "6 lifts · ~50 min · Leg press 95 · +5"). Unmeasured: all of them.
+ * Line 3 for the room it has (dp, measured): as many names as fit on the one line, unit included,
+ * so "+N" is never cut off (the cover fits "6 lifts · ~50 min · Leg press 95 lb · +5").
+ * Unmeasured: all of them.
  */
 export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1): string {
   if (roomDp === null) return n.line;
