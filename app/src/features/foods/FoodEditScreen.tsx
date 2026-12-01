@@ -1,0 +1,291 @@
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button } from '@/auth/ui/kit';
+import { useDb } from '@/data/DbProvider';
+import { useLive } from '@/data/live';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+
+import {
+  blankFood,
+  draftFromFood,
+  gramsInput,
+  kcalInput,
+  MAX_BRAND,
+  MAX_FOOD_NAME,
+  MAX_SERVING_SIZE,
+  NUTRIENT_FIELDS,
+  nutrientInput,
+  parseFood,
+  type FoodDraft,
+  type FoodSource,
+} from './draft';
+import { addFood, foodById, MAX_MY_FOODS, TooManyFoods, updateFood, usePendingFoodDelete } from './logic';
+import type { MyFoodRow } from './schema';
+
+/** Routes `/foods/new` and `/foods/[clientId]`: one food of the user's own (my-foods.md §2). */
+export function FoodEditScreen({ clientId }: { clientId: string | null }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const food = useLive(() => (clientId ? foodById(db, clientId) : undefined), [db, clientId], ['my_foods']);
+  if (clientId && !food) {
+    return (
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <ScreenHeader title="Food" eyebrow="My foods" back />
+        <Text style={[body, { color: t.muted, padding: 20 }]}>This food was deleted.</Text>
+      </View>
+    );
+  }
+  return <Editor key={food?.clientId ?? 'new'} food={food ?? null} />;
+}
+
+const NUMBER_CELL_SCALE = 1.3;
+
+function Editor({ food }: { food: MyFoodRow | null }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
+  const [draft, setDraft] = useState<FoodDraft>(() => (food ? draftFromFood(food) : blankFood('label')));
+  const [error, setError] = useState<{ field: string; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/foods' as Href));
+  const change = (patch: Partial<FoodDraft>) => {
+    setError(null);
+    setDraft((d) => ({ ...d, ...patch }));
+  };
+  const setSource = (source: FoodSource) => change({ source });
+
+  const save = async () => {
+    const parsed = parseFood(draft);
+    if (!parsed.ok) {
+      setError({ field: parsed.field, message: parsed.message });
+      return;
+    }
+    setBusy(true);
+    try {
+      if (food) await updateFood(db, food, parsed.food);
+      else await addFood(db, parsed.food);
+      leave();
+    } catch (e) {
+      if (e instanceof TooManyFoods) {
+        setError({ field: 'name', message: `My foods holds up to ${MAX_MY_FOODS}. Delete one you no longer use first.` });
+      } else {
+        console.warn('foods: could not save', e);
+        setError({ field: 'name', message: "Couldn't save that. Try again." });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Deferred, with Undo, on My foods (as a usual's Delete is)
+  const remove = () => {
+    if (!food) return;
+    usePendingFoodDelete.getState().request(food.clientId);
+    leave();
+  };
+
+  const fieldError = (f: string) => (error?.field === f ? error.message : null);
+
+  return (
+    <View testID="food-edit" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title={food ? food.name : 'Add a food'} eyebrow="My foods" back />
+      <ScrollView
+        ref={scrollRef}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, keyboardPadding(24)]}
+      >
+        <View style={[styles.card, { backgroundColor: t.surface }]}>
+          <TextField label="Name" value={draft.name} maxLength={MAX_FOOD_NAME} error={fieldError('name')} onChange={(name) => change({ name })} />
+          <TextField label="Brand, optional" value={draft.brand} maxLength={MAX_BRAND} error={fieldError('brand')} onChange={(brand) => change({ brand })} />
+        </View>
+
+        <View style={[styles.card, { backgroundColor: t.surface }]}>
+          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+            Numbers from
+          </Text>
+          <View accessibilityRole="radiogroup" style={styles.choices}>
+            <Choice title="The label" selected={draft.source === 'label'} onPress={() => setSource('label')} />
+            <Choice title="My own numbers" selected={draft.source === 'manual'} onPress={() => setSource('manual')} />
+          </View>
+          <Text style={[caption, { color: t.muted }]}>
+            {draft.source === 'label'
+              ? 'Per serving, as the package prints them.'
+              : 'Calories and protein only. Label nutrients come from a label.'}
+          </Text>
+          <TextField
+            label="Serving"
+            placeholder={'Like "1 bar (40 g)"'}
+            value={draft.servingSize}
+            maxLength={MAX_SERVING_SIZE}
+            error={fieldError('servingSize')}
+            onChange={(servingSize) => change({ servingSize })}
+          />
+          <NumberRow label="Calories per serving" unit="kcal" value={draft.kcal} integer error={fieldError('kcal')} onChange={(v) => change({ kcal: kcalInput(v) })} />
+          <NumberRow label="Protein per serving" unit="g" value={draft.protein} error={fieldError('protein')} onChange={(v) => change({ protein: gramsInput(v) })} />
+        </View>
+
+        {draft.source === 'label' ? (
+          <View style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+              Label nutrients, optional
+            </Text>
+            <Text style={[caption, { color: t.muted }]}>Only what the label prints. Leave the rest empty.</Text>
+            {NUTRIENT_FIELDS.map(({ key, label: name, unit }) => (
+              <NumberRow
+                key={key}
+                label={name}
+                unit={unit}
+                value={draft.nutrients[key]}
+                integer={unit === 'mg'}
+                error={fieldError(key)}
+                onChange={(v) => change({ nutrients: { ...draft.nutrients, [key]: nutrientInput(key, v) } })}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {error ? (
+          <View accessibilityLiveRegion="polite" style={styles.message}>
+            <Icon name="error" size={16} color={t.text} />
+            <Text testID="food-error" style={[caption, { color: t.text, flex: 1 }]}>
+              {error.message}
+            </Text>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+        {food ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Delete food" onPress={remove} style={styles.delete}>
+            <Icon name="delete" size={20} color={t.muted} />
+            <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Delete</Text>
+          </Pressable>
+        ) : null}
+        <View style={{ flex: 1 }}>
+          <Button title={food ? 'Save' : 'Add food'} busy={busy} onPress={() => void save()} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Choice({ title, selected, onPress }: { title: string; selected: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={[styles.choice, { borderColor: selected ? t.accent : t.border, backgroundColor: selected ? t.surfaceHi : 'transparent' }]}
+    >
+      <Icon name={selected ? 'radio_button_checked' : 'radio_button_unchecked'} size={20} color={selected ? t.accent : t.muted} />
+      <Text style={[body, { color: t.text, flexShrink: 1 }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+function TextField({
+  label: name,
+  value,
+  onChange,
+  maxLength,
+  placeholder,
+  error,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  maxLength: number;
+  placeholder?: string;
+  error: string | null;
+}) {
+  const { t } = useTheme();
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={[label, { color: t.muted }]}>{name}</Text>
+      <TextInput
+        accessibilityLabel={name}
+        value={value}
+        onChangeText={onChange}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        placeholderTextColor={t.muted}
+        style={[styles.textInput, { color: t.text, borderColor: error ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
+      />
+    </View>
+  );
+}
+
+function NumberRow({
+  label: name,
+  unit,
+  value,
+  onChange,
+  integer,
+  error,
+}: {
+  label: string;
+  unit: string;
+  value: string;
+  onChange: (v: string) => void;
+  integer?: boolean;
+  error: string | null;
+}) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.numberRow}>
+      <Text style={[body, { color: t.text, flex: 1 }]}>{name}</Text>
+      <TextInput
+        accessibilityLabel={`${name}, ${unit}`}
+        value={value}
+        onChangeText={onChange}
+        keyboardType={integer ? 'number-pad' : 'decimal-pad'}
+        inputMode={integer ? 'numeric' : 'decimal'}
+        placeholder="—"
+        placeholderTextColor={t.muted}
+        selectTextOnFocus
+        maxFontSizeMultiplier={NUMBER_CELL_SCALE}
+        style={[styles.cell, { color: t.text, borderColor: error ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
+      />
+      <Text maxFontSizeMultiplier={NUMBER_CELL_SCALE} style={[caption, styles.unit, { color: t.muted }]}>
+        {unit}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 12 },
+  card: { borderRadius: radii.lg, padding: 16, gap: 10 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.md, borderWidth: 1 },
+  textInput: { ...body, minHeight: 48, borderRadius: radii.sm, borderWidth: 1, paddingHorizontal: 12 },
+  numberRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
+  cell: {
+    width: 80,
+    minHeight: 48,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    textAlign: 'right',
+    fontFamily: fonts.numeral700,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  unit: { width: 28 },
+  message: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
+});

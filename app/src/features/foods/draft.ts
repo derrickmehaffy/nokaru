@@ -22,7 +22,7 @@ export interface FoodDraft {
 }
 
 /** The form's labels and units, in the label's own order. */
-export const NUTRIENT_FIELDS: ReadonlyArray<{ key: NutrientKey; label: string; unit: 'g' | 'mg' }> = [
+export const NUTRIENT_FIELDS: readonly { key: NutrientKey; label: string; unit: 'g' | 'mg' }[] = [
   { key: 'fatG', label: 'Fat', unit: 'g' },
   { key: 'carbsG', label: 'Carbs', unit: 'g' },
   { key: 'sugarG', label: 'Sugar', unit: 'g' },
