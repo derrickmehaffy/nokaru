@@ -143,6 +143,9 @@ export const savedMeals = sqliteTable('saved_meals', {
   items: text('items', { mode: 'json' }).$type<MealItem[]>().notNull(),
   calories: integer('calories').notNull(),
   proteinG: real('proteinG').notNull(),
+  /** Server-owned (#215): when it was last logged, and how often. Never sent; ranks "My usuals". */
+  lastUsedAt: text('lastUsedAt'),
+  useCount: integer('useCount').notNull().default(0),
 });
 
 export const dayOffs = sqliteTable(
