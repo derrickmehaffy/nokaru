@@ -122,16 +122,43 @@ describe('qa-gate', () => {
     }
   });
 
-  it('a PR that changes .github/ is always failure, even fully approved', () => {
-    const comments = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
-    for (const files of [
-      [{ filename: '.github/workflows/qa-gate.yml' }],
-      [{ filename: 'docs/a.md' }, { filename: '.github/scripts/qa-gate.mjs' }],
-      [{ filename: 'docs/moved.yml', previous_filename: '.github/workflows/x.yml' }],
-    ]) {
-      assert.equal(evaluate({ comments, headSha: HEAD, files }).state, 'failure');
+  const GITHUB_CHANGES = [
+    [{ filename: '.github/workflows/qa-gate.yml' }],
+    [{ filename: 'docs/a.md' }, { filename: '.github/scripts/qa-gate.mjs' }],
+    [{ filename: 'docs/moved.yml', previous_filename: '.github/workflows/x.yml' }],
+  ];
+
+  it('a .github/ PR is judged normally while auto-merge is off', () => {
+    const approved = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    for (const files of GITHUB_CHANGES) {
+      assert.equal(evaluate({ comments: approved, headSha: HEAD, files }).state, 'success');
+      assert.equal(evaluate({ comments: approved, headSha: HEAD, files, autoMerge: false }).state, 'success');
+      assert.equal(evaluate({ comments: [c(`QA: APPROVED ${HEAD}`)], headSha: HEAD, files }).state, 'pending', 'still needs security');
+      assert.equal(evaluate({ comments: [], headSha: HEAD, files }).state, 'pending');
+      assert.equal(evaluate({ comments: [c(`QA: CHANGES REQUESTED ${HEAD}`)], headSha: HEAD, files }).state, 'failure');
     }
-    assert.equal(evaluate({ comments, headSha: HEAD, files: [{ filename: 'app/.github-notes.md' }] }).state, 'success');
+  });
+
+  it('tripwire: a .github/ PR with auto-merge on is failure, even fully approved', () => {
+    const approved = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    for (const files of GITHUB_CHANGES) {
+      const r = evaluate({ comments: approved, headSha: HEAD, files, autoMerge: true });
+      assert.equal(r.state, 'failure');
+      assert.match(r.description, /merged by hand/);
+    }
+  });
+
+  it('auto-merge on a PR that does not touch .github/ is fine', () => {
+    const approved = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    assert.equal(evaluate({ comments: approved, headSha: HEAD, files: [{ filename: 'app/.github-notes.md' }], autoMerge: true }).state, 'success');
+    assert.equal(evaluate({ comments: approved, headSha: HEAD, files: [{ filename: 'x/.github/y' }], autoMerge: true }).state, 'success');
+  });
+
+  it('the file-count cap still fails closed, with or without auto-merge', () => {
+    const approved = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    for (const autoMerge of [false, true]) {
+      assert.equal(evaluate({ comments: approved, headSha: HEAD, files: [{ filename: 'docs/a.md' }], changedFiles: 3001, autoMerge }).state, 'failure');
+    }
   });
 
   it('touchesGithub reads filename and previous_filename only', () => {

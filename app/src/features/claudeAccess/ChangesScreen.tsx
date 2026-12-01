@@ -1,0 +1,272 @@
+import { eq, or } from 'drizzle-orm';
+import { useCallback, useEffect, useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { formatWeight } from '@nokaru/shared';
+
+import { now } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { useDb } from '@/data/DbProvider';
+import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { Section, SettingsScreen } from '@/features/settings/ui';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, title as titleType } from '@/theme/type';
+import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
+import { breakableHost, relativeWhen, shortDay } from './copy';
+
+export const changesCopy = {
+  title: 'Changes by Claude',
+  row: 'Changes by Claude',
+  rowSub: 'What connected apps logged or changed, with Undo',
+  empty: 'No changes by Claude in the last 30 days.',
+  note: 'Kept for 30 days.',
+  log_meal: 'Logged a meal',
+  update_meal: 'Edited a meal',
+  delete_meal: 'Deleted a meal',
+  log_weight: 'Logged a weigh-in',
+  mark_day_off: 'Marked a day off',
+  other: 'Made a change',
+  undo: 'Undo',
+  undoA11y: 'Undo: {what}',
+  undone: 'Undone',
+  changedSince: 'You’ve changed this since, so it can’t be undone here.',
+  already: 'Already undone.',
+  gone: 'This can’t be undone any more: the entry is gone.',
+  failed: 'That didn’t go through. Try again.',
+  more: 'Show older',
+  load: 'Can’t load the changes right now.',
+  retry: 'Try again',
+  offline: 'Needs a connection',
+  // Why there's no Undo (the server only says undoable: false; the phone knows whether the entry is still there)
+  whyChanged: 'Changed since, so it can’t be undone here.',
+  whyDeleted: 'Entry deleted, so it can’t be undone here.',
+  whyOther: 'Can’t be undone any more.',
+  // The confirm: an undo happens once and can't itself be undone
+  confirm_log_meal: 'Remove the meal Claude logged?',
+  confirm_update_meal: 'Put the meal back as it was?',
+  confirm_delete_meal: 'Bring back the meal Claude deleted?',
+  confirm_log_weight: 'Remove the weigh-in Claude logged?',
+  confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_other: 'Undo this change?',
+  confirmNote: 'This can’t be redone.',
+  cancel: 'Cancel',
+} as const;
+const TOOL: Record<string, keyof typeof changesCopy> = {
+  log_meal: 'log_meal',
+  update_meal: 'update_meal',
+  delete_meal: 'delete_meal',
+  log_weight: 'log_weight',
+  mark_day_off: 'mark_day_off',
+};
+
+/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
+  return localEntry(db, c, units).detail;
+}
+
+/** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
+export function localEntry(
+  db: Db,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>,
+  units: 'imperial' | 'metric',
+): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
+  const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
+  const ids = <T extends { clientId: unknown; documentId: unknown }>(t: T) => {
+    const conds = [];
+    if (c.clientId) conds.push(eq(t.clientId as never, c.clientId));
+    if (c.documentId) conds.push(eq(t.documentId as never, c.documentId));
+    return conds.length ? or(...conds) : undefined;
+  };
+  if (c.type === 'meal') {
+    const w = ids(mealEntries);
+    const row = w ? db.select({ d: mealEntries.description, deletedAt: mealEntries.deletedAt }).from(mealEntries).where(w).get() : undefined;
+    return { detail: row?.d ?? null, state: state(row) };
+  }
+  if (c.type === 'weight') {
+    const w = ids(weightEntries);
+    const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
+    return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
+  }
+  const w = ids(dayOffs);
+  const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
+  return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
+}
+
+/** Why a change that isn't undone has no Undo. */
+export function whyNoUndo(tool: string, state: 'live' | 'deleted' | 'unknown'): string {
+  // A deleted meal's undo brings it back, so a deleted row explains nothing for delete_meal
+  if (state === 'deleted' && tool !== 'delete_meal') return changesCopy.whyDeleted;
+  if (state === 'live' || state === 'deleted') return changesCopy.whyChanged;
+  return changesCopy.whyOther;
+}
+
+/**
+ * Settings › Claude access › Changes by Claude (spec §6, requirements 20 and 22): the last 30
+ * days, newest first, 50 a page. Each row says what was done, when and by which app (plain text,
+ * never a link), with Undo while the server says it's undoable.
+ */
+export function ChangesScreen() {
+  const { t } = useTheme();
+  const db = useDb();
+  const units = useProfile((s) => s.profile?.units) ?? 'imperial';
+  const offline = useNetwork((s) => s.online === false);
+  const [changes, setChanges] = useState<ClaudeChange[] | null>(null);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState<{ change: ClaudeChange; detail: string | null } | null>(null);
+
+  // State is set only after the request (never synchronously inside the effect)
+  const load = useCallback(async (before?: string) => {
+    try {
+      const page = await fetchClaudeChanges(before);
+      setFailed(false);
+      setChanges((cur) => (before && cur ? [...cur, ...page.changes] : page.changes));
+      setNextBefore(page.nextBefore);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  // The first page, as ClaudeAccessScreen reads its list: state only in the promise's callbacks
+  useEffect(() => {
+    let alive = true;
+    fetchClaudeChanges()
+      .then((page) => {
+        if (!alive) return;
+        setChanges(page.changes);
+        setNextBefore(page.nextBefore);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const undo = async (c: ClaudeChange) => {
+    setBusy(c.id);
+    try {
+      const r = await undoClaudeChange(c.id);
+      setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
+      setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
+    } catch {
+      setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <SettingsScreen title={changesCopy.title}>
+      {failed ? (
+        <View style={{ gap: 8 }}>
+          <Text style={[body, { color: t.text, paddingHorizontal: 6 }]}>{changesCopy.load}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}>
+            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{changesCopy.retry}</Text>
+          </Pressable>
+        </View>
+      ) : changes === null ? (
+        <Text style={[label, { color: t.muted, paddingHorizontal: 6 }]}>Loading…</Text>
+      ) : changes.length === 0 ? (
+        <Text testID="claude-changes-empty" style={[body, { color: t.muted, paddingHorizontal: 6 }]}>
+          {changesCopy.empty}
+        </Text>
+      ) : (
+        <Section>
+          {changes.map((c, i) => {
+            const what = changesCopy[TOOL[c.tool] ?? 'other'];
+            const { detail, state } = localEntry(db, c, units);
+            const when = relativeWhen(c.at, now());
+            const meta = [when, c.byClient].filter(Boolean).join(' · ');
+            const metaShown = [when, c.byClient ? breakableHost(c.byClient) : null].filter(Boolean).join(' · ');
+            const note = notes[c.id] ?? (c.undoneAt ? changesCopy.undone : !c.undoable ? whyNoUndo(c.tool, state) : null);
+            return (
+              <View key={c.id} testID={`claude-change-${c.id}`} style={[styles.row, i < changes.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
+                <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[what, detail, meta, note].filter(Boolean).join('. ')}>
+                  <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{detail ? `${what} · ${detail}` : what}</Text>
+                  {/* The app's host as plain text, never a link (security C) */}
+                  <Text style={[caption, { color: t.muted }]}>{metaShown}</Text>
+                  {note ? (
+                    <Text testID={`claude-change-note-${c.id}`} accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+                      {note}
+                    </Text>
+                  ) : null}
+                </View>
+                {c.undoable ? (
+                  <Pressable
+                    testID={`claude-change-undo-${c.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={changesCopy.undoA11y.replace('{what}', detail ? `${what}, ${detail}` : what)}
+                    accessibilityState={{ disabled: offline || busy !== null }}
+                    disabled={offline || busy !== null}
+                    onPress={() => setAsking({ change: c, detail })}
+                    style={styles.button}
+                  >
+                    <Text style={[label, { color: offline ? t.muted : t.text, fontFamily: fonts.body600 }]}>{changesCopy.undo}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          })}
+        </Section>
+      )}
+      {offline && changes?.some((c) => c.undoable) ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{changesCopy.offline}</Text> : null}
+      {nextBefore ? (
+        <Pressable testID="claude-changes-more" accessibilityRole="button" onPress={() => void load(nextBefore)} style={styles.button}>
+          <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{changesCopy.more}</Text>
+        </Pressable>
+      ) : null}
+      {changes && changes.length ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{changesCopy.note}</Text> : null}
+
+      <Modal visible={asking !== null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setAsking(null)}>
+        <Pressable accessibilityLabel={changesCopy.cancel} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => setAsking(null)} />
+        <View style={styles.center} pointerEvents="box-none">
+          {asking ? (
+            <View testID="claude-undo-confirm" style={[styles.dialog, { backgroundColor: t.surfaceHi }]}>
+              <Text accessibilityRole="header" style={[titleType, { color: t.text }]}>
+                {changesCopy[`confirm_${asking.change.tool}` as keyof typeof changesCopy] ?? changesCopy.confirm_other}
+              </Text>
+              {asking.detail ? (
+                <Text testID="claude-undo-confirm-detail" style={[body, { color: t.text }]}>
+                  {asking.detail}
+                </Text>
+              ) : null}
+              <Text style={[caption, { color: t.muted }]}>{changesCopy.confirmNote}</Text>
+              <View style={styles.buttons}>
+                <Pressable accessibilityRole="button" onPress={() => setAsking(null)} style={[styles.dialogButton, { backgroundColor: t.surface2 }]}>
+                  <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{changesCopy.cancel}</Text>
+                </Pressable>
+                <Pressable
+                  testID="claude-undo-confirm-ok"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const c = asking.change;
+                    setAsking(null);
+                    void undo(c);
+                  }}
+                  style={[styles.dialogButton, { backgroundColor: t.accent }]}
+                >
+                  <Text style={[body, { color: t.onAccent, fontFamily: fonts.body600 }]}>{changesCopy.undo}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+    </SettingsScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  scrim: { backgroundColor: 'rgba(0,0,0,0.6)' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  dialog: { width: '100%', maxWidth: 480, borderRadius: radii.lg, padding: 16, gap: 12 },
+  buttons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  dialogButton: { flexGrow: 1, minHeight: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  button: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+});

@@ -5,6 +5,9 @@ name: repo-hygiene
 # be a required check. `pull_request` only, never `pull_request_target`; no secrets.
 on:
   pull_request:
+  # Merge queue entries (docs/ops/merge-queue.md): the required checks must run on the queue's
+  # temporary merge commit too, or the queue waits forever. Job names stay the same.
+  merge_group:
   push:
     branches: [main]
   # release-prepare starts the required checks on its release branch this way: a PR opened with

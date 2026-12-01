@@ -1,9 +1,10 @@
+import { useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
-import { Section, SettingsScreen, Sheet } from '@/features/settings/ui';
+import { Row, Section, SettingsScreen, Sheet } from '@/features/settings/ui';
 import { resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -11,9 +12,15 @@ import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { refreshAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 
+import { changesCopy } from './ChangesScreen';
+import { AccessControls } from './AccessControls';
+import type { Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
 import { connectorAddress } from './connector';
-import { cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
+import { breakableHost, cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
+
+/** From this text size on a narrow screen, an app row puts Disconnect under its text (QA: 200% broke words). */
+export const APP_STACK_FONT_SCALE = 1.5;
 
 type Confirm = { kind: 'one'; app: ConnectedApp } | { kind: 'all' } | { kind: 'off' };
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ConnectedApps };
@@ -26,6 +33,7 @@ type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: 
  */
 export function ClaudeAccessScreen() {
   const { t } = useTheme();
+  const router = useRouter();
   const stored = useServerUrl((s) => s.serverUrl);
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -133,7 +141,7 @@ export function ClaudeAccessScreen() {
               </View>
             </Pressable>
           </Section>
-          <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{claudeCopy.readOnly}</Text>
+          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{data.apps.some((x) => x.areas) ? claudeCopy.perArea : claudeCopy.readOnly}</Text>
           {error && !confirm ? (
             <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, paddingHorizontal: 6 }]}>
               {error}
@@ -174,10 +182,26 @@ export function ClaudeAccessScreen() {
                   last={i === data.apps.length - 1}
                   disabled={busy}
                   onDisconnect={() => setConfirm({ kind: 'one', app })}
+                  onAreas={(areas) =>
+                    setLoad((l) => (l.state === 'ready' ? { ...l, data: { ...l.data, apps: l.data.apps.map((a) => (a.id === app.id ? { ...a, areas } : a)) } } : l))
+                  }
                 />
               ))}
             </Section>
           )}
+          {/* M7: its own row, so the cover screen stays short (PM) */}
+          {data.apps.some((x) => x.areas) ? (
+            <Section>
+              <Row
+                icon="history"
+                title={changesCopy.row}
+                sub={changesCopy.rowSub}
+                testID="claude-changes-row"
+                onPress={() => router.push('/settings/claude-changes' as Href)}
+                last
+              />
+            </Section>
+          ) : null}
           {data.apps.length > 1 ? (
             <Button variant="secondary" title={claudeCopy['all.disconnect']} disabled={busy} onPress={() => setConfirm({ kind: 'all' })} />
           ) : null}
@@ -187,8 +211,22 @@ export function ClaudeAccessScreen() {
   );
 }
 
-function AppRow({ app, last, disabled, onDisconnect }: { app: ConnectedApp; last: boolean; disabled: boolean; onDisconnect: () => void }) {
+function AppRow({
+  app,
+  last,
+  disabled,
+  onDisconnect,
+  onAreas,
+}: {
+  app: ConnectedApp;
+  last: boolean;
+  disabled: boolean;
+  onDisconnect: () => void;
+  onAreas: (areas: Levels) => void;
+}) {
   const { t } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = fontScale >= APP_STACK_FONT_SCALE && width < 600;
   const lines = [
     cfmt('app.connected', { date: shortDay(app.connectedAt) }),
     app.lastUsedAt ? cfmt('app.lastUsed', { when: relativeWhen(app.lastUsedAt, now()) }) : claudeCopy['app.notUsed'],
@@ -196,22 +234,32 @@ function AppRow({ app, last, disabled, onDisconnect }: { app: ConnectedApp; last
   const extras: string[] = [];
   if (app.verified) extras.push(claudeCopy['app.verified']);
   if (app.includeHealthConnect) extras.push(claudeCopy['app.health']);
+  const { areas, ceiling } = app;
   return (
-    <View testID={`claude-app-${app.id}`} style={[styles.app, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
-      <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
-        <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
-        <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
-        {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
+    <View style={[!last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
+      {/* Large text on the narrow cover: Disconnect goes under the text, so the host and dates keep the whole width */}
+      <View testID={`claude-app-${app.id}`} style={[styles.app, stacked && styles.appStacked]}>
+        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{breakableHost(app.clientHost)}</Text>
+          <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
+          {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
+          disabled={disabled}
+          onPress={onDisconnect}
+          style={[styles.disconnect, stacked && { alignSelf: 'flex-start', paddingHorizontal: 0 }]}
+        >
+          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
+        </Pressable>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
-        disabled={disabled}
-        onPress={onDisconnect}
-        style={styles.disconnect}
-      >
-        <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
-      </Pressable>
+      {/* M7: per-area access, when the server sends the levels (an older server: read-only, no controls) */}
+      {areas && ceiling ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+          <AccessControls app={{ ...app, areas, ceiling }} onChanged={onAreas} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -222,5 +270,6 @@ const styles = StyleSheet.create({
   url: { borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.body500 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   app: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  appStacked: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
   disconnect: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
 });

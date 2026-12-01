@@ -53,6 +53,7 @@ jobs:
   # not to enforce them here.
   server-node26:
     name: server-node26 (non-blocking)
+    if: github.event_name != 'merge_group' # non-blocking: not needed in the queue
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
