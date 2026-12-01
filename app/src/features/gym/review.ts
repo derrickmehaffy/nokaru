@@ -23,11 +23,13 @@ export const reviewCopy = {
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',
   'time.open': 'Started {start} · not finished',
-  'set.warmup': 'Warm-up',
+  // A non-breaking hyphen (U+2011): never "Warm / -up" at 200% (QA)
+  'set.warmup': 'Warm‑up',
   'set.n': 'Set {n}',
   'set.notDone': 'not done',
   'set.text': '{weight} {unit} × {reps}',
   'set.bodyweight': 'BW × {reps}',
+  'set.bodyweightPlus': 'BW + {weight} {unit} × {reps}',
   'set.band': 'Band × {reps}',
   'set.help': '{weight} {unit} of help × {reps}',
   'set.noHelp': 'No help × {reps}',
@@ -35,7 +37,7 @@ export const reviewCopy = {
   'head.a11y': '{n}. {name}, {done} of {total} sets done',
   swapped: 'Swapped from {name}',
   skipped: 'Skipped',
-  'cardio.warmup': 'Warm-up',
+  'cardio.warmup': 'Warm‑up',
   'cardio.finisher': 'Finisher',
   'cardio.incline_walk': 'Incline walk',
   'cardio.minutes': '{min} min',
@@ -107,7 +109,12 @@ const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
 function setText(s: WorkoutSet, exerciseId: string): string {
   if (!s.done || s.reps == null) return reviewCopy['set.notDone'];
   const load = exerciseLoad(exerciseId);
-  if (load === 'bodyweight') return rfmt('set.bodyweight', { reps: s.reps });
+  // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
+  if (load === 'bodyweight') {
+    return s.weight > 0
+      ? rfmt('set.bodyweightPlus', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps })
+      : rfmt('set.bodyweight', { reps: s.reps });
+  }
   if (load === 'band') return rfmt('set.band', { reps: s.reps });
   if (load === 'assisted') {
     return s.weight === 0
