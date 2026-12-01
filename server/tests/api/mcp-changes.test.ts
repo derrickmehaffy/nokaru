@@ -192,6 +192,18 @@ describe('undo (req. 20)', () => {
     expect((await undo(u, change.id)).status).toBe(404);
   });
 
+  it('another user’s change is 404 even on an entry the caller could see: the change lookup itself is owner-scoped (QA 1)', async () => {
+    const u = await seedUser('Undo Owner Pin');
+    const { raw } = await issueGrant(u, WRITE_ALL);
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const [change] = (await list(u)).body.changes;
+    // Move the entry to the attacker, so only the change row's own owner check can refuse
+    const thief = await seedUser('Undo Thief');
+    await q(WEIGHT).update({ where: { documentId: out.documentId }, data: { owner: thief.id } });
+    expect((await undo(thief, change.id)).status).toBe(404);
+    expect((await q(CHANGE).findOne({ where: { id: change.id } })).undoneAt).toBeNull();
+  });
+
   it('an entry deleted for good (the Document Service) takes its changes with it', async () => {
     const u = await seedUser('Hard Delete');
     const { raw } = await issueGrant(u, WRITE_ALL);

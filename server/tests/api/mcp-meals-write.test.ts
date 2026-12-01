@@ -6,6 +6,12 @@ import { randomUUID } from 'node:crypto';
 
 import type { EstimateInput, EstimateResult, Estimator } from '../../src/services/estimator';
 import { reserve } from '../../src/services/ledger';
+
+// reserve() passes through to the real one, unless a test makes it answer a refusal
+jest.mock('../../src/services/ledger', () => {
+  const actual = jest.requireActual('../../src/services/ledger');
+  return { ...actual, reserve: jest.fn(actual.reserve) };
+});
 import { ownedWriters } from '../../src/lib/mcp-write';
 import { localDateOf } from '../../src/shared/dates';
 import type { AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
@@ -150,6 +156,24 @@ describe('log_meal (req. 14, 16, 17)', () => {
       if (before === undefined) delete process.env.AI_MONTHLY_BUDGET_USD;
       else process.env.AI_MONTHLY_BUDGET_USD = before;
     }
+  });
+});
+
+describe('log_meal at any ledger refusal (security, ahead of the per-user cap in #287)', () => {
+  it.each(['user_budget', 'some_future_refusal'])('a %s refusal: the meal is saved failed/budget, with no model call and no ledger row', async (refusal) => {
+    const u = await seedUser(`Refused ${refusal}`);
+    const grant = { userId: u.id, userDocumentId: u.documentId, grantId: 1, clientId: CLIENT, clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas: WRITE_ALL } as AccessGrant;
+    const mocked = reserve as jest.MockedFunction<typeof reserve>;
+    mocked.mockResolvedValueOnce(refusal as never);
+    const before = mocked.mock.calls.length;
+    const { logMeal } = ownedWriters(getStrapi())(grant, 'log_meal');
+    const out = await logMeal!({ clientId: randomUUID(), text: 'a big bowl of pasta' });
+    expect(out).toMatchObject({ status: 'created', estimateStatus: 'failed' });
+    expect(mocked.mock.calls.length - before).toBe(1);
+    expect(calls).toHaveLength(0);
+    expect(await q('api::ai-usage.ai-usage').count({ where: { owner: { id: u.id } } })).toBe(0);
+    const [meal] = await q('api::meal-entry.meal-entry').findMany({ where: { owner: { id: u.id } } });
+    expect(meal).toMatchObject({ estimateStatus: 'failed', estimateError: 'budget', addedBy: 'mcp' });
   });
 });
 
