@@ -7,6 +7,7 @@
 import { sql } from 'drizzle-orm';
 
 import type { Db } from './db';
+import { clearQueuedPhotos } from './photoFiles';
 
 /** Not account data: drizzle's migrations journal (and SQLite's own tables). */
 const isUserTable = (name: string) => !name.startsWith('sqlite_') && !name.startsWith('__drizzle');
@@ -35,4 +36,6 @@ export function wipeTables(db: Db, { includeOutbox }: { includeOutbox: boolean }
   db.transaction((tx) => {
     for (const name of names) tx.run(sql.raw(`DELETE FROM ${quote(name)}`));
   });
+  // Photos of queued meals go with the outbox (data/photoFiles.ts)
+  if (includeOutbox) clearQueuedPhotos();
 }

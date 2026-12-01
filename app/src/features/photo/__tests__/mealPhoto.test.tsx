@@ -225,12 +225,12 @@ it('a save answered 409 (the same clientId, already saved) counts as saved', asy
   await waitFor(() => expect(screen.queryByTestId('meal-photo')).toBeNull());
 });
 
-it('offline: needs a connection, and says how to log instead', async () => {
+it('offline: the buttons stay, and say the photo is estimated later (queueing: offlinePhoto.test.tsx)', async () => {
   useNetwork.setState({ online: false });
   await renderRouter(routes, { initialUrl: '/photo' });
   await screen.findByTestId('meal-photo');
-  expect(screen.getByRole('button', { name: 'Take a photo' })).toBeDisabled();
-  expect(screen.getByText(/needs a connection/)).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Take a photo' })).toBeEnabled();
+  expect(screen.getByText(/estimated when you're back online/)).toBeOnTheScreen();
   await act(async () => undefined);
 });
 

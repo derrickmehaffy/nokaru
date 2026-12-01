@@ -22,7 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
-import { adjustmentText, MAX_PHOTO_NOTE, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
+import { adjustmentText, MAX_PHOTO_NOTE, queueMealPhoto, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
 
 interface RowDraft {
   name: string;
@@ -31,7 +31,8 @@ interface RowDraft {
   protein: string;
 }
 type Stage =
-  | { kind: 'start'; message: string | null }
+  /** `later`: a photo the preview couldn't reach the server for, kept to queue if the user wants. */
+  | { kind: 'start'; message: string | null; later?: Uint8Array }
   | { kind: 'reading' }
   | { kind: 'review'; read: MealRead; jpeg: Uint8Array; preview: string }
   | { kind: 'saving'; read: MealRead; jpeg: Uint8Array; preview: string };
@@ -79,9 +80,22 @@ export function MealPhotoScreen() {
   useEffect(() => () => inFlight.current?.abort(), []);
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  const say = (message: string) => {
-    setStage({ kind: 'start', message });
+  const say = (message: string, later?: Uint8Array) => {
+    setStage({ kind: 'start', message, later });
     AccessibilityInfo.announceForAccessibility(message);
+  };
+
+  // Offline: saved now with its photo, estimated by the server when it syncs (camera contract)
+  const queueLater = async (jpeg: Uint8Array) => {
+    const at = new Date(now());
+    try {
+      await queueMealPhoto(db, jpeg, { eatenAt: at.toISOString(), localDate: localDateOf(at, tz), slot, note });
+      AccessibilityInfo.announceForAccessibility('Saved. It will be estimated when you are back online.');
+      leave();
+    } catch (e) {
+      console.warn('meal photo: could not queue the photo', e instanceof Error ? e.message : e);
+      say("Couldn't save that photo · try again or type the meal");
+    }
   };
 
   const take = async (source: LabelPhotoSource) => {
@@ -103,11 +117,17 @@ export function MealPhotoScreen() {
       say("Couldn't use that photo · try another");
       return;
     }
+    if (offline) {
+      inFlight.current = null;
+      await queueLater(jpeg);
+      return;
+    }
     const result = await readMealPhoto(jpeg, note, controller.signal);
     if (controller.signal.aborted || inFlight.current !== controller) return;
     inFlight.current = null;
     if (!result.ok) {
-      say(result.message);
+      // The server couldn't be reached: the photo can still be saved, to be estimated later
+      say(result.message, result.offline ? jpeg : undefined);
       return;
     }
     setRows(rowsOf(result.read.items));
@@ -184,10 +204,12 @@ export function MealPhotoScreen() {
               multiline
               style={[styles.textInput, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
             />
-            <Button title="Take a photo" disabled={offline} onPress={() => void take('camera')} />
-            <Button variant="secondary" title="Choose a photo" disabled={offline} onPress={() => void take('library')} />
+            <Button title="Take a photo" onPress={() => void take('camera')} />
+            <Button variant="secondary" title="Choose a photo" onPress={() => void take('library')} />
             {offline ? (
-              <Text style={[caption, { color: t.muted }]}>A photo estimate needs a connection. You can type the meal on Today instead.</Text>
+              <Text style={[caption, { color: t.muted }]}>
+                You&apos;re offline. The photo is saved now and estimated when you&apos;re back online, with no review.
+              </Text>
             ) : (
               <Text style={[caption, { color: t.muted }]}>One photo counts as one estimate. You check the numbers before anything is saved.</Text>
             )}
@@ -198,6 +220,16 @@ export function MealPhotoScreen() {
                   {stage.message}
                 </Text>
               </View>
+            ) : null}
+            {stage.later ? (
+              <Button
+                variant="secondary"
+                title="Save it, estimate later"
+                onPress={() => {
+                  const jpeg = stage.later;
+                  if (jpeg) void queueLater(jpeg);
+                }}
+              />
             ) : null}
           </View>
         ) : null}

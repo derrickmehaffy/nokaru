@@ -48,7 +48,11 @@ export { MAX_ITEMS } from '@nokaru/shared';
  * never refused") makes it server-owned and ignored on writes, so .strict() refuses it
  * at enqueue rather than store an edit the server would drop (PM ruling, B4 follow-up).
  */
-const MealCreate = MealEntryInput.strict();
+/**
+ * `photoFile`: a meal queued with its photo while offline keeps the photo's local file on its
+ * create (sync.ts PHOTO_FILE). It never reaches the server: the flush sends the photo itself.
+ */
+const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000).optional() }).strict();
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();

@@ -75,6 +75,8 @@ export interface RecordedRequest {
   /** Decoded query parameters (key → value), e.g. { 'filters[clientId][$eq]': '…' }. */
   query: Record<string, string>;
   body?: { data: Record<string, unknown> };
+  /** A multipart photo create (`POST /api/meal-entries/photo`): its mode, and whether an image came. */
+  photo?: { mode: string; image: boolean };
 }
 
 const BASE_MS = Date.parse('2026-11-28T00:00:00.000Z');
@@ -381,11 +383,34 @@ export function createFakeServer() {
     throw new ApiError('server', { status: 405 });
   }
 
+  /**
+   * `POST /api/meal-entries/photo` (camera contract): `data` is the entry as JSON text, `image` a
+   * part. Created as a JSON create would be (estimated when calories are null), with `hasPhoto`;
+   * the answer is the whole entry. A taken clientId is 409.
+   */
+  async function photoCreate<T>(method: string, path: string, query: Record<string, string>, form: FormData): Promise<T> {
+    const data = JSON.parse(String(form.get('data'))) as Record<string, unknown>;
+    requests.push({ method, path, query, body: { data: clone(data) }, photo: { mode: String(form.get('mode')), image: form.has('image') } });
+    await Promise.resolve();
+    if (server.offline) throw new ApiError('offline');
+    if (pendingWriteFailures.length > 0) {
+      const f = pendingWriteFailures.shift()!;
+      if (f instanceof ApiError) throw f;
+      throw new ApiError(f.kind, { status: f.status, issues: f.issues });
+    }
+    if (method !== 'POST' || path !== '/api/meal-entries/photo') throw new ApiError('server', { status: 404 });
+    if (typeof data.clientId !== 'string') throw new ApiError('invalid', { status: 400 });
+    if (table('meal-entries').some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
+    const { owner: _o, hasPhoto: _h, estimateStatus: _s, ...rest } = data;
+    return clone({ data: insert('meal-entries', { ...rest, hasPhoto: true }) }) as T;
+  }
+
   const api: Api = async <T,>(rawPath: string, init: RequestInit = {}): Promise<T> => {
     const method = (init.method ?? 'GET').toUpperCase();
     const [path, qs = ''] = rawPath.split('?');
     const query: Record<string, string> = {};
     new URLSearchParams(qs).forEach((v, k) => (query[k] = v));
+    if (init.body instanceof FormData) return photoCreate<T>(method, path, query, init.body);
     const body = init.body ? (JSON.parse(String(init.body)) as { data: Record<string, unknown> }) : undefined;
     requests.push({ method, path, query, body: clone(body) });
     await Promise.resolve(); // responses are always async, like fetch
