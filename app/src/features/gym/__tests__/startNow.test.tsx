@@ -354,7 +354,7 @@ describe('the Start now cue at large text', () => {
 });
 
 describe('"Busy, do later" on the open card', () => {
-  it('is a visible 56 dp button with a spoken name and hint, and does what ⋯ › Do later does', async () => {
+  it('is a small visible button beside ⋯ (48 dp) with a spoken name and hint, and does what ⋯ › Do later does', async () => {
     // Through the menu.
     const viaMenu = await openDay();
     await fireEvent.press(screen.getByTestId('more-leg-press'));
@@ -367,7 +367,8 @@ describe('"Busy, do later" on the open card', () => {
     // In one tap.
     await openDay();
     const busy = screen.getByTestId('busy-later-leg-press');
-    expect(within(busy).getByText(copy['lift.busyLater'])).toBeOnTheScreen();
+    // Task COVER: "Busy" beside ⋯; the spoken label is still the whole action.
+    expect(within(busy).getByText(copy['lift.busyLater.short'])).toBeOnTheScreen();
     expect(busy.props.accessibilityLabel).toBe(fmt('lift.busyLater.a11y', { machine: 'Leg press' }));
     expect(busy.props.accessibilityHint).toBe(fmt('lift.more.later.a11y.hint', { machine: 'Leg press' }));
     await fireEvent.press(busy);

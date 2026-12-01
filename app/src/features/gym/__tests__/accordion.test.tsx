@@ -119,6 +119,13 @@ function descendants(el: El): El[] {
   return kids.flatMap((c) => [c, ...descendants(c)]);
 }
 /** Nothing in `el` can cut its content off: no fixed height, no hidden overflow, no line cap. */
+/**
+ * Text cut to one line with an ellipsis on purpose (task COVER): the top bar's title, the one-line
+ * header, the card's name, the rest bar's next name, the warm-up and finisher words and the gym's
+ * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
+ */
+const ONE_LINE = /^(gym-header|gym-now|name-.+|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+
 function expectNoClipping(el: El) {
   for (const v of [el, ...descendants(el)]) {
     const s = flat(v);
@@ -127,7 +134,7 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: undefined,
+      lines: ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1 ? 1 : undefined,
     });
   }
 }
@@ -264,6 +271,24 @@ describe('D. compact rest bar', () => {
     await finishSlot('leg-press');
     const bar = screen.getByTestId('rest-panel');
     expect(flat(bar)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    if (size.width < 600) {
+      // The cover's one-row bar (task COVER; coverLayout.test.tsx has the rest of it).
+      expectNoClipping(bar);
+      const time = within(bar).getByTestId('rest-remaining');
+      expect(time.props.children).toBe('1:30');
+      expect(time.props.accessibilityLiveRegion).toBe('polite');
+      expect(time.props.accessibilityLabel).toBe(fmt('rest.bar.a11y', { 'm:ss': '1:30', total: '1:30', exercise: 'Chest press' }));
+      expect(within(bar).getByTestId('rest-next')).toHaveTextContent(' · Next: Chest press');
+      const skip = within(bar).getByTestId('rest-skip');
+      expect(skip).toHaveTextContent(copy['rest.bar.skip']);
+      expect(skip.props.accessibilityLabel).toBe(copy['rest.bar.skip.a11y']);
+      for (const b of [within(bar).getByTestId('rest-add'), skip]) expect(flat(b).minHeight).toBeGreaterThanOrEqual(48);
+      await fireEvent.press(within(bar).getByTestId('rest-add'));
+      expect(screen.getByTestId('rest-remaining').props.children).toBe('2:00');
+      await advance(1_000);
+      expect(screen.getByTestId('rest-remaining').props.children).toBe('1:59');
+      return;
+    }
     expect(bar.props.accessibilityLiveRegion).toBe('polite');
     expectNoClipping(bar);
     const time = within(bar).getByTestId('rest-remaining');
@@ -336,9 +361,11 @@ describe('F. warm-up and finisher as rows', () => {
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     expect(screen.getByTestId('warmup-card-remaining').props.children).toBe('5:00');
     expect(screen.getByTestId('warmup-card-stop')).toBeOnTheScreen();
-    // The words keep at least 140 dp per unit of font scale, so the controls wrap under them rather
-    // than break a word.
-    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ minWidth: 140 * PixelRatio.getFontScale() });
+    // One line at normal text (task COVER): the words share it with the countdown and the buttons,
+    // cut with an ellipsis rather than broken.
+    const large = PixelRatio.getFontScale() > 1.3;
+    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ flexBasis: large ? '100%' : 0, minWidth: 0 });
+    expect(screen.getByTestId('warmup-card-text').props.numberOfLines).toBe(large ? undefined : 1);
     await advance(5 * 60_000 + 500);
     const warm = screen.getByTestId('warmup-card');
     expect(within(warm).getByText(fmt('warmup.row.done', { min: 5 }))).toBeOnTheScreen();
@@ -389,8 +416,8 @@ describe('screen-reader labels after a swap', () => {
   });
 });
 
-describe('card titles wrap at words beside the ⋯ button', () => {
-  it.each(SIZES)('at %s: the title can shrink, ⋯ keeps its column; at large text the title has its own line', async (_n, size, fontScale) => {
+describe('card titles beside the ⋯ button', () => {
+  it.each(SIZES)('at %s: the title shrinks to one line, ⋯ keeps its column; at large text the title has its own line', async (_n, size, fontScale) => {
     setDims({ ...size, fontScale });
     await openDay();
     await fireEvent.press(screen.getByTestId('more-leg-press'));
@@ -399,7 +426,8 @@ describe('card titles wrap at words beside the ⋯ button', () => {
     const title = screen.getByTestId('name-leg-press');
     expect(title).toHaveTextContent('Goblet squat to a bench');
     expect(flat(title)).toMatchObject({ flexShrink: 1, minWidth: 0 });
-    expect(title.props.numberOfLines).toBeUndefined();
+    // One line, cut with an ellipsis (task COVER); the one-line header above the list names it whole.
+    expect(title.props.numberOfLines).toBe(1);
     expect(title.props.maxFontSizeMultiplier).toBe(1.6);
     const more = screen.getByTestId('more-leg-press');
     expect(flat(more)).toMatchObject({ flexShrink: 0, width: 56 });

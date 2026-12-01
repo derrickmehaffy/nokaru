@@ -505,6 +505,9 @@ describe('swap sheet', () => {
     expect(screen.getByTestId('name-leg-press').props.children).toBe('Goblet squat to a bench');
     await expand('leg-press');
     expect(screen.getByTestId('swapped-leg-press')).toBeTruthy();
+    // How to set up starts closed (task COVER): the swap's own cue is in it.
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    await expand('leg-press');
     expect(screen.getByText('Hold a dumbbell at your chest, feet a bit wider than hips.')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('30');

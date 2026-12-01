@@ -109,6 +109,13 @@ const isInside = (el: El, ancestor: El) => {
  * exercise picture (a 48 dp thumbnail) and the ⋯ button (a 56 dp icon) have no words in them, so
  * they're left out.
  */
+/**
+ * Text cut to one line with an ellipsis on purpose (task COVER): the top bar's title, the one-line
+ * header, the card's name, the rest bar's next name, the warm-up and finisher words and the gym's
+ * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
+ */
+const ONE_LINE = /^(gym-header|gym-now|name-.+|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+
 function expectNoClipping(el: El) {
   const pictures = new Set(screen.queryAllByTestId(/^(image|more)-/, hidden).flatMap((p) => [p, ...descendants(p)]));
   for (const v of [el, ...descendants(el)].filter((x) => !pictures.has(x))) {
@@ -118,7 +125,7 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: undefined,
+      lines: ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1 ? 1 : undefined,
     });
   }
 }
@@ -260,9 +267,9 @@ describe('H. two panes at 752', () => {
     jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
     await openDay();
     await finishSlot('leg-press');
-    // The warm-up and finisher words keep 140 dp per unit of font scale, so in the 300 dp list their
+    // At large text the warm-up and finisher words take their whole line, so in the list their
     // buttons go under them instead of breaking "Warm-up" mid-word (seen on the emulator).
-    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).minWidth).toBe(280);
+    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).flexBasis).toBe('100%');
     const panes = screen.getByTestId('gym-panes');
     expectNoClipping(panes);
     const list = screen.getByTestId('gym-day-list');
