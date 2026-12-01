@@ -15,6 +15,7 @@
  */
 import {
   aggregateGroupByPeriod,
+  aggregateRecord,
   getGrantedPermissions,
   getSdkStatus,
   initialize,
@@ -181,3 +182,103 @@ export function zonedMidnightIso(localDate: string, tz: string): string {
   at = wall - offsetMs(at, tz);
   return new Date(at).toISOString();
 }
+
+// ── Workout reads (1.4.0, docs/contracts/activity.md §2 and §4) ────────────────────────────────
+
+/** The Health Connect record types a workout's numbers come from. */
+export type WorkoutRead = 'HeartRate' | 'ActiveCaloriesBurned' | 'Distance';
+export const WORKOUT_READS: readonly WorkoutRead[] = ['HeartRate', 'ActiveCaloriesBurned', 'Distance'];
+
+const readOf = (recordType: WorkoutRead) => ({ accessType: 'read', recordType }) as const;
+const grantedReads = (ps: readonly unknown[]): Set<WorkoutRead> => {
+  const out = new Set<WorkoutRead>();
+  for (const p of ps as { recordType?: string; accessType?: string }[]) {
+    if (p.accessType === 'read' && (WORKOUT_READS as readonly string[]).includes(p.recordType ?? '')) out.add(p.recordType as WorkoutRead);
+  }
+  return out;
+};
+
+/** Which workout reads Nokaru holds. Empty when Health Connect is missing or the check fails. */
+export async function grantedWorkoutReads(): Promise<Set<WorkoutRead>> {
+  if (fake?.grantedWorkoutReads) return fake.grantedWorkoutReads();
+  try {
+    if (!(await usable())) return new Set();
+    return grantedReads(await getGrantedPermissions());
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Health Connect's sheet for the workout reads (heart rate, active calories, distance). Each is
+ * optional: resolves to the ones granted (empty when HC is missing, the sheet fails or all are declined).
+ */
+export async function requestWorkoutReads(): Promise<Set<WorkoutRead>> {
+  if (fake?.requestWorkoutReads) return fake.requestWorkoutReads();
+  try {
+    if (!(await usable())) return new Set();
+    return grantedReads(await requestPermission(WORKOUT_READS.map(readOf)));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Raw Health Connect totals over one window. A number is null when there's no data, no permission, or the read failed. */
+export interface WindowTotals {
+  avgHr: number | null;
+  maxHr: number | null;
+  activeKcal: number | null;
+  distanceM: number | null;
+  /** Package names of the apps that wrote the data, as Health Connect reports them. */
+  origins: string[];
+}
+
+const positive = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null);
+
+/**
+ * Totals for [startIso, endIso] from Health Connect's aggregates, which de-duplicate overlapping
+ * writers. Each record type is read on its own, so a missing permission or a failed read leaves
+ * just its numbers null. Never throws; everything null when HC is unavailable. Values are as read
+ * (enrichment.ts rounds and range-checks them before they're stored or sent).
+ */
+export async function workoutWindowTotals(startIso: string, endIso: string, reads: ReadonlySet<WorkoutRead>): Promise<WindowTotals> {
+  if (fake?.workoutWindowTotals) return fake.workoutWindowTotals(startIso, endIso, reads);
+  const out: WindowTotals = { avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] };
+  if (reads.size === 0 || !(await usable())) return out;
+  const timeRangeFilter = { operator: 'between', startTime: startIso, endTime: endIso } as const;
+  const origins = new Set<string>();
+  const note = (r: { dataOrigins?: unknown }) => {
+    if (Array.isArray(r.dataOrigins)) for (const o of r.dataOrigins) if (typeof o === 'string') origins.add(o);
+  };
+  if (reads.has('HeartRate')) {
+    try {
+      const r = await aggregateRecord({ recordType: 'HeartRate', timeRangeFilter });
+      out.avgHr = positive(r.BPM_AVG);
+      out.maxHr = positive(r.BPM_MAX);
+      if (out.avgHr != null) note(r);
+    } catch {
+      // stays null
+    }
+  }
+  if (reads.has('ActiveCaloriesBurned')) {
+    try {
+      const r = await aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter });
+      out.activeKcal = positive(r.ACTIVE_CALORIES_TOTAL?.inKilocalories);
+      if (out.activeKcal != null) note(r);
+    } catch {
+      // stays null
+    }
+  }
+  if (reads.has('Distance')) {
+    try {
+      const r = await aggregateRecord({ recordType: 'Distance', timeRangeFilter });
+      out.distanceM = positive(r.DISTANCE?.inMeters);
+      if (out.distanceM != null) note(r);
+    } catch {
+      // stays null
+    }
+  }
+  out.origins = [...origins].sort();
+  return out;
+}
+

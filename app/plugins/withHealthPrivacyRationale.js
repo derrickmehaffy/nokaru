@@ -13,7 +13,9 @@
 // in reverse plugin order (the last plugin's mod runs first), and this one has to run on the
 // library's output. plugins/__tests__/withHealthPrivacyRationale.test.js pins the order.
 //
-// Permissions: android.permission.health.READ_STEPS only. WRITE_STEPS (for the dev-options sample
+// Permissions: exactly HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
+// §4: exercise, heart rate, active calories, distance, and history for imports past 30 days). Each is
+// asked for only where it's used. Nothing is written in v1. WRITE_STEPS (for the dev-options sample
 // writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in the debug source set's
 // manifest (app/src/debug), so a release build can never ask for it.
 const fs = require('fs');
@@ -33,6 +35,15 @@ const START_VIEW_PERMISSION_USAGE = 'android.permission.START_VIEW_PERMISSION_US
 const HEALTH_PERMISSION_PREFIX = 'android.permission.health.';
 const READ_STEPS = 'android.permission.health.READ_STEPS';
 const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
+/** Every Health Connect permission the app declares (all reads). The privacy page names these. */
+const HEALTH_READS = [
+  READ_STEPS,
+  'android.permission.health.READ_EXERCISE',
+  'android.permission.health.READ_HEART_RATE',
+  'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+  'android.permission.health.READ_DISTANCE',
+  'android.permission.health.READ_HEALTH_DATA_HISTORY',
+];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
 /** True when this prebuild opts in to the dev-only WRITE_STEPS permission. */
@@ -43,7 +54,7 @@ function allowDevWrite(env = process.env) {
 const actionsOf = (filter) => (filter.action || []).map((a) => a.$['android:name']);
 const handles = (el, action) => (el['intent-filter'] || []).some((f) => actionsOf(f).includes(action));
 
-/** Mutates the parsed main manifest: rationale activity + alias, READ_STEPS as the only health permission. */
+/** Mutates the parsed main manifest: rationale activity + alias, HEALTH_READS as the only health permissions. */
 function applyManifest(manifest) {
   const root = manifest.manifest;
   const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
@@ -89,7 +100,7 @@ function applyManifest(manifest) {
   root['uses-permission'] = (root['uses-permission'] || []).filter(
     (p) => !p.$['android:name'].startsWith(HEALTH_PERMISSION_PREFIX),
   );
-  root['uses-permission'].push({ $: { 'android:name': READ_STEPS } });
+  for (const name of HEALTH_READS) root['uses-permission'].push({ $: { 'android:name': name } });
   return manifest;
 }
 
@@ -171,4 +182,5 @@ module.exports.applyDebugManifest = applyDebugManifest;
 module.exports.buildActivitySource = buildActivitySource;
 module.exports.PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
 module.exports.READ_STEPS = READ_STEPS;
+module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.WRITE_STEPS = WRITE_STEPS;
