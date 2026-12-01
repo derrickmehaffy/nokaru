@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
+import type { LabelPhotoSource } from '@/features/meal/labelPhoto';
+import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
+import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
@@ -16,6 +19,7 @@ import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import {
   blankFood,
   draftFromFood,
+  draftFromRead,
   gramsInput,
   kcalInput,
   MAX_BRAND,
@@ -57,6 +61,20 @@ function Editor({ food }: { food: MyFoodRow | null }) {
   const [draft, setDraft] = useState<FoodDraft>(() => (food ? draftFromFood(food) : blankFood('label')));
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const offline = useNetwork((s) => s.online === false);
+  // Read the label from a photo (#277): it fills the form, and Save is still the user's
+  const photo = useLabelPhotoRead();
+  const readLabel = (source: LabelPhotoSource) => {
+    setError(null);
+    void photo.take(
+      source,
+      (read) => setDraft((d) => draftFromRead(d, read)),
+      (read) =>
+        read.low
+          ? `Hard to read · check these against the label (per ${read.servingSize})`
+          : `Read from the photo, per ${read.servingSize} · check them, then save`,
+    );
+  };
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/foods' as Href));
   const change = (patch: Partial<FoodDraft>) => {
     setError(null);
@@ -123,6 +141,28 @@ function Editor({ food }: { food: MyFoodRow | null }) {
               ? 'Per serving, as the package prints them.'
               : 'Calories and protein only. Label nutrients come from a label.'}
           </Text>
+          {draft.source === 'label' ? (
+            <>
+              <View style={styles.photoActions}>
+                <PhotoAction icon="photo_camera" title="Photograph the label" disabled={photo.busy || offline} onPress={() => readLabel('camera')} />
+                <PhotoAction icon="photo_library" title="Choose a photo" disabled={photo.busy || offline} onPress={() => readLabel('library')} />
+              </View>
+              {photo.busy ? (
+                <View testID="food-reading" style={styles.reading}>
+                  <ActivityIndicator color={t.accent} />
+                  <Text style={[body, { color: t.text }]}>Reading the label…</Text>
+                </View>
+              ) : null}
+              {offline && !photo.busy ? (
+                <Text style={[caption, { color: t.muted }]}>Reading a photo needs a connection. You can still type the numbers.</Text>
+              ) : null}
+              {photo.note ? (
+                <Text testID="food-photo-note" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+                  {photo.note}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
           <TextField
             label="Serving"
             placeholder={'Like "1 bar (40 g)"'}
@@ -178,6 +218,17 @@ function Editor({ food }: { food: MyFoodRow | null }) {
         </View>
       </View>
     </View>
+  );
+}
+
+function PhotoAction({ icon, title, disabled, onPress }: { icon: string; title: string; disabled: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  const color = disabled ? t.muted : t.accent;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.photoAction}>
+      <Icon name={icon} size={20} color={color} />
+      <Text style={[label, { color, fontFamily: fonts.body600 }]}>{title}</Text>
+    </Pressable>
   );
 }
 
@@ -275,6 +326,10 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 12 },
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // The meal's label sheet's spacing: both fit one row on the cover (360 dp)
+  photoActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  photoAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
+  reading: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.md, borderWidth: 1 },
   textInput: { ...body, minHeight: 48, borderRadius: radii.sm, borderWidth: 1, paddingHorizontal: 12 },
   numberRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },

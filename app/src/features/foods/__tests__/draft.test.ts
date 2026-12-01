@@ -1,5 +1,5 @@
 /** My foods form (docs/contracts/my-foods.md §1–2): what a draft becomes. Generic example foods only. */
-import { blankFood, draftFromFood, foodNumbers, nutrientInput, nutrientsText, parseFood, type FoodDraft } from '@/features/foods/draft';
+import { blankFood, draftFromFood, draftFromRead, foodNumbers, nutrientInput, nutrientsText, parseFood, type FoodDraft } from '@/features/foods/draft';
 
 const bar = (patch: Partial<FoodDraft> = {}): FoodDraft => ({
   ...blankFood('label'),
@@ -90,4 +90,18 @@ it('the list lines', () => {
   expect(foodNumbers({ kcalPerServing: 1190, proteinPerServing: 10.04, servingSize: '1 bar (40 g)' })).toBe('1,190 kcal · 10 g protein per 1 bar (40 g)');
   expect(nutrientsText({ sodiumMg: 1500, fatG: 7 })).toBe('Fat 7 g · Sodium 1,500 mg');
   expect(nutrientsText(null)).toBe('');
+});
+
+it('a label read fills the serving, numbers and the nutrients it printed; keeps the name and others typed', () => {
+  const d = bar({ source: 'manual', servingSize: '', kcal: '', protein: '' });
+  d.nutrients.fibreG = '3';
+  const out = draftFromRead(d, { servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 9.96, nutrients: { fatG: 7, sodiumMg: 150 } });
+  expect(out).toMatchObject({
+    name: 'Granola bar',
+    source: 'label',
+    servingSize: '1 bar (40 g)',
+    kcal: '190',
+    protein: '10',
+    nutrients: { fatG: '7', carbsG: '', fibreG: '3', sodiumMg: '150' },
+  });
 });

@@ -7,6 +7,8 @@ import type { Profile } from '@nokaru/shared';
 import FoodsRoute from '@/app/foods/index';
 import FoodRoute from '@/app/foods/[clientId]';
 import NewFoodRoute from '@/app/foods/new';
+import * as apiClient from '@/api/client';
+import { ApiError } from '@/api/client';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
@@ -25,6 +27,20 @@ import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
+// Label photos: camera, picker, resize and cache are faked; the read is a mocked apiFetch (no model call)
+jest.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///cache/ImagePicker/label.jpg', width: 3000, height: 4000 }] })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///cache/ImagePicker/label.jpg', width: 1000, height: 1000 }] })),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568, base64: '/9j/2Q==' })),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
+}));
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache/' } },
+  File: jest.fn().mockImplementation(() => ({ exists: true, delete: jest.fn() })),
+}));
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -239,5 +255,80 @@ describe('My foods', () => {
     await screen.findByTestId('foods');
     expect(screen.getByRole('button', { name: 'Add a food' })).toBeDisabled();
     expect(screen.getByText(/holds up to 300/)).toBeOnTheScreen();
+  });
+});
+
+describe('add from a label photo', () => {
+  const READ = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, confidence: 'high', notes: null };
+  let read: jest.SpyInstance;
+  beforeEach(() => {
+    read = jest.spyOn(apiClient, 'apiFetch');
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    read.mockRestore();
+    jest.mocked(console.warn).mockRestore();
+  });
+
+  async function openNew() {
+    await renderRouter(routes, { initialUrl: '/foods/new' });
+    await screen.findByTestId('food-edit');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Granola bar');
+  }
+
+  it('fills the serving, its numbers and the nutrients read; the name stays; Save is still the user\'s', async () => {
+    read.mockResolvedValue({ data: { ...READ, nutrients: { fatG: 7, sodiumMg: 150 } } });
+    await openNew();
+    await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+    await waitFor(() => expect(screen.getByLabelText('Serving')).toHaveDisplayValue('1 bar (40 g)'));
+    expect(screen.getByLabelText('Calories per serving, kcal')).toHaveDisplayValue('190');
+    expect(screen.getByLabelText('Protein per serving, g')).toHaveDisplayValue('20');
+    expect(screen.getByLabelText('Fat, g')).toHaveDisplayValue('7');
+    expect(screen.getByLabelText('Sodium, mg')).toHaveDisplayValue('150');
+    expect(screen.getByLabelText('Carbs, g')).toHaveDisplayValue('');
+    expect(screen.getByLabelText('Name')).toHaveDisplayValue('Granola bar');
+    expect(screen.getByTestId('food-photo-note')).toHaveTextContent(/^Read from the photo, per 1 bar \(40 g\)/);
+    expect(read.mock.calls[0][0]).toBe('/api/estimate/photo');
+    // Nothing saved until Add food
+    expect(foodOps()).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add food' }));
+    await waitFor(() => expect(foodOps()).toHaveLength(1));
+    expect(foodOps()[0].payload).toMatchObject({
+      name: 'Granola bar',
+      servingSize: '1 bar (40 g)',
+      kcalPerServing: 190,
+      proteinPerServing: 20,
+      nutrients: { fatG: 7, sodiumMg: 150 },
+      source: 'label',
+    });
+  });
+
+  it("today's server reads no nutrients: the ones typed stay", async () => {
+    read.mockResolvedValue({ data: READ });
+    await openNew();
+    await fireEvent.changeText(screen.getByLabelText('Fibre, g'), '3');
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo' }));
+    await waitFor(() => expect(screen.getByLabelText('Calories per serving, kcal')).toHaveDisplayValue('190'));
+    expect(screen.getByLabelText('Fibre, g')).toHaveDisplayValue('3');
+  });
+
+  it('a failed read says so and fills nothing', async () => {
+    read.mockRejectedValue(new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }));
+    await openNew();
+    await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+    expect(await screen.findByText("Today's estimates are used up · type the numbers instead")).toBeOnTheScreen();
+    expect(screen.getByLabelText('Calories per serving, kcal')).toHaveDisplayValue('');
+  });
+
+  it('only for a label food, and only online', async () => {
+    await openNew();
+    await fireEvent.press(screen.getByRole('radio', { name: 'My own numbers' }));
+    expect(screen.queryByRole('button', { name: 'Photograph the label' })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'The label' }));
+    await act(async () => {
+      useNetwork.setState({ online: false });
+    });
+    expect(screen.getByRole('button', { name: 'Photograph the label' })).toBeDisabled();
+    expect(screen.getByText('Reading a photo needs a connection. You can still type the numbers.')).toBeOnTheScreen();
   });
 });

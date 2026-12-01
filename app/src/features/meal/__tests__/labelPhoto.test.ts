@@ -45,7 +45,7 @@ const LABEL = {
   kcalPerServing: 190,
   proteinPerServing: 10,
   confidence: 'high',
-  notes: [],
+  notes: null,
 };
 
 let fetchSpy: jest.SpyInstance;
@@ -165,6 +165,16 @@ describe('readLabelPhoto', () => {
     expect(text).toContain('name="mode"\r\n\r\nlabel\r\n');
   });
 
+  it('nutrients a label read carries are kept; malformed ones are dropped, never a failed read', async () => {
+    fetchSpy.mockResolvedValue({ data: { ...LABEL, nutrients: { fatG: 7, sodiumMg: 150 } } });
+    const ok = await readLabelPhoto(JPEG);
+    expect(ok.ok && ok.read.nutrients).toEqual({ fatG: 7, sodiumMg: 150 });
+    fetchSpy.mockResolvedValue({ data: { ...LABEL, nutrients: { fatG: -1, vitaminC: 3 } } });
+    const odd = await readLabelPhoto(JPEG);
+    expect(odd.ok).toBe(true);
+    expect(odd.ok && odd.read.nutrients).toBeUndefined();
+  });
+
   it('a low-confidence read asks for a check', async () => {
     fetchSpy.mockResolvedValue({ data: { ...LABEL, confidence: 'low' } });
     const res = await readLabelPhoto(JPEG);
@@ -179,6 +189,7 @@ describe('readLabelPhoto', () => {
   it.each([
     [new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }), /used up/],
     [new ApiError('server', { status: 429, body: { error: { details: { code: 'budget' } } } }), /paused this month/],
+    [new ApiError('server', { status: 429, body: { error: { details: { code: 'user_budget' } } } }), /this month's AI estimates · type the label's numbers/],
     [new ApiError('offline'), /reach the server/],
     [new ApiError('server', { status: 415, body: { error: { details: { code: 'image_unsupported' } } } }), /use that photo/],
     [new ApiError('server', { status: 502, body: { error: { details: { code: 'model_error' } } } }), /read the label/],
