@@ -146,7 +146,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label or scale');
+      // `receipt` is in the shared schema ahead of the server (photo.md "Receipt photos"): refused
+      // here as before until the receipt estimator lands, and receiptPhoto isn't announced yet
+      if (!mode.success || mode.data === 'receipt') fail(400, 'invalid_mode', 'mode must be auto, meal, label or scale');
       ctx.body = { data: await preview(ctx, mode.data!) };
     },
 
@@ -190,6 +192,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
+      // Until the receipt server PR stores it (photo.md "Receipt photos"), as an unknown key was
+      delete data.photoKind;
 
       // Already saved: 409 before any image work, model call or thumbnail
       const exists = await strapi.db.query(MEAL).findOne({ where: { clientId: data.clientId }, select: ['id'] });

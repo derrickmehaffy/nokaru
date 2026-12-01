@@ -426,3 +426,24 @@ describe('GET /api/meal-entries/:documentId/photo', () => {
     expect((await request().get(`/api/meal-entries/${doc}/photo`).set(as(A.token))).status).toBe(404);
   });
 });
+
+describe('receipt photos before the server has them (shared schemas first, photo.md "Receipt photos")', () => {
+  it('mode=receipt is still 400 invalid_mode, with no model call and no ledger row', async () => {
+    const calls = fake.calls.length;
+    const rows = await usageRows().count();
+    const res = await estimatePhoto(A.token, { mode: 'receipt' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.code).toBe('invalid_mode');
+    expect(fake.calls.length).toBe(calls);
+    expect(await usageRows().count()).toBe(rows);
+  });
+
+  it('a meal sent with photoKind is saved as before, without it', async () => {
+    const json = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, photoKind: 'receipt' }) });
+    expect(json.status).toBe(201);
+    expect(json.body.data).not.toHaveProperty('photoKind');
+    const withPhoto = await createWithPhoto(A.token, entry({ calories: 500, proteinG: 30, photoKind: 'receipt' }));
+    expect(withPhoto.status).toBe(201);
+    expect(withPhoto.body.data).not.toHaveProperty('photoKind');
+  });
+});
