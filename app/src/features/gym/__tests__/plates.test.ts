@@ -148,10 +148,12 @@ describe('words', () => {
     expect(loadLineSpoken(just, 90, 'kg')).toBe('Just the sled: 90 kilograms.');
   });
 
-  it('the difference to the target', () => {
-    expect(diffText(90, 92.5)).toBe('−2.5');
-    expect(diffText(90, 80)).toBe('+10');
-    expect(diffText(95, 95)).toBe('+0');
+  it('the difference to the target, in words (PM), and spoken with the unit in words', () => {
+    expect(diffText(187.5, 190)).toBe('2.5 under');
+    expect(diffText(100, 90)).toBe('10 over');
+    expect(diffText(187.5, 190, 'lb')).toBe('2.5 pounds under');
+    expect(diffText(100, 90, 'kg')).toBe('10 kilograms over');
+    expect(diffText(91, 90, 'lb')).toBe('1 pound over');
   });
 });
 
@@ -172,12 +174,13 @@ describe('which machines', () => {
     }
   });
 
-  it('plateSetupFor: only a listed machine, plates on hand, and the same unit', () => {
+  it('plateSetupFor: only a listed machine and plates on hand; another unit is flagged, not hidden', () => {
     const plates: GymPlates = { unit: 'lb', available: [45, 25], machines: { 'leg-press': { base: 90 } } };
-    expect(plateSetupFor(plates, 'leg-press', 'lb')).toEqual({ family: 'leg-press', base: 90, available: [45, 25], unit: 'lb' });
+    expect(plateSetupFor(plates, 'leg-press', 'lb')).toEqual({ family: 'leg-press', base: 90, available: [45, 25], unit: 'lb', unitMismatch: false });
     expect(plateSetupFor(plates, 'chest-press', 'lb')).toBeNull();
     expect(plateSetupFor(plates, 'goblet-squat', 'lb')).toBeNull();
-    expect(plateSetupFor(plates, 'leg-press', 'kg')).toBeNull();
+    // The lift in kg, the plates in lb: the plates' unit, flagged (the sheet does no math).
+    expect(plateSetupFor(plates, 'leg-press', 'kg')).toEqual({ family: 'leg-press', base: 90, available: [45, 25], unit: 'lb', unitMismatch: true });
     expect(plateSetupFor({ ...plates, available: [] }, 'leg-press', 'lb')).toBeNull();
     expect(plateSetupFor(null, 'leg-press', 'lb')).toBeNull();
   });

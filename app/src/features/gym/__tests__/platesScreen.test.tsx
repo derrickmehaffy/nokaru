@@ -145,7 +145,7 @@ describe('the real tap path', () => {
     expect(textOf(load)).toBe('Sled 90 + 2×25 per side');
     expect(load.props.accessibilityLabel).toBe('Sled 90 pounds. Per side: two 25 pound plates.');
     const closest = screen.getByTestId('plates-closest');
-    expect(textOf(closest)).toBe('Closest you can load: 190 (−2.5)');
+    expect(textOf(closest)).toBe('Closest you can load: 190 (2.5 under)');
     expect(closest.props.accessibilityLabel).toBe('Closest you can load: 190 pounds, 2.5 pounds under.');
     expect(textOf(screen.getByTestId('plates-sizes'))).toBe('Plate sizes: 25 lb');
     expect(screen.getByTestId('plates-sizes').props.accessibilityLabel).toBe('Plate sizes: 25 pounds');
@@ -177,7 +177,7 @@ describe('the real tap path', () => {
     expect(screen.getByTestId('plates-load').props.accessibilityLabel).toBe(
       'Plates only. Per side: one 45 pound plate and one 2.5 pound plate.',
     );
-    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 95 (−2.5)');
+    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 95 (2.5 under)');
     expect(textOf(screen.getByTestId('plates-sizes'))).toBe('Plate sizes: 45, 2.5 lb');
     await fireEvent.press(screen.getByText('Use 95'));
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('95');
@@ -188,9 +188,27 @@ describe('the real tap path', () => {
     await setWeight('80');
     await fireEvent.press(screen.getByTestId('plates-leg-press'));
     expect(textOf(screen.getByTestId('plates-load'))).toBe('Just the sled: 90');
-    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 90 (+10)');
+    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 90 (10 over)');
     expect(screen.getByTestId('plates-closest').props.accessibilityLabel).toBe('Closest you can load: 90 pounds, 10 pounds over.');
     expect(screen.queryByTestId('plates-sizes')).toBeNull();
+  });
+});
+
+describe('a unit mismatch: the button, then one line and no math (PM)', () => {
+  it.each([
+    ['kg plates, a lift in lb', 'kg', 'kilograms'],
+  ])('%s', async (_name, unit, spoken) => {
+    mockPlates.value = { ...SLED_90, unit };
+    await openGymDay();
+    await setWeight('192.5');
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    const line = screen.getByTestId('plates-unit-mismatch');
+    expect(textOf(line)).toBe(`Plate sizes are in ${unit}; change them in your gym's equipment`);
+    expect(line.props.accessibilityLabel).toBe(`Plate sizes are in ${spoken}; change them in your gym's equipment`);
+    for (const id of ['plates-for', 'plates-load', 'plates-closest', 'plates-use', 'plates-sizes']) expect(screen.queryByTestId(id)).toBeNull();
+    await fireEvent.press(screen.getByTestId('plates-close'));
+    expect(screen.queryByTestId('plates-sheet')).toBeNull();
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('192.5');
   });
 });
 
@@ -219,11 +237,6 @@ describe('hidden unless everything says yes', () => {
     expect(screen.queryByTestId('plates-leg-press')).toBeNull();
   });
 
-  it('the plates are in another unit than the lift: nothing rather than a converted guess', async () => {
-    mockPlates.value = { ...SLED_90, unit: 'kg' };
-    await openGymDay();
-    expect(screen.queryByTestId('plates-leg-press')).toBeNull();
-  });
 
   it('a swap to a dumbbell exercise: the exercise shown decides, so no Plates', async () => {
     await openGymDay();

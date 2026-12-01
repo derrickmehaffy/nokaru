@@ -83,20 +83,23 @@ export interface PlateSetup {
   family: PlateLoadableFamily;
   base: number;
   available: number[];
+  /** The plates' unit (the gym's). */
   unit: WeightUnit;
+  /** The lift is logged in another unit: the sheet says so and does no math (PM: no conversion). */
+  unitMismatch: boolean;
 }
 
 /**
  * Plate math applies to this lift: the gym has plate data, the exercise shown is on a plate-loaded
- * machine the gym lists, there are plates to load, and the lift is logged in the plates' unit (a
- * lift in another unit shows nothing rather than a converted guess).
+ * machine the gym lists, and there are plates to load. A lift logged in another unit than the
+ * plates still gets the button; the sheet then only says which unit the plates are in (PM).
  */
-export function plateSetupFor(plates: GymPlates | null, exerciseId: string, unit: WeightUnit): PlateSetup | null {
-  if (!plates || plates.unit !== unit || plates.available.length === 0) return null;
+export function plateSetupFor(plates: GymPlates | null, exerciseId: string, liftUnit: WeightUnit): PlateSetup | null {
+  if (!plates || plates.available.length === 0) return null;
   const family = plateFamilyOf(exerciseId);
   const machine = family ? plates.machines[family] : undefined;
   if (!family || !machine) return null;
-  return { family, base: machine.base, available: plates.available, unit };
+  return { family, base: machine.base, available: plates.available, unit: plates.unit, unitMismatch: plates.unit !== liftUnit };
 }
 
 export interface PlatesResult {
@@ -217,8 +220,16 @@ export function loadLineSpoken(r: PlatesResult, base: number, unit: WeightUnit):
   return base > 0 ? fmt('plates.sled.spoken', { base: unitWords(base), plates }) : fmt('plates.only.spoken', { plates });
 }
 
-/** "+10", "−2.5", "+0": the loadable weight against the target. */
-export function diffText(loadable: number, target: number): string {
+/**
+ * The loadable weight against the target, in words (PM): "2.5 under", "10 over". With `unit`, the
+ * spoken form: "2.5 pounds under". Never called for an exact target (no Closest line then).
+ */
+export function diffText(loadable: number, target: number, unit?: WeightUnit): string {
   const d = (toH(loadable) - toH(target)) / 100;
-  return d < 0 ? `−${formatWeight(-d)}` : `+${formatWeight(d)}`;
+  const abs = Math.abs(d);
+  const weight = unit ? `${formatWeight(abs)} ${spokenUnitOf(unit, abs)}` : formatWeight(abs);
+  return fmt(d < 0 ? 'plates.diff.under' : 'plates.diff.over', { weight });
 }
+
+const spokenUnitOf = (unit: WeightUnit, w: number) =>
+  copy[unit === 'kg' ? (w === 1 ? 'unit.kg.spoken.one' : 'unit.kg.spoken') : w === 1 ? 'unit.lb.spoken.one' : 'unit.lb.spoken'];
