@@ -1,5 +1,5 @@
 /**
- * The check-in week. Dates are device-local `YYYY-MM-DD` strings and the maths is calendar
+ * The check-in week. Dates are the profile's local `YYYY-MM-DD` strings (profileDate.ts) and the maths is calendar
  * arithmetic on them (no clock, no time zone). Tracking days and complete weeks are the shared
  * rules' (`trackingDay`, `completeWeeksAt` in @nokaru/shared): `startDate` is day 1 (A3).
  */

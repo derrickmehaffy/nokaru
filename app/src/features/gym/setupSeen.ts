@@ -1,6 +1,6 @@
 /**
- * Which exercises' setup text this device has already shown (gym density B). A card opens
- * "How to set up" by default only until the exercise is seen; after that it starts closed.
+ * Which exercises' setup text this device has already shown (gym density B). "How to set up"
+ * starts closed either way (task COVER); an exercise not seen yet says "How to set up (first time)".
  *
  * Device-only kv `gym.setupSeen`: one key holding a JSON array of exercise (variant) ids, so an
  * account clear is a single remove (accountState.ts). It never syncs. An exercise is marked

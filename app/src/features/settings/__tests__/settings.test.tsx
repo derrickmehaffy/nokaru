@@ -163,6 +163,7 @@ function seedEverything(db: Db) {
     values ('k1', ${NOW}, '2026-11-23', 2, '{}', '[]', '[{"week":2,"type":"checkIn"}]', 'declined', ${NOW})`);
   // Daily steps (synced, PR 13) are this account's too.
   db.run(sql`insert into daily_steps (clientId, updatedAt, localDate, steps, source) values ('s1', ${NOW}, '2026-11-28', 4200, 'health_connect')`);
+  db.run(sql`insert into water_entries (clientId, updatedAt, loggedAt, localDate, amountMl, source) values ('w1', ${NOW}, ${NOW}, '2026-11-28', 236.6, 'manual')`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -364,7 +365,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(

@@ -9,8 +9,8 @@
  *
  * The trip is device-only (brief §7): one kv-store JSON value under TRIP_KEY, never a gym
  * field, never an outbox op. Deleting its gym clears it (gyms/data deleteGym), and a
- * wipe of the account's data clears it (accountState). Dates are device-local
- * YYYY-MM-DD strings; "until" is inclusive.
+ * wipe of the account's data clears it (accountState). Dates are the profile's
+ * YYYY-MM-DD days (profileDate.ts); "until" is inclusive.
  */
 import Storage from 'expo-sqlite/kv-store';
 
