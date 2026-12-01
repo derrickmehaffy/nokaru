@@ -506,13 +506,14 @@ describe('B4.4 input validators', () => {
     expect(run('saved_meals', { items: items(MAX_ITEMS + 1) }, 'update')).not.toBeNull();
   });
 
-  it('the local-only meal label is shape-checked locally, stored, and never sent', async () => {
+  it('the meal label is shape-checked locally, stored and sent; estimateExact is refused (server-owned)', async () => {
     const label = { servingSize: '1 bar', kcalPerServing: 200, proteinPerServing: 20, servingsEaten: 1 };
     expect(run('meal_entries', { label: { calories: 1 } }, 'update')).not.toBeNull();
+    expect(run('meal_entries', { estimateExact: true }, 'update')).not.toBeNull();
     await enqueue(db, { entity: 'meal_entries', clientId: cid(1), op: 'create', payload: { ...meal, label } });
     await flush(db, server.api);
     expect(db.select().from(mealEntries).where(eq(mealEntries.clientId, cid(1))).get()?.label).toEqual(label);
-    expect(server.requests[0].body?.data).not.toHaveProperty('label');
+    expect(server.requests[0].body?.data).toHaveProperty('label', label);
   });
 
   it('are registered by default: enqueue throws on an invalid payload and writes nothing', async () => {

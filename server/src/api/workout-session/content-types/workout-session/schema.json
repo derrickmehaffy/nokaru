@@ -68,6 +68,12 @@
       "type": "text",
       "maxLength": 500
     },
+    "slots": {
+      "type": "json"
+    },
+    "somethingHurt": {
+      "type": "json"
+    },
     "deletedAt": {
       "type": "datetime"
     }
