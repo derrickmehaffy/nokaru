@@ -137,7 +137,14 @@ it('reads a receipt with the note, reviews it without the photo, and saves the n
   expect(api).toHaveBeenCalledTimes(1);
   const row = db.select().from(outbox).get()!;
   expect(row.entity).toBe('meal_entries');
-  expect(row.payload).toMatchObject({ slot: 'lunch', calories: 680, proteinG: 36, description: 'Sub shop: Turkey sub, no onions, no mayo, Chips' });
+  expect(row.payload).toMatchObject({
+    slot: 'lunch',
+    calories: 680,
+    proteinG: 36,
+    description: 'Sub shop: Turkey sub, no onions, no mayo, Chips',
+    source: 'photo',
+    photoKind: 'receipt',
+  });
   expect(JSON.stringify(row.payload)).not.toMatch(/photoFile|jpeg|image/i);
 });
 

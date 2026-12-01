@@ -65,6 +65,8 @@ const statements = (file: string) =>
 const T = '2026-11-28T12:00:00.000Z';
 /** Columns later migrations add to workout_sessions, as an upgraded row holds them (0017). */
 const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null });
+/** Columns later migrations add to meal_entries, as an upgraded row holds them (0015, 0018). */
+const laterMealColumns = (r: unknown) => ({ ...(r as object), hasPhoto: 0, estimateAdjustment: null, photoKind: null });
 const SESSION_ID = 'b0000000-0000-4000-8000-000000000001';
 
 /** A 0001-era database with a session, a pull cursor and a pending op, as the phase 1 APK leaves it. */
@@ -86,7 +88,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0017 in order, 0017_session_enrichment last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0018 in order, 0018_receipt_photo_kind last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -107,8 +109,9 @@ describe('migrations (append-only)', () => {
       '0015_meal_photo_fields',
       '0016_activity_sessions',
       '0017_session_enrichment',
+      '0018_receipt_photo_kind',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -117,7 +120,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_receipt_photo_kind.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -181,7 +184,7 @@ describe('migrations (append-only)', () => {
     const before = h.db.all(sql`select * from meal_entries`) as Record<string, unknown>[];
     h.upgrade();
     // Upgraded to the latest: 0015's photo columns come with their defaults too
-    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...r, correction: null, hasPhoto: 0, estimateAdjustment: null })));
+    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...laterMealColumns(r), correction: null })));
   });
 
   it('0011 is exactly the water_entries table and its indexes', () => {
@@ -219,6 +222,19 @@ describe('migrations (append-only)', () => {
     expect(statements('0017_session_enrichment.sql')).toEqual(['ALTER TABLE `workout_sessions` ADD `enrichment` text;']);
   });
 
+  it('0018 only adds the nullable receipt mark to meal_entries', () => {
+    expect(statements('0018_receipt_photo_kind.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `photoKind` text;']);
+  });
+
+  it('upgrading a 0017 database to 0018 keeps every meal, none of them from a receipt', () => {
+    const h = memoryDbUpTo('0017_session_enrichment');
+    h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, calories, proteinG, source, hasPhoto)
+      values ('a8000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-12-02', 'lunch', 'Sub', 640, 31, 'photo', 1)`);
+    const before = h.db.all<Record<string, unknown>>(sql`select * from meal_entries`);
+    h.upgrade();
+    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...r, photoKind: null })));
+  });
+
   it('upgrading a 0016 database to 0017 keeps every gym session, with no enrichment yet', () => {
     const h = memoryDbUpTo('0016_activity_sessions');
     h.db.run(sql`insert into workout_sessions (clientId, documentId, updatedAt, localDate, startedAt, sequenceNo, planWeek, sets, cardio)
@@ -235,7 +251,7 @@ describe('migrations (append-only)', () => {
       values ('a6000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-12-02', 'lunch', 'Soup', 300, 12, 'ai')`);
     const before = h.db.all(sql`select * from meal_entries`);
     h.upgrade();
-    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before);
+    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...(r as object), photoKind: null })));
     expect(h.db.all(sql`select * from activity_sessions`)).toEqual([]);
   });
 
@@ -252,7 +268,7 @@ describe('migrations (append-only)', () => {
       values ('a5000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Soup', 300, 12, 'ai')`);
     const before = h.db.all(sql`select * from meal_entries`) as Record<string, unknown>[];
     h.upgrade();
-    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...r, hasPhoto: 0, estimateAdjustment: null })));
+    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map(laterMealColumns));
   });
 
   it('0014 only creates my_foods and its indexes', () => {
@@ -304,7 +320,7 @@ describe('migrations (append-only)', () => {
     h.upgrade();
     const after = ['meal_entries', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
     // Upgraded to the latest: 0015's photo columns come with their defaults on each meal
-    expect(after).toEqual([(before[0] as Record<string, unknown>[]).map((r) => ({ ...r, hasPhoto: 0, estimateAdjustment: null })), before[1], before[2]]);
+    expect(after).toEqual([(before[0] as Record<string, unknown>[]).map(laterMealColumns), before[1], before[2]]);
     expect(h.db.all(sql`select * from water_entries`)).toEqual([]);
   });
 

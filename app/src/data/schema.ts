@@ -138,6 +138,11 @@ export const mealEntries = sqliteTable(
     hasPhoto: integer('hasPhoto', { mode: 'boolean' }).notNull().default(false),
     /** Server-owned: the meal-photo calorie factor applied (camera contract S2), or null. Never sent. */
     estimateAdjustment: real('estimateAdjustment'),
+    /**
+     * A photo meal read from the order receipt (photo.md, "Receipt photos"): `receipt`, else null.
+     * Sent on create only (with `source: photo`); pulled only once the server announces `receiptPhoto`.
+     */
+    photoKind: text('photoKind').$type<'receipt'>(),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );

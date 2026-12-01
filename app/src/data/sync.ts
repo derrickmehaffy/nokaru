@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasMyFoods } from '@/features/appConfig/appConfig';
+import { serverHasMyFoods, serverHasReceiptPhoto } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -127,6 +127,25 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
   ]),
 ) as unknown as Record<EntityName, readonly string[]>;
 
+/**
+ * Columns a server has only when it announces a flag. Until then they are left out of `fields[]`
+ * and of every push body (an older or self-hosted server answers 400 "Invalid key"):
+ *  - meal `photoKind`: receipt photos (photo.md, `receiptPhoto`).
+ * When the flag turns on, the changed `fields[]` resets the pull cursor (resetCursorIfFieldsChanged),
+ * so rows pulled before come again with the column.
+ */
+const FLAGGED_FIELDS: Partial<Record<EntityName, readonly { field: string; on: () => boolean }[]>> = {
+  meal_entries: [{ field: 'photoKind', on: serverHasReceiptPhoto }],
+};
+
+/** The `fields[]` asked for now: ENTITY_FIELDS less the columns whose flag is off. */
+export function fieldsNow(entity: EntityName): readonly string[] {
+  const flagged = FLAGGED_FIELDS[entity];
+  if (!flagged) return ENTITY_FIELDS[entity];
+  const off = new Set(flagged.filter((f) => !f.on()).map((f) => f.field));
+  return off.size === 0 ? ENTITY_FIELDS[entity] : ENTITY_FIELDS[entity].filter((f) => !off.has(f));
+}
+
 /** A push body without the local-only keys. */
 function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   const localOnly = LOCAL_ONLY_FIELDS[entity];
@@ -144,7 +163,13 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
  * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
  */
 function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
-  const out = serverData(entity, data);
+  let out = serverData(entity, data);
+  for (const f of FLAGGED_FIELDS[entity] ?? []) {
+    if (f.field in out && !f.on()) {
+      out = out === data ? { ...out } : out;
+      delete out[f.field];
+    }
+  }
   if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
   const myFoods = serverHasMyFoods();
   out.items = (out.items as Record<string, unknown>[]).map((it) => {
@@ -175,7 +200,7 @@ function photoCreateBody(o: OpRow, jpeg: Uint8Array): FormData {
 }
 
 type Params = [string, string][];
-const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
+const fieldParams = (entity: EntityName): Params => fieldsNow(entity).map((f, i) => [`fields[${i}]`, f]);
 const encode = (params: Params) =>
   params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const MAX_BACKOFF_MS = 300_000;
@@ -1368,7 +1393,7 @@ export const pulledFieldsKey = (entity: EntityName) => `sync.pulledFields.${enti
  * cursor is reset once, so the next pull reads every row again. `pulledAt` is kept.
  */
 function resetCursorIfFieldsChanged(db: Db, entity: EntityName): void {
-  const fields = ENTITY_FIELDS[entity].join(',');
+  const fields = fieldsNow(entity).join(',');
   let pulledWith: string | null = null;
   try {
     pulledWith = Storage.getItemSync(pulledFieldsKey(entity));

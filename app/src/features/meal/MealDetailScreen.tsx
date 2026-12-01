@@ -545,7 +545,7 @@ function MealEditor({
             <Icon name="auto_awesome" size={18} color={t.accent} />
             {/* Its natural width, never squeezed: a long badge wraps to the next line instead (it broke "ESTIMA/TE" on the cover) */}
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
-              {meal.source === 'ai' || meal.source === 'photo' || isFromReceipt(meal) ? 'Estimate' : 'Numbers'}
+              {meal.source === 'ai' || meal.source === 'photo' ? 'Estimate' : 'Numbers'}
             </Text>
             {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
@@ -553,11 +553,10 @@ function MealEditor({
               </View>
             ) : status ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
-                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
-              </View>
-            ) : isFromReceipt(meal) ? (
-              <View style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
-                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{RECEIPT_COPY.fromReceipt}</Text>
+                {/* A settled receipt meal says where it came from; any other state ("Re-estimating…") wins */}
+                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>
+                  {status === 'Estimate' && isFromReceipt(meal) ? RECEIPT_COPY.fromReceipt : status}
+                </Text>
               </View>
             ) : null}
           </View>

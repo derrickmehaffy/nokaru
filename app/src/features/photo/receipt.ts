@@ -6,13 +6,15 @@
  * Contract: docs/contracts/photo.md, "Receipt photos (v1.5)" (#364). The screen offers Receipt only
  * when the server announces `receiptPhoto: true`.
  */
-import { MealItem } from '@nokaru/shared';
+import { localDateOf, MealItem } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
 import type { Db } from '@/data/db';
+import { newClientId } from '@/data/ids';
+import { enqueue } from '@/data/outbox';
+import type { Slot } from '@/data/schema';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
-import { logExactMeal } from '@/features/today/logic';
 
 import { MAX_PHOTO_NOTE, mealPhotoMessage, type MealRead } from './mealPhoto';
 
@@ -105,23 +107,31 @@ export function receiptDescription(place: string | null, items: readonly MealIte
 }
 
 /**
- * Saves the reviewed receipt meal: the numbers only, through the outbox (so it works offline once
- * read), never the image. PROVISIONAL: the "from receipt" mark (`photoKind: 'receipt'` or a
- * `receipt` source) is wired once photo.md settles it; until then it saves as a photo estimate.
+ * Saves the reviewed receipt meal: the numbers only, as a plain create through the outbox (so it
+ * keeps working offline once read), never the image. `source: photo` with `photoKind: receipt`
+ * (photo.md): shipped apps parse `MealSource` strictly, so the mark is a field of its own.
  */
-export function saveReceiptMeal(db: Db, meal: { description: string; items: MealItem[]; slot: Parameters<typeof logExactMeal>[2]['slot']; tz: string; at: number }): Promise<string> {
+export async function saveReceiptMeal(db: Db, meal: { description: string; items: MealItem[]; slot: Slot; tz: string; at: number }): Promise<string> {
   const items = meal.items.map(({ name, portion, calories, proteinG }) => ({ name, portion, calories, proteinG }));
-  return logExactMeal(
-    db,
-    {
+  const at = new Date(meal.at);
+  const clientId = newClientId();
+  await enqueue(db, {
+    entity: 'meal_entries',
+    clientId,
+    op: 'create',
+    payload: {
+      eatenAt: at.toISOString(),
+      localDate: localDateOf(at, meal.tz),
+      slot: meal.slot,
       description: meal.description,
       items,
       calories: items.reduce((a, it) => a + it.calories, 0),
       proteinG: Math.round(items.reduce((a, it) => a + it.proteinG, 0) * 10) / 10,
       source: 'photo',
+      photoKind: 'receipt',
     },
-    { slot: meal.slot, tz: meal.tz, at: meal.at },
-  );
+  });
+  return clientId;
 }
 
 /** Whether a stored meal came from a receipt (the mark photo.md settles; both candidates read). */
