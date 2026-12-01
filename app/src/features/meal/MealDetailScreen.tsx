@@ -291,7 +291,9 @@ function MealEditor({
       return next;
     });
   const applyRescale = (r: RescaleTo) => {
-    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: 'hand' });
+    // A label row stays a label row on a rescale: saving checks it against its per-serving values,
+    // as the server does (relabelRows), so its nutrients scale instead of being dropped
+    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: draft.items[r.i]?.fixed === 'label' ? 'label' : 'hand' });
     note(r.i, `Numbers follow the amount (was ${r.from})`);
   };
   /** The numbers stay; they now belong to the new portion's amount (or to none). */

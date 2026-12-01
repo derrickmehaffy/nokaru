@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
-import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion } from '@nokaru/shared';
+import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -115,6 +115,36 @@ function myFoodsFields(it: ItemDraft): Pick<MealItem, 'food' | 'nutrients' | 'pe
   };
 }
 
+/** A row's servings (my-foods.md §3): its quantity when its unit is `serving` (else 1) × the meal's servings. */
+export function rowServings(item: Pick<MealItem, 'quantity' | 'unit'>, mealServings: number): number {
+  const own = item.unit === 'serving' && typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1;
+  const m = Number.isFinite(mealServings) && mealServings > 0 ? mealServings : 1;
+  return own * m;
+}
+
+/**
+ * Label rows after a change, as the server judges them (my-foods.md §3; server lib/item-merge.ts
+ * labelRows): a `fixed: 'label'` row with per-serving values whose calories and protein still match
+ * them at its servings (±1 kcal, ±0.1 g) is a rescale: it stays a label row and its nutrients are the
+ * per-serving ones scaled (shared scaleNutrients). Otherwise it's a hand edit: `fixed: 'hand'`, no
+ * nutrients, no per-serving values. So the app shows offline what the server will store.
+ */
+export function relabelRows(items: MealItem[], mealServings: number): MealItem[] {
+  return items.map((row) => {
+    const ps = row.perServing;
+    if (row.fixed !== 'label' || !ps) return row;
+    const n = rowServings(row, mealServings);
+    const kcal = Math.round(ps.kcal * n + Number.EPSILON);
+    const protein = Math.round((ps.proteinG * n + Number.EPSILON) * 10) / 10;
+    const { nutrients: _n, perServing: _p, ...rest } = row;
+    if (Math.abs(row.calories - kcal) <= 1 && Math.abs(row.proteinG - protein) <= 0.1 + 1e-9) {
+      const scaled = scaleNutrients(ps.nutrients ?? undefined, n);
+      return { ...rest, fixed: 'label', perServing: ps, ...(scaled ? { nutrients: scaled } : {}) };
+    }
+    return { ...rest, fixed: 'hand' };
+  });
+}
+
 export type ParsedDraft =
   | { ok: true; items: MealItem[] | null; calories: number | null; proteinG: number | null }
   | { ok: false; message: string };
@@ -183,10 +213,12 @@ const sameItems = (a: MealItem[] | null | undefined, b: MealItem[] | null | unde
  * Returns {} when nothing changed.
  */
 export function buildUpdate(
-  m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'>,
+  m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'> & { servings?: number },
   d: MealDraft,
-  parsed: Extract<ParsedDraft, { ok: true }>,
+  parsedIn: Extract<ParsedDraft, { ok: true }>,
 ): Record<string, unknown> {
+  // Label rows as the server will judge them (a rescale keeps the label and scales its nutrients)
+  const parsed = parsedIn.items ? { ...parsedIn, items: relabelRows(parsedIn.items, m.servings ?? 1) } : parsedIn;
   const out: Record<string, unknown> = {};
   if (d.slot !== m.slot) out.slot = d.slot;
   if (parsed.items && parsed.items.length === 0) {
@@ -566,7 +598,8 @@ export async function setEaten(db: Db, meal: MealRow, fraction: number): Promise
     const t = labelTotals(label, meal.description);
     local = { items: t.items, calories: t.calories, proteinG: t.proteinG };
   } else if (full.items && full.items.length > 0) {
-    const items = scaleItems(full.items, f);
+    // Label rows' nutrients follow the amount eaten, as the server's rescale does (my-foods.md §3)
+    const items = relabelRows(scaleItems(full.items, f), f);
     Object.assign(payload, { items, ...totalsOf(items) });
   } else if (full.calories != null) {
     Object.assign(payload, { calories: roundKcal(full.calories * f), proteinG: round1((full.proteinG ?? 0) * f) });
