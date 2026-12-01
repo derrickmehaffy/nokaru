@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -790,6 +790,23 @@ describe('Fix this (meal-finetune §C)', () => {
     await waitFor(() => expect(screen.queryByTestId('fix-failed')).toBeNull());
   });
 
+  it('at large text the button pair wraps whole, never mid-word (QA: "Re-esti/mate" at 200%)', async () => {
+    await estimatedMeal();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    const holder = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    // The button's own container in the pair: grows, wraps past 140 dp, never squeezed to half
+    const styleOf = (n: typeof holder | null): Record<string, unknown> => (n ? StyleSheet.flatten(n.props.style) ?? {} : {});
+    let n: typeof holder | null = holder;
+    while (n && styleOf(n).flexBasis !== 140) n = n.parent;
+    expect(styleOf(n)).toMatchObject({ flexGrow: 1, flexBasis: 140 });
+
+    // At 200% text the pair stacks full width
+    await act(async () => setDims({ fontScale: 2 }));
+    let m: typeof holder | null = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    while (m && styleOf(m).flexBasis !== '100%') m = m.parent;
+    expect(styleOf(m)).toMatchObject({ flexBasis: '100%' });
+  });
+
   it('needs some words; Cancel sends nothing', async () => {
     const id = await estimatedMeal();
     await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
@@ -824,6 +841,19 @@ describe('Fix this (meal-finetune §C)', () => {
     } finally {
       spies.forEach((s) => s.mockRestore());
     }
+  });
+});
+
+describe('the keyboard (edge to edge)', () => {
+  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(24);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(344);
   });
 });
 
