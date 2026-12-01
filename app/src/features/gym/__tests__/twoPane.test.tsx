@@ -110,11 +110,13 @@ const isInside = (el: El, ancestor: El) => {
  * they're left out.
  */
 /**
- * Text cut to one line with an ellipsis on purpose (task COVER): the top bar's title, the one-line
- * header, the card's name, the rest bar's next name, the warm-up and finisher words and the gym's
+ * Text cut with an ellipsis on purpose (task COVER): to one line the top bar's title, the one-line
+ * header, the rest bar's next name, the warm-up and finisher words and the gym's
  * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
  */
-const ONE_LINE = /^(gym-header|gym-now|name-.+|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+/** The card's name: up to two lines, cut only past that (QA/PM). */
+const TWO_LINES = /^name-.+$/;
 
 function expectNoClipping(el: El) {
   const pictures = new Set(screen.queryAllByTestId(/^(image|more)-/, hidden).flatMap((p) => [p, ...descendants(p)]));
@@ -125,7 +127,12 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1 ? 1 : undefined,
+      lines:
+        ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1
+          ? 1
+          : TWO_LINES.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 2
+            ? 2
+            : undefined,
     });
   }
 }

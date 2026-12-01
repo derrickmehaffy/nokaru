@@ -218,7 +218,7 @@ export function StopSignsSheet({ open, onClose }: { open: boolean; onClose: () =
 }
 
 /** Header icon: one tap to the stop signs from any gym screen. */
-export function StopSignsIconButton() {
+export function StopSignsIconButton({ hint }: { hint?: string } = {}) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -227,6 +227,7 @@ export function StopSignsIconButton() {
         testID="stop-signs-button"
         accessibilityRole="button"
         accessibilityLabel={copy['stop.open']}
+        accessibilityHint={hint}
         onPress={() => setOpen(true)}
         style={{
           width: GYM_TARGET,
@@ -274,8 +275,9 @@ export function UrgentLine() {
 
 /**
  * One calm line plus a text button that opens the full list. `compact` (the gym day, task COVER):
- * the shield and the link only, on one short line; the line itself is the link's spoken hint, and
- * the full list is still one tap away, unchanged.
+ * the shield and the link only, on one short line, the full list still one tap away, unchanged. It
+ * is hidden from screen readers there (QA: two "Stop signs" stops in a row): the top bar's
+ * stop-signs button is the one stop, and it carries the line as its hint.
  */
 export function StopSignsRow({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useTheme();
@@ -285,17 +287,18 @@ export function StopSignsRow({ compact = false }: { compact?: boolean } = {}) {
   if (compact) {
     return (
       <View testID="stop-signs-row" style={{ flexShrink: 0 }}>
-        <Pressable
-          testID="stop-signs-row-open"
-          accessibilityRole="button"
-          accessibilityLabel={copy['stop.open']}
-          accessibilityHint={copy['stop.summary']}
-          onPress={() => setOpen(true)}
-          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
-        >
-          <Icon name="health_and_safety" size={20} color={t.accent} />
-          <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['stop.open']}</Text>
-        </Pressable>
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <Pressable
+            testID="stop-signs-row-open"
+            accessibilityRole="button"
+            accessibilityLabel={copy['stop.open']}
+            onPress={() => setOpen(true)}
+            style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
+          >
+            <Icon name="health_and_safety" size={20} color={t.accent} />
+            <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['stop.open']}</Text>
+          </Pressable>
+        </View>
         <StopSignsSheet open={open} onClose={() => setOpen(false)} />
       </View>
     );

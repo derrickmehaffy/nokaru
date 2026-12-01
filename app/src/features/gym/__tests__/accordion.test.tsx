@@ -120,11 +120,13 @@ function descendants(el: El): El[] {
 }
 /** Nothing in `el` can cut its content off: no fixed height, no hidden overflow, no line cap. */
 /**
- * Text cut to one line with an ellipsis on purpose (task COVER): the top bar's title, the one-line
- * header, the card's name, the rest bar's next name, the warm-up and finisher words and the gym's
+ * Text cut with an ellipsis on purpose (task COVER): to one line the top bar's title, the one-line
+ * header, the rest bar's next name, the warm-up and finisher words and the gym's
  * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
  */
-const ONE_LINE = /^(gym-header|gym-now|name-.+|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+/** The card's name: up to two lines, cut only past that (QA/PM). */
+const TWO_LINES = /^name-.+$/;
 
 function expectNoClipping(el: El) {
   for (const v of [el, ...descendants(el)]) {
@@ -134,7 +136,12 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1 ? 1 : undefined,
+      lines:
+        ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1
+          ? 1
+          : TWO_LINES.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 2
+            ? 2
+            : undefined,
     });
   }
 }
@@ -417,7 +424,7 @@ describe('screen-reader labels after a swap', () => {
 });
 
 describe('card titles beside the ⋯ button', () => {
-  it.each(SIZES)('at %s: the title shrinks to one line, ⋯ keeps its column; at large text the title has its own line', async (_n, size, fontScale) => {
+  it.each(SIZES)('at %s: the title wraps to two lines at most, ⋯ keeps its column; at large text the title has its own line', async (_n, size, fontScale) => {
     setDims({ ...size, fontScale });
     await openDay();
     await fireEvent.press(screen.getByTestId('more-leg-press'));
@@ -426,14 +433,16 @@ describe('card titles beside the ⋯ button', () => {
     const title = screen.getByTestId('name-leg-press');
     expect(title).toHaveTextContent('Goblet squat to a bench');
     expect(flat(title)).toMatchObject({ flexShrink: 1, minWidth: 0 });
-    // One line, cut with an ellipsis (task COVER); the one-line header above the list names it whole.
-    expect(title.props.numberOfLines).toBe(1);
+    // Up to two lines, cut with an ellipsis only past that (QA/PM).
+    expect(title.props.numberOfLines).toBe(2);
     expect(title.props.maxFontSizeMultiplier).toBe(1.6);
     const more = screen.getByTestId('more-leg-press');
     expect(flat(more)).toMatchObject({ flexShrink: 0, width: 56 });
     const head = screen.getByTestId('card-head-leg-press');
     expect(more.parent).toBe(head);
-    if (fontScale > 1.3) expect(title.parent).not.toBe(head);
+    // Its own line at large text, and on the cover, where "Goblet squat to a bench" wouldn't fit in
+    // two lines beside Busy and ⋯ (QA/PM); beside them in the wide pane.
+    if (fontScale > 1.3 || size.width < 600) expect(title.parent).not.toBe(head);
     else expect(title.parent).toBe(head);
     // The collapsed rows' words shrink and wrap the same way.
     const rowText = screen.getByTestId('row-text-chest-press');

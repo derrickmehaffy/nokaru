@@ -203,11 +203,13 @@ function descendants(el: El): El[] {
 
 /** Nothing in `el` can cut its content off: no fixed height, no hidden overflow, no line cap. */
 /**
- * Text cut to one line with an ellipsis on purpose (task COVER): the top bar's title, the one-line
- * header, the card's name, the rest bar's next name, the warm-up and finisher words and the gym's
+ * Text cut with an ellipsis on purpose (task COVER): to one line the top bar's title, the one-line
+ * header, the rest bar's next name, the warm-up and finisher words and the gym's
  * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
  */
-const ONE_LINE = /^(gym-header|gym-now|name-.+|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+/** The card's name: up to two lines, cut only past that (QA/PM). */
+const TWO_LINES = /^name-.+$/;
 
 function expectNoClipping(el: El) {
   for (const v of [el, ...descendants(el)]) {
@@ -217,7 +219,12 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1 ? 1 : undefined,
+      lines:
+        ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1
+          ? 1
+          : TWO_LINES.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 2
+            ? 2
+            : undefined,
     });
   }
 }
@@ -449,8 +456,8 @@ describe('G. the gym folds into the session line once a set is logged', () => {
     await fireEvent.press(screen.getByTestId('gym-header-gym'));
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
-    // The stop-signs link stays, its line word for word as its spoken hint (task COVER).
-    expect(screen.getByTestId('stop-signs-row-open').props.accessibilityHint).toBe(copy['stop.summary']);
+    // The stop-signs line stays, word for word, as the top bar button's spoken hint (task COVER).
+    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
     // Unticking the only set unlocks the gym again: the chip comes back.
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));

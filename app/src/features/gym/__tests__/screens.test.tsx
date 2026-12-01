@@ -286,7 +286,8 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 

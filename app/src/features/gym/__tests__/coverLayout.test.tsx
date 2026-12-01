@@ -18,7 +18,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy } from '../copy';
-import { DRAFT_KEY } from '../draft';
+import { EXERCISE_LIBRARY } from '@nokaru/shared';
+
+import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { CARD_PANE_MIN_DP, GymDayScreen, LIST_PANE_DP, LIST_PANE_MIN_DP, paneLayout, restDockEstimate, TWO_PANE_MIN_DP } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY } from '../setupSeen';
@@ -179,11 +181,15 @@ describe.each([
     expect(isInside(screen.getByTestId('gym-strip'), screen.getByTestId('gym-day-list'))).toBe(true);
   });
 
-  it('the stop signs: one short link that opens the same full list', async () => {
+  it('the stop signs: one short link that opens the same full list, and one screen-reader stop', async () => {
     await openDay();
-    const open = screen.getByTestId('stop-signs-row-open');
-    expect(open.props.accessibilityHint).toBe(copy['stop.summary']);
+    const open = screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true });
     expect(screen.queryByText(copy['stop.summary'])).toBeNull();
+    // QA: the top bar's button and the strip's link were two "Stop signs" stops in a row. The link
+    // is hidden from screen readers; the button is the one stop, and says the line as its hint.
+    expect(screen.getAllByLabelText(copy['stop.open'])).toHaveLength(1);
+    expect(screen.getByLabelText(copy['stop.open']).props.testID).toBe('stop-signs-button');
+    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
     await fireEvent.press(open);
     expect(screen.getByTestId('stop-signs-panel')).toBeOnTheScreen();
   });
@@ -260,6 +266,23 @@ describe.each([
     expect(listPadding()).toBe(room);
   });
 
+  it("a second tap where the row's words were closes the full bar and never lands on +30 s (QA)", async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    await fireEvent.press(screen.getByTestId('rest-expand'));
+    // The full bar grows up from the bottom: its buttons on top, the time and words at the bottom,
+    // where the one row's words were.
+    const panel = screen.getByTestId('rest-panel');
+    const kids = (panel.children as El[]).filter((c) => typeof c === 'object');
+    expect(isInside(screen.getByTestId('rest-add'), kids[0])).toBe(true);
+    expect(isInside(screen.getByTestId('rest-meta'), kids[kids.length - 1])).toBe(true);
+    expect(flat(screen.getByTestId('rest-buttons')).width).toBe('100%');
+    // The same spot again: the time. It closes the bar; the rest is unchanged.
+    await fireEvent.press(screen.getByTestId('rest-remaining'));
+    expect(screen.getByTestId('rest-expand')).toBeOnTheScreen();
+    expect(screen.getByTestId('rest-remaining').props.children).toBe('1:30');
+  });
+
   it('the rest ending shows the one row next time', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
@@ -295,10 +318,15 @@ describe.each([
     expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds');
   });
 
-  it('the card: a one-line name, Busy beside ⋯ (48 dp, the same action)', async () => {
+  it('the card: the name on up to two lines, Busy beside ⋯ (48 dp, the same action)', async () => {
     await openDay();
     const title = screen.getByTestId('name-leg-press');
-    expect(title.props.numberOfLines).toBe(1);
+    expect(title.props.numberOfLines).toBe(2);
+    // The header above the list stays one line.
+    expect(screen.getByTestId('gym-now').props.numberOfLines).toBe(1);
+    // A short name sits beside Busy and ⋯ at 1×; at large text it has its own line.
+    const head = screen.getByTestId('card-head-leg-press');
+    expect(title.parent === head).toBe(fontScale === 1);
     expect(flat(title).fontSize).toBe(22);
     const busy = screen.getByTestId('busy-later-leg-press');
     expect(isInside(busy, screen.getByTestId('card-head-leg-press'))).toBe(true);
@@ -315,4 +343,80 @@ it('an exercise seen before says plain "How to set up", still closed', async () 
   await openDay();
   expect(screen.getByTestId('howto-leg-press').props.accessibilityLabel).toBe(copy['lift.howTo.collapsed']);
   expect(screen.queryByTestId('setup-leg-press')).toBeNull();
+});
+
+/**
+ * QA: in the 300 dp list at 752 dp, "Assisted pull-up machine" beside "40 lb of help" and Start now
+ * broke mid-word ("Assis / ted p / ull-up"). The name has the row first; the weight and the cue go
+ * under it when they don't fit beside it. Checked with the catalog's longest name (and a weight) and
+ * the longest assisted name (and its help weight), at 752 dp, at QA's "Larger" 578 dp (density 624
+ * on the 2256 px inner screen) and on the cover, at 1× and 2×.
+ */
+describe.each([
+  ['752 dp', INNER],
+  ['578 dp (Display size Larger on QA)', { width: 578, height: 642 }],
+  ['cover 360', COVER],
+] as const)('collapsed rows at %s: names keep their width', (_n, size) => {
+  it.each([1, 2])('at %s×: the weight and Start now go under a long name', async (fontScale) => {
+    setDims({ ...size, fontScale });
+    const view = await openDay();
+    const d = loadDraft()!;
+    const swapIn = (slot: 'lat-pulldown' | 'seated-leg-curl', exercise: string) => ({
+      ...d.exercises[slot],
+      exercise,
+      weightText: '40',
+    });
+    saveDraft({
+      ...d,
+      exercises: { ...d.exercises, 'lat-pulldown': swapIn('lat-pulldown', 'assisted-pullup'), 'seated-leg-curl': swapIn('seated-leg-curl', 'db-rdl') },
+    });
+    await act(async () => view.unmount());
+    await openDay();
+    const longest = EXERCISE_LIBRARY.exercises.flatMap((m) => [m, ...m.swaps]).reduce((a, b) => (b.name.length > a.name.length ? b : a));
+    expect(longest.id).toBe('db-rdl');
+    for (const [slot, name, weight] of [
+      ['seated-leg-curl', longest.name, '40 lb'],
+      ['lat-pulldown', 'Assisted pull-up machine', '40 lb of help'],
+    ] as const) {
+      const text = screen.getByTestId(`row-text-${slot}`);
+      expect(textOf(text)).toMatch(new RegExp(`^${name.replace(/[()]/g, '\\$&')} · `));
+      // The name's column takes the row; the weight and the cue are on a line under the name.
+      const main = screen.getByTestId(`row-main-${slot}`);
+      expect(flat(main)).toMatchObject({ flexGrow: 1, minWidth: 0 });
+      expect(text.parent).toBe(main);
+      const meta = screen.getByTestId(`row-meta-${slot}`);
+      expect(isInside(meta, main)).toBe(true);
+      expect(textOf(screen.getByTestId(`row-weight-${slot}`))).toBe(weight);
+      expect(isInside(screen.getByTestId(`row-start-${slot}`), meta)).toBe(true);
+      // Nothing else beside the name on its line.
+      const row = screen.getByTestId(`row-${slot}`);
+      const beside = descendants(row).filter((el) => el.parent === row && el !== main && !isInside(main, el));
+      for (const el of beside) expect(String(el.props.testID ?? '')).toMatch(/^$|^row-chevron-/);
+      expect(text.props.numberOfLines).toBeUndefined();
+    }
+  });
+});
+
+it('a short name keeps its weight and Start now beside it on the cover', async () => {
+  await openDay();
+  expect(screen.queryByTestId('row-meta-chest-press')).toBeNull();
+  expect(screen.getByTestId('row-start-chest-press').parent).toBe(screen.getByTestId('row-chest-press'));
+});
+
+it.each([
+  ['cover 360', COVER],
+  ['752 dp', INNER],
+] as const)('%s: a name too long for two lines beside Busy and ⋯ takes its own line, up to two lines', async (_n, size) => {
+  setDims({ ...size, fontScale: 1 });
+  const view = await openDay();
+  const d = loadDraft()!;
+  saveDraft({ ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], exercise: 'goblet-squat' } } });
+  await act(async () => view.unmount());
+  await openDay();
+  const title = screen.getByTestId('name-leg-press');
+  expect(textOf(title)).toBe('Goblet squat to a bench');
+  expect(title.props.numberOfLines).toBe(2);
+  const head = screen.getByTestId('card-head-leg-press');
+  // The cover's card is 304 dp inside: beside Busy and ⋯ the name would get about 134 dp a line.
+  expect(title.parent === head).toBe(size.width >= 600);
 });

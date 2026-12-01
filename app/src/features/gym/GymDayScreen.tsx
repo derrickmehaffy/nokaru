@@ -994,7 +994,7 @@ function GymDay({
       <View style={column}>
         {restBig ? (
           <Pressable testID="rest-collapse" accessible={false} onPress={() => setRestBigAt(null)}>
-            <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} />
+            <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} buttonsFirst />
           </Pressable>
         ) : (
           <CompactRestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} onExpand={() => setRestBigAt(draftRef.current.rest ? restStart(draftRef.current.rest) : null)} />
@@ -1057,6 +1057,7 @@ function GymDay({
         selected={selected}
         startable={startable}
         largeText={largeText || narrowPanes}
+        rowWidth={wide ? listWidth : Math.min(width, 720) - 32}
         onOpen={() => (startable ? startNowAt(e.slot) : setPick(e.slot))}
       />
     );
@@ -1077,6 +1078,7 @@ function GymDay({
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
         titleRef={cardTitle}
+        cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -1156,7 +1158,9 @@ function GymDay({
           >
             {headerText}
           </Text>
-          <StopSignsIconButton />
+          {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
+              it), with the calm line as its hint. */}
+          <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
             out (empty when the day is done), so its text changing never moves the list. */}
@@ -1464,10 +1468,47 @@ function Countdown({ testID, endAt, style, accessibilityLabel, live }: {
  * Next: X" and +30 s / Skip (hold) beside it. It wraps (the buttons go under the time on the
  * 360 dp cover, and at large text), never clips.
  */
-function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onAdd: () => void; onSkip: () => void; inPane?: boolean }) {
+function RestBar({
+  rest,
+  onAdd,
+  onSkip,
+  inPane = false,
+  buttonsFirst = false,
+}: {
+  rest: RestState;
+  onAdd: () => void;
+  onSkip: () => void;
+  inPane?: boolean;
+  /**
+   * The cover's bar opened from its one row (task COVER, QA): +30 s and Skip on top, the time and
+   * words under them. The bar grows up from the bottom, so where the one row's words were (the tap
+   * that opened it) is now the time, which closes it again; never a button.
+   */
+  buttonsFirst?: boolean;
+}) {
   const { t } = useTheme();
   const total = formatClock(rest.durationMs);
   const next = fmt('rest.bar.next', { exercise: rest.nextLabel });
+  const buttons = (
+    <>
+      {/* A set basis: the bar wraps by it, so the buttons sit beside the time where about 240 dp is
+          left (the inner screen) and go under it otherwise (the cover, large text). Measured by
+          content they took the whole width and always wrapped. Their words wrap inside them. */}
+      <View
+        testID="rest-buttons"
+        style={buttonsFirst ? { flexDirection: 'row', gap: 8, width: '100%' } : { flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}
+      >
+        <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
+        <GymButton
+          testID="rest-skip"
+          label={copy['rest.bar.skip']}
+          accessibilityLabel={copy['rest.bar.skip.a11y']}
+          onLongPress={onSkip}
+          style={{ flexGrow: 1 }}
+        />
+      </View>
+    </>
+  );
   return (
     <View
       testID="rest-panel"
@@ -1488,6 +1529,7 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
         paddingHorizontal: 12,
       }}
     >
+      {buttonsFirst ? buttons : null}
       <Countdown
         testID="rest-remaining"
         endAt={rest.endAt}
@@ -1501,19 +1543,7 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
         <Text style={[label, { color: t.accent }]}>{copy['rest.bar.title'].toUpperCase()}</Text>
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
-      {/* A set basis: the bar wraps by it, so the buttons sit beside the time where about 240 dp is
-          left (the inner screen) and go under it otherwise (the cover, large text). Measured by
-          content they took the whole width and always wrapped. Their words wrap inside them. */}
-      <View testID="rest-buttons" style={{ flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}>
-        <GymButton testID="rest-add" label={copy['rest.bar.add']} onPress={onAdd} style={{ flexGrow: 1 }} />
-        <GymButton
-          testID="rest-skip"
-          label={copy['rest.bar.skip']}
-          accessibilityLabel={copy['rest.bar.skip.a11y']}
-          onLongPress={onSkip}
-          style={{ flexGrow: 1 }}
-        />
-      </View>
+      {buttonsFirst ? null : buttons}
     </View>
   );
 }
@@ -1753,6 +1783,38 @@ function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | nu
 }
 
 /**
+ * Whether a collapsed row's words, weight and Start now cue fit on one line (task COVER, QA): a
+ * estimate from the characters (about 7.2 dp each at Body, 6 at Label, times the font scale; read
+ * off the emulator's cover), since a row can't measure its words before it's laid out. When they don't, the weight and
+ * cue go under the name, so the name keeps the width and wraps at words only.
+ */
+export function rowFits({
+  text,
+  trailing,
+  startable,
+  cueWords,
+  chevron,
+  rowWidth,
+  fontScale = PixelRatio.getFontScale(),
+}: {
+  text: string;
+  trailing: string | null;
+  startable: boolean;
+  cueWords: boolean;
+  chevron: boolean;
+  rowWidth: number;
+  fontScale?: number;
+}): boolean {
+  const fs = Math.max(1, fontScale);
+  // The row's padding (16 + 12) and border (2 + 2), the status icon and its gap.
+  let used = 32 + 24 + 12 + text.length * 7.2 * fs;
+  if (trailing) used += 12 + trailing.length * 6 * fs;
+  if (startable) used += 12 + 24 + (cueWords ? 2 + copy['lift.row.start'].length * 6 * fs : 0);
+  if (chevron) used += 12 + 22;
+  return used <= rowWidth;
+}
+
+/**
  * An exercise that isn't the open one (gym density A): one ~64 dp row, "Leg press · 2 of 2 ·
  * 90 lb". Done shows a check icon and the words; a row not started yet shows its weight on the
  * right. A tap opens it.
@@ -1765,6 +1827,7 @@ function ExerciseRow({
   selected,
   startable = false,
   largeText = false,
+  rowWidth,
   onOpen,
 }: {
   index: number;
@@ -1781,6 +1844,8 @@ function ExerciseRow({
   startable?: boolean;
   /** Large text: the Start now cue is its icon only, so the name keeps its room. */
   largeText?: boolean;
+  /** The row's width (the cover's column, or the list pane): whether the weight and cue fit beside the name. */
+  rowWidth: number;
   onOpen: () => void;
 }) {
   const { t } = useTheme();
@@ -1832,6 +1897,20 @@ function ExerciseRow({
   const chevron = startable ? null : twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
   const machine = swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name;
   const icon = { done: 'check_circle', partial: 'timelapse', later: 'schedule', next: 'radio_button_unchecked' }[state];
+  // The weight and the Start now cue (the icon alone at large text), never colour alone.
+  const meta =
+    trailing || startable ? (
+      <>
+        {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
+        {startable ? (
+          <View testID={`row-start-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <Icon name="play_arrow" size={22} color={t.accent} />
+            {largeText ? null : <Text style={[label, { color: t.accent }]}>{copy['lift.row.start']}</Text>}
+          </View>
+        ) : null}
+      </>
+    ) : null;
+  const metaBelow = meta !== null && !rowFits({ text, trailing, startable, cueWords: !largeText, chevron: chevron !== null, rowWidth });
   return (
     <View testID={`machine-${e.id}`}>
       <Pressable
@@ -1856,17 +1935,20 @@ function ExerciseRow({
         })}
       >
         <Icon name={icon} filled={state === 'done'} color={state === 'done' ? t.accent : t.muted} />
-        <Text testID={`row-text-${e.id}`} style={[body, { fontFamily: fonts.body600, color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
-          {text}
-        </Text>
-        {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
-        {/* Start now: a play icon and the words (the icon alone at large text), never colour alone. */}
-        {startable ? (
-          <View testID={`row-start-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-            <Icon name="play_arrow" size={22} color={t.accent} />
-            {largeText ? null : <Text style={[label, { color: t.accent }]}>{copy['lift.row.start']}</Text>}
-          </View>
-        ) : null}
+        {/* The name has the row first (QA: beside "40 lb of help" and Start now, "Assisted pull-up
+            machine" broke mid-word in the 300 dp list). When the weight and the cue don't fit beside
+            it they go on a line under it; the name then wraps at words only. */}
+        <View testID={`row-main-${e.id}`} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
+          <Text testID={`row-text-${e.id}`} style={[body, { fontFamily: fonts.body600, color: t.text, flexShrink: 1, minWidth: 0 }]}>
+            {text}
+          </Text>
+          {metaBelow && meta ? (
+            <View testID={`row-meta-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }}>
+              {meta}
+            </View>
+          ) : null}
+        </View>
+        {metaBelow ? null : meta}
         {chevron ? (
           <Icon testID={`row-chevron-${e.id}`} name={chevron} size={22} color={selected ? t.accent : t.muted} />
         ) : null}
@@ -1919,7 +2001,10 @@ function MachineCard({
   current = false,
   titleRef,
   onBusyLater,
+  cardWidth,
 }: {
+  /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
+  cardWidth: number;
   /** The current exercise (Start now, else the day's order): its title says so to screen readers. */
   current?: boolean;
   /** The title, for the screen reader's focus after Start now. */
@@ -2006,6 +2091,10 @@ function MachineCard({
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
   const instead = fmt('lift.swap.instead', { machine: e.name });
   const headerName = swap ? `${name}, ${instead}` : name;
+  // The name takes its own line under Busy and ⋯ at large text, and when it wouldn't fit in two
+  // lines beside them (about 12 dp a character at 22 sp; Busy, ⋯ and the gaps take about 170 dp),
+  // so a long name is cut only past two full-width lines (QA/PM).
+  const titleOwnLine = stacked || name.length * 12 > 2 * (cardWidth - 170);
   const title = (
     <Text
       ref={titleRef}
@@ -2014,8 +2103,9 @@ function MachineCard({
       // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
       accessibilityLabel={current ? fmt('lift.card.current.a11y', { machine: headerName }) : headerName}
       maxFontSizeMultiplier={1.6}
-      // Task COVER: one line, cut with an ellipsis (the one-line header above the list names it whole).
-      numberOfLines={1}
+      // Up to two lines, wrapping at words, cut with an ellipsis only past that (QA/PM: one line cut
+      // "Goblet squat to a bench" with room to spare). The header above the list stays one line.
+      numberOfLines={2}
       style={[CARD_TITLE, { color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
     >
       {name}
@@ -2033,7 +2123,7 @@ function MachineCard({
       <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {/* The title takes what's left on the line; Busy and ⋯ keep theirs. At large text the title
             takes its own line under them. */}
-        {stacked ? <View style={{ flexGrow: 1 }} /> : title}
+        {titleOwnLine ? <View style={{ flexGrow: 1 }} /> : title}
         {/* Busy, do later (task COVER): a small button beside ⋯, always there (never shown or hidden
             by a tick, so nothing under it moves when a set is logged). The icon alone at large text. */}
         {onBusyLater ? (
@@ -2085,7 +2175,7 @@ function MachineCard({
           <Icon name="more_horiz" color={t.text} />
         </Pressable>
       </View>
-      {stacked ? title : null}
+      {titleOwnLine ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       <Muted>{target}</Muted>
       {/* A first time says how to pick a weight with the plan, not behind How to set up (which
