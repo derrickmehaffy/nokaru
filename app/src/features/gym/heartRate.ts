@@ -72,8 +72,12 @@ export function cardioWindow(block: WorkoutCardio, sessionStart: number, session
 
 export interface GymNumbers {
   enrichment: ActivityEnrichment;
+  /** The session's sets and blocks with the numbers merged in (the local copy, for display). */
   sets: WorkoutSet[];
   cardio: WorkoutCardio[];
+  /** What goes to the server: only the numbers, applied onto its stored sets and blocks. */
+  setHeartRates: { exerciseId: string; setIndex: number; hr: SetHeartRate | null }[];
+  cardioEnrichment: { index: number; kind: WorkoutCardio['kind']; enrichment: ActivityEnrichment | null }[];
 }
 
 /**
@@ -102,12 +106,21 @@ export async function readGymNumbers(
   const hrOf = new Map<WorkoutSet, SetHeartRate | null>(windows.map(({ set, window }) => [set, setHeartRate(samples, window.start, window.end)]));
   const sets = session.sets.map((s) => (hrOf.has(s) ? { ...s, hr: hrOf.get(s) ?? null } : s));
 
+  const setHeartRates = windows.map(({ set }) => ({ exerciseId: set.exerciseId, setIndex: set.setIndex, hr: hrOf.get(set) ?? null }));
+
   const cardio: WorkoutCardio[] = [];
-  for (const block of session.cardio) {
+  const cardioEnrichment: GymNumbers['cardioEnrichment'] = [];
+  for (const [index, block] of session.cardio.entries()) {
     const w = cardioWindow(block, start, end);
-    cardio.push(w ? { ...block, enrichment: await readEnrichment(w.start, w.end, now) } : block);
+    if (!w) {
+      cardio.push(block);
+      continue;
+    }
+    const e = await readEnrichment(w.start, w.end, now);
+    cardio.push({ ...block, enrichment: e });
+    cardioEnrichment.push({ index, kind: block.kind, enrichment: e });
   }
-  return { enrichment, sets, cardio };
+  return { enrichment, sets, cardio, setHeartRates, cardioEnrichment };
 }
 
 /** Whether an enrichment holds any number (a read that found something). */

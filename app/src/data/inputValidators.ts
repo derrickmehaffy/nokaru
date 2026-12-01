@@ -39,6 +39,10 @@ import {
   SavedMealInput,
   WeightEntryInput,
   WorkoutSessionInput,
+  CardioEnrichmentPatch,
+  MAX_CARDIO,
+  MAX_SETS,
+  SetHeartRatePatch,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -86,6 +90,27 @@ const ActivityUpdate = ActivitySessionInput.omit({ clientId: true }).partial().s
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
+/**
+ * The heart-rate patch on a workout session (activity.md §2): write-only fields the server applies
+ * onto its stored sets and blocks, so a heart-rate read never resends (and overwrites) `sets` or
+ * `cardio`. Never together with them (the server answers 400 `heart_rate_patch_with_arrays`).
+ */
+const WorkoutSessionUpdate = z.preprocess(
+  (raw, ctx) => {
+    // On the raw payload: the parsed one always holds `sets`/`cardio` (their schema defaults)
+    const p = (raw ?? {}) as Record<string, unknown>;
+    if (('setHeartRates' in p || 'cardioEnrichment' in p) && ('sets' in p || 'cardio' in p)) {
+      ctx.addIssue({ code: 'custom', path: ['setHeartRates'], message: 'heart_rate_patch_with_arrays', input: raw });
+    }
+    return raw;
+  },
+  // The shared shapes (server #356), strict here: an unknown key never goes out
+  updateOf(WorkoutSessionCreate).extend({
+    setHeartRates: z.array(SetHeartRatePatch.strict()).max(MAX_SETS).optional(),
+    cardioEnrichment: z.array(CardioEnrichmentPatch.strict()).max(MAX_CARDIO).optional(),
+  }),
+);
+
 /** The known families, checked as the server checks them, plus any other family as an object. */
 const KnownOrFutureEquipment = z.object(EquipmentProfile.shape).catchall(z.looseObject({}));
 
@@ -107,7 +132,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
   day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },
   gyms: { create: GymCreate, update: GymUpdate },
-  workout_sessions: { create: WorkoutSessionCreate, update: updateOf(WorkoutSessionCreate) },
+  workout_sessions: { create: WorkoutSessionCreate, update: WorkoutSessionUpdate },
   check_ins: { create: CheckInCreate, update: updateOf(CheckInCreate) },
   daily_steps: { create: DailyStepsCreate, update: DailyStepsUpdate },
   water_entries: { create: WaterCreate, update: WaterUpdate },

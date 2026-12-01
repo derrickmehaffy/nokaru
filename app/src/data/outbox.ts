@@ -98,6 +98,8 @@ export const REF_KEEP_COLUMNS: Partial<Record<EntityName, Record<string, string>
  */
 export const NEVER_TOGETHER: Partial<Record<PushEntity, readonly [readonly string[], readonly string[]]>> = {
   meal_entries: [['correction'], ['items', 'calories', 'proteinG', 'label']],
+  // The heart-rate patch never rides with a full sets/cardio edit (activity.md §2: 400 together)
+  workout_sessions: [['setHeartRates', 'cardioEnrichment'], ['sets', 'cardio']],
 };
 const clashes = (entity: PushEntity, a: Record<string, unknown>, b: Record<string, unknown>) => {
   const pair = NEVER_TOGETHER[entity];
@@ -107,7 +109,10 @@ const clashes = (entity: PushEntity, a: Record<string, unknown>, b: Record<strin
 };
 
 /** Keys a create never carries: an update holding one stays its own op after a pending create. */
-export const UPDATE_ONLY: Partial<Record<PushEntity, readonly string[]>> = { meal_entries: ['correction'] };
+export const UPDATE_ONLY: Partial<Record<PushEntity, readonly string[]>> = {
+  meal_entries: ['correction'],
+  workout_sessions: ['setHeartRates', 'cardioEnrichment'],
+};
 
 /** Fields the server owns after create; never sent in PUT bodies (roadmap §3.4). */
 export const IMMUTABLE_FIELDS = ['clientId', 'owner'] as const;
