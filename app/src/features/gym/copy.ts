@@ -395,6 +395,11 @@ export const copy = {
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
+  // App copy, pending PM confirmation: Move's nudge when the answers that hold increases are
+  // 14 or more days old, its spoken label, and the line after a recheck that lifts the hold.
+  'move.recheck': 'Recheck how you feel',
+  'move.recheck.a11y': 'Recheck how you feel. Takes the quick readiness check again.',
+  'move.recheck.lifted': 'Hold lifted. Increases resume next session.',
   // App copy, PM-approved: the preview's pinned button (opens the gym day, as Start does).
   'plan.start': 'Start session',
   // App copy, PM-approved: a lift's row ({sets}: plan.sets, "2 × 10–12").

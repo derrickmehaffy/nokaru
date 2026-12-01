@@ -1,0 +1,91 @@
+{
+  "kind": "collectionType",
+  "collectionName": "my_foods",
+  "info": {
+    "singularName": "my-food",
+    "pluralName": "my-foods",
+    "displayName": "My food",
+    "description": "A food of the user's own, per serving, from a label or their own numbers (my-foods.md)."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 200
+    },
+    "brand": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "servingSize": {
+      "type": "string",
+      "required": true,
+      "maxLength": 100
+    },
+    "kcalPerServing": {
+      "type": "decimal",
+      "required": true,
+      "min": 0,
+      "max": 5000
+    },
+    "proteinPerServing": {
+      "type": "decimal",
+      "required": true,
+      "min": 0,
+      "max": 500
+    },
+    "nutrients": {
+      "type": "json"
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "label",
+        "manual"
+      ],
+      "required": true
+    },
+    "lastUsedAt": {
+      "type": "datetime"
+    },
+    "useCount": {
+      "type": "integer",
+      "min": 0,
+      "default": 0
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "my_foods_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
+}
