@@ -7,6 +7,9 @@ import { askReminderPermission } from '@/features/reminders/notify';
 import { setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
 import { TimeSheet } from '@/features/reminders/RemindersRows';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { useDb } from '@/data/DbProvider';
+import { flushProfileNow } from '@/features/checkin/profileSync';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -16,7 +19,9 @@ import {
   addContainer,
   editContainer,
   MAX_CONTAINERS,
+  MAX_GOAL_ML,
   MAX_NAME,
+  MIN_GOAL_ML,
   moveContainer,
   QUICK_ADD_COUNT,
   removeContainer,
@@ -25,7 +30,7 @@ import {
   type Container,
   type ContainerError,
 } from './settings';
-import { amountNumber, formatAmount, spokenAmount, unitFor, type WaterUnit } from './units';
+import { amountNumber, formatAmount, fromMl, spokenAmount, unitFor, type WaterUnit } from './units';
 
 export const waterSettingsCopy = {
   title: 'Water',
@@ -33,7 +38,8 @@ export const waterSettingsCopy = {
   goalLabel: 'Goal ({unit} a day)',
   goalNote: 'A starting point: change it to whatever suits you.',
   goalSaved: 'Goal saved',
-  goalBad: 'Enter an amount above 0.',
+  // The profile's bounds (500–6,000 ml), in the user's unit
+  goalBad: 'Enter {min} to {max} {unit}.',
   save: 'Save',
   containers: 'My containers',
   containersNote: 'The first {n} are the buttons on Today, in this order. Long-press one there to add half.',
@@ -58,13 +64,33 @@ const ERR: Record<ContainerError, string> = {
 };
 const parse = (text: string) => Number(text.replace(',', '.'));
 
-/** Settings › Water: the daily goal and "My containers" (device settings, settings.ts). */
+/** The goal's bounds in `unit`, whole numbers inside 500–6,000 ml: "17 to 202 oz", "500 to 6,000 ml". */
+export function goalBounds(unit: WaterUnit): { min: string; max: string; unit: WaterUnit } {
+  const min = Math.ceil(fromMl(MIN_GOAL_ML, unit));
+  const max = Math.floor(fromMl(MAX_GOAL_ML, unit));
+  return { min: min.toLocaleString('en-US'), max: max.toLocaleString('en-US'), unit };
+}
+
+/** Settings › Water: the daily goal (on the profile too, so it follows the owner) and "My containers" (device settings, settings.ts). */
 export function WaterSettingsScreen() {
   const { t } = useTheme();
   const unit = unitFor(useProfile((s) => s.profile?.units));
   const s = useWaterSettings(unit);
   const [goalText, setGoalText] = useState(amountNumber(s.goalMl, unit).replace(/,/g, ''));
   const [goalNote, setGoalNote] = useState<string | null>(null);
+  const db = useDb();
+  const online = useNetwork((n) => n.online !== false);
+  // Saved on the device and queued on the profile; sent at once when online, as Targets does (QA 2 on #296)
+  const saveGoal = (amount: number) => {
+    if (!setGoal(unit, amount)) {
+      setGoalNote(sfmt(waterSettingsCopy.goalBad, goalBounds(unit)));
+      return;
+    }
+    setGoalNote(waterSettingsCopy.goalSaved);
+    if (online && useProfile.getState().profile) {
+      flushProfileNow(db).catch((e: unknown) => console.warn('water: could not send the goal now; sync will', e));
+    }
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -88,7 +114,7 @@ export function WaterSettingsScreen() {
             <SmallButton
               testID="water-goal-save"
               text={waterSettingsCopy.save}
-              onPress={() => setGoalNote(setGoal(unit, parse(goalText)) ? waterSettingsCopy.goalSaved : waterSettingsCopy.goalBad)}
+              onPress={() => saveGoal(parse(goalText))}
             />
           </View>
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>

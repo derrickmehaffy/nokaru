@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
-import { mergeItems, tidyItem, type Item } from '../lib/item-merge';
+import { mergeItems, removedAfter, tidyItem, type Item } from '../lib/item-merge';
 import { CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
@@ -63,15 +63,16 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
-  /** The stored items of the caller's own row, for the §E merge; none when it isn't theirs. */
-  const storedItems = async (ctx: Ctx): Promise<Item[] | null> => {
+  /** The stored items of the caller's own row (and a meal's removed names), for the §E merge; none when it isn't theirs. */
+  const storedRow = async (ctx: Ctx): Promise<{ items: Item[] | null; removedItems?: unknown } | null> => {
     const id = ctx.params?.id;
     const user = ctx.state?.user?.documentId;
     if (!id || typeof user !== 'string') return null;
-    const row = (await strapi.db.query(config.uid).findOne({ where: { documentId: id, owner: { documentId: user } }, select: ['items'] })) as {
-      items?: Item[] | null;
-    } | null;
-    return row?.items ?? null;
+    const row = (await strapi.db.query(config.uid).findOne({
+      where: { documentId: id, owner: { documentId: user } },
+      select: config.uid === MEAL ? ['items', 'removedItems'] : ['items'],
+    })) as { items?: Item[] | null; removedItems?: unknown } | null;
+    return row ? { items: row.items ?? null, removedItems: row.removedItems } : null;
   };
 
   return async (ctx: Ctx, next: () => Promise<void>) => {
@@ -99,7 +100,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
       }
       // Items sent without the new fields keep what the stored ones had (meal-finetune.md §E)
-      if (hasItems && Array.isArray(kept.items)) kept.items = mergeItems(kept.items as Item[], await storedItems(ctx));
+      if (hasItems && Array.isArray(kept.items)) {
+        const stored = await storedRow(ctx);
+        kept.items = mergeItems(kept.items as Item[], stored?.items);
+        // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
+        // §C addendum). Server-owned, never sent back in reads
+        if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
+      }
       // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
       // sums. Totals the user sends are kept as their edit.
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {

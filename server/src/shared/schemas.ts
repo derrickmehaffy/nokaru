@@ -152,6 +152,11 @@ export const MealEntry = MealEntryInput.extend({
   notes: Nullable(z.string()),
   /** The owner's 512 px thumbnail exists: fetch it from `GET /api/meal-entries/:documentId/photo`. */
   hasPhoto: Flag,
+  /**
+   * The meal-photo calorie factor that was applied (camera contract S2), or null: set only by a
+   * photo estimate, cleared by a hand edit or a re-estimate. Server-owned.
+   */
+  estimateAdjustment: z.number().nullish(),
   /** The totals are exact (computed from a nutrition label), not estimated. */
   estimateExact: Flag,
   /** The owner's last correction, shown as "Fixed: …"; null when there is none. */
@@ -196,6 +201,12 @@ export const PhotoEstimate = z.discriminatedUnion('kind', [
     proteinG: z.number().min(0),
     confidence: Confidence,
     notes: PhotoNotes,
+    /** Camera contract S2: the calorie factor applied (1 when skipped), optional for older servers. */
+    adjustment: z.number().min(1).max(2).optional(),
+    /** The total before the factor. */
+    rawCalories: z.int().min(0).optional(),
+    /** For display only: the likely range of the adjusted total. */
+    range: z.object({ low: z.int().min(0), high: z.int().min(0) }).optional(),
   }),
   z.object({
     kind: z.literal('label'),

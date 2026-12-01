@@ -135,7 +135,7 @@ describe('Health Connect belongs to the account that connected', () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
     await signOut();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
     await accountBSignsIn(guard);
     await bStaysNotConnectedUntilConnecting();
@@ -156,7 +156,7 @@ describe('Health Connect belongs to the account that connected', () => {
     await accountAConnectsAndSyncs(guard);
     wipeLocal(db);
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
     expect(db.select().from(dailySteps).all()).toEqual([]);
   });
 

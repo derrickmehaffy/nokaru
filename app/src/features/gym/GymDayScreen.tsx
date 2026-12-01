@@ -107,7 +107,7 @@ import {
   weightStepText,
 } from './plan';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
-import { hintLine, lastLine } from './progress';
+import { firstTimeLine, hintLine, lastLine } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -2221,7 +2221,12 @@ function MachineCard({
       <Muted>{target}</Muted>
       {/* A first time says how to pick a weight with the plan, not behind How to set up (which
           now starts closed, task COVER). */}
-      {last ? null : <Muted testID={`first-time-${e.id}`}>{copy['lift.firstTime']}</Muted>}
+      {/* By the exercise's load, the same words as the plan preview (firstTimeLine, PM). */}
+      {last ? null : (
+        <Muted testID={`first-time-${e.id}`} accessibilityLabel={firstTimeLine(variantId, (swap ?? e).repRange, true)}>
+          {firstTimeLine(variantId, (swap ?? e).repRange)}
+        </Muted>
+      )}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
           {lastLine(last, variantId, atGym)}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 
 import { defaultSlot } from '@nokaru/shared';
 
@@ -31,8 +32,8 @@ function useMinuteTick(): void {
   }, []);
 }
 
-/** Feature flags for the log box. The camera (phase 1b) stays off in this build. */
-export const features = { camera: false };
+/** Feature flags for the log box. The camera: a meal from a photo (camera step 2, `/photo`). */
+export const features = { camera: true };
 
 /**
  * Type and send, inline on Today, in one row: the slot is the field's small top label (muted,
@@ -55,6 +56,7 @@ export function LogBox({
   chips?: ReactNode;
 }) {
   const { t } = useTheme();
+  const router = useRouter();
   const text = useLogDraft((s) => s.text);
   const picked = useLogDraft((s) => s.slot);
   useMinuteTick();
@@ -109,8 +111,13 @@ export function LogBox({
           style={[styles.input, { color: t.text }]}
         />
         {features.camera ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Snap food, a label or the scale" style={styles.icon}>
-            <Icon name="photo_camera" color={t.muted} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Log a meal from a photo"
+            onPress={() => router.push('/photo' as Href)}
+            style={styles.icon}
+          >
+            <Icon name="photo_camera" color={t.accent} />
           </Pressable>
         ) : null}
         <Pressable

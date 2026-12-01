@@ -55,6 +55,9 @@ export function ConnectScreen({
             <Text style={[caption, { color: t.muted }]}>{healthCopy['health.connect.read.steps.why']}</Text>
           </View>
         </View>
+        <Text testID="health-connect-counting" style={[caption, { color: t.muted, paddingBottom: 12 }]}>
+          {healthCopy['health.connect.read.steps.counting']}
+        </Text>
       </View>
 
       <View style={[styles.note, { backgroundColor: t.surface2 }]}>

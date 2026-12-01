@@ -44,6 +44,8 @@ export interface MealDraft {
   /** Totals typed by hand: used only when there are no items. */
   calories: string;
   proteinG: string;
+  /** The user removed every item row: Save sends `items: []` with the typed totals. */
+  itemsCleared?: boolean;
 }
 
 export { MAX_ITEMS };
@@ -150,7 +152,7 @@ export function parseDraft(d: MealDraft): ParsedDraft {
   }
   // Every item row cleared on a meal that had items: save items [] and keep the totals
   // as hand totals (zero when those are empty too), never a silent no-op.
-  const clearedItems = d.items.length > 0;
+  const clearedItems = d.items.length > 0 || d.itemsCleared === true;
   if (d.calories.trim() === '' && d.proteinG.trim() === '') {
     return clearedItems
       ? { ok: true, items: [], calories: 0, proteinG: 0 }
@@ -601,4 +603,23 @@ export function multiplierInput(s: string): string {
   const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
   const [whole, ...rest] = clean.split('.');
   return rest.length === 0 ? whole.slice(0, 2) : `${whole.slice(0, 2)}.${rest.join('').slice(0, 2)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Remove an item (owner bug: "I can't remove an ingredient"). The row leaves the draft at once
+// (the totals follow), Undo puts it back where it was, and Save sends the items without it, a hand
+// edit like any other (a label-exact meal becomes inexact; a removed fixed row can't come back, as
+// the server restores fixed rows only from the stored items). Removing the last row leaves the totals
+// to type, empty, and Save sends `items: []`.
+
+export function withoutItem(d: MealDraft, i: number): MealDraft {
+  const items = d.items.filter((_, j) => j !== i);
+  return items.length > 0 ? { ...d, items } : { ...d, items, itemsCleared: true, calories: '', proteinG: '' };
+}
+
+/** Undo of a removal: the row back at its place (or at the end, if rows changed since). */
+export function withItemBack(d: MealDraft, item: ItemDraft, i: number): MealDraft {
+  const items = [...d.items];
+  items.splice(Math.min(i, items.length), 0, item);
+  return { ...d, items, itemsCleared: false };
 }
