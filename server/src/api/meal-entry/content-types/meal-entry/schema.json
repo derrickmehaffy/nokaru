@@ -167,6 +167,11 @@
     "byClient": {
       "type": "string",
       "maxLength": 255
+    },
+    "fromLeftoverId": {
+      "type": "string",
+      "maxLength": 64,
+      "private": true
     }
   },
   "indexes": [
