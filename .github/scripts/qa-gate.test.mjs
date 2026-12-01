@@ -256,6 +256,14 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
   it('keeps every PR rule: CHANGES REQUESTED, the .github tripwire, the file cap', () => {
     assert.equal(posted(run({ comments: [c(`QA: CHANGES REQUESTED ${HEAD}`)] })).state, 'failure');
     assert.equal(posted(run({ files: [{ filename: '.github/x.yml' }], pull: { auto_merge: { merge_method: 'squash' } } })).state, 'failure');
+  });
+
+  it('a .github/ PR is failure in the queue even when approved with auto-merge off (it lands by hand)', () => {
+    for (const files of [[{ filename: '.github/workflows/qa-gate.yml' }], [{ filename: 'docs/a.md', previous_filename: '.github/x' }]]) {
+      const r = run({ files });
+      assert.equal(posted(r).state, 'failure');
+      assert.match(r.stdout, /touches \.github/);
+    }
     assert.equal(posted(run({ pull: { changed_files: 3001 } })).state, 'failure');
   });
 

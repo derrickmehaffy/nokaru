@@ -25,7 +25,8 @@
  * current head with exactly the rules above, and posts the result on the queue commit. A ref it
  * can't parse, or a PR whose base isn't the queue's base, is failure, so the entry leaves the
  * queue instead of waiting out the timeout. Each queue entry gets its own run (the ruleset's
- * ALLGREEN grouping), so judging the entry's own PR covers the group.
+ * ALLGREEN grouping), so judging the entry's own PR covers the group. A PR that touches `.github/`
+ * is always failure in the queue, approved or not: those land by hand, outside the queue.
  *
  * Security: this script never runs PR code (the workflow checks out the base branch's scripts
  * only), never passes comment text to a shell (gh is called with execFileSync and an argv array),
@@ -199,6 +200,12 @@ async function main(argv) {
   const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments?per_page=100`]));
   const comments = pages.flat();
   const files = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr}/files?per_page=100`])).flat();
+  // A .github/ PR never passes in the queue: GitHub doesn't document which qa-gate.yml a merge_group
+  // run uses, so such PRs land only by hand (docs/ops/merge-queue.md), never through the queue
+  if (queue && (touchesGithub(files) || (typeof pull.changed_files === 'number' && pull.changed_files > files.length))) {
+    console.log(`${where}: touches .github/ (or too many files to check): qa-gate = failure.`);
+    return post(target, 'failure', '.github PRs are merged by hand, not through the queue');
+  }
   const { state, description } = evaluate({
     comments, headSha, files, changedFiles: pull.changed_files, autoMerge: pull.auto_merge != null,
   });
