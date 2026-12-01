@@ -3,6 +3,6 @@ import { defineConfig } from 'drizzle-kit';
 export default defineConfig({
   dialect: 'sqlite',
   driver: 'expo',
-  schema: ['./src/data/schema.ts', './src/features/gym/schema.ts', './src/features/gym/inclineSchema.ts', './src/features/gyms/schema.ts', './src/features/checkin/schema.ts', './src/features/health/schema.ts'],
+  schema: ['./src/data/schema.ts', './src/features/gym/schema.ts', './src/features/gym/inclineSchema.ts', './src/features/gyms/schema.ts', './src/features/checkin/schema.ts', './src/features/health/schema.ts', './src/features/water/schema.ts'],
   out: './drizzle',
 });

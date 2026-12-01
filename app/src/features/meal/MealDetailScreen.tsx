@@ -33,12 +33,17 @@ import {
   isLabelExact,
   labelDraftFrom,
   labelPreview,
+  EATEN_CHOICES,
   MAX_CORRECTION,
   MAX_SERVINGS,
   needsRescaleConfirm,
+  EatenTooMuch,
+  multiplierInput,
+  parseEatenMultiplier,
   parseLabelDraft,
   ratioText,
   rescaleItem,
+  setEaten,
   servingsInput,
   type LabelDraft,
   clearStash,
@@ -227,6 +232,8 @@ function MealEditor({
   const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
   // "Fix this": the correction being typed while the sheet is open (null = closed).
   const [fixText, setFixText] = useState<string | null>(null);
+  // "Amount eaten": a choice waiting for a yes (it replaces unsaved edits).
+  const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
   const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
   const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
@@ -362,6 +369,24 @@ function MealEditor({
   };
   const dropCorrection = () => {
     clearCorrection(db, meal.clientId).catch(() => setError("Couldn't save that. Try again."));
+  };
+  const applyEaten = (fraction: number) => {
+    setPendingEaten(null);
+    setError(null);
+    setEdit(null);
+    setEaten(db, meal, fraction).catch((e: unknown) => {
+      if (e instanceof EatenTooMuch) {
+        setError('A label meal holds up to 20 servings. Pick a smaller amount.');
+        return;
+      }
+      console.warn('meal: could not change the amount eaten', e);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+  const chooseEaten = (fraction: number) => {
+    if (Math.abs(fraction - meal.servings) < 0.005) return;
+    if (edit !== null) setPendingEaten(fraction);
+    else applyEaten(fraction);
   };
 
   const save = async () => {
@@ -589,6 +614,17 @@ function MealEditor({
           </Text>
         </View>
 
+        <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {pendingEaten != null ? (
+          <Confirm
+            message="Changing how much you ate replaces the changes you haven't saved."
+            confirm="Change it"
+            cancel="Keep editing"
+            onConfirm={() => applyEaten(pendingEaten)}
+            onCancel={() => setPendingEaten(null)}
+          />
+        ) : null}
+
         {fixFailed ? (
           <View testID="fix-failed" accessibilityLiveRegion="polite" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
             <Text style={[body, { color: t.text }]}>
@@ -690,6 +726,81 @@ function MealEditor({
           <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
+    </View>
+  );
+}
+
+const EATEN_LABEL: Record<number, string> = { 0.25: '¼', 0.5: '½', 0.75: '¾', 1: 'All', 1.5: '1½', 2: '2×' };
+const EATEN_A11Y: Record<number, string> = {
+  0.25: 'A quarter',
+  0.5: 'Half',
+  0.75: 'Three quarters',
+  1: 'All of it',
+  1.5: 'One and a half times',
+  2: 'Twice the meal',
+};
+const multiplierText = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * "Amount eaten" (meal-finetune.md §H): ¼, ½, ¾, All, 1½, 2× or Other (a multiplier, 0.1–10).
+ * Each choice scales every item and the totals from the whole meal, on the device.
+ */
+function EatenCard({ servings, onChoose }: { servings: number; onChoose: (fraction: number) => void }) {
+  const { t } = useTheme();
+  const preset = EATEN_CHOICES.find((c) => Math.abs(c - servings) < 0.005);
+  const [other, setOther] = useState<string | null>(preset == null ? multiplierText(servings) : null);
+  const otherOn = other != null;
+  const parsed = other == null ? null : parseEatenMultiplier(other);
+  const apply = () => {
+    if (parsed != null) onChoose(parsed);
+  };
+  return (
+    <View testID="eaten-card" style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+        Amount eaten
+      </Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Amount eaten" style={styles.slots}>
+        {EATEN_CHOICES.map((c) => {
+          const on = !otherOn && preset === c;
+          return (
+            <Pressable
+              key={c}
+              accessibilityRole="radio"
+              accessibilityLabel={EATEN_A11Y[c]}
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                setOther(null);
+                onChoose(c);
+              }}
+              style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+            >
+              {on ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+              <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{EATEN_LABEL[c]}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityLabel="Other amount, times the meal"
+          accessibilityState={{ checked: otherOn }}
+          onPress={() => setOther(multiplierText(servings))}
+          style={[styles.slot, { backgroundColor: otherOn ? t.accent : t.surface2 }]}
+        >
+          {otherOn ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+          <Text style={[label, { fontFamily: fonts.body600, color: otherOn ? t.onAccent : t.text }]}>Other</Text>
+        </Pressable>
+      </View>
+      {otherOn ? (
+        <View style={styles.itemRow}>
+          <Text style={[body, { color: t.text, flex: 1 }]}>Times the meal</Text>
+          <NumberCell label="Times the meal" value={other} onChange={(v) => setOther(multiplierInput(v))} />
+          <Button variant="secondary" title="Apply" disabled={parsed == null} onPress={apply} />
+        </View>
+      ) : null}
+      {otherOn && other !== '' && parsed == null ? (
+        <Text style={[caption, { color: t.text }]}>From 0.1 to 10 times the meal.</Text>
+      ) : null}
+      <Text style={[caption, { color: t.muted }]}>Less than the meal, all of it, or more. Every item scales, always from the whole meal.</Text>
     </View>
   );
 }
