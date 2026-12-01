@@ -23,7 +23,8 @@ function strengthSessions(db: Db) {
 }
 
 /**
- * The lift chart card (Progress): pick an exercise, see its top set's weight in each session.
+ * The lift chart card (Progress): pick an exercise, see its top set's weight in each session, and a
+ * dashed estimated one-rep max (Epley, from sets of 12 reps or fewer; display only).
  * Local sessions only, so it works offline. Primitive SVG shapes only (SEC-038). Nothing when no
  * loaded lift has been logged yet.
  */
@@ -40,6 +41,8 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
   const s = series.find((x) => x.exerciseId === picked) ?? series[0];
   const g = width > 0 ? liftGeometry(s, width, HEIGHT, fontScale) : null;
   const last = s.points[s.points.length - 1];
+  // The latest session with a usable set (reps of 12 or fewer) gives the estimate shown
+  const lastEst = [...s.points].reverse().find((p) => p.e1rm != null);
 
   return (
     <View testID="lift-chart-card" style={[styles.card, { backgroundColor: t.surface }]}>
@@ -81,6 +84,12 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
             <SvgText testID="lift-unit" x={g.unitLabel.x} y={g.unitLabel.y} fill={t.muted} fontSize={g.fontSize} fontFamily={fonts.body600}>
               {g.unitLabel.text}
             </SvgText>
+            {g.e1rmLine ? (
+              <Path testID="lift-e1rm-line" d={g.e1rmLine} fill="none" stroke={t.protein} strokeWidth={2} strokeDasharray="6 5" strokeLinecap="round" strokeLinejoin="round" />
+            ) : null}
+            {g.e1rmDots.map((d, i) => (
+              <Circle key={`e${i}`} testID="lift-e1rm-dot" cx={d.x} cy={d.y} r={3} fill={t.surface} stroke={t.protein} strokeWidth={2} />
+            ))}
             {g.line ? <Path testID="lift-line" d={g.line} fill="none" stroke={t.accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /> : null}
             {g.dots.map((d, i) => (
               <Circle key={i} testID="lift-dot" cx={d.x} cy={d.y} r={4} fill={t.accent} />
@@ -93,6 +102,18 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
           </Svg>
         ) : null}
       </View>
+      {lastEst ? (
+        <View style={styles.legend} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, { backgroundColor: t.accent }]} />
+            <Text style={[caption, { color: t.muted }]}>{liftCopy.legendTop}</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, styles.swatchDashed, { borderColor: t.protein }]} />
+            <Text style={[caption, { color: t.muted }]}>{liftCopy.legendE1rm}</Text>
+          </View>
+        </View>
+      ) : null}
       <Text testID="lift-last" style={[label, { color: t.text }]}>
         {/* As entered (45 kg stays 45 kg): the converted value is only for the chart (QA) */}
         {liftCopy.last
@@ -100,6 +121,11 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
           .replace('{unit}', last.unit)
           .replace('{date}', monthDay(last.localDate))}
       </Text>
+      {lastEst ? (
+        <Text testID="lift-e1rm" style={[caption, { color: t.muted }]}>
+          {liftCopy.e1rm.replace('{weight}', String(Math.round(lastEst.e1rm!))).replace('{unit}', s.unit)}
+        </Text>
+      ) : null}
       {s.converted ? (
         <Text testID="lift-converted" style={[caption, { color: t.muted }]}>
           {liftCopy.converted.replace('{unit}', s.unit).replace('{other}', s.unit === 'lb' ? 'kg' : 'lb')}
@@ -113,4 +139,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
   chips: { gap: 8, paddingVertical: 2 },
   chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full, justifyContent: 'center' },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  swatch: { width: 18, height: 3, borderRadius: 2 },
+  swatchDashed: { height: 0, borderTopWidth: 2, borderStyle: 'dashed', backgroundColor: 'transparent' },
 });
