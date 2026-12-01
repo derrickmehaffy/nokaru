@@ -92,7 +92,7 @@ read -r new_pkg new_code new_name <<<"$(badge "$apk")"
   die "SMOKE_SERVER must be http://127.0.0.1:<port> or http://localhost:<port>, not '$server'"
 server_port="${BASH_REMATCH[2]}"
 server="${server%/}"
-curl -fsS -o /dev/null "$server/api/health" || die "no server at $server (/api/health)"
+curl -fsS --max-time 5 -o /dev/null "$server/api/health" || die "no server at $server (/api/health)"
 A() { "$adb_emu" "$@"; }
 A get-state >/dev/null || die "no emulator (adb-emu.sh refused)"
 
@@ -162,9 +162,14 @@ wait_for() {
 tap_hit() { A shell input tap ${1%%|*}; } # the "x y" part of a wait_for result
 tap() { local h; h="$(wait_for "$@")" || return 1; tap_hit "$h"; }
 field() { cut -d'|' -f"$2" <<<"$1"; } # field <hit> 2=text 3=desc 4=checked
-scroll_to() { # scroll_to <how> <value>: scrolls down (up to 8 swipes) until it's on screen
+scroll_to() { # scroll_to <how> <value>: from the top, scrolls down (up to 12 swipes) until it's on screen
   local hit
-  for _ in 1 2 3 4 5 6 7 8; do
+  # The screen may be left scrolled anywhere (a long meal list on Today): start at the top
+  for _ in 1 2 3 4 5; do
+    A shell input swipe $((width / 2)) $((height * 3 / 10)) $((width / 2)) $((height * 9 / 10)) 150
+  done
+  sleep 1
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
     hit="$(wait_for "$1" "$2" 2)" && { echo "$hit"; return 0; }
     A shell input swipe $((width / 2)) $((height * 7 / 10)) $((width / 2)) $((height * 4 / 10)) 400
     sleep 1
