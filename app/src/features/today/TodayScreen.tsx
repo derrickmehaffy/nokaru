@@ -22,6 +22,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
 import { deviceTimeZone } from '@/setup/profile';
@@ -356,6 +357,7 @@ export function TodayScreen() {
               {bannerEl}
               {checkInEl}
               {workoutEl}
+              <TodaySessionRow db={db} refreshKey={focused} />
               {logEl}
               {listEl}
             </View>
@@ -368,6 +370,7 @@ export function TodayScreen() {
             <StatChips chips={chips} notes={stepsNotes} />
             {waterEl}
             {workoutEl}
+            <TodaySessionRow db={db} refreshKey={focused} />
             {logEl}
             {listEl}
           </>
