@@ -170,6 +170,8 @@ function saveWalk(clientId: string, localDate: string, startedAt: number, sequen
   });
 }
 
+/** The visible row text: a number and its unit are joined by a no-break space. */
+const nb = (s: string) => s.replace(/(\d) /g, '$1\u00A0');
 const row = () => screen.getByTestId('today-session-row');
 const noRow = () => expect(screen.queryByTestId('today-session-row')).toBeNull();
 
@@ -211,7 +213,7 @@ describe("Today's gym session row (4c)", () => {
     await act(async () => saveGym(GYM, '2026-11-30', NOV30_NOON - 2 * 60 * MIN));
     // useLive re-reads on the next tick after the write
     expect(await screen.findByTestId('today-session-row')).toBeOnTheScreen();
-    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent("Today's gym session · 52 min · 3 sets");
+    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent(nb("Today's gym session · 52 min · 3 sets"));
     // Right under the gym card: the next element in Today's column
     const card = screen.getByTestId('today-workout');
     const siblings = card.parent!.children as unknown as { props: { testID?: string } }[];
@@ -230,7 +232,7 @@ describe("Today's gym session row (4c)", () => {
     saveWalk(WALK, '2026-11-30', NOV30_NOON - 60 * MIN);
     await openToday();
     expect(screen.getAllByTestId('today-session-row')).toHaveLength(1);
-    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent("Today's incline walk · 25 min");
+    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent(nb("Today's incline walk · 25 min"));
     expect(row().props.accessibilityLabel).toBe("Today's incline walk, 25 minutes");
   });
 
@@ -241,7 +243,7 @@ describe("Today's gym session row (4c)", () => {
     await openToday();
     noRow();
     await act(async () => saveGym(GYM, '2026-12-01', DEC1_0005Z - MIN, 2));
-    expect(await screen.findByTestId('today-session-row-text')).toHaveTextContent("Today's gym session · 52 min · 3 sets");
+    expect(await screen.findByTestId('today-session-row-text')).toHaveTextContent(nb("Today's gym session · 52 min · 3 sets"));
     await fireEvent.press(row());
     await screen.findByTestId('session-review');
     expect(screen).toHavePathname(`/history/session/${GYM}`);
@@ -282,6 +284,8 @@ describe("Today's gym session row (4c)", () => {
     expect(row().props.accessibilityLabel).toBe("Today's gym session, 52 minutes, 3 sets");
     expect(row().props.accessibilityLabel).not.toMatch(/\bmin\b/);
     expect(row().props.accessibilityHint).toBe('Open the review of this gym session');
+    // On a wrap, a number keeps its unit (the matcher above normalises spaces, so check the raw text)
+    expect(screen.getByTestId('today-session-row-text').props.children).toBe("Today's gym session · 52\u00A0min · 3\u00A0sets");
     expect(screen.getByRole('button', { name: "Today's gym session, 52 minutes, 3 sets" })).toBeOnTheScreen();
   });
 
@@ -296,6 +300,6 @@ describe("Today's gym session row (4c)", () => {
       expect(t.props.numberOfLines).toBeUndefined();
       expect(t.props.adjustsFontSizeToFit).toBeUndefined();
     }
-    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent("Today's gym session · 52 min · 3 sets");
+    expect(screen.getByTestId('today-session-row-text')).toHaveTextContent(nb("Today's gym session · 52 min · 3 sets"));
   });
 });

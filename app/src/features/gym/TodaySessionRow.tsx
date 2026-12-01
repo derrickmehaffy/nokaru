@@ -32,9 +32,15 @@ import { MIN_TARGET } from './ui';
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** "Today's gym session · 52 min · 15 sets": History's row after "Today's". */
+/** A number keeps its unit on a wrap ("52 min", "15 sets"): no-break spaces after digits. */
+const keepUnits = (s: string) => s.replace(/(\d) /g, '$1\u00A0');
+
+/**
+ * "Today's gym session · 52 min · 15 sets": History's row after "Today's". On the cover it wraps
+ * at 1× already, so a number and its unit never split across lines.
+ */
 export function todayRowText(r: SessionReview): string {
-  return fmt('today.done.row', { row: lowerFirst(historyRowText(r)) });
+  return keepUnits(fmt('today.done.row', { row: lowerFirst(historyRowText(r)) }));
 }
 
 /** The row as a screen reader says it, units in words: "Today's gym session, 52 minutes, 15 sets". */
