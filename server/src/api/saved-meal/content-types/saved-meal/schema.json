@@ -67,6 +67,16 @@
       "min": 0,
       "default": 0
     },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "usual",
+        "leftover"
+      ]
+    },
+    "expiresAt": {
+      "type": "datetime"
+    },
     "deletedAt": {
       "type": "datetime"
     }

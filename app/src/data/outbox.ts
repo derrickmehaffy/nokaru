@@ -84,6 +84,25 @@ export const REF_KEEP_COLUMNS: Partial<Record<EntityName, Record<string, string>
   workout_sessions: { gymId: 'gymClientId' },
 };
 
+/**
+ * Keys the server refuses in one update (meal-finetune.md §C: a correction with numbers is 400
+ * `correction_with_numbers`; with a label it would race the label's exactness). An update that
+ * would bring the two sides together starts its own op instead of coalescing; flush sends ops for
+ * one clientId in order, so the later one still wins.
+ */
+export const NEVER_TOGETHER: Partial<Record<PushEntity, readonly [readonly string[], readonly string[]]>> = {
+  meal_entries: [['correction'], ['items', 'calories', 'proteinG', 'label']],
+};
+const clashes = (entity: PushEntity, a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const pair = NEVER_TOGETHER[entity];
+  if (!pair) return false;
+  const has = (p: Record<string, unknown>, keys: readonly string[]) => keys.some((k) => k in p);
+  return (has(a, pair[0]) && has(b, pair[1])) || (has(a, pair[1]) && has(b, pair[0]));
+};
+
+/** Keys a create never carries: an update holding one stays its own op after a pending create. */
+export const UPDATE_ONLY: Partial<Record<PushEntity, readonly string[]>> = { meal_entries: ['correction'] };
+
 /** Fields the server owns after create; never sent in PUT bodies (roadmap §3.4). */
 export const IMMUTABLE_FIELDS = ['clientId', 'owner'] as const;
 
@@ -258,6 +277,9 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
   const rearm = failed ? { status: 'pending' as const, failedAt: null, issues: null, nextAttemptAt: null } : {};
   if (op === 'update') {
     if (last.op === 'delete') return void append(); // unreachable: the row is tombstoned
+    if (last.op === 'update' && clashes(entity, last.payload ?? {}, payload)) return void append();
+    // An update-only key never folds into a create (the server ignores it there).
+    if (last.op === 'create' && UPDATE_ONLY[entity]?.some((k) => k in payload)) return void append();
     tx.update(outbox)
       .set({ payload: { ...last.payload, ...payload }, ...rearm })
       .where(eq(outbox.id, last.id))

@@ -18,10 +18,10 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, headline, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, type CopyKey } from './copy';
+import { profileToday } from './profileDate';
 import {
   assessReadiness,
   isCleared,
-  localToday,
   questions,
   markStopSignsSeen,
   setReadiness,
@@ -166,7 +166,7 @@ export function ReadinessFlow({
             const result = assessReadiness(answers as Answers);
             // Doctor-first tiers are stored at once, so leaving keeps the plan on hold.
             if (result.tier === 'hold' || result.tier === 'refer') {
-              setReadiness({ ...result, date: localToday(), cleared: false });
+              setReadiness({ ...result, date: profileToday(), cleared: false });
             }
             setStep({ kind: 'result', result });
           }}
@@ -190,7 +190,7 @@ export function ReadinessFlow({
 
   if (step.kind === 'result') {
     const { result } = step;
-    const record = (cleared: boolean): Readiness => ({ ...result, date: localToday(), cleared });
+    const record = (cleared: boolean): Readiness => ({ ...result, date: profileToday(), cleared });
     // The plan stays on hold; the stored record already says so.
     const leave = () => onDone?.();
     return (
