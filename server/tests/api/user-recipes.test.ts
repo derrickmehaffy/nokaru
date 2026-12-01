@@ -1,0 +1,191 @@
+/**
+ * My recipes (docs/contracts/user-recipes.md). The per-user rules (owner, 409 on clientId, tombstones,
+ * keyset pull, export and deletion) run for every type in helpers/fixtures.ts TYPES, which lists
+ * user-recipe; this file covers its own fields, the 200 cap, privacy and the estimator.
+ */
+import type { EstimateInput, EstimateResult } from '../../src/services/estimator';
+import { MAX_USER_RECIPES, UserRecipe } from '../../src/shared/schemas';
+import { TYPES, uuid } from '../helpers/fixtures';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { as, createUser } from '../helpers/users';
+
+const recipe = TYPES.find((t) => t.name === 'user-recipe')!;
+const PATH = recipe.path;
+const UID = 'api::user-recipe.user-recipe';
+const USAGE = 'api::ai-usage.ai-usage';
+
+type User = { token: string; documentId: string };
+let A: User;
+
+/** A stand-in text estimator: records each call, answers from `answer`. */
+const calls: EstimateInput[] = [];
+let answer: () => EstimateResult = () => ({
+  status: 'done',
+  items: [
+    { name: 'Chicken breast', portion: '300 g', calories: 495, proteinG: 93 },
+    { name: 'Rice', portion: '2 cups', calories: 410, proteinG: 8.6 },
+  ],
+  usage: { inputTokens: 900, outputTokens: 120 },
+});
+
+beforeAll(async () => {
+  await setupStrapi();
+  A = await createUser({ role: 'Member' });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use({
+      model: 'claude-sonnet-5-5',
+      async estimate(input: EstimateInput) {
+        calls.push(input);
+        return answer();
+      },
+    });
+});
+afterAll(async () => {
+  await teardownStrapi();
+});
+beforeEach(() => {
+  calls.length = 0;
+});
+
+const create = (data: Record<string, unknown> = {}, user = A) => request().post(PATH).set(as(user.token)).send({ data: { ...recipe.input(), ...data } });
+const put = (id: string, data: Record<string, unknown>, user = A) => request().put(`${PATH}/${id}`).set(as(user.token)).send({ data });
+const usageCount = () => getStrapi().db.query(USAGE).count({});
+
+describe('fields and privacy', () => {
+  it('stored, returned and parsed by the shared schema; never public or cached', async () => {
+    const res = await create({ summary: ' A weeknight bowl ' });
+    expect(res.status).toBe(201);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(UserRecipe.parse(res.body.data)).toMatchObject({ title: 'Chicken burrito bowl', summary: 'A weeknight bowl', servings: 2, caloriesPerServing: 520 });
+    const read = await request().get(`${PATH}/${res.body.data.documentId}`).set(as(A.token));
+    expect(read.headers['cache-control']).toBe('private, no-store');
+    expect(read.body.data).not.toHaveProperty('estimateKey');
+    expect((await request().get(PATH)).status).toBe(403);
+  });
+
+  it('unknown keys, a sent estimate, estimateKey and owner are dropped, never stored (security on #375)', async () => {
+    const B = await createUser({ role: 'Member' });
+    const res = await create({ extra: 1, estimate: { status: 'done', at: '2026-01-01T00:00:00Z' }, estimateKey: 'x'.repeat(64), owner: B.documentId });
+    expect(res.status).toBe(201);
+    const row = await getStrapi().db.query(UID).findOne({ where: { documentId: res.body.data.documentId }, populate: { owner: { select: ['documentId'] } } });
+    expect(row).not.toHaveProperty('extra');
+    expect(row.estimate).toBeNull();
+    expect(row.estimateKey).toBeNull();
+    expect(row.owner.documentId).toBe(A.documentId);
+  });
+
+  it.each([
+    ['no ingredients', { ingredients: [] }],
+    ['an unknown tag', { tags: ['dessert'] }],
+    ['servings over 50', { servings: 51 }],
+    ['fractional kcal', { caloriesPerServing: 10.5 }],
+  ])('%s is 400, nothing stored', async (_n, data) => {
+    const before = await getStrapi().db.query(UID).count({});
+    expect((await create(data)).status).toBe(400);
+    expect(await getStrapi().db.query(UID).count({})).toBe(before);
+  });
+});
+
+describe(`at most ${MAX_USER_RECIPES} live recipes per owner`, () => {
+  const fill = async (user: User, n: number) => {
+    for (let i = 0; i < n; i++) {
+      await getStrapi()
+        .documents(UID as never)
+        .create({ data: { ...recipe.input(), owner: user.documentId } } as never);
+    }
+  };
+
+  it('the next is 400 too_many_user_recipes; a tombstone frees a place; restoring past the cap is refused', async () => {
+    const user = await createUser({ role: 'Member' });
+    await fill(user, MAX_USER_RECIPES);
+    const over = await create({}, user);
+    expect(over.status).toBe(400);
+    expect(over.body.error.details.code).toBe('too_many_user_recipes');
+    const [first] = (await getStrapi().db.query(UID).findMany({ where: { owner: { documentId: user.documentId } }, limit: 1 })) as Array<{ documentId: string }>;
+    expect((await put(first.documentId, { deletedAt: new Date().toISOString() }, user)).status).toBe(200);
+    expect((await create({}, user)).status).toBe(201);
+    const restore = await put(first.documentId, { deletedAt: null }, user);
+    expect(restore.status).toBe(400);
+    expect(restore.body.error.details.code).toBe('too_many_user_recipes');
+  });
+
+  it(`concurrent creates at ${MAX_USER_RECIPES - 1}: exactly one more`, async () => {
+    const user = await createUser({ role: 'Member' });
+    await fill(user, MAX_USER_RECIPES - 1);
+    const results = await Promise.all(Array.from({ length: 6 }, () => create({ clientId: uuid() }, user)));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400, 400, 400]);
+  });
+});
+
+describe('the estimator (user-recipes.md §3)', () => {
+  it('a create without calories is estimated: per serving, rounded, with estimate; the steps aren’t sent', async () => {
+    const res = await create({ caloriesPerServing: null, proteinPerServing: null });
+    expect(res.status).toBe(201);
+    // 905 kcal and 101.6 g over 2 servings
+    expect(res.body.data).toMatchObject({ caloriesPerServing: 453, proteinPerServing: 50.8, estimate: { status: 'done' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].description).toContain('chicken breast');
+    expect(calls[0].description).not.toContain('Cook.');
+  });
+
+  it('a create with values: no estimate; a retried create of a saved recipe: no second estimate', async () => {
+    const res = await create();
+    expect(res.status).toBe(201);
+    expect(calls).toHaveLength(0);
+    const again = await create({ clientId: res.body.data.clientId, caloriesPerServing: null });
+    expect(again.status).toBe(409);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('a failure never fails the save: null values and estimate failed', async () => {
+    const before = answer;
+    answer = () => ({ status: 'failed', items: [], error: 'model', usage: { inputTokens: 10, outputTokens: 0 } });
+    try {
+      const res = await create({ caloriesPerServing: null, proteinPerServing: null });
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ caloriesPerServing: null, proteinPerServing: null, estimate: { status: 'failed' } });
+    } finally {
+      answer = before;
+    }
+  });
+
+  it('reestimate: runs once; a retried or unchanged one is billed once; after an edit it runs again; never stored', async () => {
+    const id = (await create({ caloriesPerServing: null, proteinPerServing: null })).body.data.documentId as string;
+    calls.length = 0;
+    const usage = await usageCount();
+    const retry = await put(id, { reestimate: true });
+    expect(retry.status).toBe(200);
+    expect(calls).toHaveLength(0);
+    expect(await usageCount()).toBe(usage);
+    const edited = await put(id, { reestimate: true, servings: 4 });
+    expect(edited.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(edited.body.data).toMatchObject({ servings: 4, caloriesPerServing: 226, proteinPerServing: 25.4 });
+    expect(edited.body.data).not.toHaveProperty('reestimate');
+  });
+
+  it('values the user sends win over reestimate; another user’s recipe is 404 and never estimated', async () => {
+    const id = (await create()).body.data.documentId as string;
+    const mine = await put(id, { reestimate: true, caloriesPerServing: 600 });
+    expect(mine.body.data.caloriesPerServing).toBe(600);
+    expect(calls).toHaveLength(0);
+    const B = await createUser({ role: 'Member' });
+    expect((await put(id, { reestimate: true }, B)).status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('a reestimate over the daily limit is 429 daily_limit, and the stored values stay', async () => {
+    const user = await createUser({ role: 'Member' });
+    const id = (await create({}, user)).body.data.documentId as string;
+    const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId }, select: ['id'] });
+    const day = new Date().toISOString().slice(0, 10);
+    for (let i = 0; i < 60; i++) {
+      await getStrapi().db.query(USAGE).create({ data: { owner: row.id, month: day.slice(0, 7), localDate: day, inputTokens: 0, outputTokens: 0, costUsd: 0, model: 'x' } });
+    }
+    const res = await put(id, { reestimate: true, servings: 3 }, user);
+    expect(res.status).toBe(429);
+    expect(res.body.error.details.code).toBe('daily_limit');
+    expect((await getStrapi().db.query(UID).findOne({ where: { documentId: id } })).caloriesPerServing).toBe(520);
+  });
+});

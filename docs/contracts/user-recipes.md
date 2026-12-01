@@ -90,9 +90,13 @@ the write, as `meal-estimate` does for meals. There's no new endpoint.
   - Re-estimates of one recipe take the per-row lock meals use, and count too.
   - Over the limit: a create saves with nulls and `failed`. A re-estimate is 429 with the codes the
     app already handles for estimates: `daily_limit`, or `budget` for the monthly or per-user cap.
-  - **Ledger keys:** the create's estimate is keyed by the recipe's `clientId`. A re-estimate has its
-    own key (the recipe plus the `PUT`'s request), the same way a meal's `correction` is keyed, so
-    a retried `reestimate` `PUT` is billed once and a new one is never wrongly deduped.
+  - **Ledger keys:** the create's estimate is keyed by the recipe's `clientId`, and a retried create
+    of a saved recipe never estimates. A re-estimate is keyed by **what it estimates**: the server
+    keeps a hash of the title, ingredients and servings of the last good estimate (a private
+    `estimateKey`, never returned). A `reestimate` with the same inputs (a retried `PUT`, or "Estimate
+    again" with nothing changed) reuses that estimate, so it's billed once. One after an edit, or
+    after a failed estimate, runs. This is the same rule as a meal's `correction`: resending the
+    stored one estimates again only after a failure.
   - **The prompt:** the title, `qty` and `name` are data, never instructions. They're escaped and
     delimited the same way meal descriptions are (SEC-007).
   - **`estimate` is server-owned:** a client value is dropped. `reestimate` is write-only and never
