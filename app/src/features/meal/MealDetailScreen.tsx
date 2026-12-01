@@ -26,6 +26,9 @@ import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import type { LabelPhotoSource } from '@/features/meal/labelPhoto';
 import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { AddFromFoods, FoodPicker } from '@/features/foods/FoodPicker';
+import { itemDraftOf } from '@/features/foods/use';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
 import { now } from '@/data/clock';
@@ -235,6 +238,9 @@ function MealEditor({
   // A label photo being read (busy), and the line the sheet shows about it.
   const labelPhoto = useLabelPhotoRead();
   const labelExact = isLabelExact(meal);
+  // "Add from My foods": the picker open under the items
+  const [foodPicker, setFoodPicker] = useState(false);
+  const myFoodsOn = useAppConfig((st) => st.myFoods);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
   // A ref, not state: Enter and the blur that follows both end the edit, and only the first may act.
@@ -636,16 +642,29 @@ function MealEditor({
 
           {atCap ? (
             <Text style={[caption, { color: t.muted }]}>{`That's the most one meal can hold (${MAX_ITEMS} items).`}</Text>
+          ) : foodPicker ? (
+            <FoodPicker
+              onCancel={() => setFoodPicker(false)}
+              onAdd={(item) => {
+                setFoodPicker(false);
+                change({ items: [...draft.items, itemDraftOf(item)] });
+                AccessibilityInfo.announceForAccessibility(`Added ${item.name}. Save to keep it.`);
+              }}
+            />
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add item"
-              onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
-              style={styles.addItem}
-            >
-              <Icon name="add" size={20} color={t.accent} />
-              <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
-            </Pressable>
+            <View style={styles.addRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add item"
+                onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
+                style={styles.addItem}
+              >
+                <Icon name="add" size={20} color={t.accent} />
+                <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
+              </Pressable>
+              {/* My foods (my-foods.md §3): only once the server announces it */}
+              {myFoodsOn ? <AddFromFoods onPress={() => setFoodPicker(true)} /> : null}
+            </View>
           )}
 
           <View
@@ -1303,6 +1322,7 @@ const styles = StyleSheet.create({
   // 48 dp target for an item's remove button, and the same space in the head and total rows
   removeItem: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   removeItemSpace: { width: 48 },
+  addRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
   addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
