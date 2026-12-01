@@ -79,3 +79,15 @@ it("today's workouts so far show under Start a workout", async () => {
   setClock(null);
 });
 
+it("short workouts: seconds are summed before rounding, as Progress does (QA on #348)", async () => {
+  setClock(() => Date.now());
+  const today = new Date();
+  const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const base = { updatedAt: '2026-12-01T18:00:00.000Z', localDate, startedAt: '2026-12-01T17:00:00.000Z', endedAt: '2026-12-01T17:01:00.000Z', pauses: [], source: 'nokaru' as const, type: 'walk' as const };
+  // 4 × 25 s = 100 s: 2 min (each rounded alone, 0 + 0 + 0 + 0)
+  mockDb.insert(activitySessions).values(['a', 'b', 'c', 'd'].map((clientId) => ({ ...base, clientId, movingSeconds: 25 }))).run();
+  await render(row(true));
+  expect(screen.getByText('Today: 4 workouts · 2 min')).toBeOnTheScreen();
+  setClock(null);
+});
+

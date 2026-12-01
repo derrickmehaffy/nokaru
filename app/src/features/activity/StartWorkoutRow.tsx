@@ -10,7 +10,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
-import { activitiesBetween, movingMinutes } from './minutes';
+import { activitiesBetween } from './minutes';
 import { loadActivityDraft } from './timer';
 
 /**
@@ -34,7 +34,8 @@ export function StartWorkoutRow({ refreshKey }: { refreshKey?: unknown }) {
   const done = useMemo(() => activitiesBetween(db, today, today), [db, today, refreshKey]);
   if (!on) return null;
   const title = draft ? `${activityCopy.inProgress} · ${typeName(draft.type)}` : activityCopy.start;
-  const doneMinutes = done.reduce((sum, w) => sum + movingMinutes(w), 0);
+  // Seconds summed, then rounded once, as Progress does (QA on #348: four short walks read 1 min here, 2 there)
+  const doneMinutes = Math.round(done.reduce((sum, w) => sum + w.movingSeconds, 0) / 60);
   const sub = draft ? activityCopy.backToIt : done.length > 0 ? activityCopy.doneToday(doneMinutes, done.length) : activityCopy.startSub;
   return (
     <Pressable
