@@ -9,9 +9,10 @@ import { useLive } from '@/data/live';
 import { mealEntries } from '@/data/schema';
 import { longDay, monthDay } from '@/features/history/logic';
 import { mealDays } from '@/features/history/queries';
-import { dailyTargets, groupThousands, SLOT_LABEL, timeLabel } from '@/features/today/logic';
+import { dailyTargets, groupThousands, mealStatus, SLOT_LABEL, statusLine, timeLabel } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { deviceTimeZone } from '@/setup/profile';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -31,6 +32,8 @@ export const nutritionCopy = {
   protein: 'Protein',
   eaten: '{n} kcal eaten',
   estimating: 'Some meals are still being estimated',
+  // A failed estimate (or the day's estimates used up): the meal needs numbers, like Today says
+  needsNumbers: 'Some meals need numbers added',
   target: 'target {n}',
   avgKcal: 'Avg {n} kcal a day',
   avgProtein: 'Avg {n} g a day',
@@ -40,13 +43,11 @@ export const nutritionCopy = {
   total: 'Total {n} {unit} over {d} counted days',
   totalOne: 'Total {n} {unit} over 1 counted day',
   none: 'Nothing counted yet in this {period}.',
-  counted: 'Today, days off and days still being estimated aren’t counted.',
+  counted: 'Today, days off and days with a meal still missing its numbers aren’t counted.',
   daysOff: '{n} days off this {period}.',
   dayOff: '1 day off this {period}.',
   meals: 'Meals',
   noMeals: 'No meals logged.',
-  mealLine: '{kcal} · {protein} g protein',
-  mealEstimating: 'Estimating…',
   nutrients: 'From labels',
   nutrientLine: '{total} · from {n} of {m} meals',
 } as const;
@@ -106,7 +107,12 @@ export function NutritionScreen({ db, initialPeriod = 'day', initialDate }: { db
   // The day: what was eaten so far, estimating or not
   const dayKcal = period === 'day' ? meals.reduce((a, m) => a + (m.calories ?? 0), 0) : 0;
   const dayProtein = period === 'day' ? meals.reduce((a, m) => a + (m.proteinG ?? 0), 0) : 0;
-  const dayEstimating = period === 'day' && meals.some((m) => m.calories == null);
+  // Each meal's state as Today shows it (mealStatus): still estimating (or waiting for a connection),
+  // or failed / out of estimates (it needs numbers added)
+  const offline = useNetwork((s) => s.online === false);
+  const statuses = period === 'day' ? meals.map((m) => mealStatus(m, offline)) : [];
+  const dayEstimating = statuses.some((x) => x === 'estimating' || x === 'queued');
+  const dayNeedsNumbers = statuses.some((x) => x === 'failed' || x === 'limit');
   const dayTarget = kcalTargetOf(date);
 
   const totalLine = (n: number, unit: string) =>
@@ -197,6 +203,7 @@ export function NutritionScreen({ db, initialPeriod = 'day', initialDate }: { db
                 <Text style={[label, { color: t.muted }]}>{fill(nutritionCopy.target, { n: groupThousands(dayTarget) })}</Text>
               ) : null}
               {dayEstimating ? <Text style={[caption, { color: t.muted }]}>{nutritionCopy.estimating}</Text> : null}
+              {dayNeedsNumbers ? <Text style={[caption, { color: t.muted }]}>{nutritionCopy.needsNumbers}</Text> : null}
             </>
           ) : stats.kcal.avg == null ? (
             <Text style={[body, { color: t.muted }]}>{fill(nutritionCopy.none, { period: word })}</Text>
@@ -323,14 +330,8 @@ export function NutritionScreen({ db, initialPeriod = 'day', initialDate }: { db
                   {SLOT_LABEL[m.slot]} · {timeLabel(m.eatenAt, tz)}
                 </Text>
                 <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{m.description}</Text>
-                <Text style={[label, { color: t.muted }]}>
-                  {m.calories == null
-                    ? nutritionCopy.mealEstimating
-                    : fill(nutritionCopy.mealLine, {
-                        kcal: `${groupThousands(m.calories)} kcal`,
-                        protein: Math.round(m.proteinG ?? 0),
-                      })}
-                </Text>
+                {/* The same line as Today's meal row: "Couldn't estimate · add numbers", "~520 kcal · 32 g protein"… */}
+                <Text style={[label, { color: t.muted }]}>{statusLine(mealStatus(m, offline), m)}</Text>
               </Pressable>
             ))}
           </View>

@@ -160,7 +160,7 @@ describe('Nutrition details', () => {
     expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Total 5,480 kcal over 3 counted days/);
     expect(screen.getByTestId('nutrition-protein')).toHaveTextContent(/Avg 120 g a day.*target 145 g/);
     expect(screen.getByTestId('nutrition-protein-days')).toHaveTextContent('Protein days 2 of 3');
-    expect(screen.getByText(/Today, days off and days still being estimated aren’t counted\. 1 day off this week\./)).toBeOnTheScreen();
+    expect(screen.getByText(/Today, days off and days with a meal still missing its numbers aren’t counted\. 1 day off this week\./)).toBeOnTheScreen();
   });
 
   it('Month and back: November, then October before the start date is out of reach', async () => {
@@ -194,6 +194,19 @@ describe('Nutrition details', () => {
     expect(screen.queryByTestId('nutrient-fibreG')).toBeNull();
     expect(screen.queryByTestId('nutrient-sodiumMg')).toBeNull();
     expect(rows).not.toHaveTextContent(/target|goal/i);
+  });
+
+  // QA 2 on #281: a failed estimate read "Estimating…"; Today says "Couldn't estimate · add numbers"
+  it("a failed estimate reads like Today's row, and the day says it needs numbers, not that it's estimating", async () => {
+    const failed = await meal(TODAY, null, null, '08:10', 'Mystery stew');
+    db.update(mealEntries).set({ estimateStatus: 'failed', estimateError: null }).where(eq(mealEntries.clientId, failed)).run();
+    await meal(TODAY, 520, 32, '12:00', 'Oatmeal');
+    await renderRouter(routes, { initialUrl: '/nutrition' });
+    await screen.findByTestId('nutrition');
+    expect(screen.getByTestId(`nutrition-meal-${failed}`)).toHaveTextContent(/Couldn't estimate · add numbers/);
+    expect(screen.queryByText('Estimating…')).toBeNull();
+    expect(screen.getByText('Some meals need numbers added')).toBeOnTheScreen();
+    expect(screen.queryByText('Some meals are still being estimated')).toBeNull();
   });
 
   it('an empty week says nothing is counted yet', async () => {
