@@ -23,7 +23,7 @@ type Ctx = {
  *   or not;
  * - **everything else under /api** (a signed-in request, an error, a write, every per-user route)
  *   is `private, no-store`, unless the controller already chose a private policy of its own (the
- *   photo thumbnail's `private, max-age=86400`). Nothing per-user is ever publicly cacheable.
+ *   photo thumbnail's `private, no-store`). Nothing per-user is ever publicly cacheable.
  * It sits outside strapi::errors, so an error answer (400, 500) gets `private, no-store` too.
  */
 export default (_config: unknown, _ctx: { strapi: Core.Strapi }) => async (ctx: Ctx, next: () => Promise<void>) => {

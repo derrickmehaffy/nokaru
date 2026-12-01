@@ -34,6 +34,9 @@ export const copy = {
   'ready.result.start.cta': "Choose a start day",
   'ready.result.disclaimer': "This check is a guide, not medical advice. If anything about your health changes, take it again.",
   'ready.recheck': "It's been a year, or something's changed? Take the quick readiness check again.",
+  // App copy, PM-approved: the intro when a readiness record already exists (a recheck), in
+  // place of ready.intro's "before your first gym session".
+  'readiness.intro.recheck': "A quick check on how you're feeling now.",
   // added
   'ready.back': 'Back',
   'ready.walk.card': 'For now: easy walks. Your steps still count, and the strength plan waits here.',
@@ -154,6 +157,10 @@ export const copy = {
   // App copy, PM-approved: that row's spoken label; {status} is the row's own words
   // after the name ("3 sets", "1 of 2 · 90 lb", "later").
   'lift.row.start.a11y': 'Start {machine} now. {status}.',
+  // App copy, PM-approved (QA nit on #217): the same for a swapped row, {machine} the exercise
+  // shown and {planned} the plan's ("Start One-arm dumbbell row now, instead of Seated row. 1 set.",
+  // moved: "… instead of Seated row. Moved to later.").
+  'lift.row.start.swap.a11y': 'Start {machine} now, instead of {planned}. {status}.',
   // App copy, PM-approved: a moved row's status for screen readers (the visible row says "later")
   'lift.row.later.spoken': 'Moved to later',
   // App copy, PM-approved: the current card's title, spoken ({machine} is its name,
@@ -261,6 +268,12 @@ export const copy = {
   'rest.bar.of': 'of {total}',
   'rest.bar.next': 'Next: {exercise}',
   'rest.bar.add': '+30 s',
+  // App copy, PM-approved: +30 s's spoken label.
+  'rest.bar.add.a11y': 'Add 30 seconds to the rest',
+  // App copy, PM-approved: −15 s beside +30 s on the opened rest bar and the inner dock (a real
+  // minus sign, U+2212), and its spoken label (the screen reader would say "minus 15 s").
+  'rest.bar.sub': '−15 s',
+  'rest.bar.sub.a11y': 'Take 15 seconds off the rest',
   'rest.bar.skip': 'Skip (hold)',
   'rest.bar.skip.a11y': 'Skip rest. Press and hold.',
   'rest.bar.a11y': 'Rest, {m:ss} left of {total}. Next: {exercise}.',
@@ -388,6 +401,11 @@ export const copy = {
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
+  // App copy, pending PM confirmation: Move's nudge when the answers that hold increases are
+  // 14 or more days old, its spoken label, and the line after a recheck that lifts the hold.
+  'move.recheck': 'Recheck how you feel',
+  'move.recheck.a11y': 'Recheck how you feel. Takes the quick readiness check again.',
+  'move.recheck.lifted': 'Hold lifted. Increases resume next session.',
   // App copy, PM-approved: the preview's pinned button (opens the gym day, as Start does).
   'plan.start': 'Start session',
   // App copy, PM-approved: a lift's row ({sets}: plan.sets, "2 × 10–12").
@@ -434,7 +452,7 @@ export const copy = {
   'move.walk.resume.paused': 'Resume walk · paused · {min} min left',
   'move.walk.rate': 'Rate your walk · {min} min',
   'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
-  // App copy, pending PM confirmation: (4c) the row under Today's gym card once a session is
+  // App copy, PM-approved: (4c) the row under Today's gym card once a session is
   // saved today. {row} is History's row (historyRowText) after "Today's": "Today's gym session ·
   // 52 min · 15 sets", "Today's incline walk · 25 min". Spoken with the units in words:
   // "Today's gym session, 52 minutes, 15 sets".
@@ -444,11 +462,26 @@ export const copy = {
   'today.done.sets.a11y': '{n} {setsWord}',
 
   // Quick wins (task QW): on the cover, the finished lifts fold into one row above the open card.
-  // App copy, pending PM confirmation: the row ({names}: "Leg press, Chest press, Seated row").
+  // App copy, PM-approved: the row ({names}: "Leg press, Chest press, Seated row").
   'lift.fold': '{n} done · {names}',
-  // App copy, pending PM confirmation: its spoken label, folded and open ({liftWord}: lift/lifts).
+  // App copy, PM-approved: its spoken label, folded and open ({liftWord}: lift/lifts).
   'lift.fold.a11y.show': '{n} {liftWord} done: {names}. Show them',
   'lift.fold.a11y.hide': '{n} {liftWord} done: {names}. Hide them',
+
+  // One exercise at a time (task ONEPAGE): a device setting; on the cover, the gym day shows the
+  // open card and one line for what's next.
+  // App copy, pending PM confirmation: the Settings › Gym switch and its one-line description.
+  'settings.onePage': 'One exercise at a time',
+  'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  // App copy, pending PM confirmation: the line under the open card ({k}: the lifts after {name}),
+  // and its form with nothing after {name}.
+  'gym.upNext': 'Up next: {name} · {k} more',
+  'gym.upNext.last': 'Up next: {name}',
+  // App copy, pending PM confirmation: its spoken label (one stop; a tap shows every exercise).
+  'gym.upNext.a11y': 'Up next: {name}, then {k} more. Show all exercises',
+  'gym.upNext.last.a11y': 'Up next: {name}. Show all exercises',
+  // App copy, pending PM confirmation: the same line with every exercise shown (visible and spoken).
+  'gym.showOne': 'Show one exercise',
 
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',

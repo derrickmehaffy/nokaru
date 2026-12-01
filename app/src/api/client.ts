@@ -51,6 +51,8 @@ export function errorCodeOf(body: unknown): string | undefined {
 
 /** A session of a two-step user that skipped the second step (contract, Phase 4). */
 export const TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
+/** A 401 with one of these codes asks for a step-up: the session stays (never a sign-out). */
+export const STEP_UP_CODES: ReadonlySet<string> = new Set(['step_up_required', 'step_up_failed']);
 
 /** The longest wait the app shows or uses: a day. A server's larger value is cut to this (SEC-060). */
 export const MAX_RETRY_AFTER_S = 86_400;
@@ -356,6 +358,11 @@ export async function apiFetch<T = unknown>(
   // A caller that handles them itself gets them as they are.
   if ((!auth || !handleAuthErrors) && (status === 401 || status === 403)) {
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
+  }
+  // "Confirm it's you" (a step-up, e.g. raising a connected app's access, mcp-write.md §2): the
+  // session is fine, the request needs a fresh credential. Never a sign-out; the caller asks for it.
+  if (status === 401 && STEP_UP_CODES.has(errorCodeOf(body) ?? '')) {
+    throw new ApiError('unauthorized', { status, body });
   }
   if (status === 401) {
     const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY).catch(() => null);
