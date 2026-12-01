@@ -7,6 +7,8 @@ export const claudeCopy = {
   'sharing.sub': 'Turning this off disconnects every app at once.',
   // The same list as the consent screen (server end-users-mcp copy 'consent.read') and docs/mcp-connect.md
   'readOnly': 'Apps you connect can read your food log, calories and protein, weight and trend, gym sessions, steps and targets. They can’t change anything.',
+  // M7: once the server sends per-area access, apps may write where the user allowed it
+  'perArea': 'Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.',
   'apps.title': 'Connected apps',
   'app.connected': 'Connected {date}',
   'app.lastUsed': 'Last used {when}',

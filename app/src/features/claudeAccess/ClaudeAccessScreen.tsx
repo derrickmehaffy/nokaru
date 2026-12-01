@@ -138,7 +138,7 @@ export function ClaudeAccessScreen() {
               </View>
             </Pressable>
           </Section>
-          <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{claudeCopy.readOnly}</Text>
+          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{data.apps.some((x) => x.areas) ? claudeCopy.perArea : claudeCopy.readOnly}</Text>
           {error && !confirm ? (
             <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, paddingHorizontal: 6 }]}>
               {error}
