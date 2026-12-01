@@ -14,7 +14,7 @@
  * every target is at least 56 dp; the reason and the chosen family are said in words
  * (selected, with a check), never by colour alone; no red, no warning icon.
  */
-import { useState } from 'react';
+import { useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { EquipmentFamily } from '@nokaru/shared';
 
@@ -24,7 +24,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
@@ -46,12 +45,14 @@ export interface SwapSheetProps {
   onSkip: () => void;
   /** Do later (D12): the slot moves after the last unfinished one; absent hides it. */
   onLater?: () => void;
+  /** The control that opened it (the card's ⋯): the screen reader's focus goes back there on close. */
+  returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
 /** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater }: SwapSheetProps) {
+export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater, returnFocusRef }: SwapSheetProps) {
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
@@ -71,6 +72,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
       inner="side"
       title={fmt('lift.swap.instead', { machine })}
       testID={`swap-sheet-${slot}`}
+      returnFocusRef={returnFocusRef}
     >
       {logged ? (
         <View testID={`swap-sheet-${slot}`} style={{ gap: 12 }}>
@@ -160,7 +162,6 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
                   opacity: pressed ? 0.8 : 1,
                 })}
               >
-                <ExerciseImage testID={`swap-image-${o.id}`} imageId={o.imageId} name={o.name} />
                 <View style={{ flex: 1 }}>
                   <Text style={[body, { color: t.text }]}>{o.name}</Text>
                   <Text style={[label, { color: t.muted }]}>{fmt('lift.swap.needs', { equipment: o.equipment })}</Text>

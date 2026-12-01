@@ -4,11 +4,12 @@
  * refusal (SEC-041), sessions after enrolment (SEC-042), per-user limits (SEC-043) and trusted
  * devices (SEC-045). Sessions keeping no IP (SEC-046) is tests/auth/session-privacy.test.ts.
  */
-import { base32Decode, connectedAppsRevokers, hotp } from '../../src/auth/account-security';
+import { base32Decode, connectedAppsRevokers, hotp, LOCKOUT, secondsLeft } from '../../src/auth/account-security';
 import { routePath } from '../../src/middlewares/two-factor-required';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { as, createUser, TEST_PASSWORD } from '../helpers/users';
 
 beforeAll(async () => {
@@ -25,25 +26,27 @@ const engine = () => getStrapi().plugin('end-users').service('engine').get() as 
 const rowOf = (bearer: string) => getStrapi().db.query(SESSION).findOne({ where: { token: bearer.split('.')[0] } });
 
 /** The code for a time step offset from now (Better Auth accepts this period and one either side). */
-const code = (totpURI: string, offset = 0) => {
-  const secret = base32Decode(new URL(totpURI).searchParams.get('secret')!);
-  return hotp(secret, Math.floor(Date.now() / 30_000) + offset);
-};
+const code = totpCode;
 
 /** A Member with two-factor on: the token of the session the enrolment made, the URI and codes. */
 const enrolled = async () => {
   const user = await createUser({ role: 'Member' });
+  const mailed = emailCount(user.email);
   const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
-  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+  const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
   expect(confirm.status).toBe(200);
+  // The enrolment's own notice goes out after the commit: wait for it, so a test that counts the
+  // mailbox afterwards doesn't count it (on Postgres it can land after the answer)
+  await latestEmail(user.email, { after: mailed });
   return { ...user, before: user.token, token: confirm.headers['set-auth-token'] as string, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
 };
 
 /** The sign-in as the app makes it: password, then the challenge cookie and its own server's Origin. */
 const challenge = async (email: string) => {
   const signIn = await request().post('/api/auth/sign-in/email').send({ email, password: TEST_PASSWORD });
-  expect(signIn.body).toMatchObject({ twoFactorRedirect: true });
+  // TOTP only (SEC-056): an emailed code is never offered
+  expect(signIn.body).toEqual({ twoFactorRedirect: true, twoFactorMethods: ['totp'] });
   const cookie = ([] as string[]).concat(signIn.headers['set-cookie'] ?? []).find((c) => c.startsWith('strapi.two_factor='))!.split(';')[0];
   return (path: string, body: object) => request().post(`/api/auth/two-factor/${path}`).set('Cookie', cookie).set('Origin', origin()).send(body);
 };
@@ -73,7 +76,7 @@ describe('enrolment', () => {
     const other = (await request().post('/api/auth/sign-in/email').send({ email: user.email, password: TEST_PASSWORD })).headers['set-auth-token'];
     const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
     expect(enable.body.backupCodes).toHaveLength(10);
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: code(enable.body.totpURI, -1) });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
     const token = confirm.headers['set-auth-token'];
     expect(token).toBeTruthy();
     expect((await request().get('/api/me').set(as(token))).status).toBe(200);
@@ -112,11 +115,16 @@ describe('sign-in with the second factor', () => {
   });
 
   it('an email-code sign-in of a 2FA user is refused after a valid code, and leaves no session (SEC-041a)', async () => {
-    const user = await enrolled();
-    const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
+    // No code is emailed to a 2FA account (src/emails/senders), so this one is asked for just
+    // before enrolment: the refusal must hold even for a valid code
+    const user = await createUser({ role: 'Member' });
     const before = emailCount(user.email);
     await request().post('/api/auth/email-otp/send-verification-otp').send({ email: user.email, type: 'sign-in' });
     const otp = /\b(\d{6})\b/.exec((await latestEmail(user.email, { after: before })).text)![1];
+    const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
+    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await code(enable.body.totpURI) });
+    expect(confirm.status).toBe(200);
+    const sessionsBefore = await getStrapi().db.query(SESSION).count({ where: { userId: user.documentId } });
     const res = await request().post('/api/auth/sign-in/email-otp').send({ email: user.email, otp });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PASSWORD_SIGN_IN_REQUIRED');
@@ -171,6 +179,51 @@ describe('a session that skipped the second factor (SEC-041b)', () => {
   });
 });
 
+describe('the two-step lockout says how long it lasts (retryAfter, seconds)', () => {
+  it('secondsLeft: whole seconds rounded up, at least 1; null when not locked', () => {
+    const now = Date.UTC(2026, 10, 30, 12);
+    expect(secondsLeft(new Date(now + 900_000), now)).toBe(900);
+    expect(secondsLeft(new Date(now + 1_200), now)).toBe(2);
+    expect(secondsLeft(new Date(now + 1), now)).toBe(1);
+    expect(secondsLeft(new Date(now), now)).toBeNull();
+    expect(secondsLeft(new Date(now - 5_000), now)).toBeNull();
+    expect(secondsLeft(null, now)).toBeNull();
+    expect(secondsLeft('not a date', now)).toBeNull();
+  });
+
+  it('sign-in: after 10 wrong codes the next answer is 429 with the real wait, same body otherwise', async () => {
+    const user = await enrolled();
+    const good = new Set([await code(user.totpURI, -1), await code(user.totpURI), await code(user.totpURI, 1)]);
+    const wrong = ['000000', '111111', '222222', '333333'].find((c) => !good.has(c))!;
+    // Better Auth allows 5 tries per challenge, so sign in again every 5; the lockout counts across them
+    let verify = await challenge(user.email);
+    for (let i = 0; i < LOCKOUT.maxFailedAttempts; i++) {
+      if (i > 0 && i % 5 === 0) verify = await challenge(user.email);
+      expect((await verify('verify-totp', { code: wrong })).status).toBe(401);
+    }
+    verify = await challenge(user.email);
+    const locked = await verify('verify-totp', { code: wrong });
+    expect(locked.status).toBe(429);
+    expect(Object.keys(locked.body).sort()).toEqual(['code', 'message', 'retryAfter']);
+    expect(locked.body.code).toBe('ACCOUNT_TEMPORARILY_LOCKED');
+    expect(locked.body.retryAfter).toBeGreaterThan(LOCKOUT.durationMs / 1000 - 30);
+    expect(locked.body.retryAfter).toBeLessThanOrEqual(LOCKOUT.durationMs / 1000);
+    // A backup code is refused the same way while locked
+    expect((await verify('verify-backup-code', { code: user.backupCodes[0] })).body).toMatchObject({ code: 'ACCOUNT_TEMPORARILY_LOCKED', retryAfter: expect.any(Number) });
+  });
+
+  it('turning it off while locked: 429 with what is left of the lock', async () => {
+    const user = await enrolled();
+    await getStrapi().db.query(TWO_FACTOR).update({ where: { userId: user.documentId }, data: { lockedUntil: new Date(Date.now() + 120_000) } });
+    const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: await code(user.totpURI, 1) });
+    expect(res.status).toBe(429);
+    expect(Object.keys(res.body).sort()).toEqual(['code', 'message', 'retryAfter']);
+    expect(res.body.code).toBe('ACCOUNT_TEMPORARILY_LOCKED');
+    expect(res.body.retryAfter).toBeGreaterThan(110);
+    expect(res.body.retryAfter).toBeLessThanOrEqual(120);
+  });
+});
+
 describe('turning two-factor off, and new backup codes: the password and a code (SEC-044)', () => {
   it('refuses a missing, empty, non-string or wrong code; a wrong one counts towards the lockout', async () => {
     const user = await enrolled();
@@ -180,7 +233,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('CODE_REQUIRED');
     }
-    const wrong = await disable({ password: TEST_PASSWORD, code: '000000' === code(user.totpURI, 1) ? '111111' : '000000' });
+    const wrong = await disable({ password: TEST_PASSWORD, code: '000000' === await code(user.totpURI, 1) ? '111111' : '000000' });
     expect(wrong.status).toBe(403);
     expect(wrong.body.code).toBe('INVALID_CODE');
     expect((await getStrapi().db.query(TWO_FACTOR).findOne({ where: { userId: user.documentId } })).failedVerificationCount).toBe(1);
@@ -198,7 +251,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('a fresh authenticator code turns it off once; the same code is not taken twice', async () => {
     const user = await enrolled();
-    const next = code(user.totpURI, 1); // enrolment took the previous step
+    const next = await code(user.totpURI, 1); // enrolment took the current step
     const disable = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: next });
     expect(disable.status).toBe(200);
     // Turning it off rotates the session: a new token, the old one is gone (the app swaps)
@@ -212,7 +265,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('the wrong password is refused and does not spend the code: the same code then works', async () => {
     const user = await enrolled();
-    const fresh = code(user.totpURI, 1);
+    const fresh = await code(user.totpURI, 1);
     const res = await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect((await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId } })).twoFactorEnabled).toBe(true);
@@ -224,7 +277,7 @@ describe('turning two-factor off, and new backup codes: the password and a code 
 
   it('a wrong password with a valid authenticator code leaves that code usable', async () => {
     const user = await enrolled();
-    const fresh = code(user.totpURI, 1);
+    const fresh = await code(user.totpURI, 1);
     await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: 'not-the-password-9', code: fresh });
     expect((await request().post('/api/auth/two-factor/disable').set(as(user.token)).send({ password: TEST_PASSWORD, code: fresh })).status).toBe(200);
   });
@@ -293,5 +346,39 @@ describe('settings pinned at start', () => {
     const settings = await getStrapi().plugin('end-users').service('settings').get();
     expect(settings.methods.twoFactor).toBe(true);
     expect(settings.account.allowUnverifiedEmailChange).toBe(false);
+  });
+});
+
+describe('SEC-056: no emailed two-factor codes', () => {
+  const refusedBoth = async (call: (path: string, body: object) => Promise<{ status: number; body: { code?: string } }>, email: string) => {
+    const before = emailCount(email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status, res.body.code]).toEqual([path, 400, 'TOTP_ONLY']);
+    }
+    expect(emailCount(email)).toBe(before);
+  };
+
+  it('a full (second-factor) session is refused on send-otp and verify-otp, and no email is sent', async () => {
+    const user = await enrolled();
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(user.token)).send(body), user.email);
+  });
+
+  it('a session that skipped the second factor is refused the same way', async () => {
+    const user = await enrolled();
+    const { token } = await engine().createSession(user.documentId, {});
+    await refusedBoth((path, body) => request().post(`/api/auth/two-factor/${path}`).set(as(token)).send(body), user.email);
+  });
+
+  it('mid sign-in, with the challenge cookie, nothing is sent either (end-users refuses first)', async () => {
+    const user = await enrolled();
+    const call = await challenge(user.email);
+    const before = emailCount(user.email);
+    for (const [path, body] of [['send-otp', {}], ['verify-otp', { code: '123456' }]] as const) {
+      const res = await call(path, body);
+      expect([path, res.status >= 400]).toEqual([path, true]);
+      expect(['TOTP_ONLY', 'TWO_FACTOR_REQUIRED']).toContain(res.body.code);
+    }
+    expect(emailCount(user.email)).toBe(before);
   });
 });

@@ -1,22 +1,19 @@
 /**
  * The device a session was made from, for Settings › Security (phase 4, P4-2), from its stored
- * User-Agent. Plain text only: built from a few known shapes, never echoing the header as it came;
- * control characters dropped, at most 80 characters.
- * - the app (`Nokaru/1.2.0 (Android 16; SM-F966)`) → "Nokaru 1.2.0 · Android 16 · SM-F966"
- * - a browser → "Chrome on Linux", "Safari on iPhone"…
- * - the app before it sent its own User-Agent (`okhttp/…`) → "Nokaru app"
- * - anything else, or nothing → "Unknown device"
+ * User-Agent. **A fixed vocabulary**, never text from the header (security, PM decision on #163):
+ * - the app (`Nokaru/1.2.0 (Android 16; SM-F966)`) → "the Nokaru app on Android 16 (SM-F966)". The
+ *   Android major version is digits only. The device model is kept **only** when it's one token of
+ *   `[A-Za-z0-9-]{1,16}` (no spaces, so it can't carry a sentence); anything else is dropped;
+ * - the app before it sent its own User-Agent (`okhttp/…`), or an app header we can't read → "the
+ *   Nokaru app";
+ * - a browser → "Chrome on Linux", "Safari on iPhone"… (both names from the fixed lists below);
+ * - anything else, or nothing → "an unknown device".
+ * Emails use the same phrases without the model (src/emails/account-emails.ts, deviceForEmail).
  */
 export const MAX_DEVICE_LABEL = 80;
 
-// Only letters, digits and a few separators survive: no markup, no control or bidi characters
-const clean = (s: string) =>
-  s
-    .replace(/[^\p{L}\p{N} ._\-/+()]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-const cap = (s: string) => (s.length > MAX_DEVICE_LABEL ? `${s.slice(0, MAX_DEVICE_LABEL - 1)}…` : s);
+/** A device model the label may show: one token, letters, digits and hyphens, at most 16. */
+export const MODEL_TOKEN = /^[A-Za-z0-9-]{1,16}$/;
 
 const BROWSERS: Array<[RegExp, string]> = [
   [/\bEdg(?:e|A|iOS)?\//, 'Edge'],
@@ -38,19 +35,19 @@ const SYSTEMS: Array<[RegExp, string]> = [
 
 export function deviceLabel(userAgent: string | null | undefined): string {
   const ua = typeof userAgent === 'string' ? userAgent.slice(0, 512) : '';
-  if (!ua.trim()) return 'Unknown device';
+  if (!ua.trim()) return 'an unknown device';
 
-  const app = /^Nokaru\/([0-9A-Za-z.+-]{1,20}) \(Android ([0-9.]{1,10}); ([^)]{1,40})\)/.exec(ua);
+  const app = /^Nokaru\/[^ ]{1,20} \(Android (\d{1,3})(?:\.\d{1,4}){0,3}; ?([^)]{0,40})\)/.exec(ua);
   if (app) {
-    const model = clean(app[3]);
-    return cap(['Nokaru', clean(app[1])].join(' ') + ` · Android ${clean(app[2])}` + (model ? ` · ${model}` : ''));
+    const model = app[2].trim();
+    return `the Nokaru app on Android ${app[1]}${MODEL_TOKEN.test(model) ? ` (${model})` : ''}`;
   }
-  if (/^okhttp\//i.test(ua)) return 'Nokaru app';
+  if (/^Nokaru\//.test(ua) || /^okhttp\//i.test(ua)) return 'the Nokaru app';
 
   const browser = BROWSERS.find(([re]) => re.test(ua))?.[1];
   const system = SYSTEMS.find(([re]) => re.test(ua))?.[1];
   if (browser && system) return `${browser} on ${system}`;
   if (browser) return browser;
   if (system) return system;
-  return 'Unknown device';
+  return 'an unknown device';
 }

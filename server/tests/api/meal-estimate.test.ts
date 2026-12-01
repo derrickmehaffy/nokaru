@@ -89,13 +89,19 @@ it('a server-side fallback is charged per attempt, the rescue at the serving mod
 });
 
 it('a reservation for a model with fallbacks covers a full rescue at the dearest price', async () => {
-  const slow = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  const slow = fakeAnthropicWithLatency(1500, { kind: 'ok', output: burgerEstimate });
   getStrapi()
     .service('api::estimator.estimator')
     .use(createEstimator({ client: slow.client, model: 'claude-sonnet-5-5' }));
   const pending = request().post(MEALS).set(as(member.token)).send({ data: meal() }).then((r) => r);
-  await new Promise((r) => setTimeout(r, 150));
-  const [reserved] = await usageRows().findMany({});
+  // The reservation is written before the (slow) model call: wait for it rather than a fixed time,
+  // which a slower database (Postgres) can overrun
+  let reserved: { costUsd: unknown } | undefined;
+  for (let waited = 0; !reserved && waited < 1200; waited += 25) {
+    [reserved] = await usageRows().findMany({});
+    if (!reserved) await new Promise((r) => setTimeout(r, 25));
+  }
+  if (!reserved) throw new Error('no reservation while the estimate was running');
   // 4,000 in / 8,000 out at Sonnet 5.5 ($0.088) + the same at the dearest listed ($0.22)
   expect(Number(reserved.costUsd)).toBeCloseTo(0.088 + 0.22, 6);
   await pending;
@@ -169,6 +175,50 @@ it('restaurantPortion update re-estimates', async () => {
 
   // Unchanged (already true): no new estimate
   await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  expect(fake.calls).toHaveLength(1);
+});
+
+it('concurrent restaurantPortion updates of one entry re-estimate once: 1 call, 1 ledger row, every answer 200', async () => {
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  expect(await usageRows().count()).toBe(0);
+  const bigger = { ...burgerEstimate, items: [{ name: 'Restaurant cheeseburger', portion: '1 large', calories: 900, proteinG: 45 }] };
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: bigger });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+
+  const put = () => request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  const results = await Promise.all(Array.from({ length: 5 }, put));
+  expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+  expect(fake.calls).toHaveLength(1);
+  expect(await usageRows().count()).toBe(1);
+  for (const r of results) expect(r.body.data).toMatchObject({ restaurantPortion: true, calories: 900, proteinG: 45, estimateStatus: 'done' });
+
+  // A retry after it finished: still no second call
+  expect((await put()).status).toBe(200);
+  expect(fake.calls).toHaveLength(1);
+});
+
+it("another user's concurrent update of the entry never estimates it or waits forever", async () => {
+  const other = await createUser({ role: 'Member' });
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+  const path = `${MEALS}/${created.body.data.documentId}`;
+  const [mine, theirs] = await Promise.all([
+    request().put(path).set(as(member.token)).send({ data: { restaurantPortion: true } }),
+    request().put(path).set(as(other.token)).send({ data: { restaurantPortion: true } }),
+  ]);
+  expect(mine.status).toBe(200);
+  expect(theirs.status).toBe(404);
   expect(fake.calls).toHaveLength(1);
 });
 

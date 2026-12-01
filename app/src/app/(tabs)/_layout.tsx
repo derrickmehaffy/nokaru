@@ -1,6 +1,7 @@
 import { View, useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
 
+import { ReminderSync } from '@/features/reminders/ReminderSync';
 import { useTheme } from '@/theme/ThemeProvider';
 import { BottomTabs } from '@/ui/BottomTabs';
 import { NavRail } from '@/ui/NavRail';
@@ -15,6 +16,8 @@ export default function TabsLayout() {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: t.bg }}>
+      {/* Keeps the opt-in reminders scheduled while signed in (renders nothing) */}
+      <ReminderSync />
       {wide ? <NavRail /> : null}
       <View style={{ flex: 1 }}>
         <Tabs

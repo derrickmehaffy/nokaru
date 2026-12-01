@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { AuthError, requestCode, signInWithCode, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
+import { useAuth } from '@/auth/state';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import { AuthScreen, BackButton, Button, Field, IconTile, SectionLabel, TextLink, Title } from '@/auth/ui/kit';
 import { formatSeconds, RESEND_COOLDOWN_S, useCountdown } from '@/auth/ui/useCountdown';
@@ -11,6 +12,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { KeepAboveKeyboard } from '@/ui/keyboard';
 
 const LENGTH = 6;
 
@@ -56,6 +58,12 @@ export default function Code() {
     try {
       await signInWithCode(email, code);
     } catch (e) {
+      // Two-step sign-in is on for this account: an emailed code can't sign in. Password sign-in, with a note.
+      if (e instanceof AuthError && e.kind === 'passwordSignInRequired') {
+        useAuth.setState({ notice: 'passwordSignInRequired' });
+        router.replace({ pathname: '/login', params: { email: email.trim() } });
+        return;
+      }
       setError(e instanceof AuthError ? e.kind : 'server');
       setCode('');
     } finally {
@@ -94,13 +102,16 @@ export default function Code() {
             autoComplete="email"
             inputMode="email"
           />
-          <Button title="Send code" disabled={!looksLikeEmail(email)} onPress={() => setEditing(false)} />
+          <KeepAboveKeyboard testID="code-send-wrap">
+            <Button title="Send code" disabled={!looksLikeEmail(email)} onPress={() => setEditing(false)} />
+          </KeepAboveKeyboard>
         </>
       ) : (
         <>
           <View style={[styles.emailRow, { backgroundColor: t.surface }]}>
             <Icon name="mail" size={20} color={t.muted} />
-            <Text style={[body, { color: t.text, flex: 1 }]} numberOfLines={2}>
+            {/* No line limit: a long address isn't cut short at large text */}
+            <Text style={[body, { color: t.text, flex: 1 }]}>
               {email}
             </Text>
             <TextLink
@@ -123,6 +134,8 @@ export default function Code() {
                     key={i}
                     testID={`code-box-${i}`}
                     accessible={false}
+                    // TalkBack stops only on the hidden input ("6-digit code, 2 of 6 entered"), not on each box
+                    importantForAccessibility="no-hide-descendants"
                     onPress={() => input.current?.focus()}
                     style={[
                       styles.box,
@@ -172,13 +185,15 @@ export default function Code() {
             </View>
           </View>
 
-          <Button
-            title="Sign in"
-            detail={left > 0 ? `· ${left} ${left === 1 ? 'digit' : 'digits'} to go` : undefined}
-            disabled={left > 0}
-            busy={busy}
-            onPress={() => void submit()}
-          />
+          <KeepAboveKeyboard testID="code-submit-wrap">
+            <Button
+              title="Sign in"
+              detail={left > 0 ? `· ${left} ${left === 1 ? 'digit' : 'digits'} to go` : undefined}
+              disabled={left > 0}
+              busy={busy}
+              onPress={() => void submit()}
+            />
+          </KeepAboveKeyboard>
         </>
       )}
     </AuthScreen>

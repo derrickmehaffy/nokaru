@@ -90,7 +90,14 @@ export function BannerSlot({
   );
   const style = [styles.banner, { backgroundColor: t.surface, borderColor: t.border }];
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress} style={style}>
+    // Live too, so TalkBack announces "couldn't sync" / "retrying" when it appears
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityLiveRegion="polite"
+      onPress={onPress}
+      style={style}
+    >
       {content}
     </Pressable>
   ) : (

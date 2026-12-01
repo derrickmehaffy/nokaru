@@ -4,7 +4,7 @@ import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/stra
 import { createUser, roleDocumentId, shareWithApps } from '../helpers/users';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const PRM = `/.well-known/oauth-protected-resource${MCP}`;
 
 // supertest listens on a new port per request; a fixed local Host keeps the derived origin stable
@@ -72,7 +72,7 @@ describe('discovery documents', () => {
   it('the authorization-server metadata is exact: CIMD with none, S256, iss, offline_access only here', async () => {
     const res = await get('/.well-known/oauth-authorization-server');
     expect(res.status).toBe(200);
-    const base = `${origin}/api/end-users-mcp`;
+    const base = `${origin}/api/fitness`;
     expect(res.body).toEqual({
       issuer: origin,
       authorization_endpoint: `${base}/authorize`,

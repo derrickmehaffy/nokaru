@@ -222,11 +222,13 @@ describe("Today's steps chip", () => {
     const caption = await screen.findByText('Building your baseline · day 5 of 14');
     // The caption wraps under the row instead of being cut
     expect(caption.props.numberOfLines).toBeUndefined();
-    // Every chip text keeps to one line with a capped scale (the hero rule, 1.6)
+    // At large text the chips stack (accessibility sweep): every chip text keeps the user's size, capped
+    // by the hero rule (1.6), with no shrinking to fit and no cut-off
+    expect(StyleSheet.flatten(screen.getByTestId('stat-chips').props.style)).toMatchObject({ flexDirection: 'column' });
     for (const text of screen.getAllByTestId(/^chip-(value|sub)-/)) {
-      expect(text.props.numberOfLines).toBe(1);
+      expect(text.props.numberOfLines).toBeUndefined();
       expect(text.props.maxFontSizeMultiplier).toBe(1.6);
-      expect(text.props.adjustsFontSizeToFit).toBe(true);
+      expect(text.props.adjustsFontSizeToFit).toBeUndefined();
     }
   });
 });

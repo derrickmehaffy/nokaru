@@ -23,8 +23,17 @@ import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import {
+  applyLabel,
   blankItem,
   buildUpdate,
+  clearLabel,
+  isLabelExact,
+  labelDraftFrom,
+  labelPreview,
+  MAX_SERVINGS,
+  parseLabelDraft,
+  servingsInput,
+  type LabelDraft,
   clearStash,
   detailStatus,
   draftFrom,
@@ -196,6 +205,9 @@ function MealEditor({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmRestaurant, setConfirmRestaurant] = useState(false);
+  // "Use the label numbers": the sheet's draft while it is open (null = closed).
+  const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
+  const labelExact = isLabelExact(meal);
   // A re-estimate that came back failed: offer the numbers the user had before it.
   const restored = !reestimating && meal.calories == null && meal.estimateStatus === 'failed' ? readStash(meal.clientId) : null;
   const base = restored ? { ...meal, items: restored.items, calories: restored.calories, proteinG: restored.proteinG } : meal;
@@ -244,6 +256,33 @@ function MealEditor({
     else applyRestaurant();
   };
 
+  const takeLabel = (servingsEaten?: number) => {
+    const parsed = servingsEaten != null && meal.label
+      ? ({ ok: true, label: { ...meal.label, servingsEaten } } as const)
+      : labelSheet
+        ? parseLabelDraft(labelSheet)
+        : null;
+    if (!parsed) return;
+    if (!parsed.ok) {
+      setError(parsed.message);
+      return;
+    }
+    setError(null);
+    setEdit(null);
+    setLabelSheet(null);
+    applyLabel(db, meal, parsed.label).catch((e: unknown) => {
+      console.warn('meal: could not use the label numbers', e);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+  const dropLabel = () => {
+    setError(null);
+    clearLabel(db, meal.clientId).catch((e: unknown) => {
+      console.warn('meal: could not clear the label', e);
+      setError("Couldn't save that. Try again.");
+    });
+  };
+
   const save = async () => {
     const parsed = parseDraft(draft);
     if (!parsed.ok) {
@@ -279,7 +318,9 @@ function MealEditor({
   return (
     <View style={{ flex: 1 }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <Text style={[sectionLabel, { color: t.muted }]}>What you ate</Text>
+        <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+          What you ate
+        </Text>
         <View style={[styles.box, { backgroundColor: t.surface2 }]}>
           <Text style={[body, { color: t.text }]}>{meal.description}</Text>
         </View>
@@ -306,8 +347,14 @@ function MealEditor({
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           <View style={styles.cardHead}>
             <Icon name="auto_awesome" size={18} color={t.accent} />
-            <Text style={[sectionLabel, { color: t.muted, flex: 1 }]}>{meal.source === 'ai' ? 'Estimate' : 'Numbers'}</Text>
-            {status ? (
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
+              {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
+            </Text>
+            {labelExact ? (
+              <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
+                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>From label</Text>
+              </View>
+            ) : status ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
               </View>
@@ -316,11 +363,11 @@ function MealEditor({
 
           <View style={styles.itemRow}>
             <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+            {/* Column heads scale like the cells (to 1.3) and wrap: "protein / g" fits 64 dp on two lines */}
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               kcal
             </Text>
-            {/* Column heads stay unscaled: 64 dp is too narrow for "protein g" at 200%. */}
-            <Text numberOfLines={1} maxFontSizeMultiplier={1} style={[caption, styles.colHead, { color: t.muted }]}>
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               protein g
             </Text>
           </View>
@@ -372,7 +419,19 @@ function MealEditor({
             </Pressable>
           )}
 
-          <View style={[styles.totalRow, { borderTopColor: t.border }]}>
+          <View
+            testID="total-row"
+            // With items, the total is read-only: one stop, with its units (the cells are labelled inputs otherwise)
+            accessible={hasItems}
+            accessibilityLabel={
+              hasItems
+                ? `Total ${total.calories != null ? `${groupThousands(total.calories)} kcal` : 'kcal not set'}, ${
+                    total.proteinG != null ? `${total.proteinG} g protein` : 'protein not set'
+                  }`
+                : undefined
+            }
+            style={[styles.totalRow, { borderTopColor: t.border }]}
+          >
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
@@ -396,11 +455,30 @@ function MealEditor({
               <Text style={[caption, { color: t.text, flex: 1 }]}>Your earlier numbers are filled in · Save to keep them</Text>
             </View>
           ) : null}
-          <Text style={[caption, { color: t.muted }]}>Tap a number to change it</Text>
+          <Text style={[caption, { color: t.muted }]}>
+            {labelExact ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
+          </Text>
         </View>
 
+        <LabelCard
+          exact={labelExact}
+          servings={meal.label?.servingsEaten ?? 1}
+          sheet={labelSheet}
+          description={meal.description}
+          unsaved={edit !== null}
+          onOpen={() => {
+            setError(null);
+            setLabelSheet(labelDraftFrom(labelExact ? meal.label : null));
+          }}
+          onChange={setLabelSheet}
+          onCancel={() => setLabelSheet(null)}
+          onUse={() => takeLabel()}
+          onServings={(n) => takeLabel(n)}
+          onClear={dropLabel}
+        />
+
         <View style={[styles.card, { backgroundColor: t.surface, paddingVertical: 4 }]}>
-          {meal.source === 'ai' ? (
+          {meal.source === 'ai' && !labelExact ? (
             <ToggleRow
               role="switch"
               title="Restaurant portion"
@@ -421,7 +499,9 @@ function MealEditor({
 
         {meal.notes ? (
           <View style={{ gap: 4 }}>
-            <Text style={[sectionLabel, { color: t.muted }]}>What we assumed</Text>
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+              What we assumed
+            </Text>
             <Text style={[label, { color: t.muted }]}>{meal.notes}</Text>
           </View>
         ) : null}
@@ -457,6 +537,140 @@ function MealEditor({
   );
 }
 
+/** Servings step on a label-exact meal (no model call: the totals rescale exactly). */
+const SERVING_STEP = 0.5;
+
+/**
+ * "Use the label numbers" (meal-finetune.md §A): a button that opens a small sheet, or, on a
+ * label-exact meal, the servings eaten with − / +, "Edit label numbers" and "Clear label".
+ */
+function LabelCard({
+  exact,
+  servings,
+  sheet,
+  description,
+  unsaved,
+  onOpen,
+  onChange,
+  onCancel,
+  onUse,
+  onServings,
+  onClear,
+}: {
+  exact: boolean;
+  servings: number;
+  sheet: LabelDraft | null;
+  description: string;
+  unsaved: boolean;
+  onOpen: () => void;
+  onChange: (d: LabelDraft) => void;
+  onCancel: () => void;
+  onUse: () => void;
+  onServings: (n: number) => void;
+  onClear: () => void;
+}) {
+  const { t } = useTheme();
+  if (sheet) {
+    const parsed = parseLabelDraft(sheet);
+    const preview = parsed.ok ? labelPreview(parsed.label, description) : null;
+    return (
+      <View testID="label-sheet" style={[styles.card, { backgroundColor: t.surface }]}>
+        <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+          Label numbers
+        </Text>
+        <Text style={[caption, { color: t.muted }]}>Per serving, from the package. Only have the totals? Type them and keep 1 serving.</Text>
+        <SheetField label="Calories per serving" value={sheet.kcal} onChange={(v) => onChange({ ...sheet, kcal: kcalInput(v) })} integer />
+        <SheetField label="Protein per serving, g" value={sheet.protein} onChange={(v) => onChange({ ...sheet, protein: gramsInput(v) })} />
+        <SheetField label="Servings eaten" value={sheet.servings} onChange={(v) => onChange({ ...sheet, servings: servingsInput(v) })} />
+        <Text testID="label-preview" accessibilityLiveRegion="polite" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+          {preview ? `= ${groupThousands(preview.calories)} kcal · ${preview.proteinG} g protein` : ' '}
+        </Text>
+        {unsaved ? <Text style={[caption, { color: t.text }]}>Replaces the numbers above, including changes you haven&apos;t saved.</Text> : null}
+        <View style={styles.confirmButtons}>
+          <View style={{ flex: 1 }}>
+            <Button variant="secondary" title="Cancel" onPress={onCancel} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Use these numbers" onPress={onUse} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+  if (exact) {
+    const fewer = Math.max(SERVING_STEP, Math.round((servings - SERVING_STEP) * 100) / 100);
+    const more = Math.min(MAX_SERVINGS, Math.round((servings + SERVING_STEP) * 100) / 100);
+    const n = String(Math.round(servings * 100) / 100);
+    return (
+      <View testID="label-card" style={[styles.card, { backgroundColor: t.surface }]}>
+        <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+          From the label
+        </Text>
+        <Text style={[caption, { color: t.muted }]}>Exact numbers. A re-estimate never replaces them.</Text>
+        <View style={styles.itemRow}>
+          <Text style={[body, { color: t.text, flex: 1 }]}>Servings eaten</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fewer servings"
+            disabled={servings <= SERVING_STEP}
+            onPress={() => onServings(fewer)}
+            style={styles.stepper}
+          >
+            <Icon name="remove" color={servings <= SERVING_STEP ? t.muted : t.accent} />
+          </Pressable>
+          <Text testID="label-servings" accessibilityLabel={`${n} servings`} style={[styles.total, { color: t.text, width: 48, textAlign: 'center' }]}>
+            {n}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="More servings"
+            disabled={servings >= MAX_SERVINGS}
+            onPress={() => onServings(more)}
+            style={styles.stepper}
+          >
+            <Icon name="add" color={servings >= MAX_SERVINGS ? t.muted : t.accent} />
+          </Pressable>
+        </View>
+        <View style={styles.confirmButtons}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit label numbers" onPress={onOpen} style={styles.addItem}>
+            <Icon name="edit" size={20} color={t.accent} />
+            <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Edit label numbers</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear label" onPress={onClear} style={styles.addItem}>
+            <Icon name="close" size={20} color={t.muted} />
+            <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Clear label</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Use the label numbers. Type the calories and protein from a package label."
+      onPress={onOpen}
+      style={[styles.card, styles.labelButton, { backgroundColor: t.surface }]}
+    >
+      <Icon name="receipt_long" color={t.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text }]}>Use the label numbers</Text>
+        <Text style={[caption, { color: t.muted }]}>Type the calories and protein from a package label</Text>
+      </View>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
+  );
+}
+
+function SheetField({ label: a11y, value, onChange, integer }: { label: string; value: string; onChange: (v: string) => void; integer?: boolean }) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.itemRow}>
+      <Text style={[body, { color: t.text, flex: 1 }]}>{a11y}</Text>
+      <NumberCell label={a11y} value={value} onChange={onChange} integer={integer} />
+    </View>
+  );
+}
+
 function NumberCell({
   label: a11y,
   value,
@@ -480,7 +694,7 @@ function NumberCell({
       placeholderTextColor={t.muted}
       selectTextOnFocus
       maxFontSizeMultiplier={CELL_MAX_SCALE}
-      style={[styles.cell, { backgroundColor: t.surface2, color: t.text }]}
+      style={[styles.cell, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
     />
   );
 }
@@ -544,7 +758,13 @@ function ToggleRow({
         <Text style={[caption, { color: t.muted }]}>{sub}</Text>
         {note ? <Text style={[caption, { color: t.text }]}>{note}</Text> : null}
       </View>
-      <Icon name={on ? 'check_box' : 'check_box_outline_blank'} filled={on} color={on ? t.accent : t.muted} />
+      {/* The glyph matches what TalkBack says it is: a switch or a checkbox */}
+      <Icon
+        name={role === 'switch' ? (on ? 'toggle_on' : 'toggle_off') : on ? 'check_box' : 'check_box_outline_blank'}
+        filled={on}
+        size={role === 'switch' ? 32 : undefined}
+        color={on ? t.accent : t.muted}
+      />
     </Pressable>
   );
 }
@@ -569,12 +789,15 @@ const styles = StyleSheet.create({
   badge: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   colHead: { width: CELL, textAlign: 'right' },
-  nameInput: { ...body, paddingVertical: 2, paddingHorizontal: 0, minHeight: 32 },
-  portionInput: { ...caption, paddingVertical: 0, paddingHorizontal: 0, minHeight: 24 },
+  // 48 dp touch targets (were 32 and 24)
+  nameInput: { ...body, paddingVertical: 2, paddingHorizontal: 0, minHeight: 48 },
+  portionInput: { ...caption, paddingVertical: 0, paddingHorizontal: 0, minHeight: 48 },
   cell: {
     width: CELL,
     minHeight: 48,
     borderRadius: radii.sm,
+    // A visible edge (3:1): the fill alone barely differs from the card
+    borderWidth: 1,
     paddingHorizontal: 8,
     textAlign: 'right',
     fontFamily: fonts.numeral700,
@@ -596,5 +819,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  stepper: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  labelButton: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
 });

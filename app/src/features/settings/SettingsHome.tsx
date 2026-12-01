@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 
 import { getMe, signOut } from '@/auth/client';
 import type { MeResponse } from '@/auth/schemas';
@@ -17,6 +17,8 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
+import { claudeCopy } from '@/features/claudeAccess/copy';
+import { securityCopy } from '@/features/security/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
@@ -27,6 +29,7 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
 
@@ -185,7 +188,13 @@ export function SettingsHome() {
       </Section>
 
       <Section>
-        <ComingSoonRow icon="shield" title="Security" last />
+        <Row
+          testID="security-row"
+          icon="shield"
+          title={securityCopy['security.title']}
+          onPress={() => router.push('/settings/security' as Href)}
+          last
+        />
       </Section>
 
       <Section title="Daily targets">
@@ -235,12 +244,23 @@ export function SettingsHome() {
         <AppearancePicker />
       </View>
 
-      <Section title="Reminders">
-        <ComingSoonRow icon="notifications" title="Reminders" last />
-      </Section>
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          REMINDERS
+        </Text>
+        <RemindersRows />
+      </View>
 
       <Section title="Connections">
-        <HealthConnectRow last />
+        <HealthConnectRow />
+        <Row
+          testID="claude-access-row"
+          icon="smart_toy"
+          title={claudeCopy['row.title']}
+          sub={claudeCopy['row.sub']}
+          onPress={() => router.push('/settings/claude' as Href)}
+          last
+        />
       </Section>
 
       <Section>

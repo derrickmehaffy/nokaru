@@ -11,6 +11,7 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { dayOffCopy } from '@/features/dayoff/copy';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { logWeight, parseWeight, unitWord, weightInput } from '@/features/progress/logic';
 import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, totals } from '@/features/today/logic';
@@ -160,6 +161,8 @@ export function HistoryDayScreen({
           </View>
         </View>
 
+        <SessionRows db={db} date={date} />
+
         <PastLogBox day={day} onSend={send} />
 
         {meals.length > 0 ? (
@@ -292,7 +295,7 @@ function PastLogBox({ day, onSend }: { day: string; onSend: (text: string, slot:
           onChangeText={setText}
           onSubmitEditing={submit}
           multiline
-          style={[body, styles.input, { color: t.text, backgroundColor: t.surface2 }]}
+          style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
         />
         <Pressable
           accessibilityRole="button"
@@ -345,7 +348,12 @@ function WeighInSheet({
   };
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]} onPress={onClose} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
+        onPress={onClose}
+      />
       <View testID="weigh-in-sheet" style={[styles.sheet, { backgroundColor: t.surfaceHi }]}>
         <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
           {hfmt('weighIn.title', { day })}
@@ -361,7 +369,7 @@ function WeighInSheet({
             onSubmitEditing={save}
             keyboardType="decimal-pad"
             autoFocus
-            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2 }]}
+            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
           />
           <Text style={[body, { color: t.muted }]}>{unitWord(units)}</Text>
         </View>
@@ -379,12 +387,14 @@ function WeighInSheet({
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   card: { borderRadius: radii.lg, padding: 18, gap: 14 },
-  hero: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  between: { flexDirection: 'row', justifyContent: 'space-between' },
+  // Wraps at large text, so "1,850" and "kcal eaten" never run past the card
+  hero: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 },
+  between: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 },
   chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.full },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 10 },
+  // A visible edge (3:1): the fill alone barely differs from the card
+  input: { flex: 1, minHeight: 48, borderRadius: radii.md, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10 },
   send: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
   slot: {
     alignSelf: 'flex-start',

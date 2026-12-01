@@ -3,8 +3,12 @@ import { defineAuth } from '@strapi/plugin-end-users/auth';
 import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
 import { accountSecurity } from '../src/auth/account-security';
+import { emailSendLimits } from '../src/auth/email-send-limits';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
+import { publicUrlFrom } from '../src/lib/public-url';
+import { SITE_ORIGIN } from '../src/lib/site';
 
 const allowedMediaTypes = [
   'image/*',
@@ -36,8 +40,10 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
     config: {
       secret: env('END_USERS_SECRET'),
       appName: 'Nokaru',
-      // An empty TRUSTED_ORIGINS= (as in .env.example) means none, not one empty origin
-      trustedOrigins: (env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean),
+      // The website always (app-only links send a browser to its open-in-app page, and a refusal's
+      // redirect goes only to a trusted origin), then TRUSTED_ORIGINS. An empty TRUSTED_ORIGINS= (as
+      // in .env.example) means none, not one empty origin
+      trustedOrigins: [SITE_ORIGIN, ...(env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean)],
       // On everywhere by default. The test harness turns it off, since every test request
       // comes from 127.0.0.1 and Better Auth allows only a few sign-ins per address per window.
       rateLimit: {
@@ -54,7 +60,17 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
-        plugins: [emailOTP({ otpLength: 6, expiresIn: 600 }), sessionPrivacy(), accountSecurity()],
+        // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
+        plugins: [
+          // disableSignUp (SEC-057): a code is never a way to create an account. An unknown address
+          // gets the same 200 and no email; signing in with any code for it is INVALID_OTP
+          emailOTP({ otpLength: 6, expiresIn: 600, disableSignUp: true }),
+          sessionPrivacy(),
+          accountSecurity(),
+          emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
+        ],
+        // The approval mail to the current address has its own template (EU-023)
+        user: { changeEmail: { sendChangeEmailConfirmation: sendChangeEmailApproval } },
       }),
     },
   },
@@ -63,11 +79,17 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
     enabled: true,
     resolve: './src/plugins/end-users-mcp',
     config: {
-      publicUrl: env('PUBLIC_URL', ''),
+      // NOKARU_PUBLIC_URL, else CLOUD_APP_URL, else PUBLIC_URL (src/lib/public-url.ts)
+      publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
       allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
       // Linked from the consent screen (https only)
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
     },
+  },
+  // The "Nokaru" admin area: sign-up approval (N1), then stats, account tools and notices
+  'nokaru-admin': {
+    enabled: true,
+    resolve: './src/plugins/nokaru-admin',
   },
   // Temporary admin-only diagnostics (GET /admin-debug/xff); removed once PROXY_MAX_IPS is set
   'nokaru-ops': {

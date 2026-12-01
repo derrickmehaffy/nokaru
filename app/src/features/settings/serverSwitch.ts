@@ -19,9 +19,11 @@ import Constants from 'expo-constants';
 import { count, eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
+import { resetAppConfig } from '@/features/appConfig/appConfig';
 import { DEV_STEPS_KEY } from '@/features/health/devSample';
 
 import { isAllowedServerUrl } from '../../api/guardUrl';
+import { userAgent } from '../../api/userAgent';
 import { START_SEEDED_KEY, USER_ID_KEY } from '../../auth/accountGuard';
 import { signOut } from '../../auth/client';
 import { clearLocalSession, ME_CACHE_KEY, readToken } from '../../auth/state';
@@ -163,6 +165,8 @@ export function wipeLocal(db: Db): void {
   clearAccountDeviceState();
   clearProfilePatch();
   resetSyncRuntime();
+  // The app config (minimum version, connector address) was the old server's: read it again
+  resetAppConfig();
 }
 
 /**
@@ -223,7 +227,7 @@ export async function testConnection(rawUrl: string, clock: () => number = Date.
   const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   try {
     const res = await fetch(`${verdict.url}/api/health`, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', 'User-Agent': userAgent() },
       credentials: 'omit',
       redirect: 'manual',
       signal: controller.signal,

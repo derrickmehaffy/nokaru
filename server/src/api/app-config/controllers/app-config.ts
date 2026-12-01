@@ -1,0 +1,20 @@
+import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
+import { connectorUrl } from '../../../lib/connector-url';
+
+/**
+ * GET /api/app-config: what every app build reads, signed in or not. The same for everyone, so
+ * `public, max-age=300` (src/middlewares/cache-control.ts lets this route keep it) and no cookie.
+ * - `minVersionCode`: the oldest app build that may run (the admin sets it);
+ * - `connectorUrl`: the Claude connector's address, or null while it's off (src/lib/connector-url.ts),
+ *   so moving it needs no app release. From the server's config only, never the request.
+ */
+export default {
+  async find(ctx: { body: unknown }) {
+    const row = (await strapi.db.query('api::app-config.app-config').findOne({ select: ['minVersionCode'] })) as { minVersionCode?: number | null } | null;
+    const min = row?.minVersionCode;
+    ctx.body = {
+      minVersionCode: typeof min === 'number' ? min : null,
+      connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
+    };
+  },
+};

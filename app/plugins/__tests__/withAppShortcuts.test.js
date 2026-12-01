@@ -3,7 +3,16 @@ const os = require('os');
 const path = require('path');
 
 const withAppShortcuts = require('../withAppShortcuts');
-const { SHORTCUTS, applyManifest, applyStrings, buildShortcutsXml } = withAppShortcuts;
+const { SHORTCUTS, ICON_FILL, applyManifest, applyStrings, buildIconXml, buildShortcutsXml } = withAppShortcuts;
+
+/** WCAG contrast ratio of a #RRGGBB colour against white. */
+function contrastOnWhite(hex) {
+  const lin = [1, 3, 5]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  return 1.05 / (l + 0.05);
+}
 
 const manifest = () => ({
   manifest: {
@@ -40,6 +49,11 @@ async function runMods(root) {
 }
 
 describe('withAppShortcuts', () => {
+  it('icons are dark enough for the launcher\'s white disc (at least 3:1, non-text contrast)', () => {
+    expect(contrastOnWhite(ICON_FILL)).toBeGreaterThanOrEqual(3);
+    expect(buildIconXml('M0 0h24v24H0z')).toContain(`android:fillColor="#FF${ICON_FILL.slice(1)}"`);
+  });
+
   it('three shortcuts in order: Log food, Log weight, Start workout (Snap ones wait for the camera)', () => {
     expect(SHORTCUTS.map((s) => s.label)).toEqual(['Log food', 'Log weight', 'Start workout']);
     expect(SHORTCUTS.map((s) => s.url)).toEqual(['nokaru:///?focus=log', 'nokaru:///progress?focus=weight', 'nokaru:///gym/day']);

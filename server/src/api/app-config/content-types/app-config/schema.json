@@ -1,0 +1,27 @@
+{
+  "kind": "singleType",
+  "collectionName": "app_configs",
+  "info": {
+    "singularName": "app-config",
+    "pluralName": "app-configs",
+    "displayName": "App config",
+    "description": "What every app build reads (docs/contracts/notices.md): the minimum versionCode for the calm update prompt. Edited on the admin's Nokaru \u203a Notices page only (audited; hidden in the Content Manager)."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    },
+    "content-manager": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "minVersionCode": {
+      "type": "integer",
+      "min": 0
+    }
+  }
+}

@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { REPO } from '../site';
 
-const updated = '2026-11-29';
+const updated = '2026-11-30';
 ---
 
 <Base
@@ -13,16 +13,18 @@ const updated = '2026-11-29';
   <article class="prose policy">
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated <time datetime={updated}>29 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* PM: this policy describes what is on main as of 2026-11-29. Photo logging, Health Connect, the Claude connector (MCP), two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
+    <p class="muted">Last updated <time datetime={updated}>30 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* PM: this policy describes what is on main as of 2026-11-29. Photo logging, Health Connect, two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
       <ul>
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
+        <li>The person who runs that server can see what is stored on it, to operate and support the service, and uses it for nothing else.</li>
         <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
+        <li>If you connect Claude to your account, it can read your own entries, never change them. It's off until you connect it, and you can disconnect at any time.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
-        <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
+        <li>Your server keeps a record of each signed-in session: the device, and when you signed in and were last active. It doesn't store your IP address with it.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
       </ul>
     </section>
@@ -40,10 +42,17 @@ const updated = '2026-11-29';
     </p>
 
     <h2 id="stored">What the app stores, and where</h2>
-    <p>Everything below is stored on the server you use, and is visible only to your account.</p>
+    <p>
+      Everything below is stored on the server you use. In the app, only your account can see it.
+    </p>
+    <p id="operator">
+      The person who runs this Nokaru server can see the data stored on it, in the server's admin or
+      its database, to operate and support the service. They don't use it for anything else. For the
+      default server, that's the owner. Your password can't be read by anyone, because only its hash is stored.
+    </p>
     <ul>
       <li><strong>Account:</strong> your name and email address, and your password (stored hashed, never in plain text). A sign-in code sent by email is kept only until it is used or expires, after 10 minutes.</li>
-      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>IP address</strong> and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. A session is removed when you sign out of it.</li>
+      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>device label</strong> (from the app's user agent), and <strong>when you signed in and were last active</strong>. It doesn't store the session's IP address. This lets you see where you are signed in, and protects your account. A session lasts 7 days, renewed while you use the app. It's removed when you sign out of it, and an expired session is deleted within a day.</li>
       <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. These counters are short-lived.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
       <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites.</li>
@@ -76,6 +85,22 @@ const updated = '2026-11-29';
       {/* PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. */}
     </p>
 
+    <h2 id="connector">The Claude connector</h2>
+    <p>
+      You can connect Claude to your Nokaru account, so you can ask it about your progress (for
+      example "How did my protein look this week?"). It uses the Model Context Protocol (MCP).
+      <strong>It's off until you connect it.</strong>
+    </p>
+    <ul>
+      <li><strong>You approve it.</strong> You sign in on your server's own pages and approve the connection on a consent screen. It says what Claude will be able to read and that it can't change anything. <em>Allow</em> and <em>Don't allow</em> are the same size. Sharing is off for every account until you allow it there.</li>
+      <li><strong>Health Connect data is off by default.</strong> It's only included if you tick that box on the consent screen.</li>
+      <li><strong>Your own data, read only.</strong> Each connection belongs to one account and reads only that account's entries: your food log, calories and protein, weight and trend, gym sessions, steps and targets. Claude can't add, change or delete anything. Meal photo thumbnails are never shared through it.</li>
+      <li><strong>Where it goes:</strong> what Claude reads goes to your own Claude account at Anthropic, under your Claude account's terms and settings. Nokaru can't delete what Claude has already seen.</li>
+      <li><strong>Access tokens</strong> are stored only as hashes, and they expire: an hour for access, and a month for a refresh token that isn't used.</li>
+      <li><strong>Disconnecting:</strong> in the app, go to Settings › Claude to open Claude access, and disconnect one app or all of them; access ends at once. Changing or resetting your password, or turning on two-step sign-in, also disconnects every app. Removing the connector in Claude stops Claude using it, but disconnect in Nokaru too to end the access at once.</li>
+      <li><strong>Request log:</strong> for each request Claude makes, the server records which app and tool it was, when, whether it worked, how long it took and how long the answer was. It never records what was asked, the answer, or any of your health values. These records are deleted after 90 days.</li>
+    </ul>
+
     <h2 id="not-collected">What Nokaru doesn't do</h2>
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
@@ -88,7 +113,7 @@ const updated = '2026-11-29';
     <ul>
       <li><strong>Strapi Cloud</strong> hosts the default server and its database. Account emails (verification, password reset, sign-in codes) are sent through Strapi Cloud's built-in email sender.</li>
       <li><strong>GitHub</strong> hosts the app's releases and this website. When you download an APK, or Obtainium checks for a new release, GitHub sees your IP address, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
-      <li><strong>Anthropic</strong>, for meal estimates, as described above.</li>
+      <li><strong>Anthropic</strong>, for meal estimates, and, if you connect it, through your own Claude account, as described above.</li>
     </ul>
 
     <h2 id="website">This website</h2>
@@ -102,7 +127,7 @@ const updated = '2026-11-29';
     <ul>
       <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
-      <li><strong>Sessions:</strong> signing out removes that session and its IP address and device type.</li>
+      <li><strong>Sessions:</strong> signing out removes that session, with its device label and times.</li>
       <li>
         <strong>Your whole account:</strong> you can delete your account at any time. You are asked
         for your password to confirm. Deleting it signs you out on every device and permanently
@@ -114,6 +139,7 @@ const updated = '2026-11-29';
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
         with, and the owner runs the same deletion and confirms by email.
       </li>
+      <li><strong>Connected apps:</strong> deleting your account removes every connection and its tokens. The connector's request records are kept, anonymised, until they're deleted after 90 days.</li>
       <li><strong>Estimate usage records</strong> are kept after your account is deleted, for the monthly budget, but anonymised: they no longer say who made them, and never held meal content.</li>
       <li><strong>Backups:</strong> deleted data is not removed from the hosting provider's database backups at once. A copy can remain in a backup until that backup expires, under Strapi Cloud's own backup policy.</li>
       <li>On a server you host yourself, you can also delete anything directly in the Strapi admin.</li>
@@ -134,7 +160,7 @@ const updated = '2026-11-29';
     <ul>
       <li>The server will send the image, and any note you add, to Anthropic for the estimate. It will not send your name, email, profile or other entries.</li>
       <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone will also shrink the photo before uploading it.</li>
-      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it. Label and scale photos keep no image at all.</li>
+      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. In the app, only you can see it. It's kept out of the server's admin. Label and scale photos keep no image at all.</li>
       <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
       <li>The camera will be used only when you take a photo to log.</li>
     </ul>
@@ -149,18 +175,6 @@ const updated = '2026-11-29';
       <li>Other data, such as exercise sessions or weight, may be added later, with a new permission prompt. Nothing beyond steps is read unless you grant that new permission.</li>
       <li>What Nokaru reads will be stored on your phone and synced to your server, like any other entry. Nokaru will send none of it to Google, Samsung or anyone else, and will never use it for advertising.</li>
       <li>You can revoke any permission in Android's Health Connect settings at any time. Data already synced stays on your server until you delete it.</li>
-    </ul>
-
-    <h3 id="connector">The Claude connector (MCP)</h3>
-    <p>
-      If you choose to, you will be able to connect Claude to your Nokaru account so it can read your entries
-      and answer questions about them. It will be off until you connect it.
-    </p>
-    <ul>
-      <li>You will sign in and approve the connection on your server's own consent page. Each grant belongs to one account and is <strong>read-only</strong>: Claude can't add, change or delete anything.</li>
-      <li>Access tokens are stored only as hashes and expire. Meal photo thumbnails are never shared through the connector.</li>
-      <li>You will be able to disconnect it at any time in Settings › Connections, which revokes the grant straight away.</li>
-      <li>What Claude reads through the connector is handled under the terms of your own Claude account with Anthropic.</li>
     </ul>
 
     <h3 id="two-factor">Two-factor sign-in</h3>

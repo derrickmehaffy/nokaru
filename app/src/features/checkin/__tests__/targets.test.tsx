@@ -401,10 +401,16 @@ describe('the steps card at the check-in', () => {
     await act(async () => screen.unmount());
     resetCheckInWeekCache();
     resetStepsTries();
+    // A relaunch: the refusal lives in memory only (profilePatch.ts `rejected`)
+    useProfilePatch.setState({ rejected: null });
     putStatus = 200;
     await openSheet();
     await act(async () => undefined);
     expect(puts()).toHaveLength(1);
+    // Nothing was applied, so the sheet doesn't claim the raise (#104 QA)
+    expect(screen.queryByTestId('card-steps')).toBeNull();
+    expect(screen.queryByText(/your target is now 7,000/)).toBeNull();
+    expect(useProfile.getState().profile?.stepsTarget).toBe(6000);
   });
 
   it('no completed check_ins pull yet (a fresh sign-in, a second device): no steps card, nothing applied, a sync is asked for', async () => {

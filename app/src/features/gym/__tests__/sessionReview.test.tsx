@@ -1,0 +1,170 @@
+/**
+ * The gym session review screen (SessionReview, /history/session/[clientId]): from a gym day in
+ * History, and after Finish (`?done=1`, with Done). Read-only, from the saved row.
+ */
+import { router, Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { SLOTS, type Profile } from '@nokaru/shared';
+
+import HistoryDayRoute from '@/app/history/[date]';
+import SessionReviewRoute from '@/app/history/session/[clientId]';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { resetSyncRuntime } from '@/data/sync';
+import { createGym } from '@/features/gyms/data';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { saveSession } from '../data';
+import { candidatesFor, exerciseInfo } from '../library';
+import type { WorkoutSet } from '../schema';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+jest.mock('@/features/gyms/locale', () => ({ ...jest.requireActual('@/features/gyms/locale'), uses24hClock: () => true }));
+
+const TZ = 'America/Los_Angeles';
+const DAY = '2026-11-25';
+const PROFILE = { timezone: TZ, units: 'imperial', theme: 'dark' } as unknown as Profile;
+const S1 = 'b1000000-0000-4000-8000-000000000001';
+const S2 = 'b1000000-0000-4000-8000-000000000002';
+const [A, B] = SLOTS;
+const SWAP = candidatesFor(B).find((e) => !e.isMain)!.id;
+
+let db: Db;
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = {
+  _layout: Root,
+  move: () => null,
+  'history/[date]': HistoryDayRoute,
+  'history/session/[clientId]': SessionReviewRoute,
+};
+
+const set = (exerciseId: string, setIndex: number, o: Partial<WorkoutSet> = {}): WorkoutSet => ({
+  exerciseId,
+  setIndex,
+  warmup: false,
+  weight: 90,
+  unit: 'lb',
+  reps: 10,
+  done: true,
+  ...o,
+});
+
+beforeEach(() => {
+  setClock(() => Date.parse(`2026-11-28T10:00:00-08:00`));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  const gym = createGym(db, { name: 'Iron Works', preset: 'big-box' });
+  saveSession(db, {
+    clientId: S1,
+    localDate: DAY,
+    startedAt: '2026-11-25T18:02:00.000-08:00',
+    endedAt: '2026-11-26T02:54:00.000Z',
+    sequenceNo: 4,
+    sets: [
+      set(A, 0, { warmup: true, weight: 45 }),
+      set(A, 1),
+      set(A, 2, { reps: 9 }),
+      set(B, 1, { swapId: SWAP, weight: 25, reps: 12 }),
+      set(B, 2, { swapId: SWAP, reps: null, done: false, weight: 25 }),
+    ],
+    cardio: [{ kind: 'warmup', minutes: 5 }],
+    gymId: gym.clientId,
+  });
+  saveSession(db, {
+    clientId: S2,
+    localDate: DAY,
+    startedAt: '2026-11-25T07:00:00.000-08:00',
+    endedAt: '2026-11-25T07:25:00.000-08:00',
+    sequenceNo: 4,
+    sets: [],
+    cardio: [{ kind: 'incline_walk', minutes: 25 }],
+    gymId: null,
+  });
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+it('a gym day in History lists its sessions in start order, and one opens its read-only review', async () => {
+  await renderRouter(routes, { initialUrl: `/history/${DAY}` });
+  const walk = await screen.findByTestId(`history-session-${S2}`);
+  const gym = screen.getByTestId(`history-session-${S1}`);
+  expect(walk).toHaveTextContent(/Incline walk · 25 min/);
+  expect(gym).toHaveTextContent(/Gym session · 52 min · 3 sets/);
+  const order = screen.getAllByTestId(/^history-session-/).map((n) => n.props.testID);
+  expect(order).toEqual([`history-session-${S2}`, `history-session-${S1}`]);
+
+  await fireEvent.press(gym);
+  await screen.findByTestId('session-review');
+  expect(screen).toHavePathname(`/history/session/${S1}`);
+  expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+  expect(screen.getByText('At Iron Works')).toBeTruthy();
+  expect(screen.getByTestId('session-review-time')).toHaveTextContent('18:02 – 18:54 · 52 min');
+  expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · Warm-up 5 min`);
+  expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Warm-up45 lb × 10Set 190 lb × 10Set 290 lb × 9/);
+  expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(new RegExp(`^2${exerciseInfo(SWAP)!.name}`));
+  // Each exercise's header is one screen-reader stop, "2 of 3" not "2/3" (QA on #216)
+  const head = screen.getByTestId(`review-head-${B}`);
+  expect(head.props.accessible).toBe(true);
+  expect(head.props.accessibilityLabel).toBe(`2. ${exerciseInfo(SWAP)!.name}, 1 of 2 sets done`);
+  expect(head).toHaveTextContent(/1 of 2$/);
+  expect(screen.getByTestId(`review-head-${A}`)).toHaveTextContent(/2 of 2$/);
+  expect(screen.getByTestId(`review-swapped-${B}`)).toHaveTextContent(new RegExp(`Swapped from ${exerciseInfo(B)!.name}$`));
+  expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(/Set 125 lb × 12Set 2not done/);
+  for (const slot of SLOTS.slice(2)) expect(screen.getByTestId(`review-skipped-${slot}`)).toHaveTextContent(/Skipped/);
+  // Read-only: no inputs, and from History no Done (the header's Back)
+  expect(screen.queryByTestId('session-review-done')).toBeNull();
+  expect(screen.getByLabelText('Back')).toBeTruthy();
+});
+
+it('after Finish (?done=1) it has Done, which leaves for Move', async () => {
+  await renderRouter(routes, { initialUrl: '/move' });
+  await act(async () => router.push(`/history/session/${S1}?done=1`));
+  await screen.findByTestId('session-review');
+  expect(screen.queryByLabelText('Back')).toBeNull();
+  await fireEvent.press(screen.getByTestId('session-review-done'));
+  expect(screen).toHavePathname('/move');
+});
+
+it('a walk session lists only its cardio', async () => {
+  await renderRouter(routes, { initialUrl: `/history/session/${S2}` });
+  await screen.findByTestId('session-review-totals');
+  expect(screen.getByTestId('session-review-totals')).toHaveTextContent('Incline walk 25 min');
+  expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(0);
+  expect(screen.getByTestId('review-cardio-incline_walk')).toHaveTextContent(/Incline walk25 min/);
+});
+
+it('a session that is not on this phone says so', async () => {
+  await renderRouter(routes, { initialUrl: '/history/session/b1000000-0000-4000-8000-000000000009' });
+  expect(await screen.findByTestId('session-review-missing')).toHaveTextContent("This session isn't on this phone.");
+});
+
+it('is read-only: the review never writes (no inputs, no session or outbox writes)', () => {
+  const fs = jest.requireActual<typeof import('fs')>('fs');
+  const path = jest.requireActual<typeof import('path')>('path');
+  for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    expect([f, /TextInput|\.insert\(|\.update\(|\.delete\(|enqueue|saveSession/.test(src)]).toEqual([f, false]);
+  }
+});

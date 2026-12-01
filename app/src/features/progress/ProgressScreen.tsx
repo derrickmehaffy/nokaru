@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { emaTrend } from '@nokaru/shared';
 import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -6,7 +7,7 @@ import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { lastWeighIns, recentWeights } from '@/data/queries';
+import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { deviceTimeZone } from '@/setup/profile';
@@ -17,6 +18,13 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { LiftChart } from './LiftChart';
+import { rangeStart, weekChangeKg, type ChartRange } from './chart';
+import { goalDateRange } from './goalDate';
+import { HistoryPreview } from './HistoryPreview';
+import { Staircase } from './Staircase';
+import { staircase } from './staircase';
+import { WeightChart } from './WeightChart';
 import {
   bareWeight,
   logWeight,
@@ -29,9 +37,10 @@ import {
 } from './logic';
 
 /**
- * Progress, phase-1 cut (task E1): the trend hero with the scale reading and the change
- * since the start, an inline weigh-in field, and the last 7 weigh-ins. The chart, the
- * milestone staircase and History are phase 3 (`features.progressV2`).
+ * Progress (phase 3): the trend hero with the week's change, the scale reading and the change
+ * since the start, and an inline weigh-in field; the weight chart (30d / 90d / All); the
+ * milestone staircase with a loose goal date; a History preview. The inner screen adds this
+ * week's weigh-ins. Every trend here reads the same 90-day window as Today and the check-in.
  */
 export function ProgressScreen() {
   const { t } = useTheme();
@@ -45,11 +54,38 @@ export function ProgressScreen() {
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
 
-  // The same query as Today's trend chip, so both show the same trend.
-  const weights = useLive(() => recentWeights(db), [db], ['weight_entries']);
+  // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
+  const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
+  // All weigh-ins since the start: the chart's "All" and the staircase's best so far.
+  const start = profile?.startDate && profile.startDate <= today ? profile.startDate : today;
+  const allWeights = useLive(() => weighInsSince(db, start, today), [db, start, today], ['weight_entries']);
+  const [range, setRange] = useState<ChartRange>('30d');
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
   const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
   const latest = recent[0];
+  const trend90 = useMemo(() => emaTrend([...weights]), [weights]);
+  const trendAll = useMemo(() => emaTrend([...allWeights]), [allWeights]);
+  const weekKg = weekChangeKg(trend90);
+  const currentKg = summary.trendKg;
+  const chartFrom = rangeStart(range, today, start);
+  const chartInput =
+    range === 'all'
+      ? { weighIns: allWeights, trend: trendAll }
+      : {
+          weighIns: weights.filter((w) => w.localDate >= chartFrom),
+          trend: trend90.filter((p) => p.localDate >= chartFrom),
+        };
+  // The staircase's best so far is the whole history; its current value is the hero's (Q2)
+  const stairs =
+    profile && currentKg != null
+      ? staircase({
+          startWeightKg: profile.startWeightKg,
+          goalWeightKg: profile.goalWeightKg,
+          trendKg: [...trendAll.map((p) => p.trendKg), currentKg],
+          units,
+        })
+      : null;
+  const goalDate = profile ? goalDateRange(trend90, profile.goalWeightKg, today) : null;
 
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -91,9 +127,12 @@ export function ProgressScreen() {
 
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
-      <Text testID="hero-label" style={[sectionLabel, { color: t.muted }]}>
-        {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
-      </Text>
+      <View style={styles.heroHead}>
+        <Text testID="hero-label" accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexShrink: 1 }]}>
+          {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
+        </Text>
+        {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} /> : null}
+      </View>
       <View
         accessible
         accessibilityLabel={
@@ -124,6 +163,8 @@ export function ProgressScreen() {
           <TextInput
             autoFocus={shortcutFocus}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
+            // TalkBack reads the error with the field (RN has no aria-describedby on Android)
+            accessibilityHint={error ?? undefined}
             value={text}
             onChangeText={(v) => {
               setError(null);
@@ -132,6 +173,8 @@ export function ProgressScreen() {
             onSubmitEditing={() => void save()}
             keyboardType="decimal-pad"
             inputMode="decimal"
+            // Short on purpose: "Log weight" truncates at 200% in the inner column. The field sits by
+            // "lb" and Save, and TalkBack reads "Weight in pounds"
             placeholder="Log"
             placeholderTextColor={t.muted}
             maxFontSizeMultiplier={HERO_MAX_SCALE}
@@ -154,6 +197,18 @@ export function ProgressScreen() {
       ) : null}
     </View>
   );
+
+  const chart = (
+    <WeightChart
+      range={range}
+      onRange={setRange}
+      // The staircase's next step (best so far, A23), so the chart and the staircase agree after a rebound (PM ruling on #108)
+      input={{ ...chartInput, endKg: currentKg, nextMilestoneKg: stairs?.nextKg ?? null, today, units }}
+    />
+  );
+  const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
+  const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
+  const liftsEl = <LiftChart db={db} units={units} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -194,12 +249,24 @@ export function ProgressScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
-            <View style={{ flex: 1 }}>{hero}</View>
-            <View style={{ flex: 1 }}>{list}</View>
+            <View style={styles.column}>
+              {hero}
+              {stairsEl}
+              {list}
+            </View>
+            <View style={styles.column}>
+              {chart}
+              {liftsEl}
+              {historyEl}
+            </View>
           </View>
         ) : (
           <>
             {hero}
+            {chart}
+            {stairsEl}
+            {liftsEl}
+            {historyEl}
             {list}
           </>
         )}
@@ -208,7 +275,26 @@ export function ProgressScreen() {
   );
 }
 
+/** "↓ 0.9 lb this week": the trend's change over 7 days, neutral colours either way. */
+function WeekChange({ kg, units }: { kg: number; units: 'imperial' | 'metric' }) {
+  const { t } = useTheme();
+  const shown = bareWeight(Math.abs(kg), units);
+  const icon = shown === '0.0' ? 'trending_flat' : kg < 0 ? 'trending_down' : 'trending_up';
+  const words = shown === '0.0' ? 'No change this week' : `${kg < 0 ? 'Down' : 'Up'} ${shown} ${unitWord(units)} this week`;
+  return (
+    <View accessible accessibilityLabel={words} style={styles.week}>
+      <Icon name={icon} size={18} color={t.accent} />
+      <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>
+        {shown === '0.0' ? 'No change' : `${shown} ${unitWord(units)}`} this week
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  heroHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  week: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  column: { flex: 1, gap: 12 },
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   hero: { borderRadius: radii.lg, borderWidth: 1, padding: 18, gap: 8 },

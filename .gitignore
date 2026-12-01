@@ -44,3 +44,7 @@ server/dist/
 server/public/uploads/*
 !server/public/uploads/.gitkeep
 server/types/generated/
+
+# Release smoke flows: Maestro output records the test password (app/scripts/smoke.sh writes it outside the repo)
+app/e2e/smoke/.output/
+**/.maestro/tests/

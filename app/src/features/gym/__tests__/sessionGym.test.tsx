@@ -13,6 +13,7 @@ import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import Today from '@/app/(tabs)/index';
 import GymDayRoute from '@/app/gym/day';
+import SessionReviewRoute from '@/app/history/session/[clientId]';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
 import GymsLayout from '@/app/settings/gyms/_layout';
@@ -36,6 +37,14 @@ import { TRIP_COPY } from '../MoveSummary';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
+
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -103,7 +112,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -115,6 +126,7 @@ const routes = {
   '(tabs)/index': Today,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
+  'history/session/[clientId]': SessionReviewRoute,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
   'settings/gyms/add': AddGymRoute,
@@ -196,6 +208,24 @@ describe('the Move card', () => {
     expect(within(picker()).getByText('No gym set')).toBeOnTheScreen();
     // The pre-selected gym is marked in words for screen readers, not by colour alone.
     expect(within(picker()).getByTestId(`gym-pick-${d.clientId}`).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("the picker's sheet is drawn inside its own Modal window, not by the app's host under it", async () => {
+    addGym('Downtown', { isDefault: true });
+    await openMove();
+    await fireEvent.press(chip());
+    const hidden = { includeHiddenElements: true };
+    // Two hosts: the app's, and the picker's own inside its Modal (which is inside the app's
+    // content). The panel is drawn by the inner one, so it sits in the Modal's window.
+    const contents = screen.getAllByTestId('sheet-root-content', hidden);
+    expect(contents).toHaveLength(2);
+    const [app] = contents;
+    const layers = screen.getAllByTestId('sheet-root-layer', hidden);
+    expect(layers).toHaveLength(1);
+    expect(app).toContainElement(layers[0]);
+    expect(layers[0]).toContainElement(picker());
+    // The app's host draws nothing over the main window (the Modal's window covers it already).
+    expect(app.props.importantForAccessibility).toBe('auto');
   });
 
   it('picking a non-default gym asks "Use {gym} for:" This session or Until {date}', async () => {
@@ -419,7 +449,7 @@ describe('the Move card', () => {
 });
 
 describe('the logger', () => {
-  it('the gym can change before the first set; after it the chip is read-only and long-press shows session.gym.locked', async () => {
+  it('the gym can change before the first set; after it the gym is named in the header, read-only, and long-press shows session.gym.locked', async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -431,11 +461,19 @@ describe('the logger', () => {
     expect(chipText()).toHaveTextContent('At Hotel');
     expect(loadDraft()?.gymClientId).toBe(h.clientId);
 
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    await fireEvent(chip(), 'longPress');
+    // Gym density G: once a set is logged the gym is fixed. On this visit the chip stays where it
+    // was, read-only (taking it out moved the list under the finger, task GD4); the header names
+    // it from the next visit (layoutDensity's G test).
+    const lockedChip = () => screen.getByTestId('gym-chip');
+    expect(chipText()).toHaveTextContent('At Hotel');
+    expect(lockedChip().props.accessibilityHint).toBe("The gym is set once you've logged a set.");
+    expect(screen.queryByTestId('gym-header-gym')).toBeNull();
+    await fireEvent(lockedChip(), 'longPress');
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent("The gym is set once you've logged a set.");
-    await fireEvent.press(chip());
+    await fireEvent.press(lockedChip());
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     expect(loadDraft()?.gymClientId).toBe(h.clientId);
   });
@@ -464,13 +502,16 @@ describe('the logger', () => {
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
     await startSession();
+    await expand('chest-press');
     expect(screen.getByTestId('name-chest-press')).toHaveTextContent('Chest press');
     await fireEvent.press(chip());
     await fireEvent.press(within(picker()).getByTestId(`gym-pick-${h.clientId}`));
     await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
     const d = loadDraft()!;
     expect(d.equipment).toEqual(PRESETS.hotel);
+    await expand('chest-press');
     expect(screen.getByTestId('name-chest-press')).toHaveTextContent('Dumbbell bench press');
+    await expand('leg-press');
     expect(screen.getByTestId('name-leg-press')).toHaveTextContent('Goblet squat to a bench');
     expect(Object.values(d.exercises).every((e) => e.exercise !== null && e.exercise !== undefined)).toBe(true);
     expect(d.exercises['chest-press']).toMatchObject({ exercise: 'db-bench', status: 'swap' });
@@ -528,7 +569,7 @@ describe('the logger', () => {
     expect(alert.mock.calls[0][0]).toBe(`${expected} sets left. Finish anyway?`);
   });
 
-  it('the summary shows "1 lift not possible here" only when a slot was skipped, with no icon or colour', async () => {
+  it('the review shows the slot not possible here as "Skipped", in words, with no icon or colour', async () => {
     // Big-box without the row machine, the cable stack and dumbbells: only the seated row is skipped.
     const equipment = { ...PRESETS['big-box'] } as Record<string, unknown>;
     for (const family of ['seated-row', 'cable', 'dumbbells']) delete equipment[family];
@@ -538,22 +579,26 @@ describe('the logger', () => {
     await startSession();
     const skipped = Object.values(loadDraft()!.exercises).filter((e) => e.exercise === null).length;
     expect(skipped).toBe(1);
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    const line = screen.getByTestId('summary-skipped');
-    expect(line).toHaveTextContent('1 lift not possible here');
-    // A plain text line in the muted colour: no icon beside it.
-    expect(within(screen.getByTestId('gym-summary')).queryAllByText(/^[a-z_]+$/)).toEqual([]);
+    // After Finish the session's review replaces the gym day (the "Session saved" summary)
+    const line = await screen.findByTestId('review-skipped-seated-row');
+    expect(line).toHaveTextContent(/Skipped$/);
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(1);
+    // Plain muted text: no icon beside it.
+    expect(within(line).queryAllByText(/^[a-z_]+$/)).toEqual([]);
   });
 
-  it('a session with nothing skipped shows no skipped line', async () => {
+  it('a session with nothing skipped shows no skipped slot in its review', async () => {
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openMove();
     await startSession();
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
-    expect(screen.queryByTestId('summary-skipped')).toBeNull();
+    expect(await screen.findByTestId('session-review')).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toEqual([]);
   });
 
   it("skipped slots don't move sequenceNo or planWeek", async () => {
@@ -562,6 +607,7 @@ describe('the logger', () => {
     await openMove();
     await startSession();
     expect(loadDraft()?.sequenceNo).toBe(1);
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('finish-save'));
     const [row] = db.select().from(workoutSessions).all();

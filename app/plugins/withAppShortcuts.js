@@ -30,8 +30,12 @@ const ICON_PATHS = {
 const labelKey = (id) => `shortcut_${id}_short`;
 const longKey = (id) => `shortcut_${id}_long`;
 
-/** res/xml/shortcuts.xml for `pkg`. */
-function buildShortcutsXml(pkg, shortcuts = SHORTCUTS) {
+/**
+ * res/xml/shortcuts.xml for `pkg`. `classPkg` is where MainActivity lives: the same, except in a
+ * build with an applicationIdSuffix (the qa build type, withQaBuildType.js), whose classes keep the
+ * app.nokaru namespace.
+ */
+function buildShortcutsXml(pkg, shortcuts = SHORTCUTS, classPkg = pkg) {
   const items = shortcuts
     .map(
       (s) => `    <shortcut
@@ -43,7 +47,7 @@ function buildShortcutsXml(pkg, shortcuts = SHORTCUTS) {
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="${pkg}"
-            android:targetClass="${pkg}.MainActivity"
+            android:targetClass="${classPkg}.MainActivity"
             android:data="${s.url}" />
     </shortcut>`,
     )
@@ -56,6 +60,12 @@ ${items}
 `;
 }
 
+/**
+ * The icons' fill. Launchers draw shortcut icons on a white disc in light and dark mode alike,
+ * so the fill is the light theme's accent (5.6:1 on white), not the dark theme's #4CE0BE (1.65:1).
+ */
+const ICON_FILL = '#0A7563';
+
 /** A 24 dp vector drawable for one icon. */
 function buildIconXml(pathData) {
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -65,7 +75,7 @@ function buildIconXml(pathData) {
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#FF4CE0BE" android:pathData="${pathData}" />
+    <path android:fillColor="#FF${ICON_FILL.slice(1)}" android:pathData="${pathData}" />
 </vector>
 `;
 }
@@ -125,5 +135,6 @@ module.exports = withAppShortcuts;
 module.exports.SHORTCUTS = SHORTCUTS;
 module.exports.buildShortcutsXml = buildShortcutsXml;
 module.exports.buildIconXml = buildIconXml;
+module.exports.ICON_FILL = ICON_FILL;
 module.exports.applyManifest = applyManifest;
 module.exports.applyStrings = applyStrings;

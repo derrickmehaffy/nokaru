@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { base32Decode, hotp } from '../../src/auth/account-security';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { totpCode } from '../helpers/totp';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
-const BASE = '/api/end-users-mcp';
+const BASE = '/api/fitness';
 const RESOURCE = `${ORIGIN}${BASE}/mcp`;
 const CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -96,6 +96,38 @@ async function toConsent(email: string, params: Record<string, string>) {
   return { jar, consent };
 }
 
+describe('the connector pages in a real browser: Referrer-Policy same-origin, so form POSTs carry the page\u2019s Origin', () => {
+  it('every page sends same-origin, as a header and as the meta tag (never no-referrer)', async () => {
+    const { challenge } = pkce();
+    const params = authorizeParams(challenge);
+    const jar = new Jar();
+    const signInPage = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
+    const errorPage = await get(`${BASE}/authorize?${new URLSearchParams({ ...params, redirect_uri: 'https://evil.example.test/cb' })}`);
+    for (const res of [signInPage, errorPage]) {
+      expect(res.headers['content-type']).toMatch(/text\/html/);
+      expect(res.headers['referrer-policy']).toBe('same-origin');
+      expect(res.text).toContain('<meta name="referrer" content="same-origin">');
+      expect(res.text).not.toContain('no-referrer');
+    }
+  });
+
+  it('the sign-in form POST with the page\u2019s own Origin passes; Origin: null is still refused', async () => {
+    const { challenge } = pkce();
+    const params = authorizeParams(challenge);
+    const jar = new Jar();
+    const first = jar.take(await get(`${BASE}/authorize?${new URLSearchParams(params)}`));
+    const form = { ...params, csrf: csrfOf(first.text), email: member.email, password: TEST_PASSWORD };
+    // What a no-referrer page made the browser send: refused, and stays refused
+    const nul = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).set('Origin', 'null').type('form').send(form);
+    expect(nul.status).toBe(403);
+    expect(nul.body).toEqual({ error: 'forbidden', error_description: 'Origin not allowed' });
+    // What a same-origin page makes it send: on to the consent step
+    const ok = await post(`${BASE}/authorize/sign-in`).set('Cookie', jar.header).set('Origin', ORIGIN).type('form').send(form);
+    expect(ok.status).toBe(303);
+    expect(ok.headers.location).toContain(`${BASE}/authorize`);
+  });
+});
+
 /** The whole flow: consent allowed, code exchanged. Answers the token response. */
 async function connect(over: { params?: Record<string, string | undefined>; healthConnect?: boolean } = {}) {
   const { verifier, challenge } = pkce();
@@ -177,12 +209,12 @@ describe('the authorization flow with a client ID metadata document', () => {
   });
 
   describe('an account with two-step sign-in', () => {
-    const totp = (uri: string, offset = 0) => hotp(base32Decode(new URL(uri).searchParams.get('secret')!), Math.floor(Date.now() / 30_000) + offset);
+    const totp = totpCode;
     const enrolled = async () => {
       const user = await createUser({ role: 'Member' });
       const enable = await request().post('/api/auth/two-factor/enable').set(as(user.token)).send({ password: TEST_PASSWORD });
       expect(enable.status).toBe(200);
-      const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: totp(enable.body.totpURI, -1) });
+      const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(user.token)).send({ code: await totp(enable.body.totpURI) });
       expect(confirm.status).toBe(200);
       return { ...user, totpURI: enable.body.totpURI as string, backupCodes: enable.body.backupCodes as string[] };
     };
@@ -203,7 +235,7 @@ describe('the authorization flow with a client ID metadata document', () => {
       expect(page.headers.location).toBeUndefined();
       expect(jar.header).toContain('two_factor');
       const ok = jar.take(
-        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: totp(user.totpURI) })
+        await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: await totp(user.totpURI, 1) })
       );
       expect(ok.status).toBe(303);
       const consent = await get(ok.headers.location).set('Cookie', jar.header);
@@ -214,7 +246,7 @@ describe('the authorization flow with a client ID metadata document', () => {
     it('a wrong code shows the code page again with an error, and no session', async () => {
       const user = await enrolled();
       const { jar, page, params } = await toCode(user.email);
-      const wrong = String((Number(totp(user.totpURI)) + 1) % 1_000_000).padStart(6, '0');
+      const wrong = String((Number(await totp(user.totpURI, 1)) + 1) % 1_000_000).padStart(6, '0');
       const res = jar.take(await post(`${BASE}/authorize/two-factor`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(page.text), method: 'totp', code: wrong }));
       expect(res.status).toBe(400);
       expect(res.text).toContain('That code didn’t work');

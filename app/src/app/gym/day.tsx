@@ -17,6 +17,8 @@ export default function GymDayRoute() {
     <GymDayScreen
       db={db}
       onDone={leave}
+      // The saved session's review replaces the gym day (Done there leaves as the summary did)
+      onSaved={(clientId) => router.replace(`/history/session/${clientId}?done=1`)}
       keepAwake={focused}
       focused={focused}
       onAddGym={() => router.push('/settings/gyms/add')}

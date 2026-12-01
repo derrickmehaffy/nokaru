@@ -1,10 +1,13 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { HERO_MAX_SCALE } from './logic';
+
+/** From this font scale the chips stack (the same threshold as setup's tiles and History's rows). */
+export const STACK_FONT_SCALE = 1.3;
 
 export interface Chip {
   icon: string;
@@ -27,8 +30,12 @@ export interface Chip {
  */
 export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string[] }) {
   const { t } = useTheme();
+  // At large text the chips stack, full width, and their text keeps the user's size: the 3-across
+  // row only fits by shrinking it (adjustsFontSizeToFit), which undoes the setting.
+  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
+  const fit = stacked ? {} : ({ numberOfLines: 1, adjustsFontSizeToFit: true } as const);
   const row = (
-    <View style={styles.row}>
+    <View testID="stat-chips" style={[styles.row, stacked && styles.rowStacked]}>
       {chips.map((c) => {
         const inner = (
           <>
@@ -36,8 +43,7 @@ export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string
             <View style={{ alignSelf: 'stretch' }}>
               <Text
                 testID={`chip-value-${c.name}`}
-                numberOfLines={1}
-                adjustsFontSizeToFit
+                {...fit}
                 maxFontSizeMultiplier={HERO_MAX_SCALE}
                 style={[styles.value, { color: t.text }]}
               >
@@ -45,8 +51,7 @@ export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string
               </Text>
               <Text
                 testID={`chip-sub-${c.name}`}
-                numberOfLines={1}
-                adjustsFontSizeToFit
+                {...fit}
                 maxFontSizeMultiplier={HERO_MAX_SCALE}
                 style={[caption, { color: t.muted }]}
               >
@@ -63,12 +68,21 @@ export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string
             accessibilityLabel={label}
             accessibilityHint={c.accessibilityHint}
             onPress={c.onPress}
-            style={({ pressed }) => [styles.chip, { backgroundColor: t.surface, opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [
+              styles.chip,
+              stacked && styles.chipStacked,
+              { backgroundColor: t.surface, opacity: pressed ? 0.85 : 1 },
+            ]}
           >
             {inner}
           </Pressable>
         ) : (
-          <View key={c.name} accessible accessibilityLabel={label} style={[styles.chip, { backgroundColor: t.surface }]}>
+          <View
+            key={c.name}
+            accessible
+            accessibilityLabel={label}
+            style={[styles.chip, stacked && styles.chipStacked, { backgroundColor: t.surface }]}
+          >
             {inner}
           </View>
         );
@@ -90,6 +104,9 @@ export function StatChips({ chips, notes = [] }: { chips: Chip[]; notes?: string
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
+  rowStacked: { flexDirection: 'column' },
+  // Stacked: the icon beside the text, which wraps rather than shrinks
+  chipStacked: { flex: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   chip: {
     flex: 1,
     minHeight: 56,

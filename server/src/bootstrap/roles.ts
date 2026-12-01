@@ -49,6 +49,8 @@ const SESSION_ROUTES: PermissionRow[] = [
   route('api::me.sessions.list'),
   route('api::me.sessions.revoke'),
   route('api::me.sessions.revokeOthers'),
+  // Notices (docs/contracts/notices.md): a maintenance notice matters before approval too
+  route('api::notice.notice.list'),
 ];
 
 /**
@@ -86,6 +88,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::photo.photo.scale'),
   route('api::photo.photo.createMeal'),
   route('api::photo.photo.thumbnail'),
+  // Developer options: the model and tokens of the user's own estimate (spec §8.8)
+  route('api::meal-entry.estimate-info.find'),
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];

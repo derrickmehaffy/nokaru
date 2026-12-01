@@ -1,0 +1,159 @@
+/**
+ * The minimum app version (docs/contracts/notices.md, GET /api/app-config): a build below
+ * `minVersionCode` shows a calm "Update available" prompt linking to the latest GitHub Release.
+ * Never forced; "Not now" puts it off for a day; the link is a constant, never server data.
+ */
+import { Linking } from 'react-native';
+import Storage from 'expo-sqlite/kv-store';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { setClock } from '@/data/clock';
+import { setServerUrl } from '@/state/serverUrl';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import {
+  APP_CONFIG_KEY,
+  LATEST_RELEASE_URL,
+  needsUpdate,
+  refreshAppConfig,
+  resetAppConfig,
+  showUpdatePrompt,
+  SNOOZE_MS,
+  useAppConfig,
+} from '../appConfig';
+import { UpdatePrompt } from '../UpdatePrompt';
+
+// The installed 1.1.0 is versionCode 2 (QA on #117): below any real minimum
+const mockApp = { nativeBuildVersion: '2' as string | null, nativeApplicationVersion: '1.1.0' };
+jest.mock('expo-application', () => ({
+  __esModule: true,
+  get nativeBuildVersion() {
+    return mockApp.nativeBuildVersion;
+  },
+  get nativeApplicationVersion() {
+    return mockApp.nativeApplicationVersion;
+  },
+}));
+
+const NOW = Date.parse('2026-11-29T12:00:00.000Z');
+let nowMs: number;
+let answer: { status: number; body: unknown } | 'offline';
+let requests: { path: string; auth: string | null }[];
+
+beforeEach(() => {
+  nowMs = NOW;
+  setClock(() => nowMs);
+  mockApp.nativeBuildVersion = '2';
+  answer = { status: 200, body: { minVersionCode: 10200 } };
+  requests = [];
+  (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    requests.push({ path: url.pathname, auth: new Headers(init.headers).get('Authorization') });
+    if (answer === 'offline') throw new TypeError('Network request failed');
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': 'application/json' } });
+  });
+  setServerUrl('http://localhost:1337');
+  resetAppConfig();
+});
+afterEach(() => setClock(null));
+
+describe('logic', () => {
+  it('prompts only a known build below a set minimum', () => {
+    expect(needsUpdate(2, 10200)).toBe(true);
+    expect(needsUpdate(10200, 10200)).toBe(false);
+    expect(needsUpdate(10300, 10200)).toBe(false);
+    expect(needsUpdate(null, 10200)).toBe(false);
+    expect(needsUpdate(2, null)).toBe(false);
+  });
+
+  it('"Not now" hides it for a day, then it comes back', () => {
+    const s = { minVersionCode: 10200, snoozedAt: NOW };
+    expect(showUpdatePrompt(2, s, NOW + SNOOZE_MS - 1)).toBe(false);
+    expect(showUpdatePrompt(2, s, NOW + SNOOZE_MS)).toBe(true);
+    expect(showUpdatePrompt(2, { ...s, snoozedAt: null }, NOW)).toBe(true);
+  });
+});
+
+describe('refreshAppConfig', () => {
+  it('reads the public endpoint without a token, ignores unknown keys, and caches', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, somethingNew: true } };
+    await refreshAppConfig();
+    expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
+    expect(useAppConfig.getState().minVersionCode).toBe(10200);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, fetchedAt: NOW });
+  });
+
+  it('reads and caches the connector address: a string, or null when the connector is off', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: 'https://api.nokaru.app/api/fitness/mcp' } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().connectorUrl).toBe('https://api.nokaru.app/api/fitness/mcp');
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ connectorUrl: 'https://api.nokaru.app/api/fitness/mcp' });
+    answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: null } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().connectorUrl).toBeNull();
+  });
+
+  it('a connector address of the wrong type is ignored without losing the minimum version', async () => {
+    for (const odd of [42, { url: 'x' }, ['https://api.nokaru.app/mcp'], true]) {
+      answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, connectorUrl: undefined });
+    }
+    // An older server that doesn't send it
+    answer = { status: 200, body: { minVersionCode: 10300 } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10300, connectorUrl: undefined });
+  });
+
+  it('null means no minimum', async () => {
+    answer = { status: 200, body: { minVersionCode: null } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().minVersionCode).toBeNull();
+  });
+
+  it('a failure or a bad answer keeps the cached value; at most every 15 minutes', async () => {
+    await refreshAppConfig();
+    for (const a of ['offline', { status: 500, body: {} }, { status: 200, body: { minVersionCode: '10300' } }, { status: 403, body: {} }] as const) {
+      answer = a;
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState().minVersionCode).toBe(10200);
+    }
+    const n = requests.length;
+    answer = { status: 200, body: { minVersionCode: 1 } };
+    await refreshAppConfig();
+    expect(requests).toHaveLength(n);
+  });
+});
+
+describe('UpdatePrompt', () => {
+  const renderIt = (el: React.ReactElement) => render(<ThemeProvider>{el}</ThemeProvider>);
+
+  it('shows on an old build, opens the latest release (a constant), and "Not now" puts it off', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await renderIt(<UpdatePrompt />);
+    expect(await screen.findByText('Update available')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('link', { name: 'Get the update: opens the latest release in your browser' }));
+    expect(open).toHaveBeenCalledWith(LATEST_RELEASE_URL);
+    expect(LATEST_RELEASE_URL).toBe('https://github.com/derrickmehaffy/nokaru/releases/latest');
+    await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText('Update available')).toBeNull();
+    open.mockRestore();
+  });
+
+  it('About shows it without "Not now", even when Today put it off', async () => {
+    await refreshAppConfig();
+    useAppConfig.setState({ snoozedAt: NOW });
+    await renderIt(<UpdatePrompt snoozable={false} />);
+    expect(screen.getByText('Update available')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull();
+  });
+
+  it('a current build, or an unknown one, sees nothing', async () => {
+    mockApp.nativeBuildVersion = '10200';
+    await renderIt(<UpdatePrompt />);
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(screen.queryByTestId('update-prompt')).toBeNull();
+    mockApp.nativeBuildVersion = null;
+    await renderIt(<UpdatePrompt />);
+    expect(screen.queryByTestId('update-prompt')).toBeNull();
+  });
+});
