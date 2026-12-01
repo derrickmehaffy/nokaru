@@ -19,12 +19,21 @@
  * workflows that judge it, so `.github/` PRs are merged by hand after review (docs/ops/qa-gate.md),
  * never by auto-merge. A PR with more changed files than the API listed fails closed.
  *
+ * Merge queue (docs/ops/merge-queue.md): required checks must also pass on the queue's temporary
+ * merge commit. With --queue-ref and --queue-sha, the script reads the PR number from the queue
+ * branch name (`refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha>`), judges that PR at its own
+ * current head with exactly the rules above, and posts the result on the queue commit. A ref it
+ * can't parse, or a PR whose base isn't the queue's base, is failure, so the entry leaves the
+ * queue instead of waiting out the timeout. Each queue entry gets its own run (the ruleset's
+ * ALLGREEN grouping), so judging the entry's own PR covers the group.
+ *
  * Security: this script never runs PR code (the workflow checks out the base branch's scripts
  * only), never passes comment text to a shell (gh is called with execFileSync and an argv array),
  * and writes only fixed status descriptions, never comment text.
  *
  *   node .github/scripts/qa-gate.mjs --repo owner/name --pr 123           # evaluate and set the status
  *   node .github/scripts/qa-gate.mjs --repo owner/name --pr 123 --dry-run # print, don't set
+ *   node .github/scripts/qa-gate.mjs --repo owner/name --queue-ref <merge_group.head_ref> --queue-sha <merge_group.head_sha>
  *
  * Tested by qa-gate.test.mjs (node --test .github/scripts/*.test.mjs).
  */
@@ -112,6 +121,16 @@ export function evaluate({ comments = [], headSha, files = [], changedFiles, aut
 }
 
 /**
+ * Parses a merge queue branch ref, `refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>`.
+ * Returns { base, pr } (pr as a digit string), or null for anything else.
+ */
+export function parseQueueRef(ref) {
+  const m = /^refs\/heads\/gh-readonly-queue\/([A-Za-z0-9._\/-]+)\/pr-([1-9]\d{0,9})-[0-9a-f]{40}$/.exec(String(ref ?? ''));
+  if (!m || m[1].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
+  return { base: m[1], pr: m[2] };
+}
+
+/**
  * The status's `target_url`: this workflow run, so a reviewer can check that a `qa-gate` status came
  * from a `qa-gate-evaluate` run of .github/workflows/qa-gate.yml (docs/ops/qa-gate.md).
  */
@@ -137,22 +156,44 @@ async function main(argv) {
   const { execFileSync } = await import('node:child_process');
   const opts = args(argv);
   const repo = String(opts.repo ?? '');
-  const pr = String(opts.pr ?? '');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('--repo owner/name is required');
-  if (!/^\d+$/.test(pr)) throw new Error('--pr <number> is required');
   const gh = (a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const post = (sha, state, description) => {
+    if (opts['dry-run']) return;
+    gh(['api', '-X', 'POST', `repos/${repo}/statuses/${sha}`,
+      '-f', `state=${state}`, '-f', `context=${CONTEXT}`, '-f', `description=${description}`, ...targetUrl()]);
+  };
+
+  // Merge queue entry: judge the entry's PR, post on the queue commit
+  const queueSha = opts['queue-sha'] === undefined ? undefined : String(opts['queue-sha']);
+  let queue = null;
+  if (queueSha !== undefined) {
+    if (!/^[0-9a-f]{40}$/.test(queueSha)) throw new Error('--queue-sha must be a full 40-character sha');
+    queue = parseQueueRef(opts['queue-ref']);
+    if (!queue) {
+      console.log('Unrecognised merge queue ref: qa-gate = failure.');
+      return post(queueSha, 'failure', 'Unrecognised merge queue branch: merge by hand');
+    }
+  }
+  const pr = queue ? queue.pr : String(opts.pr ?? '');
+  if (!/^\d+$/.test(pr)) throw new Error('--pr <number> is required');
+  const where = queue ? `queue entry ${queueSha.slice(0, 7)} for PR #${pr}` : `PR #${pr}`;
 
   const pull = JSON.parse(gh(['api', `repos/${repo}/pulls/${pr}`]));
   const headSha = pull.head?.sha;
-  if (pull.state !== 'open') return console.log(`PR #${pr} is ${pull.state}: nothing to do.`);
+  const target = queue ? queueSha : headSha;
+  if (queue && pull.base?.ref !== queue.base) {
+    console.log(`${where}: the PR's base is not the queue's base: qa-gate = failure.`);
+    return post(target, 'failure', 'PR base does not match the merge queue: merge by hand');
+  }
+  if (pull.state !== 'open') {
+    if (queue) return post(target, 'failure', 'The queued PR is not open');
+    return console.log(`PR #${pr} is ${pull.state}: nothing to do.`);
+  }
   if (pull.head?.repo?.full_name !== repo) {
     // A fork's head is never gated green (the comment trigger would otherwise reach it)
-    console.log(`PR #${pr} comes from a fork: qa-gate stays pending.`);
-    if (!opts['dry-run']) {
-      gh(['api', '-X', 'POST', `repos/${repo}/statuses/${headSha}`,
-        '-f', 'state=pending', '-f', `context=${CONTEXT}`, '-f', 'description=Fork PRs are not gated: merge by hand', ...targetUrl()]);
-    }
-    return;
+    console.log(`${where} comes from a fork: qa-gate stays ${queue ? 'failure' : 'pending'}.`);
+    return post(target, queue ? 'failure' : 'pending', 'Fork PRs are not gated: merge by hand');
   }
   // --paginate --slurp: one JSON array of pages, each an array of comments
   const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments?per_page=100`]));
@@ -161,10 +202,10 @@ async function main(argv) {
   const { state, description } = evaluate({
     comments, headSha, files, changedFiles: pull.changed_files, autoMerge: pull.auto_merge != null,
   });
-  console.log(`PR #${pr} at ${String(headSha).slice(0, 7)}: ${CONTEXT} = ${state} (${description})`);
-  if (opts['dry-run']) return;
-  gh(['api', '-X', 'POST', `repos/${repo}/statuses/${headSha}`,
-    '-f', `state=${state}`, '-f', `context=${CONTEXT}`, '-f', `description=${description}`, ...targetUrl()]);
+  // In the queue, pending would only wait out the timeout: anything but success ejects the entry
+  const finalState = queue && state === 'pending' ? 'failure' : state;
+  console.log(`${where} at ${String(headSha).slice(0, 7)}: ${CONTEXT} = ${finalState} (${description})`);
+  post(target, finalState, description);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

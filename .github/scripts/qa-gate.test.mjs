@@ -1,7 +1,12 @@
 // Run with: node --test .github/scripts/*.test.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, namesSha, touchesGithub, TRUSTED_AUTHOR, TRUSTED_ID } from './qa-gate.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { evaluate, namesSha, parseQueueRef, touchesGithub, TRUSTED_AUTHOR, TRUSTED_ID } from './qa-gate.mjs';
 
 const HEAD = 'a439c0ca6bf16ea589e34f986a3de3b0e7b4fdc1';
 const OLD = '576a4b3d60ce0fd2d5f78029ef4465449460e679';
@@ -173,4 +178,111 @@ describe('qa-gate', () => {
     assert.equal(evaluate({ comments, headSha: HEAD, files, changedFiles: 3001 }).state, 'failure');
     assert.equal(evaluate({ comments, headSha: HEAD, files, changedFiles: 1 }).state, 'success');
   });
+});
+
+describe('parseQueueRef', () => {
+  const Q = 'f'.repeat(40);
+  it('reads the base and PR number from a merge queue branch', () => {
+    assert.deepEqual(parseQueueRef(`refs/heads/gh-readonly-queue/main/pr-370-${Q}`), { base: 'main', pr: '370' });
+    assert.deepEqual(parseQueueRef(`refs/heads/gh-readonly-queue/release/v1.5/pr-7-${Q}`), { base: 'release/v1.5', pr: '7' });
+  });
+  it('refuses anything else', () => {
+    for (const ref of [
+      undefined, '', 'refs/heads/main', `gh-readonly-queue/main/pr-1-${Q}`,
+      `refs/heads/gh-readonly-queue/main/pr-1-${Q.slice(0, 39)}`, `refs/heads/gh-readonly-queue/main/pr-0-${Q}`,
+      `refs/heads/gh-readonly-queue/main/pr-1a-${Q}`, `refs/heads/gh-readonly-queue//pr-1-${Q}`,
+      `refs/heads/gh-readonly-queue/../main/pr-1-${Q}`, `refs/heads/gh-readonly-queue/main/pr-1-${Q}\nx`,
+      `refs/heads/gh-readonly-queue/main/pr-1-${Q.toUpperCase()}`, `refs/heads/gh-readonly-queue/ma in/pr-1-${Q}`,
+    ]) assert.equal(parseQueueRef(ref), null, String(ref));
+  });
+});
+
+// The CLI against a fake `gh` on PATH: nothing touches GitHub.
+describe('qa-gate.mjs in the merge queue', () => {
+  const SCRIPT = fileURLToPath(new URL('./qa-gate.mjs', import.meta.url));
+  const REPO = 'derrickmehaffy/nokaru';
+  const QSHA = 'c'.repeat(40);
+  const FAKE_GH = `#!/usr/bin/env node
+const fs = require('node:fs');
+const a = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(a) + '\\n');
+const j = a.join(' ');
+if (a[1] === '-X') { process.exit(0); }
+if (/\\/comments\\?/.test(j)) { process.stdout.write(process.env.FAKE_COMMENTS); process.exit(0); }
+if (/\\/files\\?/.test(j)) { process.stdout.write(process.env.FAKE_FILES); process.exit(0); }
+if (/\\/pulls\\/\\d+$/.test(a[1])) { process.stdout.write(process.env.FAKE_PULL); process.exit(0); }
+process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
+`;
+  let dir;
+  const setup = () => {
+    dir = mkdtempSync(join(tmpdir(), 'qa-gate-test-'));
+    writeFileSync(join(dir, 'gh'), FAKE_GH);
+    chmodSync(join(dir, 'gh'), 0o755);
+  };
+  const run = ({ ref = `refs/heads/gh-readonly-queue/main/pr-42-${'e'.repeat(40)}`, sha = QSHA, pull = {}, comments, files = [{ filename: 'docs/a.md' }], extra = [] } = {}) => {
+    if (!dir) setup();
+    const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
+    const p = { state: 'open', base: { ref: 'main' }, head: { sha: HEAD, repo: { full_name: REPO } }, changed_files: files.length, auto_merge: null, ...pull };
+    const cs = comments ?? [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    const r = spawnSync(process.execPath, [SCRIPT, '--repo', REPO, ...extra, '--queue-ref', ref, '--queue-sha', sha], {
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_PULL: JSON.stringify(p), FAKE_COMMENTS: JSON.stringify([cs]), FAKE_FILES: JSON.stringify([files]) },
+    });
+    const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+    const posts = calls.filter((x) => x[1] === '-X');
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls, posts };
+  };
+  const posted = (r) => {
+    assert.equal(r.posts.length, 1, r.stderr + r.stdout);
+    const [, , , url, ...rest] = r.posts[0];
+    return { url, state: rest.find((x) => x.startsWith('state='))?.slice(6), context: rest.find((x) => x.startsWith('context='))?.slice(8) };
+  };
+
+  it('posts success on the queue commit (not the PR head) when the PR is approved at its head', () => {
+    const r = run();
+    assert.equal(r.status, 0, r.stderr);
+    const p = posted(r);
+    assert.equal(p.url, `repos/${REPO}/statuses/${QSHA}`);
+    assert.equal(p.state, 'success');
+    assert.equal(p.context, 'qa-gate');
+    assert.ok(r.calls.some((x) => x[1] === `repos/${REPO}/pulls/42`), 'reads the PR named in the ref');
+  });
+
+  it('a verdict on an older head is failure in the queue, not pending', () => {
+    assert.equal(posted(run({ comments: [c(`QA: APPROVED ${OLD}`), c(`SECURITY: GO ${OLD}`)] })).state, 'failure');
+    assert.equal(posted(run({ comments: [] })).state, 'failure');
+  });
+
+  it('keeps every PR rule: CHANGES REQUESTED, the .github tripwire, the file cap', () => {
+    assert.equal(posted(run({ comments: [c(`QA: CHANGES REQUESTED ${HEAD}`)] })).state, 'failure');
+    assert.equal(posted(run({ files: [{ filename: '.github/x.yml' }], pull: { auto_merge: { merge_method: 'squash' } } })).state, 'failure');
+    assert.equal(posted(run({ pull: { changed_files: 3001 } })).state, 'failure');
+  });
+
+  it('an unparseable queue ref is failure on the queue commit, and reads no PR', () => {
+    const r = run({ ref: 'refs/heads/main' });
+    assert.equal(posted(r).state, 'failure');
+    assert.equal(posted(r).url, `repos/${REPO}/statuses/${QSHA}`);
+    assert.ok(!r.calls.some((x) => /\/pulls\//.test(x[1] ?? '')));
+  });
+
+  it('a PR whose base is not the queue base, a closed PR, or a fork is failure', () => {
+    assert.equal(posted(run({ pull: { base: { ref: 'release/v1.5' } } })).state, 'failure');
+    assert.equal(posted(run({ pull: { state: 'closed' } })).state, 'failure');
+    assert.equal(posted(run({ pull: { head: { sha: HEAD, repo: { full_name: 'someone/fork' } } } })).state, 'failure');
+  });
+
+  it('in the queue, the PR comes from the queue ref only: a stray --pr is ignored', () => {
+    const r = run({ extra: ['--pr', '99'] });
+    assert.ok(r.calls.some((x) => x[1] === `repos/${REPO}/pulls/42`));
+    assert.ok(!r.calls.some((x) => /pulls\/99/.test(x[1] ?? '')));
+  });
+
+  it('refuses a queue sha that is not 40 hex, before calling gh', () => {
+    const r = run({ sha: 'abc' });
+    assert.notEqual(r.status, 0);
+    assert.equal(r.calls.length, 0);
+  });
+
+  it('cleans up', () => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 });

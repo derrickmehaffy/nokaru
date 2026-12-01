@@ -17,12 +17,19 @@ name: qa-gate-evaluate
 #   with an argv array. Only the PR number (digits) is passed in through env.
 # - Only the owner account's comments run the job (numeric user id, not login); the script checks
 #   the id again. Fork PRs are skipped.
+# - `merge_group` (docs/ops/merge-queue.md): the required `qa-gate` must also be on the queue's
+#   temporary merge commit. The script reads the PR number from the queue branch name, judges that
+#   PR at its own head with the same rules, and posts the result on the queue commit. It still
+#   checks out only the default branch's scripts and runs no PR code. Only head_ref and head_sha
+#   (set by GitHub) pass in, through env, and the script validates both.
 on:
   pull_request_target:
     # auto_merge_*: the .github/ tripwire re-evaluates when auto-merge is turned on or off
     types: [opened, synchronize, reopened, auto_merge_enabled, auto_merge_disabled]
   issue_comment:
     types: [created, edited, deleted]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -30,7 +37,8 @@ permissions:
   statuses: write
 
 concurrency:
-  group: qa-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  # github.ref is unique per queue entry; without it, entries would share a group and cancel each other
+  group: qa-gate-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +48,8 @@ jobs:
     name: qa-gate-evaluate
     if: >-
       (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.id == 8593673)
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.id == 8593673) ||
+      github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -55,7 +64,15 @@ jobs:
       - name: Test the gate rules
         run: node --test .github/scripts/qa-gate.test.mjs
       - name: Set the qa-gate status
+        if: github.event_name != 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: node .github/scripts/qa-gate.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR"
+      - name: Set the qa-gate status on the queue commit
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          QUEUE_SHA: ${{ github.event.merge_group.head_sha }}
+        run: node .github/scripts/qa-gate.mjs --repo "$GITHUB_REPOSITORY" --queue-ref "$QUEUE_REF" --queue-sha "$QUEUE_SHA"
