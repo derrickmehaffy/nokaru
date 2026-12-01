@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Get a branch ready for QA: bring it up to date with main, then run the checks CI runs on the
+# parts it changed, and print a one-line summary. Run it from the repository root (or any
+# worktree), on your PR branch, with a clean working tree:
+#
+#   scripts/ready-for-qa.sh            # merge origin/main, then check what the branch changed
+#   scripts/ready-for-qa.sh --full     # run the whole app and server Jest suites, not just related tests
+#   scripts/ready-for-qa.sh --no-merge # check only; don't merge origin/main (the summary says so)
+#
+# Steps, in order (it stops at the first failure):
+#   1. git fetch origin main, then merge origin/main into the branch. A conflict aborts the merge
+#      and fails: resolve it yourself. Never rebases, never pushes.
+#   2. App, when the branch touches app/ or server/src/shared/ (the app imports @nokaru/shared):
+#      typecheck, lint, and Jest on the related tests.
+#   3. Server, when it touches server/: typecheck (app, tests and admin, as `npm run typecheck`),
+#      lint, and Jest on the related tests.
+#   4. Repo hygiene: the tracked-files check and its tests (as the repo-hygiene workflow).
+#   5. Mergeable: the branch merges cleanly with origin/main, and GitHub's mergeable state for its PR
+#      when gh can see one.
+#
+# Jest runs with the team's resource limits: NODE_OPTIONS=--max-old-space-size=2048, --maxWorkers=4,
+# and a wall-clock timeout (READY_FOR_QA_TIMEOUT seconds, default 900) per suite.
+#
+# Not covered, so CI still matters: the Strapi generated-types typecheck, test:tz zone runs, the
+# owner-time-zone suite, Node 26 and Postgres jobs. Push afterwards with `git push`.
+set -euo pipefail
+
+full=0
+merge=1
+for arg in "$@"; do
+  case "$arg" in
+    --full) full=1 ;;
+    --no-merge) merge=0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "ready-for-qa: unknown option $arg (try --help)" >&2; exit 2 ;;
+  esac
+done
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
+summary=()
+note() { summary+=("$1"); }
+
+finish() {
+  local status=$1 msg=$2
+  local sha
+  sha=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
+  echo
+  if [ "$status" = ok ]; then
+    echo "ready-for-qa: PASS $(git branch --show-current)@$sha · ${summary[*]}"
+    exit 0
+  fi
+  echo "ready-for-qa: FAIL $(git branch --show-current)@$sha · ${summary[*]:+${summary[*]} · }$msg" >&2
+  exit 1
+}
+
+step() { echo; echo "── $1"; }
+
+branch=$(git branch --show-current)
+[ -n "$branch" ] || finish fail "not on a branch (detached HEAD)"
+[ "$branch" != main ] || finish fail "on main: run this on your PR branch"
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  finish fail "uncommitted changes: commit or set them aside first"
+fi
+
+# 1. Up to date with main
+step "Fetch and merge origin/main"
+git fetch --quiet origin main
+if [ "$merge" = 1 ]; then
+  if git merge-base --is-ancestor origin/main HEAD; then
+    note "main: up to date"
+  elif git merge --no-edit --quiet origin/main; then
+    note "main: merged"
+  else
+    git merge --abort 2>/dev/null || true
+    finish fail "merging origin/main conflicts: resolve it by hand (merge, never rebase)"
+  fi
+else
+  note "main: not merged (--no-merge)"
+fi
+
+changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
+app_files=$(printf '%s\n' "$changed" | grep -E '^(app/|server/src/shared/)' || true)
+server_files=$(printf '%s\n' "$changed" | grep -E '^server/' || true)
+
+jest() { # jest <dir> <files…>: related tests, or the whole suite with --full
+  local dir=$1; shift
+  local args=(--ci --maxWorkers=4)
+  if [ "$full" = 1 ]; then :; else args+=(--findRelatedTests --passWithNoTests "$@"); fi
+  (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$timeout_s" npx jest "${args[@]}")
+}
+
+need_deps() { [ -d "$1/node_modules" ] || finish fail "$1/node_modules missing: run npm ci in $1 first"; }
+
+# 2. App
+if [ -n "$app_files" ]; then
+  need_deps app
+  step "App: typecheck"; (cd app && npm run --silent typecheck) || finish fail "app typecheck"
+  step "App: lint"; (cd app && npm run --silent lint) || finish fail "app lint"
+  step "App: Jest"
+  mapfile -t rel < <(printf '%s\n' "$app_files" | grep -E '\.(ts|tsx|js|jsx)$' | sed "s|^|$root/|" || true)
+  if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
+    jest app "${rel[@]}" || finish fail "app Jest"
+    note "app: ok"
+  else
+    note "app: ok (no code files for Jest)"
+  fi
+else
+  note "app: skipped (unchanged)"
+fi
+
+# 3. Server
+if [ -n "$server_files" ]; then
+  need_deps server
+  step "Server: typecheck"; (cd server && npm run --silent typecheck) || finish fail "server typecheck"
+  step "Server: lint"; (cd server && npm run --silent lint) || finish fail "server lint"
+  step "Server: Jest"
+  mapfile -t rel < <(printf '%s\n' "$server_files" | grep -E '\.(ts|tsx|js|mjs)$' | sed "s|^|$root/|" || true)
+  if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
+    jest server "${rel[@]}" || finish fail "server Jest"
+    note "server: ok"
+  else
+    note "server: ok (no code files for Jest)"
+  fi
+else
+  note "server: skipped (unchanged)"
+fi
+
+# 4. Repo hygiene (the repo-hygiene workflow's two steps)
+step "Repo hygiene"
+node --test .github/scripts/tracked-files.test.mjs >/dev/null || finish fail "tracked-files tests"
+node .github/scripts/tracked-files.mjs || finish fail "repo hygiene (tracked symlinks or node_modules)"
+note "hygiene: ok"
+
+# 5. Mergeable with main
+step "Mergeable with main"
+if git merge-tree --write-tree --quiet HEAD origin/main >/dev/null 2>&1; then
+  mergeable=clean
+else
+  finish fail "the branch doesn't merge cleanly with origin/main"
+fi
+if command -v gh >/dev/null 2>&1; then
+  state=$(gh pr view "$branch" --json mergeable -q .mergeable 2>/dev/null || true)
+  [ -n "$state" ] && mergeable="$mergeable, GitHub: $state (as of the last push)"
+fi
+note "mergeable: $mergeable"
+
+ahead=$(git rev-list --count "@{upstream}..HEAD" 2>/dev/null || echo '?')
+[ "$ahead" != 0 ] && [ "$ahead" != '?' ] && note "push: $ahead commit(s) to push"
+finish ok ""
