@@ -408,9 +408,21 @@ export const copy = {
   // ({weight}: "100 lb"; {help}: "40 lb").
   'plan.today.same': 'Same as last time: {weight}',
   'plan.today.same.assist': 'Same as last time: {help} of help',
-  // App copy, pending PM confirmation: the same at no help, and for a band (no weight to name).
+  // App copy, PM-approved: the same at no help, and for a band (no weight to name).
   'plan.today.same.noHelp': 'Same as last time: no help',
   'plan.today.same.band': 'Same band as last time',
+  // App copy, PM-approved: (4b) Today's "Next session" card. Line 2's kind, before
+  // the gym button; line 3 ("6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4").
+  'today.next.kind': 'Full body',
+  'today.next.line': '{n} {liftWord} · ~{min} min',
+  'today.next.more': '+{n}',
+  // App copy, PM-approved: the card as a screen reader says it
+  // ("Next session, Session 4 · Week 2. Full body. 6 lifts, about 50 minutes. Leg press 95
+  // pounds, Chest press 60 pounds, and 4 more"), and the gym button's hint.
+  'today.next.a11y': 'Next session, {title}',
+  'today.next.line.a11y': '{n} {liftWord}, about {min} minutes',
+  'today.next.more.a11y': 'and {n} more',
+  'today.next.gym.hint': 'Choose the gym',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
@@ -428,6 +440,14 @@ export const copy = {
   'move.walk.resume.paused': 'Resume walk · paused · {min} min left',
   'move.walk.rate': 'Rate your walk · {min} min',
   'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
+  // App copy, pending PM confirmation: (4c) the row under Today's gym card once a session is
+  // saved today. {row} is History's row (historyRowText) after "Today's": "Today's gym session ·
+  // 52 min · 15 sets", "Today's incline walk · 25 min". Spoken with the units in words:
+  // "Today's gym session, 52 minutes, 15 sets".
+  'today.done.row': "Today's {row}",
+  'today.done.a11y': "Today's {title}, {detail}",
+  'today.done.minutes.a11y': '{n} {minuteWord}',
+  'today.done.sets.a11y': '{n} {setsWord}',
 
   // Quick wins (task QW): on the cover, the finished lifts fold into one row above the open card.
   // App copy, pending PM confirmation: the row ({names}: "Leg press, Chest press, Seated row").

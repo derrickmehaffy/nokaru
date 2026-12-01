@@ -86,5 +86,18 @@ export default {
           { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
         ],
       } },
+    // Claude's changes (M7b): the history and Undo, in the app only
+    { method: 'GET', path: '/me/claude-changes', handler: 'claude-changes.list', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
+    { method: 'POST', path: '/me/claude-changes/:id/undo', handler: 'claude-changes.undo', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
   ],
 };

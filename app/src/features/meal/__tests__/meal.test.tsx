@@ -1206,6 +1206,116 @@ describe('Amount eaten (meal-finetune §H)', () => {
   });
 });
 
+describe('Remove an item (owner bug)', () => {
+  async function sandwich() {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await sync();
+    await openMeal(id);
+    return id;
+  }
+
+  it('✕ removes the row at once, the totals follow, Save sends the items without it', async () => {
+    const id = await sandwich();
+    const remove = screen.getByRole('button', { name: 'Remove Potato chips' });
+    expect(StyleSheet.flatten(remove.props.style)).toMatchObject({ width: 48, minHeight: 48 });
+    await fireEvent.press(remove);
+    expect(screen.queryByLabelText('Potato chips, calories')).toBeNull();
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('460');
+    expect(screen.getByTestId('total-protein')).toHaveTextContent('30');
+    expect(await screen.findByText('Removed Potato chips')).toBeOnTheScreen();
+    // Nothing is sent until Save
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 460, proteinG: 30 }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ items: [SANDWICH[0]], calories: 460, proteinG: 30 }]);
+  });
+
+  it('Undo puts the row back in its place', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Turkey sandwich' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('160');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
+    const names = screen.getAllByLabelText(/^Item \d name$/).map((n) => n.props.value);
+    expect(names).toEqual(['Turkey sandwich', 'Potato chips']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 620 }));
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+
+  it('removing the last row leaves the totals to type; Save sends items []', async () => {
+    const id = await seedMeal({ items: [SANDWICH[1]], calories: 160, proteinG: 2 });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    expect(screen.getByLabelText('Calories')).toHaveDisplayValue('');
+    await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
+    await fireEvent.changeText(screen.getByLabelText('Protein in grams'), '2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ items: [], calories: 120, proteinG: 2 }));
+  });
+
+  it('on a label-exact meal a removal is a hand edit (no longer exact)', async () => {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    await sync();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Granola bar' }));
+    // At once, before Save (QA 1): no "From label", no exact-label card, and the Total says nothing stale
+    expect(screen.queryByText('From label')).toBeNull();
+    expect(screen.queryByTestId('label-card')).toBeNull();
+    expect(screen.getByTestId('total-row').props.accessibilityLabel).toBe('');
+    // Undo brings the label's numbers back, and with them "From label"
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('From label')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Granola bar' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ items: [], estimateExact: false }));
+    await sync();
+    expect(server.rows('meal-entries')[0]).toMatchObject({ estimateExact: false });
+  });
+
+  it('a removed fixed row stays out of a later re-estimate', async () => {
+    const id = await sandwich();
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '200'); // now fixed: hand
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), 'no mayo');
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    await sync();
+    await waitFor(() => expect(row(id).correction).toBe('no mayo'));
+    expect((row(id).items ?? []).map((it) => it.name)).not.toContain('Potato chips');
+  });
+
+  it('with Amount eaten set, a removal scales consistently (All afterwards doubles what is left)', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 310 }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('230');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 230, proteinG: 15 }));
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 460, proteinG: 30 }));
+    expect((row(id).items ?? []).map((it) => it.name)).toEqual(['Turkey sandwich']);
+  });
+});
+
 describe('Meal at large font and with TalkBack (accessibility sweep)', () => {
   it('the total never breaks mid-number at 2×: the shared TotalNumber (capped, one line, shrinks to fit)', async () => {
     setDims({ fontScale: 2 });

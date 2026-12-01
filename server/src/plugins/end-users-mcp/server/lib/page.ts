@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { OFFERED, areaField, type ConsentArea } from './consent-areas';
+import { READ_OFFER, WRITE_OFFER, areaField, type ConsentArea } from './consent-areas';
 import type { CopyKey } from './copy';
 
 /** The page's translator: a copy key (and its placeholders) to text. */
@@ -117,6 +117,8 @@ export interface ConsentView {
   privacyPolicyUrl?: string;
   /** The app's areas (M7a): with any, the screen offers a level per area; none keeps the old screen. */
   areas?: ConsentArea[];
+  /** The client asked for the write scope (M7b): `write` levels and the "Read & write all" preset are offered. */
+  writeOffered?: boolean;
 }
 
 /** A health area's own checkbox, off unless ticked, with its disclosure (never in a preset). */
@@ -128,8 +130,8 @@ const healthBox = (t: T, a: ConsentArea, vars: Record<string, string>) => {
 };
 
 /** One non-health area's choice in Advanced: a radio per offered level, `read` checked (the preset). */
-const areaChoice = (t: T, a: ConsentArea) => {
-  const levels = OFFERED.filter((l) => l === 'none' || l === 'read' || a.highest === 'write');
+const areaChoice = (t: T, a: ConsentArea, writeOffered: boolean) => {
+  const levels = (writeOffered ? WRITE_OFFER : READ_OFFER).filter((l) => l === 'none' || l === 'read' || a.highest === 'write');
   const radios = levels
     .map((l) => `<label class="check"><input type="radio" name="${escape(areaField(a))}" value="${l}"${l === 'read' ? ' checked' : ''}><span>${escape(t(`consent.level.${l}` as CopyKey))}</span></label>`)
     .join('');
@@ -139,25 +141,31 @@ const areaChoice = (t: T, a: ConsentArea) => {
 /**
  * The per-area part of the consent form (M7a slice 1b). No scripts, so the "Read only" preset is its
  * own submit button (`decision=allow`) and Advanced is a second one (`decision=allow_custom`) under
- * a details element. Health areas are checkboxes of their own, in neither preset.
+ * a details element; with the write scope, "Read & write all" is a third (`decision=allow_all`), with
+ * the write wording next to it. Health areas are checkboxes of their own, in no preset.
  */
 const areasForm = (t: T, v: ConsentView, vars: Record<string, string>) => {
   const areas = v.areas ?? [];
   const plain = areas.filter((a) => !a.health);
   const health = areas.filter((a) => a.health);
+  // Write is offered only when the client asked for the write scope and some area can be written
+  const write = v.writeOffered === true && plain.some((a) => a.highest === 'write');
   return `<p>${escape(t('consent.areasLead', { ...vars, areas: plain.map((a) => a.label).join(', ') }))}</p>
 ${health.map((a) => healthBox(t, a, vars)).join('\n')}
 <div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
-<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allowReadOnly', vars))}</button></div>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allowReadOnly', vars))}</button>${
+    write ? `\n<button class="primary" type="submit" name="decision" value="allow_all">${escape(t('consent.allowReadWrite', vars))}</button>` : ''
+  }</div>
+${write ? `<p>${escape(t('consent.write', vars))}</p>` : ''}
 <details><summary>${escape(t('consent.advanced', vars))}</summary>
-${plain.map((a) => areaChoice(t, a)).join('\n')}
+${plain.map((a) => areaChoice(t, a, write)).join('\n')}
 <div class="row"><button class="primary" type="submit" name="decision" value="allow_custom">${escape(t('consent.allowChoices', vars))}</button></div>
 </details>`;
 };
 
 /**
- * The consent screen (memo 23, Draft A, the owner's choice). Read-only: no write opt-in is shown
- * (that comes with the write scope). Allow and Don't allow have the same size. The Health Connect share is off
+ * The consent screen (memo 23, Draft A, the owner's choice). Write levels are shown only when the
+ * client asked for the write scope (M7b). Allow and Don't allow have the same size. The Health Connect share is off
  * unless ticked, with its disclosure next to it.
  */
 export const consentPage = (t: T, v: ConsentView) => {
