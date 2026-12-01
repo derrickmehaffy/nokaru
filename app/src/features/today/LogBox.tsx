@@ -6,6 +6,7 @@ import { defaultSlot } from '@nokaru/shared';
 
 import { now } from '@/data/clock';
 import type { Slot } from '@/data/schema';
+import { VoiceButton, VoiceStatus } from '@/features/voice/VoiceInput';
 import { useLogDraft } from '@/state/draft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -120,6 +121,8 @@ export function LogBox({
             <Icon name="photo_camera" color={t.accent} />
           </Pressable>
         ) : null}
+        {/* Voice logging (#384 P12, Build: App 3's features/voice): hidden without on-device speech */}
+        <VoiceButton style={styles.icon} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Log meal"
@@ -134,6 +137,7 @@ export function LogBox({
           </View>
         </Pressable>
       </View>
+      <VoiceStatus />
       {text.length === 0 ? (
         <Text testID="log-hint" maxFontSizeMultiplier={1.6} style={[caption, { color: t.muted }]}>
           e.g. &quot;2 eggs, toast, coffee&quot;
