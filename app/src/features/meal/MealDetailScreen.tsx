@@ -357,7 +357,8 @@ function MealEditor({
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           <View style={styles.cardHead}>
             <Icon name="auto_awesome" size={18} color={t.accent} />
-            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
+            {/* Its natural width, never squeezed: a long badge wraps to the next line instead (it broke "ESTIMA/TE" on the cover) */}
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
               {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
             </Text>
             {labelExact ? (
