@@ -11,7 +11,7 @@ import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
 import { reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
-import { DEFAULT_PHOTO_MEAL_FACTOR, calibrateMealPhoto, photoMealFactor } from '../../../shared/photo-calibration';
+import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -225,6 +225,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         keepThumbnail = true;
         if (data.calories !== null && data.calories !== undefined) {
           data.estimateStatus = 'done';
+          // The preview's numbers (camera contract S2): the app passes the preview's `adjustment` as
+          // a form field beside `data`, so the saved meal can say it was adjusted. Kept only when
+          // it's within the factor's bounds, the description doesn't state an amount (then no factor
+          // applies), and the items add up to the sent calories. A bad hint can only mislabel a note
+          // on the owner's own meal.
+          const hint = Number(field(ctx, 'adjustment'));
+          const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number }>) : [];
+          const consistent = items.length > 0 && items.reduce((t, i) => t + i.calories, 0) === data.calories;
+          data.estimateAdjustment =
+            Number.isFinite(hint) && hint > MIN_PHOTO_MEAL_FACTOR && hint <= MAX_PHOTO_MEAL_FACTOR && consistent && !noteStatesAmount(String(data.description)) ? hint : null;
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');

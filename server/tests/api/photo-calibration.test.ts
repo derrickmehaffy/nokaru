@@ -134,6 +134,25 @@ describe('the endpoints', () => {
     expect((await save('2 slices of pizza')).body.data).toMatchObject({ calories: 605, estimateAdjustment: null });
   });
 
+  it('a save with the preview’s numbers keeps the preview’s adjustment hint, only within bounds and when the items add up', async () => {
+    const withNumbers = async (over: Record<string, unknown>, adjustment?: string, description = 'Pasta and garlic bread') => {
+      const data = { clientId: uuid(), eatenAt: '2026-11-29T18:30:00.000Z', localDate: '2026-11-29', slot: 'dinner', description, source: 'photo', items: [{ name: 'Pasta', portion: '1 bowl', calories: 546, proteinG: 15 }, { name: 'Garlic bread', portion: '1 slice', calories: 180, proteinG: 4 }], calories: 726, proteinG: 19, ...over };
+      const req = request().post('/api/meal-entries/photo').set(as(member.token)).field('data', JSON.stringify(data)).field('mode', 'meal');
+      if (adjustment !== undefined) req.field('adjustment', adjustment);
+      const res = await req.attach('image', await solidJpeg(64, 64), 'm.jpg');
+      expect(res.status).toBe(201);
+      return res.body.data;
+    };
+    expect(await withNumbers({}, '1.2')).toMatchObject({ calories: 726, estimateAdjustment: 1.2 });
+    // No hint, out of bounds, inconsistent totals, or an amount in the description: nothing stored
+    expect((await withNumbers({})).estimateAdjustment ?? null).toBeNull();
+    for (const bad of ['1', '2.5', '0.5', 'x']) expect((await withNumbers({}, bad)).estimateAdjustment ?? null).toBeNull();
+    expect((await withNumbers({ calories: 900 }, '1.2')).estimateAdjustment ?? null).toBeNull();
+    expect((await withNumbers({}, '1.2', '2 bowls of pasta')).estimateAdjustment ?? null).toBeNull();
+    // Inside `data`, it's stripped as before
+    expect((await withNumbers({ estimateAdjustment: 1.5 })).estimateAdjustment ?? null).toBeNull();
+  });
+
   it('a client can never set estimateAdjustment', async () => {
     const res = await request()
       .post('/api/meal-entries')
