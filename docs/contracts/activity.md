@@ -1,6 +1,6 @@
 # Activity contract: `activity-sessions` and Health Connect enrichment
 
-Status: **draft** (v1.4.0). It goes to QA 3 and security for review, and to App B for the app side.
+Status: **draft** (v1.4.0; revised for security's NO-GO on #334: activities gated on the consent wording version). It goes to QA 3 and security for review, and to App B for the app side.
 Design: the PM's ad-hoc workouts design of 2026-12-01 (its "Decided" section; kept outside the
 repo). Owner: Server session once built. Changes go through the PM.
 
@@ -30,7 +30,7 @@ Shared schemas in `@nokaru/shared`:
 | Field | Type | Rules |
 |---|---|---|
 | `clientId` | uuid v4 | fixed at create (ignored on update) |
-| `localDate` | `YYYY-MM-DD` | a real calendar date: the day in the phone's zone when the workout **started** |
+| `localDate` | `YYYY-MM-DD` | a real calendar date: the day in the phone's zone when the workout **started**, within **1 day** of `startedAt`'s UTC date (any zone fits), so the daily cap bounds the total (security) |
 | `type` | enum | `walk`, `run`, `ride`, `hike`, `elliptical`, `row`, `swim`, `yoga`, `other` |
 | `startedAt` | ISO datetime with offset | required |
 | `endedAt` | ISO datetime with offset | required, **after** `startedAt`, at most **24 h** after it |
@@ -47,7 +47,8 @@ Shared schemas in `@nokaru/shared`:
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 - **Over a cap or a bad shape** (end not after start, over 24 h, a pause outside the window,
-  `movingSeconds` above the span, `health_connect` with no `hcRecordId`, a bad date): **400**
+  `movingSeconds` above the span, `health_connect` with no `hcRecordId`, a bad date, a `localDate`
+  more than a day from `startedAt`): **400**
   `ValidationError` with `error.details.issues[]`. Nothing is stored.
   - Each rule is checked on the row as it will be stored. A `PUT` that sends only `endedAt` is
     checked against the stored `startedAt`.
@@ -58,6 +59,8 @@ Shared schemas in `@nokaru/shared`:
     server would refuse.
 - **One live row per owner and `hcRecordId`** (when it isn't null). This works like
   `weight-entries.externalId` in [`sync.md`](sync.md):
+  - The rule is per owner: another user may store the same `hcRecordId`, and the index isn't
+    unique.
   - A second import of the same record, from a second phone or a retry, is **409** with
     `error.details` `{ code: "already_exists", field: "hcRecordId", documentId, clientId }`. That
     names the owner's existing row, for the app to adopt.
@@ -84,6 +87,8 @@ the same on an activity session and on a gym session's cardio block.
 | `from` | array of package names, at most 10 | the apps the numbers came from, for "from Zepp" |
 | `readAt` | ISO datetime with offset | when the phone read them. A later read replaces the whole object |
 
+- `hcOrigin` and each `from` entry must look like a package name (`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`),
+  not only fit the length.
 - Unknown keys are dropped. An object with every number null is allowed; it means "read, nothing
   there yet".
 - **Gym finishers.** `CardioBlock` in `workout-session.cardio` gains `enrichment`
@@ -144,11 +149,23 @@ them, as for water. The server ships before the app, so in practice this never h
     because the type's `source` enum includes `health_connect`.
   - **`enrichment` is Health Connect data**, on activities and cardio alike. It's null unless the
     grant has `health_connect` at read. Like `somethingHurt`, the field is filtered, not the row.
-  - **Legacy grants** (areas null, consented on the read-only screen, which named "gym sessions")
-    don't see activities. `activities` is `[]` for them, so it fails closed. A fresh per-area
-    consent covers them.
-  - The `gym` area's consent label becomes "workouts (gym sessions, activities) and gyms". The
-    new wording gets a new consent wording version.
+  - **Only grants consented on the 1.4.0 wording see activities** (security, on #334).
+    - The `gym` area's consent label becomes "workouts (gym sessions, activities) and gyms", with
+      new consent wording versions: the read and the write screen each get a new version.
+    - A grant whose stored `consentVersion` is one of those versions, or a later one, sees
+      activities.
+    - Every other grant answers `activities: []`, so the rule fails closed. That includes:
+      - the legacy grant (areas null);
+      - grants on `draft-A-areas-2026-12-01` or `draft-A-areas-write-2026-12-01`, whose screen said
+        "gym sessions and gyms";
+      - a grant with no version stored.
+
+      These grants still resolve to `gym: read`, which is why the version is checked and not the
+      area. A fresh consent covers activities.
+    - The connector's readers carry the grant's `consentVersion` alongside its areas, so the
+      check sits with the area checks in `lib/owned.ts`, never in tool code.
+    - Cardio `enrichment` needs no version check: it's already gated by `health_connect`, which
+      no old grant has without its own disclosure.
 - **No write tools for activities** in v1. The `gym` area's highest level stays `read`.
 
 ## 6. Design review (playbook)
@@ -181,6 +198,10 @@ them, as for water. The server ships before the app, so in practice this never h
      surface.
    - Package names are length- and shape-checked. They are stored and never shown to the
      connector.
+   - A `localDate` within a day of `startedAt` stops the per-day cap from being spread over
+     arbitrary dates.
+   - Validation issues never echo a value: no heart rate, kcal, note or package name, and no
+     zod `received`.
 5. **Privacy:**
    - Heart rate and calories are health data. They stay on the record (owner-only, in export and
      deletion) and are **never logged** server-side: no request-body logging, and validation
