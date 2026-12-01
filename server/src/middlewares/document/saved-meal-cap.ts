@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { acquireOwnerLock } from '../../lib/owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
 import { LEFTOVER_HOURS, MAX_LEFTOVERS, MAX_SAVED_MEALS } from '../../shared/schemas';
 
 const SAVED = 'api::saved-meal.saved-meal';
@@ -57,9 +57,11 @@ export const savedMealCapMiddleware =
     if (ownerId === null) return next();
 
     const owner = ownerId;
-    const release = await acquireOwnerLock(`${SAVED}:${owner}`);
+    const release = await acquireLocalLock(`${SAVED}:${owner}`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // SEC-064: the same key across instances (Postgres), held until this transaction ends
+        await sharedLockInTransaction(strapi, trx, `${SAVED}:${owner}`);
         // Held until the (outer) transaction ends, whichever way
         onCommit(release);
         onRollback(release);

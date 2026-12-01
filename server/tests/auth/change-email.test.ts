@@ -151,15 +151,15 @@ it('a spent link stays spent: another spelling of the same token, or an untruste
   expect(emailCount(next)).toBe(1);
 });
 
-it('two taps at once: one goes on, one gets the expired-link answer', async () => {
+it('taps at once: one goes on, the rest get the expired-link answer (Postgres: #337’s CI)', async () => {
   const user = await createUser({ role: 'Member' });
   const next = newAddress();
   const oldBefore = emailCount(user.email);
   await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
   const approve = await linkIn(user.email, oldBefore);
   const tap = () => request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token));
-  const statuses = (await Promise.all([tap(), tap()])).map((r) => r.status).sort();
-  expect(statuses).toEqual([200, 401]);
+  const statuses = (await Promise.all(Array.from({ length: 5 }, tap))).map((r) => r.status).sort();
+  expect(statuses).toEqual([200, 401, 401, 401, 401]);
   await latestEmail(next, { after: 0 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(emailCount(next)).toBe(1);

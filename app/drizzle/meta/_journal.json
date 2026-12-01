@@ -113,6 +113,13 @@
       "when": 1796114985911,
       "tag": "0015_meal_photo_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796143322268,
+      "tag": "0016_activity_sessions",
+      "breakpoints": true
     }
   ]
 }

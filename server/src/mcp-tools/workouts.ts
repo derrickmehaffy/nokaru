@@ -1,15 +1,20 @@
 import { z } from 'zod';
 
 import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { CardioBlock, WorkoutSet } from '../shared/schemas';
-import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
+import { ActivityEnrichment, ActivityType, CardioBlock, WorkoutSet } from '../shared/schemas';
+import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
+const ACTIVITY = 'api::activity-session.activity-session';
+/** The activity fields the connector reads (activity.md §5). Never `hcRecordId`, `hcOrigin`, `pauses` or `clientId`. */
+export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'feel', 'notes', 'enrichment'];
+/** At most this many activities on a `list_workouts` answer (its first page). */
+export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'];
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes', 'enrichment'];
 
-type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean };
+type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
  * SEC-035: stored JSON is re-parsed on read. A set that isn't a valid WorkoutSet with library
  * exercise ids (written past the API, say) is left out, never returned raw.
@@ -30,6 +35,52 @@ const LIBRARY_IDS = new Set(
 );
 const inLibrary = (id: string) => LIBRARY_IDS.has(id);
 
+const round = (n: number, places: number) => Math.round((n + Number.EPSILON) * 10 ** places) / 10 ** places;
+
+/** Health Connect numbers as the connector shows them (never `from`: package names stay in the app). */
+export const EnrichmentSummary = z.object({ avgHr: z.number().nullable(), maxHr: z.number().nullable(), activeKcal: z.number().nullable(), distanceKm: z.number().nullable() }).nullable();
+
+/** SEC-035: stored JSON is re-parsed; anything that isn't a valid enrichment reads as none. Already null without `health_connect` (lib/owned.ts). */
+const enrichmentOf = (raw: unknown): z.infer<typeof EnrichmentSummary> => {
+  if (raw == null) return null;
+  const e = ActivityEnrichment.safeParse(raw);
+  if (!e.success) return null;
+  return { avgHr: e.data.avgHr ?? null, maxHr: e.data.maxHr ?? null, activeKcal: e.data.activeKcal ?? null, distanceKm: e.data.distanceM == null ? null : round(e.data.distanceM / 1000, 2) };
+};
+
+/** A set's heart-rate summary as the connector shows it (null without `health_connect`). */
+export const SetHrSummary = z.object({ avg: z.number().nullable(), max: z.number().nullable(), recoveryDrop: z.number().nullable() }).nullable();
+
+export const ActivitySummary = z.object({
+  date: z.string(),
+  type: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  movingMinutes: z.number(),
+  distanceKm: z.number().nullable(),
+  feel: z.string().nullable(),
+  userNote: z.string().nullable(),
+  enrichment: EnrichmentSummary,
+});
+
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+
+export function activitySummary(row: Record<string, unknown>): z.infer<typeof ActivitySummary> {
+  const type = ActivityType.safeParse(row.type);
+  const distance = row.distanceM == null ? null : Number(row.distanceM);
+  return {
+    date: row.localDate as string,
+    type: type.success ? type.data : 'other',
+    startedAt: iso(row.startedAt),
+    endedAt: iso(row.endedAt),
+    movingMinutes: round(Number(row.movingSeconds ?? 0) / 60, 1),
+    distanceKm: distance == null || !Number.isFinite(distance) ? null : round(distance / 1000, 2),
+    feel: typeof row.feel === 'string' ? row.feel : null,
+    userNote: userText(row.notes),
+    enrichment: enrichmentOf(row.enrichment),
+  };
+}
+
 /** The exercise actually done: the swap when there was one. */
 const doneId = (s: StoredSet) => s.swapId ?? s.exerciseId;
 
@@ -44,11 +95,13 @@ export const SessionSummary = z.object({
       /** SEC-036: an id that isn't in the library, returned only as user data. */
       userExercise: z.string().nullable(),
       slot: z.string().nullable(),
-      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean() })),
+      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), hr: SetHrSummary })),
     })
   ),
-  cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable() })),
+  cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), enrichment: EnrichmentSummary })),
   userNote: z.string().nullable(),
+  /** The whole session's Health Connect numbers (null without `health_connect`, lib/owned.ts). */
+  enrichment: EnrichmentSummary,
 });
 
 export function sessionSummary(row: Record<string, unknown>): z.infer<typeof SessionSummary> {
@@ -66,10 +119,11 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
       exercise: inLibrary(id) ? id : null,
       userExercise: inLibrary(id) ? null : id,
       slot: slotOf(id),
-      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })),
+      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
     })),
-    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null })),
+    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
     userNote: userText(row.notes),
+    enrichment: enrichmentOf(row.enrichment),
   };
 }
 
@@ -84,17 +138,26 @@ const topWorking = (sets: StoredSet[]) => {
 export const workoutTools = () => [
   {
     name: 'list_workouts',
-    title: 'Gym sessions',
-    description: `Gym sessions from \`from\` to \`to\` (at most 31 days, user-local dates), oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    title: 'Workouts',
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
-    outputSchema: z.object({ sessions: z.array(SessionSummary), nextCursor: z.string().nullable() }),
+    outputSchema: z.object({ sessions: z.array(SessionSummary), nextCursor: z.string().nullable(), activities: z.array(ActivitySummary), activitiesTruncated: z.boolean() }),
     handler: async (args: { from: string; to: string; cursor?: string }, ctx: Ctx) => {
       daysBetween(args.from, args.to);
       const after = args.cursor ? (ctx.position(args.cursor) as { value: unknown; id: number }) : null;
       const page = await ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'sequenceNo', limit: 10, after });
-      return { sessions: page.rows.map(sessionSummary), nextCursor: page.next ? ctx.cursor(page.next) : null };
+      // Activities (activity.md §5) on the first page only; a grant whose consent didn't name them reads none
+      const activities = args.cursor
+        ? undefined
+        : await granted(() => ctx.read.list(ACTIVITY, { fields: ACTIVITY_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'startedAt', limit: MAX_LISTED_ACTIVITIES }));
+      return {
+        sessions: page.rows.map(sessionSummary),
+        nextCursor: page.next ? ctx.cursor(page.next) : null,
+        activities: (activities?.rows ?? []).map(activitySummary),
+        activitiesTruncated: Boolean(activities?.next),
+      };
     },
   },
   {

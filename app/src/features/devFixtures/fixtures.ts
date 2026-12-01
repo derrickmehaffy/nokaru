@@ -12,6 +12,7 @@
 import { SLOTS } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
+import { newClientId } from '@/data/ids';
 import { useAuth } from '@/auth/state';
 import { setClaudeDemo } from '@/features/claudeAccess/devDemo';
 import { clearDraft, createDraft, restNextLabel, saveDraft, type GymDraft } from '@/features/gym/draft';
@@ -71,7 +72,7 @@ export function applyFixture(scenario: string, params: Record<string, string | u
       const restSec = num(params.restSec) ?? 90;
       const done = num(params.done) ?? 1;
       const d: GymDraft = createDraft({
-        clientId: globalThis.crypto.randomUUID(),
+        clientId: newClientId(),
         sequenceNo: 1,
         localDate: new Date(now).toISOString().slice(0, 10),
         now,
@@ -83,7 +84,7 @@ export function applyFixture(scenario: string, params: Record<string, string | u
       if (first) {
         const ex = d.exercises[first];
         let left = done;
-        ex.sets = ex.sets.map((s) => (left > 0 && !s.done ? (left--, { ...s, done: true }) : s));
+        ex.sets = ex.sets.map((s) => (left > 0 && !s.done ? (left--, { ...s, done: true, doneAt: now }) : s));
         if (params.rest === '1') {
           const rest = { endAt: now + restSec * 1000, durationMs: restSec * 1000, nextLabel: '', afterSlot: first, afterIndex: 0 };
           d.rest = { ...rest, nextLabel: restNextLabel(d, rest) };

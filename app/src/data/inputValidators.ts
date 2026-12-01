@@ -30,6 +30,8 @@ import {
   DailyStepsInput,
   WaterEntryInput,
   MyFoodInput,
+  ActivitySessionInput,
+  activityIssues,
   DayOffInput,
   EquipmentProfile,
   GymInput,
@@ -74,6 +76,14 @@ const noNutrientsUnlessLabel = (v: { source?: string; nutrients?: unknown }, ctx
 const MyFoodCreate = MyFoodInput.strict().superRefine(noNutrientsUnlessLabel);
 const MyFoodUpdate = MyFoodInput.omit({ clientId: true }).partial().strict().superRefine(noNutrientsUnlessLabel);
 
+// Ad-hoc workouts (docs/contracts/activity.md §1): the shared cross-field rules on a create. An
+// update is checked on the merged row by the server; locally its fields are checked one by one.
+const crossFields = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
+  for (const issue of activityIssues(v)) ctx.addIssue(issue);
+};
+const ActivityCreate = ActivitySessionInput.strict().superRefine(crossFields);
+const ActivityUpdate = ActivitySessionInput.omit({ clientId: true }).partial().strict();
+
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
 /** The known families, checked as the server checks them, plus any other family as an object. */
@@ -102,6 +112,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   daily_steps: { create: DailyStepsCreate, update: DailyStepsUpdate },
   water_entries: { create: WaterCreate, update: WaterUpdate },
   my_foods: { create: MyFoodCreate, update: MyFoodUpdate },
+  activity_sessions: { create: ActivityCreate, update: ActivityUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

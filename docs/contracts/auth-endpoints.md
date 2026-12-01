@@ -1,7 +1,7 @@
 # Auth endpoints (phase 1)
 
 Status: **confirmed** by `server/tests/auth/flows.test.ts` and `server/tests/auth/plugin.test.ts`
-against the vendored end-users plugin (strapi/strapi `898ca17`, Better Auth 1.7.14). Every shape
+against the vendored end-users plugin (strapi/strapi `1677fae`, Better Auth 1.7.14; unchanged from `898ca17`). Every shape
 below was observed on a running server, not copied from Better Auth's docs.
 
 Owner: Server session. Changes go through the PM (roadmap §3).

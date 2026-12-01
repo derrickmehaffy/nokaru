@@ -17,12 +17,19 @@ import {
 import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
+import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
+import { installWorkoutImports } from '@/features/activity/import';
+import { installWorkoutRereads } from '@/features/activity/rereads';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
@@ -91,6 +98,24 @@ export default function RootLayout() {
   const ready = fontsDone && hydrated && ((dbReady && caughtUp) || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // The ad-hoc workout's ongoing notification follows the app to the background from any screen.
+  useEffect(() => installWorkoutNotification(), []);
+  // Workouts saved before the band synced get their Health Connect numbers on a later foreground.
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutRereads(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
+  // Other apps' workouts from Health Connect, once the user turns it on (Settings › Health Connect).
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutImports(
+      getAppDb(),
+      now,
+      () => useProfile.getState().profile?.timezone ?? deviceTimeZone(),
+      () => useAppConfig.getState().activities,
+    );
+  }, [dbReady]);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
   useEffect(() => {

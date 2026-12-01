@@ -3,7 +3,7 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { ActivitySessionInput, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -17,9 +17,14 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::daily-step.daily-step': DailyStepsInput,
   'api::water-entry.water-entry': WaterEntryInput,
   'api::my-food.my-food': MyFoodInput,
+  'api::activity-session.activity-session': ActivitySessionInput,
 };
 
 const MY_FOOD = 'api::my-food.my-food';
+const ACTIVITY = 'api::activity-session.activity-session';
+const SESSION = 'api::workout-session.workout-session';
+/** The activity fields its cross-field rules read (activity.md §1). */
+const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
 const isEmpty = (n: unknown) => !n || (typeof n === 'object' && Object.keys(n as object).length === 0);
 
 /** Label nutrients only on label rows (my-foods.md §1): 400 `nutrients_not_from_label` otherwise. */
@@ -49,6 +54,11 @@ type Ctx = {
 /** A refusal with a code the app branches on; never echoes what was sent. */
 const refuse = (code: string, path: string, message: string): never => {
   throw new errors.ValidationError('Invalid input', { code, issues: [{ path: [path], message, code: 'custom' }] });
+};
+
+/** 400 with the activity rules' issues (they name the field, never the value). */
+const failIssues = (issues: ReturnType<typeof activityIssues>) => {
+  if (issues.length > 0) throw new errors.ValidationError('Invalid input', { issues });
 };
 
 const fail = (error: z.ZodError): never => {
@@ -104,6 +114,57 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     );
   };
 
+  /** The caller's own row's `select` fields, or null when it isn't theirs. */
+  const ownRow = async (ctx: Ctx, select: string[]): Promise<Record<string, unknown> | null> => {
+    const user = ctx.state?.user?.documentId;
+    if (!ctx.params?.id || typeof user !== 'string') return null;
+    return (await strapi.db.query(config.uid).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select })) as Record<string, unknown> | null;
+  };
+
+  /**
+   * activity.md §2: the v1.4.0 gym-session fields a 1.3.0 app doesn't know. It replaces `sets` and
+   * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
+   * stored session; `null` clears it; with no stored match there is none.
+   * - `cardio[].enrichment` and `cardio[].startedAt`: the block at the same index with the same `kind`;
+   * - `sets[].doneAt` and `sets[].hr`: the set with the same `exerciseId` and `setIndex`, only while
+   *   the sent set is still done (an un-tick by an old app drops them).
+   */
+  const keepSessionExtras = async (ctx: Ctx, raw: Record<string, unknown>, kept: Record<string, unknown>) => {
+    const omits = (list: unknown, i: number, key: string) => {
+      const item = Array.isArray(list) ? list[i] : undefined;
+      return !!item && typeof item === 'object' && !(key in (item as object));
+    };
+    const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
+    const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
+    const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
+    const SET_KEPT = ['doneAt', 'hr'];
+    const needSets = !!sets?.some((set, i) => set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key)));
+    if (!needCardio && !needSets) return;
+    const row = await ownRow(ctx, ['cardio', 'sets']);
+    if (!row) return;
+    if (blocks && needCardio) {
+      const stored = Array.isArray(row.cardio) ? (row.cardio as Array<Record<string, unknown> | null>) : [];
+      kept.cardio = blocks.map((block, i) => {
+        const before = stored[i];
+        if (!before || before.kind !== block.kind) return block;
+        const out = { ...block };
+        for (const key of ['enrichment', 'startedAt']) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
+        return out;
+      });
+    }
+    if (sets && needSets) {
+      const stored = Array.isArray(row.sets) ? (row.sets as Array<Record<string, unknown> | null>) : [];
+      kept.sets = sets.map((set, i) => {
+        if (set.done !== true) return set;
+        const before = stored.find((s) => s && s.exerciseId === set.exerciseId && s.setIndex === set.setIndex);
+        if (!before) return set;
+        const out = { ...set };
+        for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        return out;
+      });
+    }
+  };
+
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
@@ -137,6 +198,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
         checkItemNutrients(created.items);
       }
+      if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
         if (isEmpty(created.nutrients)) created.nutrients = null;
@@ -171,6 +233,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
       if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
+      // activity.md §1: the rules across fields, on the row as it will be stored
+      if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
+        if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      if (config.uid === SESSION && (Array.isArray(kept.cardio) || Array.isArray(kept.sets))) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
       // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
       // sums. Totals the user sends are kept as their edit.
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {

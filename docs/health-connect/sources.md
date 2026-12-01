@@ -19,7 +19,7 @@ Checked **2026-11-30**. Vendors change their integrations often, so re-check bef
 
 ## At a glance
 
-✓ means the source is documented or reported to write that kind of data, not that it's complete or frequent; read the entry. Blank means not documented, which isn't the same as "doesn't".
+✓ means the source is documented or reported to write that kind of data (✓? reported by third parties only; ? named in press, unconfirmed), not that it's complete or frequent; read the entry. Blank means not documented, which isn't the same as "doesn't".
 
 | Source | Confidence | Steps | HR | Sleep | Workouts | Calories | Weight/body | BP | SpO₂ | Nutrition | Glucose |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -43,7 +43,7 @@ Checked **2026-11-30**. Vendors change their integrations often, so re-check bef
 | [MacroFactor](#macrofactor) | vendor-doc |  |  |  |  |  | ✓ |  |  | ✓ |  |
 | [Mi Fitness](#mi-fitness) | community |  |  |  |  |  |  |  |  |  |  |
 | [Huawei Health](#huawei-health) | unverified |  |  |  |  |  |  |  |  |  |  |
-| [Zepp (Amazfit)](#zepp-amazfit) | community |  |  |  |  |  |  |  |  |  |  |
+| [Zepp (Amazfit)](#zepp-amazfit) | community | ✓ | ✓ | ✓ | ✓? | ✓ | ✓ | ? |  |  |  |
 | [COROS](#coros) | unverified |  |  |  |  |  |  |  |  |  |  |
 | [Suunto](#suunto) | unverified |  |  |  |  |  |  |  |  |  |  |
 | [Wahoo](#wahoo) | unverified |  |  |  |  |  |  |  |  |  |  |
@@ -125,6 +125,39 @@ How to deal with each of these is in best-practices.md.
 | **Gym workouts** | Arrive as **summaries without sets** (Hevy, StrongLifts) or not at all. Set-level data in Health Connect is new and gated ([record-types.md](record-types.md)). |
 | **Live cardio-machine data** | Machine brands rarely write to Health Connect, so FTMS over BLE is the dependable route. |
 
+## Checking a source on a phone
+
+Use this on a device to confirm what an app actually writes, because vendors rarely publish it. The menu names are those of the Android 14+ Health Connect settings and can differ slightly by phone.
+
+1. **Open Health Connect:** Settings › Security & privacy › Privacy › **Health Connect** (or search "Health Connect" in Settings).
+2. **See what the app may write:** **App permissions** › the app (for example *Zepp*). The **Allowed to write** list is the app's actual Health Connect scope. Note which of these are on: Exercise, Heart rate, Steps, Distance, Active calories burned, Total calories burned, Sleep.
+3. **Make some data:** in the vendor app, record a short workout by hand (for example 10 minutes of indoor cycling or strength), then open the vendor app and sync. For Zepp, pull down on the home screen.
+4. **Find the session:** Health Connect › **Data and access** (or *Browse data*) › **Activity** › **Exercise**. Open the newest entry. Check:
+   - **the source app** shown on the entry;
+   - **the exercise type** it was saved as (for example "Biking, stationary", "Strength training", "Other workout");
+   - **its start and end times** against the workout.
+5. **Heart rate:** Data and access › **Vitals** › **Heart rate**, for the same window. Note the source, and roughly how many readings there are per minute during the workout (dense) versus outside it (sparse).
+6. **Calories and distance:** Activity › **Active calories burned**, **Total calories burned** and **Distance**. See which ones the app wrote for that window, if any.
+7. **Sleep:** after a night, **Sleep**. Check the source, the session times, and whether stages (light, deep, REM, awake) are present.
+8. **Timing:** note how long after the workout ended the entries appeared, and whether opening the vendor app made them appear.
+9. **Duplicates:** if two apps show the same workout or steps (for example Samsung Health and Zepp), check **Data sources and priority** (Manage data › Data sources and priority) and set the app you want first for Activity and Sleep.
+
+**Heart rate during a gym session** (for [strength-hr.md](strength-hr.md)):
+
+10. **Two sessions to compare:**
+    - **(a)** a gym session **with** a workout started in the vendor app (for Zepp, "Strength training" from the Zepp app's workout screen);
+    - **(b)** a stretch of lifting or walking **without** a started workout.
+
+    Wear the band on the **upper arm** for lifting, if it supports it, and note the time of each set.
+11. **Count samples per minute:** after syncing, open **Vitals › Heart rate** for each window. Note:
+    - the source app;
+    - roughly how many readings fall in one minute: about one every second, every 5–10 seconds, or once a minute;
+    - whether the readings during (a) are denser than during (b).
+12. **Check the peaks and drops:** see whether set peaks and the drops during rests are visible (several readings inside a 30–60 s set). If there's only about one reading a minute, per-set heart rate from Health Connect isn't feasible: note it.
+13. **Recovery types:** look for **Resting heart rate** and **Heart rate variability** under Vitals, and note whether Zepp writes them.
+
+Record the results in that source's entry below, with the date and the app versions, and change "unverified" to "device-checked".
+
 ## Every source
 
 ### Samsung Health
@@ -143,6 +176,8 @@ How to deal with each of these is in best-practices.md.
   - community: frequent reports that steps stop being written, or Samsung Health stops reading from Health Connect, until the sync toggle is turned off and on
   - community (Health Sync developer): since 2020 Samsung does not let partner apps write steps into Samsung Health, so steps from other sources never reach it
   - Samsung Health is the de-facto hub on Galaxy phones: it re-publishes data from Galaxy Watch, Galaxy Ring and anything it imported, so it is often a second writer of the same steps, sleep and heart rate
+  - vendor-doc (2026-12-01): a Galaxy Watch's automatic workout detection needs **10 minutes** of sustained activity, and covers walking, running, cycling and a few others. **Cycling isn't auto-detected on Galaxy Watch4 and Watch5.** A stationary-bike session usually comes from a workout **started by hand** in Samsung Health (indoor cycling or exercise bike), on the watch or the phone; an indoor bike in "Outdoor cycling" mode pauses for lack of GPS movement (community)
+  - not every bike session is an exercise session: Health Connect's own phone step counting (Android 14+) writes steps, distance and active calories, **never** an `ExerciseSessionRecord`. A pedalling session with no started workout shows up at most as minutes of steps or calories
 - **Notes:** The mapping table is from Samsung's developer blog, dated Feb 2025. Sync has existed since Samsung Health 6.22.5 (Oct 2022). The record names are Samsung's own, not inferred. No vendor statement on regional limits.
 - **Sources (checked 2026-11-30):** [vendor-doc](https://developer.samsung.com/health/blog/en/accessing-samsung-health-data-through-health-connect); [vendor-doc](https://developer.samsung.com/health/health-connect-faq.html); [community](https://community.samsung.com/us/conversations/Galaxy-Ring/Samsung-Health-Steps-Timestamp-in-Health-Connect/us_3154581); [community](https://forum.developer.samsung.com/t/samsung-health-not-writing-steps-to-health-connect/23284)
 
@@ -428,16 +463,35 @@ How to deal with each of these is in best-practices.md.
 
 ### Zepp (Amazfit)
 
-**Vendor:** Zepp Health · **Devices:** Amazfit watches, bands and Helio Ring · **Confidence:** community
+**Vendor:** Zepp Health · **Devices:** Amazfit watches and bands (including the Helio Strap and Helio Ring), all through the Zepp app · **Confidence:** community, with every record type **unverified** (no vendor list)
 
-- **Writes:** Unverified list; described as activity data
-- **Granularity:** Unknown.
-- **Latency:** Writes after the watch syncs to the Zepp app (automatic over Bluetooth, or on pull-down).
+- **What's known (checked 2026-12-01):**
+  - Since a **January 2025** Zepp app update, Zepp writes up to **26 data types** to Health Connect. The user can allow all of them or pick them one by one, under Zepp › Profile › 3rd-party account linking › Health Connect.
+  - It's **one-way:** Zepp only writes, and reads nothing back.
+  - Neither Zepp nor Amazfit publishes the list of record types. Press coverage names heart rate, sleep, calories, blood pressure and weight among the permissions. Third-party apps that read Zepp's data through Health Connect list steps, heart rate, sleep, calories and **workouts**.
+- **Writes (expected):**
+  - Steps, heart rate, sleep, active or total calories, and weight are **community**-confirmed.
+  - **ExerciseSessionRecord** for workouts Zepp records is **community** (third-party readers list "workouts"). No vendor statement.
+  - Distance only for GPS or step-based workouts. The Helio Strap has **no GPS**, so expect no route and little or no distance for indoor work (**inference**).
+  - Blood pressure, SpO₂ and stress are **unverified**. PAI and Zepp's readiness or "Body Battery"-style scores stay inside Zepp: they aren't Health Connect types.
+- **Granularity:**
+  - **Unverified.** No source gives the heart-rate sample rate.
+  - Heart rate depends on the device and its continuous-HR setting (**community**). The strap's all-day HR interval is set in Zepp, and workouts sample more densely.
+  - Sleep is expected as a session with stages, which isn't confirmed for Health Connect.
+- **Latency:** writes happen when the band syncs to the Zepp app over Bluetooth, periodically in the background or when Zepp is opened (**community**). So expect minutes to hours. Open Zepp and pull to sync before checking.
+- **During workouts:** the strap measures heart rate every second in training (vendor). Whether Zepp writes that density to Health Connect is **unverified**; see [strength-hr.md](strength-hr.md).
+- **Exercise types:** how Zepp's workout modes map to `EXERCISE_TYPE_*` (for example strength, indoor cycling) is **unverified**. Check it on a device with the checklist below.
 - **Quirks:**
-  - community (Jan 2025 report): write-only to Health Connect
-  - community: Samsung Health users report it does not pick up Zepp's Health Connect data
-- **Notes:** The Amazfit FAQ covers watch-to-app sync only, not Health Connect.
-- **Sources (checked 2026-11-30):** [community](https://www.notebookcheck.net/Amazfit-smartwatches-get-new-Health-Connect-data-sync-feature.951489.0.html); [vendor-doc](https://support.amazfit.com/en/amazfit_bip_5/docs/MRugdoNZdoPr9ux1NV6cNxhPnLf)
+  - **Workout detection:** reviews of the Helio Strap call automatic workout detection unreliable, so start a workout manually in the Zepp app for it to be recorded as one.
+  - **HR during intervals:** reviews report heart rate close to a chest strap on most workouts, but sometimes slow on sharp spikes.
+  - **Write-only:** Zepp never reads Health Connect, so a scale or other app's data won't appear in Zepp.
+  - **Samsung Health:** users report Samsung Health doesn't pick up Zepp's Health Connect data (**community**).
+  - **The 26 types** are counted from January 2025. Later Zepp versions (10.x, 2026) changed cloud-sync controls, and nothing reported says the Health Connect list changed.
+- **Sources (checked 2026-12-01):**
+  - press: [Gadgets & Wearables, Jan 2025](https://gadgetsandwearables.com/2025/01/24/zepp-health-connect/) and [Notebookcheck](https://www.notebookcheck.net/Amazfit-smartwatches-get-new-Health-Connect-data-sync-feature.951489.0.html);
+  - community: [FitMesh](https://www.fitmesh.fit/en/blog/xiaomi-amazfit-health-connect-data-dashboard), [HAID](https://haid.app/en/docs/integrations/amazfit) and [Wellness Project](https://wellnessproject.ai/guides/zepp-sync);
+  - reviews: [Wareable](https://www.wareable.com/fitness-trackers/amazfit-helio-strap-review), [Android Authority](https://www.androidauthority.com/amazfit-helio-strap-review-3570632) and [Tom's Guide](https://www.tomsguide.com/wellness/fitness-trackers/amazfit-helio-strap-review);
+  - vendor: the [Amazfit FAQ](https://support.amazfit.com/en/amazfit_bip_5/docs/MRugdoNZdoPr9ux1NV6cNxhPnLf), which covers watch-to-app sync only.
 
 ### COROS
 

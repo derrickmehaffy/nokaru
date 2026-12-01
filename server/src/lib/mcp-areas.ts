@@ -47,9 +47,23 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::daily-step.daily-step': 'steps',
   'api::water-entry.water-entry': 'water',
   'api::my-food.my-food': 'foods',
+  // activity.md §5: workouts; only grants consented on the 1.4.0 wording read them (lib/owned.ts)
+  'api::activity-session.activity-session': 'gym',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
+
+/**
+ * The consent wording versions whose screen named activities (activity.md §5, security on #334): an
+ * explicit allowlist (the version strings don't sort). A grant on any other version, or none, reads
+ * no activity sessions even with `gym` at read: its screen said "gym sessions and gyms".
+ */
+export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = ['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01'];
+
+/** Types readable only by a grant whose consent wording named them (beyond the area check). */
+export const CONSENT_GATED_UIDS: Partial<Record<PerUserUid, readonly string[]>> = {
+  'api::activity-session.activity-session': ACTIVITY_CONSENT_VERSIONS,
+};
 
 const isArea = (key: string): key is Area => Object.prototype.hasOwnProperty.call(AREAS, key);
 const isLevel = (value: unknown): value is Level => typeof value === 'string' && (LEVELS as readonly string[]).includes(value);
@@ -112,7 +126,7 @@ export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 
   { key: 'meals', label: 'your food log (meals and saved meals)', highest: AREAS.meals, health: false },
   { key: 'weights', label: 'weight', highest: AREAS.weights, health: false },
   { key: 'days_off', label: 'days off', highest: AREAS.days_off, health: false },
-  { key: 'gym', label: 'gym sessions and gyms', highest: AREAS.gym, health: false },
+  { key: 'gym', label: 'workouts (gym sessions, activities) and gyms', highest: AREAS.gym, health: false },
   { key: 'checkins', label: 'weekly check-ins', highest: AREAS.checkins, health: false },
   { key: 'steps', label: 'steps', highest: AREAS.steps, health: false },
   { key: 'water', label: 'water', highest: AREAS.water, health: false },

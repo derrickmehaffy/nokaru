@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
+import { listTools } from '../helpers/mcp';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
@@ -122,7 +123,7 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     await connect();
     expect((await apps()).sharing).toBe(true);
     const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null } });
-    expect(grant.consentVersion).toBe('draft-A-areas-2026-12-01');
+    expect(grant.consentVersion).toBe('draft-B-areas-2026-12-01');
     expect(grant.consentedAt).toBeTruthy();
   });
 
@@ -230,7 +231,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
     expect(g.ceiling).toEqual(g.areas);
     expect(g.scope).toBe('nokaru.read nokaru.write');
-    expect(g.consentVersion).toBe('draft-A-areas-write-2026-12-01');
+    expect(g.consentVersion).toBe('draft-B-areas-write-2026-12-01');
     expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
   });
 
@@ -239,7 +240,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     const g = await grantNow();
     expect(JSON.stringify(g.areas)).not.toContain('write');
     expect(g.scope).toBe('nokaru.read');
-    expect(g.consentVersion).toBe('draft-A-areas-2026-12-01');
+    expect(g.consentVersion).toBe('draft-B-areas-2026-12-01');
     expect(await codeScope()).toBe('nokaru.read offline_access');
   });
 
@@ -266,6 +267,49 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     const wider = await post(`${BASE}/token`).type('form').send({ grant_type: 'refresh_token', refresh_token: token.body.refresh_token, client_id: CLIENT_ID, resource: RESOURCE, scope: 'nokaru.read nokaru.write' });
     expect(wider.status).toBe(400);
     expect(wider.body.error).toBe('invalid_scope');
+  });
+  describe('end to end: consent, token, tools/list, refresh (Claude listed only the read tools, 2026-12-01)', () => {
+    const READ_TOOLS = ['get_days', 'get_gym', 'get_next_session', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_workouts'];
+    const WRITE_TOOLS = ['delete_meal', 'log_meal', 'log_weight', 'mark_day_off', 'update_meal'];
+    const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
+    /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
+    const connectWith = async (scope: string | undefined, fields: Record<string, string>) => {
+      const { verifier, challenge } = pkce();
+      const p: Record<string, string> = params(challenge, scope === undefined ? {} : { scope });
+      if (scope === undefined) delete p.scope;
+      const { jar, consent } = await toConsent(p);
+      const res = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), ...fields });
+      expect(res.status).toBe(302);
+      const token = await exchange(new URL(res.headers.location).searchParams.get('code') as string, verifier, p);
+      expect(token.status).toBe(200);
+      return token.body as { access_token: string; refresh_token?: string; scope: string };
+    };
+
+    it.each([
+      ['"Read & write all"', { decision: 'allow_all' }, [...READ_TOOLS, ...WRITE_TOOLS]],
+      ['Advanced, meals at write', { decision: 'allow_custom', area_meals: 'write', area_weights: 'read' }, ['delete_meal', 'get_days', 'get_today', 'get_weights', 'list_meals', 'log_meal', 'update_meal']],
+    ])('write asked for, %s: the write tools are listed, and still are after a refresh', async (_label, fields, expected) => {
+      const token = await connectWith('nokaru.read nokaru.write offline_access', fields);
+      expect(token.scope).toBe('nokaru.read nokaru.write offline_access');
+      expect(await names(token.access_token)).toEqual([...expected].sort());
+      const again = await refresh(token.refresh_token as string);
+      expect(again.status).toBe(200);
+      expect(again.body.scope).toBe('nokaru.read nokaru.write offline_access');
+      expect(await names(again.body.access_token)).toEqual([...expected].sort());
+    });
+
+    it.each([
+      ['only nokaru.read asked for', 'nokaru.read offline_access'],
+      ['no scope param (the base scope)', undefined],
+    ])('%s, even with "Read & write all" posted: exactly the read tools, before and after a refresh', async (_label, scope) => {
+      const token = await connectWith(scope, { decision: 'allow_all', area_meals: 'write' });
+      expect(token.scope.split(' ')).not.toContain('nokaru.write');
+      expect(await names(token.access_token)).toEqual(READ_TOOLS);
+      if (!token.refresh_token) return;
+      const again = await refresh(token.refresh_token);
+      expect(again.status).toBe(200);
+      expect(await names(again.body.access_token)).toEqual(READ_TOOLS);
+    });
   });
 });
 

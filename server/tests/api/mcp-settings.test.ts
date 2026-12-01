@@ -156,7 +156,7 @@ describe('step-up for a raise (no 2FA: the password)', () => {
   });
 
   it('the password limiter: after 5 wrong, 429 (per user); it resets on success', async () => {
-    stepUpPasswordByUser.reset('x');
+    await stepUpPasswordByUser.reset('x');
     const u = await member();
     const g = await grantFor(u, { meals: 'none' }, CEILING);
     await ageSessions(u);
@@ -165,7 +165,7 @@ describe('step-up for a raise (no 2FA: the password)', () => {
     const limited = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } });
     expect(limited.status).toBe(429);
     expect(limited.body.error.details.code).toBe('too_many_attempts');
-    stepUpPasswordByUser.reset(u.documentId);
+    await stepUpPasswordByUser.reset(u.documentId);
   });
 
   it('a short wrong password is the same fixed 401 and is counted (never the policy hook’s 400)', async () => {
@@ -179,15 +179,15 @@ describe('step-up for a raise (no 2FA: the password)', () => {
     }
     // Counted: the sixth, with the right password, is limited
     expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(429);
-    stepUpPasswordByUser.reset(u.documentId);
+    await stepUpPasswordByUser.reset(u.documentId);
   });
 
   it('the per-IP limiter counts across users from one address', async () => {
     const ip = '203.0.113.77';
-    for (let i = 0; i < 25; i++) stepUpPasswordByIp.fail(ip);
-    expect(stepUpPasswordByIp.blocked(ip)).toBe(true);
-    stepUpPasswordByIp.reset(ip);
-    expect(stepUpPasswordByIp.blocked(ip)).toBe(false);
+    for (let i = 0; i < 25; i++) await stepUpPasswordByIp.fail(ip);
+    expect(await stepUpPasswordByIp.blocked(ip)).toBe(true);
+    await stepUpPasswordByIp.reset(ip);
+    expect(await stepUpPasswordByIp.blocked(ip)).toBe(false);
   });
 });
 
@@ -289,7 +289,6 @@ describe('only an app session, and nothing echoed or logged', () => {
     const u = await member();
     const g = await grantFor(u, { meals: 'none' }, CEILING);
     await ageSessions(u);
-    const keys = stepUpPasswordByIp.size();
     const res = await request()
       .patch(`/api/me/connected-apps/${g.documentId}`)
       .set(as(u.token))
@@ -297,11 +296,10 @@ describe('only an app session, and nothing echoed or logged', () => {
       .send({ areas: { meals: 'read' }, stepUp: { password: 'wrong-pass-forged' } });
     expect(res.status).toBe(401);
     // Counted, but never under the forged address
-    expect(stepUpPasswordByIp.count(forged)).toBe(0);
-    expect(stepUpPasswordByIp.count(seen)).toBe(1);
-    expect(stepUpPasswordByIp.size()).toBeGreaterThanOrEqual(Math.max(keys, 1));
-    stepUpPasswordByIp.reset(seen);
-    stepUpPasswordByUser.reset(u.documentId);
+    expect(await stepUpPasswordByIp.count(forged)).toBe(0);
+    expect(await stepUpPasswordByIp.count(seen)).toBe(1);
+    await stepUpPasswordByIp.reset(seen);
+    await stepUpPasswordByUser.reset(u.documentId);
   });
 
   it('the internal secret is compared in constant time and only the exact value passes', () => {

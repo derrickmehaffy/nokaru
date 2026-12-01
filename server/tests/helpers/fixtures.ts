@@ -120,6 +120,21 @@ export const TYPES: TypeCase[] = [
     input: () => ({ clientId: uuid(), name: 'Protein bar', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, source: 'label', nutrients: { fatG: 7, carbsG: 22, sugarG: 3 } }),
     update: { name: 'Protein bar, chocolate' },
   },
+  {
+    name: 'activity-session',
+    path: '/api/activity-sessions',
+    input: () => ({
+      clientId: uuid(),
+      localDate: '2026-11-28',
+      type: 'walk',
+      startedAt: '2026-11-28T14:00:00.000Z',
+      endedAt: '2026-11-28T14:40:00.000Z',
+      movingSeconds: 2280,
+      pauses: [{ from: '2026-11-28T14:20:00.000Z', to: '2026-11-28T14:22:00.000Z' }],
+      source: 'nokaru',
+    }),
+    update: { feel: 'easy' },
+  },
 ];
 
 let keySeq = 0;
@@ -135,5 +150,6 @@ export const freshKey = (name: string): Record<string, unknown> => {
   if (name === 'day-off') return { localDate: plusDays('2033-01-01', keySeq) };
   if (name === 'check-in') return { weekOf: plusDays('2033-01-03', 7 * keySeq) };
   if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
+  if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };
   return {};
 };
