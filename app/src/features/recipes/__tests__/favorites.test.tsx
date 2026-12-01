@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import type { Profile, Recipe } from '@nokaru/shared';
 
@@ -154,7 +154,11 @@ describe('favorites and hiding on screen', () => {
     expect(await screen.findByRole('button', { name: /^Chicken tacos, favorite,/ })).toBeOnTheScreen();
 
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByRole('button', { name: 'Favorite recipe, Chicken tacos. Log one serving' }));
+    const chip = await screen.findByRole('button', { name: 'Favorite recipe, Chicken tacos. Log one serving' });
+    // The star is its own glyph beside the title, which keeps the two lines saved-meal chips get
+    expect(within(chip).getByText('Chicken tacos')).toHaveProp('numberOfLines', 2);
+    expect(within(chip).getByText('star', { includeHiddenElements: true })).toBeOnTheScreen();
+    await fireEvent.press(chip);
     await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
     expect(db.select().from(outbox).get()!.payload).toMatchObject({
       slot: 'lunch',
