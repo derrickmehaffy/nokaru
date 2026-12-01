@@ -1,0 +1,190 @@
+/**
+ * Nutrition details (owner request): from Today's total and Progress; Day, Week and Month against
+ * the targets; the day's meals; label nutrient rows hidden while no meal carries any.
+ */
+import { Stack } from 'expo-router';
+import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import type { Profile } from '@nokaru/shared';
+
+import MealRoute from '@/app/meal/[clientId]';
+import NutritionRoute from '@/app/nutrition';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { enqueue } from '@/data/outbox';
+import { resetSyncRuntime } from '@/data/sync';
+import { markDayOff } from '@/features/dayoff/data';
+import { TodayScreen } from '@/features/today/TodayScreen';
+import { ProgressScreen } from '@/features/progress/ProgressScreen';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 }, listeners: new Set<() => void>() };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const TODAY = '2026-11-28';
+const PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  sex: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: 100,
+  goalWeightKg: 82,
+  startDate: '2026-11-01',
+  calorieTarget: 1860,
+  proteinTargetG: 145,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = {
+  _layout: Root,
+  index: TodayScreen,
+  progress: ProgressScreen,
+  nutrition: NutritionRoute,
+  'meal/[clientId]': MealRoute,
+};
+
+async function meal(date: string, calories: number | null, proteinG: number | null, hhmm: string, description = 'Meal') {
+  const clientId = globalThis.crypto.randomUUID();
+  await enqueue(db, {
+    entity: 'meal_entries',
+    clientId,
+    op: 'create',
+    payload: {
+      eatenAt: new Date(`${date}T${hhmm}:00-08:00`).toISOString(),
+      localDate: date,
+      slot: 'lunch',
+      description,
+      calories,
+      proteinG,
+      source: 'manual',
+    },
+  });
+  return clientId;
+}
+beforeEach(() => {
+  setClock(() => Date.parse(`${TODAY}T10:00:00-08:00`));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: PROFILE });
+  useLogDraft.getState().reset();
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  mockDims.value = { ...mockDims.value, width: 360, fontScale: 1 };
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+/** Sat Nov 28 is today. The week Nov 23–27 so far: on target, over, under, a day off, estimating. */
+async function week() {
+  await meal('2026-11-23', 1880, 150, '12:00');
+  await meal('2026-11-24', 2100, 60, '12:00');
+  await meal('2026-11-25', 1500, 150, '12:00');
+  await meal('2026-11-26', 3000, 20, '12:00');
+  await markDayOff(db, '2026-11-26');
+  await meal('2026-11-27', null, null, '12:00');
+}
+
+describe('Nutrition details', () => {
+  it("Today's total opens the day: eaten against the target, protein, and each meal", async () => {
+    await meal(TODAY, 520, 32, '08:10', 'Oatmeal with berries');
+    await meal(TODAY, 720, 48, '12:40', 'Chicken rice bowl');
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByTestId('hero-open'));
+    expect(await screen.findByTestId('nutrition')).toBeOnTheScreen();
+    expect(screen.getByTestId('nutrition-period')).toHaveTextContent(/Sat(urday)?,? Nov(ember)? 28/);
+    expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/1,240 kcal eaten.*target 1,860/);
+    expect(screen.getByTestId('nutrition-protein')).toHaveTextContent(/80 g of 145 g/);
+    expect(screen.getByTestId('nutrition-meals')).toHaveTextContent(/Oatmeal with berries.*520 kcal · 32 g protein.*Chicken rice bowl.*720 kcal · 48 g protein/);
+    // Today is the last day: no "next"
+    expect(screen.getByTestId('nutrition-next').props.accessibilityState).toMatchObject({ disabled: true });
+    // Label nutrients: no meal carries any yet, so no rows at all
+    expect(screen.queryByTestId('nutrition-nutrients')).toBeNull();
+  });
+
+  it('Week: counted days only (not today, a day off or one still estimating), days on target, protein days', async () => {
+    await week();
+    await meal(TODAY, 400, 20, '08:00');
+    await renderRouter(routes, { initialUrl: '/nutrition?period=week' });
+    await screen.findByTestId('nutrition');
+    expect(screen.getByTestId('nutrition-period')).toHaveTextContent('Nov 23 – Nov 29');
+    expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Avg 1,827 kcal a day.*target 1,860/);
+    expect(screen.getByTestId('nutrition-kcal-days')).toHaveTextContent('On target 1 · under 1 · over 1');
+    expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Total 5,480 kcal over 3 counted days/);
+    expect(screen.getByTestId('nutrition-protein')).toHaveTextContent(/Avg 120 g a day.*target 145 g/);
+    expect(screen.getByTestId('nutrition-protein-days')).toHaveTextContent('Protein days 2 of 3');
+    expect(screen.getByText(/Today, days off and days still being estimated aren’t counted\. 1 day off/)).toBeOnTheScreen();
+  });
+
+  it('Month and back: November, then October before the start date is out of reach', async () => {
+    await week();
+    await renderRouter(routes, { initialUrl: '/nutrition?period=week' });
+    await fireEvent.press(await screen.findByTestId('nutrition-tab-month'));
+    expect(screen.getByTestId('nutrition-period')).toHaveTextContent('November 2026');
+    expect(screen.getByTestId('nutrition-kcal-days')).toHaveTextContent('On target 1 · under 1 · over 1');
+    // Started Nov 1: no October
+    expect(screen.getByTestId('nutrition-prev').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId('nutrition-tab-day'));
+    await fireEvent.press(screen.getByTestId('nutrition-prev'));
+    expect(screen.getByTestId('nutrition-period')).toHaveTextContent(/Nov(ember)? 27/);
+    expect(screen.getByText('Some meals are still being estimated')).toBeOnTheScreen();
+    expect(screen.getByText('Estimating…')).toBeOnTheScreen();
+  });
+
+  it('an empty week says nothing is counted yet', async () => {
+    await renderRouter(routes, { initialUrl: '/nutrition?period=week&date=2026-11-02' });
+    await screen.findByTestId('nutrition');
+    expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Nothing counted yet in this week\./);
+  });
+
+  it('Progress links to it (the week)', async () => {
+    await renderRouter(routes, { initialUrl: '/progress' });
+    await fireEvent.press(await screen.findByTestId('progress-nutrition'));
+    expect(await screen.findByTestId('nutrition-period')).toHaveTextContent('Nov 23 – Nov 29');
+  });
+});

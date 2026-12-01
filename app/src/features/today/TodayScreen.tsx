@@ -281,6 +281,7 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
   const logEl = (
