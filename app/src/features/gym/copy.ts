@@ -160,6 +160,13 @@ export const copy = {
   // App copy, PM-approved: its spoken label (its hint is lift.more.later.a11y.hint).
   'lift.busyLater.a11y': '{machine} is busy, do it later',
 
+  // App copy, PM-approved: the units as a screen reader says them (accessibility
+  // labels only; the visible text keeps "lb" and "kg").
+  'unit.lb.spoken': 'pounds',
+  'unit.lb.spoken.one': 'pound',
+  'unit.kg.spoken': 'kilograms',
+  'unit.kg.spoken.one': 'kilogram',
+
   // Progression hints
   'hint.addWeight': 'Next time: try {nextWeight}',
   'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
@@ -172,6 +179,21 @@ export const copy = {
   'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
   'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
   'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
+  // App copy, PM-approved: in place of an increase while the readiness result says
+  // start light (the weight field keeps last time's weight then).
+  'hint.startLight': 'Same as last time: your readiness check said start light',
+  'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
+  // App copy, PM-approved: in place of the hint when the weight field started at the
+  // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
+  // normal step; {weight}: today's).
+  'lift.today.addWeight': 'Up {step} from last time: 12 on every set',
+  'lift.today.backOff': 'Down to {weight}: under 8 reps after the last increase',
+  'lift.today.reduceAssist': '{step} less help: 12 on every set',
+  'lift.today.backOff.assist': 'Back to {weight} of help: under 8 reps after the last change',
+  // App copy, PM-approved: the same when snapping to the plate grid made the change a different
+  // amount from the normal step (41 to 42.5 kg): name today's weight, never "Up 1.5 kg".
+  'lift.today.addWeight.to': 'Up to {weight}: 12 on every set',
+  'lift.today.reduceAssist.to': 'Help down to {weight}: 12 on every set',
   // Bodyweight and band: no weight is ever suggested.
   'hint.repsTo12': 'Next time: aim for 12 on every set',
   'hint.harder': 'Next time: make it a little harder',

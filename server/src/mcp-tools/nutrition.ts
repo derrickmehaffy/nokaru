@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, localTime, num, round1, userSetup, userText, type Ctx } from './common';
-import { sessionSummary, SessionSummary } from './workouts';
+import { SESSION_FIELDS, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
@@ -60,7 +60,7 @@ export const nutritionTools = () => [
       const today = localDateOf(new Date(), setup.timezone);
       const meals = (await ctx.read.listAll(MEAL, { fields: MEAL_FIELDS, where: { localDate: today }, orderBy: 'eatenAt', max: 200 })).map((r) => mealOut(r, setup.timezone));
       const weights = await ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 });
-      const sessions = await ctx.read.list(SESSION, { fields: ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'], where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
+      const sessions = await ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
       const off = await ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 });
       const eaten = totals(meals);
       const w = weights.rows[0];
