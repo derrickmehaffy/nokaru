@@ -152,6 +152,42 @@ describe('label entries are exact', () => {
   });
 });
 
+describe('clearing a label (meal-finetune.md §A)', () => {
+  const put = (id: string, data: Record<string, unknown>) => request().put(`${MEALS}/${id}`).set(as(member.token)).send({ data });
+
+  it('label: null on a label entry makes it manual and non-exact; items and totals stay; a full-row write of it is accepted', async () => {
+    const created = (await request().post(MEALS).set(as(member.token)).send({ data: labelMeal() })).body.data;
+    const res = await put(created.documentId, { label: null });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: 'manual', estimateExact: false, label: null, calories: 190, proteinG: 20, items: created.items });
+    // The stored row is one a client could write: re-sending it whole is fine
+    const { source, items, calories, proteinG, description } = res.body.data;
+    expect((await put(created.documentId, { source, items, calories, proteinG, description, label: null })).status).toBe(200);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('re-sending a label makes it label and exact again', async () => {
+    const created = (await request().post(MEALS).set(as(member.token)).send({ data: labelMeal() })).body.data;
+    await put(created.documentId, { label: null });
+    const back = await put(created.documentId, { label });
+    expect(back.body.data).toMatchObject({ source: 'label', estimateExact: true });
+  });
+
+  it('source label with label: null on an update is refused, and nothing changes', async () => {
+    const created = (await request().post(MEALS).set(as(member.token)).send({ data: labelMeal() })).body.data;
+    const res = await put(created.documentId, { label: null, source: 'label' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.name).toBe('ValidationError');
+    const read = await request().get(`${MEALS}/${created.documentId}`).set(as(member.token));
+    expect(read.body.data).toMatchObject({ source: 'label', estimateExact: true });
+  });
+
+  it('label: null on an entry that never had a label leaves its source alone', async () => {
+    const created = (await request().post(MEALS).set(as(member.token)).send({ data: labelMeal({ source: 'photo', label: null, calories: 400 }) })).body.data;
+    expect((await put(created.documentId, { label: null })).body.data.source).toBe('photo');
+  });
+});
+
 describe('meal photos stay private', () => {
   it('the meal-photo type has no Content API routes: it answers like a type that does not exist', async () => {
     const answers = async (base: string) => {
