@@ -5,6 +5,34 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-01
+
+Recipes to help you decide what to eat, and quick workouts for walks, runs and rides, with heart rate and calories from your band. Install it over 1.3.0; your data is kept.
+
+### Recipes
+- **A recipe library** on the Recipes tab, next to My usuals: simple high-protein recipes with calories, protein and prep time, filtered by meal or by quick, meal-prep and protein-powder (#346)
+- **Fits today:** recipes sorted by what fits the calories and protein you have left today, showing "fits" or how far over each one goes (#346)
+- **I made this:** pick the servings and log it with the recipe's exact numbers, no estimate. The meal follows the time of day, and you can change it before saving (#346)
+- **Favorites:** star a recipe and up to 3 favorites show as one-tap chips on Today, with Undo. Hide recipes you don't like with "Not for me", and bring them back in Settings (#350)
+
+### Workouts
+- **Start a workout** from Today or Move: walk, run, ride, hike, elliptical, row, swim, yoga or other (#343)
+- **A live timer** sized for the folded screen, with Pause and hold-to-finish. It keeps going with the screen off and shows a notification while it runs (#343)
+- **A summary** when you finish: moving time, an optional distance, how it felt, and a note (#343)
+- **Heart rate, calories and distance from Health Connect** fill in after your band or watch syncs, labelled with the app they came from, e.g. "from Zepp" (#344)
+- **Import workouts other apps record**, like Zepp or Samsung Health. If one overlaps a workout you started in Nokaru, they're merged, not counted twice (#349)
+- Workouts show in History, as Active minutes on Progress, in the weekly check-in, and on Today (#348)
+- Health Connect permissions are each optional and asked the first time you use them
+
+### Fixed
+- A change-email approval link can only be used once, even if tapped twice at the same moment (#339)
+
+### Security
+- Sign-in attempt limits now survive server updates (#341)
+
+**Install:** download `nokaru-1.4.0.apk`, check it against `nokaru-1.4.0.apk.sha256`, and install it over 1.3.0.
+**Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
+
 ## [1.3.0] - 2026-12-01
 
 A big one: easier gym days on the folded screen, much finer control over food, water tracking, and Claude can now log for you if you allow it. Install it over 1.2.x; your data is kept.
@@ -108,6 +136,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.1.0...v1.2.0
