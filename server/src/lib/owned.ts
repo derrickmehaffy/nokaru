@@ -164,6 +164,22 @@ export interface WriteAnswer {
 export interface OwnedWriters {
   logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
   markDayOff?(input: { clientId: string; localDate: string }): Promise<WriteAnswer>;
+  logMeal?(input: { clientId: string; text: string; localDate?: string; slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack' }): Promise<MealAnswer>;
+  /** A hand edit of the allowlisted fields only (mcp-write.md req. 12); never re-estimated. */
+  updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
+  /** A tombstone, as the app's delete (req. 10). */
+  deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+}
+
+/** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
+export interface MealAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing' | 'updated' | 'deleted';
+  calories?: number | null;
+  proteinG?: number | null;
+  estimateStatus?: string | null;
 }
 
 export const ownedReaders =

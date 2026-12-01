@@ -246,8 +246,8 @@ describe('mark_day_off (req. 11, 14)', () => {
 describe('insert-only (req. 11)', () => {
   it('no writer can update or delete a weigh-in or a day off', () => {
     const methods = writerMethods();
-    expect(methods.sort()).toEqual(['logWeight', 'markDayOff']);
-    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo)/i);
+    expect(methods.sort()).toEqual(['deleteMeal', 'logMeal', 'logWeight', 'markDayOff', 'updateMeal']);
+    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff)/i);
   });
 
   it('a tool gets only its own writer; an unknown tool gets none', () => {

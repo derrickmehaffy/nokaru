@@ -59,6 +59,22 @@ const exclusive = async <T>(key: number, run: () => Promise<T>): Promise<T> => {
   }
 };
 
+/**
+ * The Claude connector's own limits on `log_meal` (M7b, mcp-write.md req. 16), on top of the
+ * app's: estimates a day per user across all their grants, and MCP's share of the month's budget.
+ */
+export interface McpLimits {
+  perDay: number;
+  budgetShare: number;
+}
+
+/** This month's (UTC) spend by the Claude connector, over all users. */
+export const mcpMonthSpentUsd = async (strapi: Core.Strapi): Promise<number> => {
+  const { tableName } = strapi.db.metadata.get(USAGE);
+  const row = (await strapi.db.connection(tableName).where('month', utcMonth()).where('channel', 'mcp').sum({ total: 'cost_usd' }).first()) as { total: number | string | null } | undefined;
+  return Number(row?.total ?? 0);
+};
+
 export type Reservation = { id: number };
 export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'budget';
 
@@ -67,11 +83,14 @@ export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'budget';
  * - with a `clientId`: `saved` when a meal with it exists (the create answers 409, unbilled), and
  *   `in_flight` when this owner's estimate for it is still running;
  * - `daily_limit` at 60 attempts today (UTC), `budget` when the month's spend is at the cap;
+ * - with `mcp` (a `log_meal` from the Claude connector): `daily_limit` at `mcp.perDay` of its own
+ *   estimates today, and `budget` when its spend this month reaches `mcp.budgetShare` of the budget.
+ *   Its row is marked `channel: 'mcp'`. The app's limits above apply too, and always win;
  * - otherwise a ledger row at the worst-case cost of `model`.
  */
 export async function reserve(
   strapi: Core.Strapi,
-  { ownerId, clientId, model }: { ownerId: number; clientId: string | null; model: string },
+  { ownerId, clientId, model, mcp }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits },
 ): Promise<Reservation | Refusal> {
   const usage = strapi.db.query(USAGE);
   return exclusive(ownerId, async () => {
@@ -90,6 +109,12 @@ export async function reserve(
 
     if ((await monthSpentUsd(strapi)) >= budgetUsd()) return 'budget' as const;
 
+    if (mcp) {
+      const ofMcp = await usage.count({ where: { owner: { id: ownerId }, localDate: utcDay(), channel: 'mcp' } });
+      if (ofMcp >= mcp.perDay) return 'daily_limit' as const;
+      if ((await mcpMonthSpentUsd(strapi)) >= budgetUsd() * mcp.budgetShare) return 'budget' as const;
+    }
+
     return (await usage.create({
       data: {
         owner: ownerId,
@@ -102,6 +127,7 @@ export async function reserve(
         costUsd:
           costUsd(model, RESERVED_INPUT_TOKENS, MAX_TOKENS) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, MAX_TOKENS) : 0),
         model,
+        channel: mcp ? 'mcp' : null,
       },
     })) as Reservation;
   });

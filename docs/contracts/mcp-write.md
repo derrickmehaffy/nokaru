@@ -161,6 +161,12 @@ bound (`sync.md`, "Dates are bounded") applies too.
     update or delete for those types. A lint rule plus a test check it (SEC-034/035, extended).
     When an app rule would replace something (a second weigh-in on a day, or a day off that would
     move a planned session), MCP refuses and says what's already there.
+    - The same-day weigh-in check counts **only weigh-ins the grant can read**: a Health Connect one
+      counts only when Health Connect is shared, so the refusal never reveals Health Connect data.
+      The cost: an MCP weigh-in can then be the one the app shows for that day. It's marked "Added
+      by Claude" and can be undone (security, on #265).
+    - Days off move no gym session (nothing in the app or the server does), so `mark_day_off` only
+      refuses a date that is already a day off.
 12. **`update_meal` goes through validate-input**, with the meal-entry `.partial()` schema, and a
     fixed **allowlist: `calories`, `proteinG`, `description`, `slot`, `eatenAt`**.
     - Anything else is refused before validation: `owner`, `clientId`, `deletedAt`,

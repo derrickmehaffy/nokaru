@@ -2,11 +2,15 @@ import type { Core } from '@strapi/strapi';
 
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
-import { localDateOf } from '../shared/dates';
-import { DayOffInput, LocalDate, WeightEntryInput } from '../shared/schemas';
+import type { Estimator } from '../services/estimator';
+import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
+import { reserve, settle } from '../services/ledger';
+import { applyEstimate } from '../middlewares/meal-estimate';
+import { defaultSlot, localDateOf } from '../shared/dates';
+import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, WeightEntryInput } from '../shared/schemas';
 import { allows, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { getOwnProfile, listOwned, type OwnedWriters, type WriteAnswer } from './owned';
+import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WriteAnswer } from './owned';
 import { acquireOwnerLock } from './owner-lock';
 
 /**
@@ -28,7 +32,28 @@ import { acquireOwnerLock } from './owner-lock';
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 const DAY_OFF = 'api::day-off.day-off';
+const MEAL = 'api::meal-entry.meal-entry';
 const CHANGE = 'api::mcp-change.mcp-change';
+
+/**
+ * `log_meal`'s own estimator limits (req. 16), on top of the app's 60 a day and the month's budget:
+ * estimates a day per user across all their grants, and the connector's share of the budget.
+ */
+export const mcpEstimateLimits = () => {
+  const perDay = Number(process.env.MCP_ESTIMATES_PER_DAY ?? 30);
+  const share = Number(process.env.MCP_BUDGET_SHARE ?? 0.5);
+  return { perDay: Number.isFinite(perDay) && perDay >= 0 ? perDay : 30, budgetShare: Number.isFinite(share) && share >= 0 && share <= 1 ? share : 0.5 };
+};
+
+/**
+ * What `update_meal` may change (req. 12): a hand edit's fields, nothing else. Anything else sent
+ * (the owner, `clientId`, `deletedAt`, the estimate's fields, `label`, `source`, `items`, the
+ * marker, `restaurantPortion`, `correction`) is refused before validation, and nothing changes.
+ */
+export const MEAL_EDITABLE = ['calories', 'proteinG', 'description', 'slot', 'eatenAt'] as const;
+/** A meal's fields as they were before an MCP edit or delete: what undo restores (req. 19). */
+const MEAL_SNAPSHOT = ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient'] as const;
+const NO_SUCH_MEAL = 'No such meal.';
 
 /** How far back an MCP write may date an entry, in the user's days (mcp-write.md §4, "Dates"). */
 export const MAX_DAYS_BACK = 30;
@@ -44,6 +69,9 @@ export const CHANGE_TYPE: Record<MarkedUid, 'meal' | 'weight' | 'day_off'> = {
 export const TOOL_WRITERS = {
   log_weight: { method: 'logWeight', area: 'weights' },
   mark_day_off: { method: 'markDayOff', area: 'days_off' },
+  log_meal: { method: 'logMeal', area: 'meals' },
+  update_meal: { method: 'updateMeal', area: 'meals' },
+  delete_meal: { method: 'deleteMeal', area: 'meals' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -99,49 +127,60 @@ async function timezoneOf(strapi: Core.Strapi, grant: AccessGrant): Promise<stri
   return profile.timezone as string;
 }
 
+type Entry = { documentId: string; clientId: string; updatedAt: string | Date };
+
 /**
- * Creates one entry with the marker and its change-log row, in one transaction under the owner's
- * lock for the type (so a check before it, such as "already a day off", can't race).
+ * Runs one MCP change and writes its change-log row (requirement 19), in one transaction under the
+ * owner's lock for the type, so the checks inside `act` (an entry still live, a date still free)
+ * can't race another MCP write. `act` answers the entry as written and its snapshot: the
+ * user-editable fields as they were (null for a create). The row keeps the entry's `updatedAt`
+ * right after the change, which undo compares against (security D).
  */
-async function createMarked(
+async function inChange(
   strapi: Core.Strapi,
   grant: AccessGrant,
   tool: WriteTool,
   uid: MarkedUid,
-  data: Record<string, unknown>,
-  check: () => Promise<void>
+  act: () => Promise<{ entry: Entry; snapshot: Record<string, unknown> | null }>
 ): Promise<{ documentId: string; clientId: string }> {
-  // Its own key: the create's document middlewares (live-key-unique) take `${uid}:${owner}` inside
+  // Its own key: the write's document middlewares (live-key-unique) take `${uid}:${owner}` inside
   const release = await acquireOwnerLock(`mcp-write:${uid}:${grant.userId}`);
   try {
     return await strapi.db.transaction(async ({ onCommit, onRollback }: { onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
       onCommit(release);
       onRollback(release);
-      await check();
-      const created = (await strapi.documents(uid as never).create({
-        data: { ...data, owner: { set: [{ documentId: grant.userDocumentId }] }, addedBy: 'mcp', lastEditedBy: null, byClient: grant.clientHost || null } as never,
-      })) as unknown as { id: number; documentId: string; clientId: string; updatedAt: string | Date };
+      const { entry, snapshot } = await act();
       await strapi.db.query(CHANGE).create({
         data: {
           owner: grant.userId,
           grantId: grant.grantId,
           tool,
           type: CHANGE_TYPE[uid],
-          entryDocumentId: created.documentId,
-          entryClientId: created.clientId,
+          entryDocumentId: entry.documentId,
+          entryClientId: entry.clientId,
           byClient: grant.clientHost || null,
-          // A create has nothing before it: its undo tombstones the entry
-          snapshot: null,
-          entryUpdatedAt: created.updatedAt,
+          snapshot,
+          entryUpdatedAt: entry.updatedAt,
         },
       });
-      return { documentId: created.documentId, clientId: created.clientId };
+      return { documentId: entry.documentId, clientId: entry.clientId };
     });
   } catch (error) {
     release();
     throw error;
   }
 }
+
+/** Creates one entry with the marker (`addedBy: 'mcp'`) and its change row; `check` runs first, inside the lock. */
+const createMarked = (strapi: Core.Strapi, grant: AccessGrant, tool: WriteTool, uid: MarkedUid, data: Record<string, unknown>, check: () => Promise<void>) =>
+  inChange(strapi, grant, tool, uid, async () => {
+    await check();
+    const entry = (await strapi.documents(uid as never).create({
+      data: { ...data, owner: { set: [{ documentId: grant.userDocumentId }] }, addedBy: 'mcp', lastEditedBy: null, byClient: grant.clientHost || null } as never,
+    })) as unknown as Entry;
+    // A create has nothing before it: its undo tombstones the entry
+    return { entry, snapshot: null };
+  });
 
 const notAllowed = () => new ToolError('Not allowed: this connection can’t make that change. The user can allow it in the app, under Settings › Claude access.', 'not_allowed');
 
@@ -194,6 +233,135 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       });
       return { ...created, localDate, status: 'created' };
     },
+
+    async logMeal(input): Promise<MealAnswer> {
+      must('meals');
+      const timezone = await timezoneOf(strapi, grant);
+      const at = now();
+      const localDate = writeDate(input.localDate, timezone, at);
+      const text = typeof input.text === 'string' ? input.text.trim() : '';
+      // The app's own limit on a meal's description (req. 17)
+      if (text.length < 1 || text.length > 500) throw new ToolError('Describe the meal in 1 to 500 characters. Nothing was saved.');
+      const eatenAt = localDate === localDateOf(at, timezone) ? at : zonedNoon(localDate, timezone);
+      const base = MealEntryInput.safeParse({
+        clientId: input.clientId,
+        eatenAt: eatenAt.toISOString(),
+        localDate,
+        slot: input.slot ?? defaultSlot(eatenAt, timezone),
+        description: text,
+        calories: null,
+        proteinG: null,
+        source: 'ai',
+        recipe: null,
+        savedMeal: null,
+        servings: 1,
+        label: null,
+      });
+      if (!base.success) throw invalid('meal');
+      const found = await existing(strapi, MEAL, base.data.clientId, grant.userId);
+      if (found) return mealAnswer(await mealOf(found.documentId), localDate, 'existing');
+
+      // The estimate, as the app's create runs it: the ledger reserves first (the app's 60 a day and
+      // budget, then MCP's own limits), outside any transaction so the ledger is never rolled back;
+      // the description goes to the model as data (#226). Past a limit the meal is still saved,
+      // with `estimateStatus: 'failed'`
+      const data: Record<string, unknown> = { ...base.data };
+      const estimator = (strapi.service('api::estimator.estimator') as unknown as { get(): Estimator }).get();
+      const model = estimator.model ?? (process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL);
+      const reservation = await reserve(strapi, { ownerId: grant.userId, clientId: base.data.clientId, model, mcp: mcpEstimateLimits() });
+      if (reservation === 'saved') throw new ToolError(TAKEN, 'conflict');
+      if (reservation === 'in_flight') throw new ToolError('That meal is still being estimated. Try again in a minute with the same clientId.', 'conflict');
+      if (reservation === 'daily_limit' || reservation === 'budget') applyEstimate(data, { status: 'failed', error: reservation }, true);
+      else {
+        const result = await estimator.estimate({ description: text, servings: 1, restaurantPortion: false });
+        await settle(strapi, reservation, model, result.usage);
+        applyEstimate(data, result, true);
+      }
+      const created = await createMarked(strapi, grant, 'log_meal', MEAL, data, async () => undefined);
+      return mealAnswer(await mealOf(created.documentId), localDate, 'created');
+    },
+
+    async updateMeal(input): Promise<MealAnswer> {
+      must('meals');
+      const { documentId, ...fields } = input as Record<string, unknown>;
+      // Req. 12: the allowlist, before anything else is looked at
+      const sent = Object.keys(fields).filter((k) => fields[k] !== undefined);
+      if (sent.some((k) => !(MEAL_EDITABLE as readonly string[]).includes(k))) throw new ToolError(`Only ${MEAL_EDITABLE.join(', ')} can be changed. Nothing was changed.`);
+      if (sent.length === 0) throw new ToolError(`Send at least one of ${MEAL_EDITABLE.join(', ')}. Nothing was changed.`);
+      if (typeof documentId !== 'string' || documentId.length < 1 || documentId.length > 64) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+      // validate-input's update schema: the meal-entry `.partial()`, on the allowlisted fields
+      const parsed = MealEntryInput.pick({ calories: true, proteinG: true, description: true, slot: true, eatenAt: true }).partial().safeParse(Object.fromEntries(sent.map((k) => [k, fields[k]])));
+      if (!parsed.success || parsed.data.calories === null || parsed.data.proteinG === null) throw invalid('change');
+      const change: Record<string, unknown> = { ...parsed.data };
+      const timezone = await timezoneOf(strapi, grant);
+      if (typeof change.eatenAt === 'string') {
+        if (!IsoDateTime.safeParse(change.eatenAt).success) throw invalid('change');
+        // A new time moves the meal to its day, which must be a day MCP may write
+        change.localDate = writeDate(localDateOf(new Date(change.eatenAt), timezone), timezone, now());
+      }
+      const answer = await inChange(strapi, grant, 'update_meal', MEAL, async () => {
+        const before = await liveMeal(documentId);
+        const entry = (await strapi.documents(MEAL as never).update({
+          documentId,
+          // An ordinary hand edit (sync.md, "Meal entries edited by hand"): the totals are kept as
+          // sent and the stored items are left as they are; never exact again; never re-estimated
+          data: { ...change, estimateExact: false, lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,
+        })) as unknown as Entry;
+        return { entry, snapshot: pick(before, MEAL_SNAPSHOT) };
+      });
+      const meal = await mealOf(answer.documentId);
+      return mealAnswer(meal, String(meal?.localDate ?? ''), 'updated');
+    },
+
+    async deleteMeal(input): Promise<MealAnswer> {
+      must('meals');
+      const documentId = input.documentId;
+      if (typeof documentId !== 'string' || documentId.length < 1 || documentId.length > 64) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+      let localDate = '';
+      const answer = await inChange(strapi, grant, 'delete_meal', MEAL, async () => {
+        const before = await liveMeal(documentId);
+        localDate = String(before.localDate ?? '');
+        // The app's delete: a tombstone, through the Document Service, so the thumbnail goes too
+        // (meal-photo-cleanup.ts). Nothing is ever hard-deleted
+        const entry = (await strapi.documents(MEAL as never).update({
+          documentId,
+          data: { deletedAt: now().toISOString(), lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,
+        })) as unknown as Entry;
+        return { entry, snapshot: pick(before, MEAL_SNAPSHOT) };
+      });
+      return { documentId: answer.documentId, clientId: answer.clientId, localDate, status: 'deleted' };
+    },
+  };
+
+  /**
+   * One of the caller's own live meals, read as the grant reads (owner, tombstones, areas), or the
+   * one 404 for anything else: another user's, a missing one, a tombstoned one (req. 9). Inside the
+   * change's lock, so it is still live when written.
+   */
+  async function liveMeal(documentId: string): Promise<Record<string, unknown>> {
+    const row = await getOwned(strapi, MEAL, { userId: grant.userId, areas }, documentId, ['documentId', 'clientId', ...MEAL_SNAPSHOT]);
+    if (!row) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+    return row;
+  }
+
+  async function mealOf(documentId: string) {
+    return getOwned(strapi, MEAL, { userId: grant.userId, areas }, documentId, ['documentId', 'clientId', 'localDate', 'calories', 'proteinG', 'estimateStatus']);
+  }
+}
+
+const pick = (row: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]));
+
+/** What a meal tool answers: the entry, its day and, for the model, the totals now stored. */
+function mealAnswer(meal: Record<string, unknown> | null, localDate: string, status: MealAnswer['status']): MealAnswer {
+  if (!meal) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+  return {
+    documentId: meal.documentId as string,
+    clientId: meal.clientId as string,
+    localDate: String(meal.localDate ?? localDate),
+    status,
+    calories: meal.calories === null || meal.calories === undefined ? null : Number(meal.calories),
+    proteinG: meal.proteinG === null || meal.proteinG === undefined ? null : Number(meal.proteinG),
+    estimateStatus: (meal.estimateStatus as string | null) ?? null,
   };
 }
 

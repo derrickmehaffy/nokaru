@@ -1,5 +1,6 @@
 import { dayOffTools } from './days-off';
 import { gymTools } from './gym';
+import { mealWriteTools } from './meals-write';
 import { nutritionTools } from './nutrition';
 import { weightTools } from './weights';
 import { workoutTools } from './workouts';
@@ -11,5 +12,5 @@ import { workoutTools } from './workouts';
  * Connect). Lint is the backstop. src/index.ts registers them with the plugin's registry.
  */
 export function nokaruTools() {
-  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools()];
+  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools()];
 }

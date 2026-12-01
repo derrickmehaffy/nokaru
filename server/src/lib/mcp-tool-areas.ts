@@ -20,6 +20,9 @@ export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Ar
   get_gym: { all: ['gym'] },
   log_weight: { write: ['weights'] },
   mark_day_off: { write: ['days_off'] },
+  log_meal: { write: ['meals'] },
+  update_meal: { write: ['meals'] },
+  delete_meal: { write: ['meals'] },
 };
 
 /** Whether a grant sees a tool: its areas, as stored on the grant this call verified. */
