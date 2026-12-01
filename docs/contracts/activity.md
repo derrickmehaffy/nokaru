@@ -83,6 +83,43 @@ Shared schemas in `@nokaru/shared`:
   - the unique `client_id`;
   - the owner link.
 
+## 1a. `distanceSource`: where the distance came from (v1.6, GPS)
+
+Status: **draft** (v1.6, GPS distance; owner-approved). Build: App 2's design, §6. Additive, and
+announced by a flag.
+
+| Field | Type | Rules |
+|---|---|---|
+| `distanceSource` | `gps`, `health_connect`, `typed`, or null/absent | describes `distanceM`: measured by the phone's GPS while tracking, read from Health Connect, or typed by the user |
+
+- **Only with a distance:** a non-null `distanceSource` needs a non-null `distanceM`, on the row as it
+  will be stored (400 `distance_source_without_distance`).
+- **Never required:** apps 1.4 and 1.5 send `distanceM` without it, and must keep saving. A
+  `distanceM` without a source reads as unknown (null). Rows from before 1.6 stay null.
+- **A `PUT` that changes `distanceM` without `distanceSource`** sets it to null (unknown), because
+  the old source no longer describes the new number. That's how an older app's edit stays honest. A
+  `PUT` that doesn't touch `distanceM` leaves it as it is. `distanceM: null` clears both.
+- **No pace field:** pace is derived on display from `distanceM` and `movingSeconds`.
+- **No coordinates, ever:** no route, track or location is sent or stored. GPS is used on the phone
+  to measure the distance, and only the number reaches the server.
+- **No splits in v1.**
+- **Announced:** `GET /api/app-config` answers **`gpsDistance: true`** on a server that has this.
+  Without it, the app sends no `distanceSource` (it still sends `distanceM`), and an older server
+  would drop the key anyway.
+- **The connector:** `list_workouts` activities gain `distanceSource` (§6, gym area). A
+  `health_connect` source is Health Connect data, so without the `health_connect` area it reads
+  null: the field is filtered, like `enrichment`. `gps` and `typed` show as they are.
+- **Design review:**
+  1. **What the server can't tell apart:** a distance an older app edited and one it kept. The
+     server handles it: a changed `distanceM` without a source reads as unknown.
+  2. **Older apps:** they never send the field and keep saving; their edits of the distance reset
+     it to unknown; their parsers drop it on pull.
+  3. **Offline:** it's part of the session row; the outbox as usual.
+  4. **Abuse:** a closed enum, nothing free-form.
+  5. **Privacy:** no location or coordinates are stored, and a `health_connect` source is gated on
+     the connector. The privacy page (Site, 1.6) says GPS is used on the phone to measure the
+     distance and that no location is stored or sent.
+
 ## 2. `enrichment` (activity sessions and cardio blocks)
 
 These are numbers the phone read from Health Connect for a workout's time window. The shape is

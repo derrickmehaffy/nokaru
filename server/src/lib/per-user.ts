@@ -13,6 +13,7 @@ export const PER_USER_UIDS = [
   'api::water-entry.water-entry',
   'api::my-food.my-food',
   'api::activity-session.activity-session',
+  'api::user-recipe.user-recipe',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
@@ -34,6 +35,8 @@ export const perUserRouteConfig = (uid: PerUserUid) => {
   if (isMarked(uid)) middlewares.push({ name: 'global::mcp-marker', config: { uid } });
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');
   if (uid === 'api::gym.gym') middlewares.push('global::gym-rules');
+  // user-recipes.md §3: the estimate on create, and on "Estimate again"
+  if (uid === 'api::user-recipe.user-recipe') middlewares.push('global::recipe-estimate');
   if (uid === 'api::workout-session.workout-session') middlewares.push('global::session-gym');
   if (uid === 'api::saved-meal.saved-meal') {
     middlewares.push('global::saved-meal-rules');
