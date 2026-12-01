@@ -189,7 +189,7 @@ describe('readLabelPhoto', () => {
   it.each([
     [new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }), /used up/],
     [new ApiError('server', { status: 429, body: { error: { details: { code: 'budget' } } } }), /paused this month/],
-    [new ApiError('server', { status: 429, body: { error: { details: { code: 'user_budget' } } } }), /this month's photo allowance/],
+    [new ApiError('server', { status: 429, body: { error: { details: { code: 'user_budget' } } } }), /this month's AI estimates · type the label's numbers/],
     [new ApiError('offline'), /reach the server/],
     [new ApiError('server', { status: 415, body: { error: { details: { code: 'image_unsupported' } } } }), /use that photo/],
     [new ApiError('server', { status: 502, body: { error: { details: { code: 'model_error' } } } }), /read the label/],
