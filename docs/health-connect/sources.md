@@ -142,6 +142,20 @@ Use this on a device to confirm what an app actually writes, because vendors rar
 8. **Timing:** note how long after the workout ended the entries appeared, and whether opening the vendor app made them appear.
 9. **Duplicates:** if two apps show the same workout or steps (for example Samsung Health and Zepp), check **Data sources and priority** (Manage data › Data sources and priority) and set the app you want first for Activity and Sleep.
 
+**Heart rate during a gym session** (for [strength-hr.md](strength-hr.md)):
+
+10. **Two sessions to compare:**
+    - **(a)** a gym session **with** a workout started in the vendor app (for Zepp, "Strength training" from the Zepp app's workout screen);
+    - **(b)** a stretch of lifting or walking **without** a started workout.
+
+    Wear the band on the **upper arm** for lifting, if it supports it, and note the time of each set.
+11. **Count samples per minute:** after syncing, open **Vitals › Heart rate** for each window. Note:
+    - the source app;
+    - roughly how many readings fall in one minute: about one every second, every 5–10 seconds, or once a minute;
+    - whether the readings during (a) are denser than during (b).
+12. **Check the peaks and drops:** see whether set peaks and the drops during rests are visible (several readings inside a 30–60 s set). If there's only about one reading a minute, per-set heart rate from Health Connect isn't feasible: note it.
+13. **Recovery types:** look for **Resting heart rate** and **Heart rate variability** under Vitals, and note whether Zepp writes them.
+
 Record the results in that source's entry below, with the date and the app versions, and change "unverified" to "device-checked".
 
 ## Every source
@@ -465,6 +479,7 @@ Record the results in that source's entry below, with the date and the app versi
   - Heart rate depends on the device and its continuous-HR setting (**community**). The strap's all-day HR interval is set in Zepp, and workouts sample more densely.
   - Sleep is expected as a session with stages, which isn't confirmed for Health Connect.
 - **Latency:** writes happen when the band syncs to the Zepp app over Bluetooth, periodically in the background or when Zepp is opened (**community**). So expect minutes to hours. Open Zepp and pull to sync before checking.
+- **During workouts:** the strap measures heart rate every second in training (vendor). Whether Zepp writes that density to Health Connect is **unverified**; see [strength-hr.md](strength-hr.md).
 - **Exercise types:** how Zepp's workout modes map to `EXERCISE_TYPE_*` (for example strength, indoor cycling) is **unverified**. Check it on a device with the checklist below.
 - **Quirks:**
   - **Workout detection:** reviews of the Helio Strap call automatic workout detection unreliable, so start a workout manually in the Zepp app for it to be recorded as one.
