@@ -1,5 +1,5 @@
 import type { MealDayAggregate } from '@/features/history/queries';
-import { isDate, isPeriod, nutrientRows, nutrientsOf, periodBounds, periodDates, periodStats, shiftPeriod } from '../logic';
+import { isDate, isPeriod, mealNutrients, nutrientRows, nutrientsOf, periodBounds, periodDates, periodStats, shiftPeriod } from '../logic';
 
 const agg = (localDate: string, kcal: number, proteinG: number, o: Partial<MealDayAggregate> = {}): [string, MealDayAggregate] => [
   localDate,
@@ -57,10 +57,31 @@ describe('periodStats', () => {
 });
 
 describe('label nutrients', () => {
-  it('nutrientsOf: none today; only finite, non-negative known nutrients when a meal carries them', () => {
-    expect(nutrientsOf({ calories: 500 })).toBeNull();
+  it('nutrientsOf (an item): only finite, non-negative known nutrients', () => {
+    expect(nutrientsOf({ name: 'Oats', calories: 150 })).toBeNull();
     expect(nutrientsOf({ nutrients: { fatG: 12, carbsG: -1, sugarG: Number.NaN, sodiumMg: 300, iron: 5 } })).toEqual({ fatG: 12, sodiumMg: 300 });
     expect(nutrientsOf({ nutrients: 'x' })).toBeNull();
+    expect(nutrientsOf(null)).toBeNull();
+  });
+
+  it('mealNutrients: sums its items (no per-meal totals in the contract); none: null', () => {
+    expect(mealNutrients({ items: [{ name: 'Rice' }, { name: 'Chicken' }] })).toBeNull();
+    expect(mealNutrients({ items: null })).toBeNull();
+    expect(
+      mealNutrients({ items: [{ nutrients: { fatG: 3.5, carbsG: 40 } }, { name: 'Chicken' }, { nutrients: { fatG: 1.2, sodiumMg: 120 } }] }),
+    ).toEqual({ fatG: 4.7, carbsG: 40, sodiumMg: 120 });
+  });
+
+  it('coverage is per meal: a meal counts for carbs when any of its items has carbs', () => {
+    const meals = [
+      { items: [{ nutrients: { carbsG: 30 } }, { name: 'Coffee' }] },
+      { items: [{ name: 'Apple' }] },
+      { items: [{ nutrients: { carbsG: 10, fatG: 2 } }] },
+    ];
+    expect(nutrientRows(meals.map(mealNutrients))).toEqual([
+      { key: 'fatG', name: 'Fat', unit: 'g', total: 2, from: 1, of: 3 },
+      { key: 'carbsG', name: 'Carbs', unit: 'g', total: 40, from: 2, of: 3 },
+    ]);
   });
 
   it('rows only for nutrients some meal carries, with "from N of M meals"; none at all: no rows', () => {

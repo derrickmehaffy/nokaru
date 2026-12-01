@@ -2,6 +2,7 @@
  * Nutrition details (owner request): from Today's total and Progress; Day, Week and Month against
  * the targets; the day's meals; label nutrient rows hidden while no meal carries any.
  */
+import { eq } from 'drizzle-orm';
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
@@ -14,6 +15,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { enqueue } from '@/data/outbox';
+import { mealEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { markDayOff } from '@/features/dayoff/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
@@ -174,6 +176,24 @@ describe('Nutrition details', () => {
     expect(screen.getByTestId('nutrition-period')).toHaveTextContent(/Nov(ember)? 27/);
     expect(screen.getByText('Some meals are still being estimated')).toBeOnTheScreen();
     expect(screen.getByText('Estimating…')).toBeOnTheScreen();
+  });
+
+  it('label nutrients: rows only for what items carry, summed per meal, with "from N of M meals"', async () => {
+    const id = await meal(TODAY, 520, 32, '08:10', 'Granola and yogurt');
+    await meal(TODAY, 300, 20, '12:00', 'Soup');
+    db.update(mealEntries)
+      .set({ items: [{ name: 'Granola', portion: '1 cup', calories: 400, proteinG: 10, fixed: 'label', nutrients: { fatG: 12.5, carbsG: 60, sugarG: 14 } }, { name: 'Yogurt', portion: '1 cup', calories: 120, proteinG: 22, nutrients: { carbsG: 9.5 } }] as never })
+      .where(eq(mealEntries.clientId, id))
+      .run();
+    await renderRouter(routes, { initialUrl: '/nutrition' });
+    const rows = await screen.findByTestId('nutrition-nutrients');
+    expect(rows).toHaveTextContent(/Fat13 g · from 1 of 2 meals/);
+    expect(rows).toHaveTextContent(/Carbs70 g · from 1 of 2 meals/);
+    expect(rows).toHaveTextContent(/Sugar14 g · from 1 of 2 meals/);
+    // Nothing carries fibre or sodium: no rows for them, and never a goal
+    expect(screen.queryByTestId('nutrient-fibreG')).toBeNull();
+    expect(screen.queryByTestId('nutrient-sodiumMg')).toBeNull();
+    expect(rows).not.toHaveTextContent(/target|goal/i);
   });
 
   it('an empty week says nothing is counted yet', async () => {

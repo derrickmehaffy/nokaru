@@ -162,17 +162,31 @@ export const NUTRIENTS: readonly {
 export type MealNutrients = Partial<Record<Nutrient, number>>;
 
 /**
- * A meal's label nutrients, or null without any. Today no meal has them: the server's My foods /
- * nutrients contract isn't there yet, so this reads an optional `nutrients` object only if a
- * later migration adds one (finite, non-negative numbers only), and the rows stay hidden until then.
+ * An item's label nutrients (My foods contract, docs/contracts/my-foods.md §1: `nutrients` on a
+ * meal item, for the whole row, only from a label), or null without any. Finite, non-negative
+ * values of the five known keys only; anything else is ignored.
  */
-export function nutrientsOf(meal: object): MealNutrients | null {
-  const raw = (meal as { nutrients?: unknown }).nutrients;
+export function nutrientsOf(item: unknown): MealNutrients | null {
+  const raw = item && typeof item === 'object' ? (item as { nutrients?: unknown }).nutrients : null;
   if (!raw || typeof raw !== 'object') return null;
   const out: MealNutrients = {};
   for (const { key } of NUTRIENTS) {
     const v = (raw as Record<string, unknown>)[key];
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[key] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * A meal's nutrients: the sum of its items' (the contract keeps no per-meal totals), each nutrient
+ * present when any item has it. Null when no item has any (today, every meal: the rows stay hidden).
+ */
+export function mealNutrients(meal: { items?: readonly unknown[] | null }): MealNutrients | null {
+  const out: MealNutrients = {};
+  for (const item of meal.items ?? []) {
+    const n = nutrientsOf(item);
+    if (!n) continue;
+    for (const { key } of NUTRIENTS) if (n[key] != null) out[key] = (out[key] ?? 0) + (n[key] as number);
   }
   return Object.keys(out).length ? out : null;
 }
@@ -187,7 +201,7 @@ export interface NutrientRow {
   of: number;
 }
 
-/** One row per nutrient that at least one meal carries: its total over those meals and the coverage. */
+/** One row per nutrient that at least one meal carries: its total over those meals and the coverage ("from N of M meals"). */
 export function nutrientRows(perMeal: readonly (MealNutrients | null)[]): NutrientRow[] {
   return NUTRIENTS.flatMap(({ key, name, unit }) => {
     const have = perMeal.map((n) => n?.[key]).filter((v): v is number => v != null);

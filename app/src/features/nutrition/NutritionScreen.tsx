@@ -18,7 +18,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
-import { nutrientRows, nutrientsOf, periodBounds, periodDates, periodStats, PERIODS, shiftPeriod, type Period } from './logic';
+import { mealNutrients, nutrientRows, periodBounds, periodDates, periodStats, PERIODS, shiftPeriod, type Period } from './logic';
 
 export const nutritionCopy = {
   title: 'Nutrition',
@@ -99,7 +99,7 @@ export function NutritionScreen({ db, initialPeriod = 'day', initialDate }: { db
   const proteinTarget = profile ? (dailyTargets(profile, date > today ? today : date)?.proteinG ?? null) : null;
   const stats = periodStats(dates, aggregates, dayOffs, kcalTargetOf, proteinTarget);
   const periodMeals = meals.filter((m) => dates.includes(m.localDate) && !dayOffs.has(m.localDate));
-  const nutrients = nutrientRows(periodMeals.map(nutrientsOf));
+  const nutrients = nutrientRows(periodMeals.map(mealNutrients));
   const isLast = periodBounds(period, today).from === from;
   const word = nutritionCopy[period].toLowerCase();
 
