@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
-import { LabelValues, labelTotals } from '@nokaru/shared';
+import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -352,3 +352,47 @@ export async function clearLabel(db: Db, clientId: string): Promise<void> {
 
 /** A label-exact meal: its numbers came from the label and no re-estimate replaces them. */
 export const isLabelExact = (m: Pick<MealRow, 'label' | 'estimateExact'>) => m.label != null && m.estimateExact;
+
+// ---------------------------------------------------------------------------
+// Change an item's amount (docs/contracts/meal-finetune.md §B): no network. When the old and the
+// new portion both read as amounts of the same kind (mass, volume, or the same label or count
+// unit), the row's numbers scale by the ratio. Anything else leaves the numbers alone.
+
+/** Outside this ratio a rescale asks first (PM ruling U4). */
+export const RESCALE_CONFIRM_ABOVE = 10;
+export const RESCALE_CONFIRM_BELOW = 0.1;
+
+export type Rescale =
+  | { kind: 'scaled'; calories: string; proteinG: string; ratio: number; from: string }
+  | { kind: 'mismatch' }
+  | null;
+
+/**
+ * The row's numbers at the new portion, from the portion and numbers it had before the edit.
+ * `null`: nothing to do (the portion didn't change, either one isn't an amount, or the row has
+ * no numbers yet). `mismatch`: both are amounts, of different kinds (e.g. a scoop and grams).
+ */
+export function rescaleItem(before: { portion: string; calories: string; proteinG: string }, portion: string): Rescale {
+  if (portion.trim() === before.portion.trim()) return null;
+  const was = parsePortion(before.portion);
+  const now = parsePortion(portion);
+  if (!was || !now) return null;
+  const calories = kcalOf(before.calories);
+  const proteinG = before.proteinG.trim() === '' ? 0 : gramsOf(before.proteinG);
+  if (calories == null || proteinG == null) return null;
+  const scaled = scalePortion({ name: '', portion: before.portion, calories, proteinG, ...was }, now.quantity, now.unit);
+  if (!scaled) return { kind: 'mismatch' };
+  const inOld = convertQuantity(now.quantity, now.unit, was.unit) ?? now.quantity;
+  return {
+    kind: 'scaled',
+    calories: String(scaled.calories),
+    proteinG: proteinText(scaled.proteinG),
+    ratio: inOld / was.quantity,
+    from: before.portion.trim(),
+  };
+}
+
+export const needsRescaleConfirm = (ratio: number) => ratio > RESCALE_CONFIRM_ABOVE || ratio < RESCALE_CONFIRM_BELOW;
+
+/** "12×" or "0.05×", for the confirm message. */
+export const ratioText = (ratio: number) => `${ratio >= 1 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 100) / 100}×`;
