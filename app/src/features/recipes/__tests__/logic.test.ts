@@ -1,6 +1,6 @@
 import type { Recipe } from '@nokaru/shared';
 
-import { fitOf, fitText, recipeAt, servingsText, shownRecipes, slotForRecipe } from '../logic';
+import { fitOf, fitText, recipeAt, servingsText, shownRecipes } from '../logic';
 
 const r = (over: Partial<Recipe>): Recipe => ({
   documentId: 'r1',
@@ -44,16 +44,5 @@ describe('recipe logic', () => {
     expect(shownRecipes(list, { tags: none, fitsToday: true, left: { calories: 500, proteinG: 50 } }).map((x) => x.documentId)).toEqual(['b', 'a']);
     // Without targets "Fits today" can't filter.
     expect(shownRecipes(list, { tags: none, fitsToday: true, left: null })).toHaveLength(3);
-  });
-
-  it('picks the slot: the time of day when tagged, else the first meal tag', () => {
-    // Several meal tags: the one for now wins (QA on #346: tacos at 11:23 went to dinner).
-    expect(slotForRecipe(r({ tags: ['dinner', 'lunch'] }), 'lunch')).toBe('lunch');
-    expect(slotForRecipe(r({ tags: ['quick', 'dinner', 'lunch'] }), 'dinner')).toBe('dinner');
-    // Not tagged for now: the first meal tag.
-    expect(slotForRecipe(r({ tags: ['quick', 'dinner', 'lunch'] }), 'snack')).toBe('dinner');
-    expect(slotForRecipe(r({ tags: ['breakfast'] }), 'dinner')).toBe('breakfast');
-    // No meal tag: the time of day.
-    expect(slotForRecipe(r({ tags: ['meal-prep'] }), 'lunch')).toBe('lunch');
   });
 });

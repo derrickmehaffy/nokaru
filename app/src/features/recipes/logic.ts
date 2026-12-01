@@ -66,19 +66,6 @@ export function shownRecipes(recipes: readonly Recipe[], opts: { tags: ReadonlyS
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-const isSlot = (t: string): t is Slot => t === 'breakfast' || t === 'lunch' || t === 'dinner' || t === 'snack';
-
-/**
- * The slot to log a recipe in. `now` is the slot for the time of day: it wins when the recipe has
- * that tag (tacos tagged dinner and lunch, made at 11:00, are lunch). Otherwise it's the recipe's
- * first meal tag, else `now`.
- */
-export function slotForRecipe(r: Pick<Recipe, 'tags'>, now: Slot): Slot {
-  const meals = r.tags.filter(isSlot);
-  if (meals.length === 0 || meals.includes(now)) return now;
-  return meals[0];
-}
-
 /**
  * "I made this": the recipe's own numbers at the servings made, as one row, with `source: recipe`
  * and the recipe referenced. Exact, so never estimated.

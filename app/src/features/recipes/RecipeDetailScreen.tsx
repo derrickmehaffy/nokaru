@@ -7,7 +7,8 @@ import { defaultSlot } from '@nokaru/shared';
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
-import { groupThousands, SLOT_LABEL } from '@/features/today/logic';
+import type { Slot } from '@/data/schema';
+import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -16,7 +17,7 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
-import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, slotForRecipe, TAG_LABEL } from './logic';
+import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { useLeftToday } from './RecipesScreen';
 import { refreshRecipes, useRecipes } from './store';
 
@@ -47,6 +48,8 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const left = useLeftToday();
   const [servings, setServings] = useState(1);
+  // The meal for the time of day, like every other way to log; changeable below before saving.
+  const [slot, setSlot] = useState<Slot>(() => defaultSlot(new Date(now()), tz));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const at = recipeAt(recipe, servings);
@@ -56,8 +59,6 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     setBusy(true);
     setError(null);
     const t0 = now();
-    // Today's slot picker isn't on this screen, so its choice doesn't apply (see slotForRecipe).
-    const slot = slotForRecipe(recipe, defaultSlot(new Date(t0), tz));
     try {
       await madeThis(db, recipe, servings, { slot, tz, at: t0 });
       AccessibilityInfo.announceForAccessibility(`Added ${recipe.title} to ${SLOT_LABEL[slot]}`);
@@ -121,6 +122,30 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
+          {SLOTS.map((s) => {
+            const on = s === slot;
+            return (
+              <Pressable
+                key={s}
+                accessibilityRole="radio"
+                accessibilityLabel={SLOT_LABEL[s]}
+                accessibilityState={{ checked: on }}
+                onPress={() => setSlot(s)}
+                style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.3}
+                  style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}
+                >
+                  {SLOT_LABEL[s]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <View style={styles.stepperRow}>
           <Text style={[body, { color: t.text, flex: 1 }]}>Servings eaten</Text>
           <Pressable
@@ -186,6 +211,8 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   stepN: { width: 20 },
   footer: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  slots: { flexDirection: 'row', gap: 4 },
+  slot: { flex: 1, minHeight: 48, borderRadius: radii.full, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },
   stepper: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   count: { width: 48, textAlign: 'center', fontFamily: fonts.numeral700, fontSize: 18, fontVariant: ['tabular-nums'] },

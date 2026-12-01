@@ -160,6 +160,28 @@ describe('Recipes tab', () => {
     expect(await screen.findByText('Big lasagna')).toBeOnTheScreen();
   });
 
+  it('logs in the meal for the time of day, whatever the tags', async () => {
+    // Tagged dinner then lunch; made at 12:30 it's lunch (QA on #346).
+    list.mockResolvedValue([{ ...LASAGNA, tags: ['dinner', 'lunch'] }]);
+    setClock(() => at('12:30'));
+    await renderRouter(routes, { initialUrl: '/recipe/rec-lasagna' });
+    expect(await screen.findByRole('radio', { name: 'Lunch' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('button', { name: 'I made this' }));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
+    expect(db.select().from(outbox).get()!.payload).toMatchObject({ slot: 'lunch', recipe: 'rec-lasagna' });
+  });
+
+  it('lets the meal be changed before saving', async () => {
+    setClock(() => at('12:30'));
+    await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Snack' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Snack' })).toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Lunch' })).not.toBeChecked();
+    await fireEvent.press(screen.getByRole('button', { name: 'I made this' }));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
+    expect(db.select().from(outbox).get()!.payload).toMatchObject({ slot: 'snack', recipe: 'rec-oats' });
+  });
+
   it('keeps the servings between ½ and 10', async () => {
     await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
     await screen.findByText('Stir in the whey.');
