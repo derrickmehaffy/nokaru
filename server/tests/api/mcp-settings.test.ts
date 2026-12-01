@@ -168,6 +168,25 @@ describe('step-up for a raise (no 2FA: the password)', () => {
     stepUpPasswordByUser.reset(u.documentId);
   });
 
+  it('a short wrong password is the same fixed 401 and is counted (never the policy hook’s 400)', async () => {
+    const u = await member();
+    const g = await grantFor(u, { meals: 'none' }, CEILING);
+    await ageSessions(u);
+    for (let i = 0; i < 5; i++) {
+      const res = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: `ab${i}` } });
+      expect(res.status).toBe(401);
+      expect(res.body.error.details.code).toBe('step_up_failed');
+    }
+    // Counted: the sixth, with the right password, is limited
+    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(429);
+    // And on the endpoint directly, a short value is the fixed 401 too
+    const fresh = await member();
+    const direct = await request().post('/api/auth/nokaru/step-up').set(as(fresh.token)).send({ secret: 'abc' });
+    expect(direct.status).toBe(401);
+    expect(direct.body).toEqual({ code: 'STEP_UP_FAILED', message: 'That could not be verified.' });
+    stepUpPasswordByUser.reset(u.documentId);
+  });
+
   it('the per-IP limiter counts across users from one address', async () => {
     const ip = '203.0.113.77';
     for (let i = 0; i < 25; i++) stepUpPasswordByIp.fail(ip);
@@ -225,7 +244,7 @@ describe('only an app session, and nothing echoed or logged', () => {
       data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: g.id, clientId: CLIENT, resource: 'http://localhost:1337/api/fitness/mcp', scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
     });
     expect((await patch(u, g.documentId, { areas: { meals: 'none' } }, raw)).status).toBe(401);
-    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ password: TEST_PASSWORD })).status).toBe(401);
+    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ secret: TEST_PASSWORD })).status).toBe(401);
   });
 
   it('no stepUp value appears in logs, the audit or an error body', async () => {
@@ -248,10 +267,10 @@ describe('only an app session, and nothing echoed or logged', () => {
 
   it('the step-up endpoint answers only 204, the fixed 401 or 429, with no user state', async () => {
     const u = await member();
-    const ok = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ password: TEST_PASSWORD });
+    const ok = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ secret: TEST_PASSWORD });
     expect(ok.status).toBe(204);
     expect(ok.text).toBe('');
-    const bad = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ password: 'nope-nope-nope' });
+    const bad = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ secret: 'nope-nope-nope' });
     expect(bad.status).toBe(401);
     expect(JSON.stringify(bad.body)).not.toMatch(/twoFactor|email|user/i);
   });

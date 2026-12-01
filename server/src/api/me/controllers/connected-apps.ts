@@ -131,7 +131,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         const session = await engine().getSession(sessionHeaders(ctx));
         if (!session || !isFresh(session)) {
           if (!values) throw createError(401, 'Confirm it’s you first', { details: { code: 'step_up_required' } });
-          const result = await stepUp(ctx, { code: (values as Record<string, unknown>).code, password: (values as Record<string, unknown>).password });
+          // The endpoint takes the password as `secret` (out of reach of the password-policy hook)
+          const result = await stepUp(ctx, { code: (values as Record<string, unknown>).code, secret: (values as Record<string, unknown>).password });
           if (result === 'limited') throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
           if (result === 'failed') throw createError(401, 'That could not be verified', { details: { code: 'step_up_failed' } });
         }

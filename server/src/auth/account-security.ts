@@ -382,8 +382,10 @@ const clientIp = (headers: Headers | undefined): string => (headers?.get('x-forw
  *   (the TOTP time step claimed once, backup codes by compare-and-swap, wrong codes counting towards
  *   the one shared lockout, so guesses can't be split across step-up, disable and sign-in). A
  *   password is refused, with the same answer as a wrong code (security).
- * - **Two-factor off:** `{ password }`, checked as DELETE /api/me checks it, limited per user and
- *   per client IP.
+ * - **Two-factor off:** `{ secret }` (the password), checked as DELETE /api/me checks it, limited per
+ *   user and per client IP. Not named `password`, so end-users' password-policy hook (which refuses
+ *   a short `password` with a distinguishable 400 before this runs) never sees it: every attempt
+ *   reaches the limiters and gets the same fixed 401 (security).
  * Answers 204, or the fixed 401, or 429. Nothing else comes back, and the values are never logged.
  * Success records this session's step-up time (lib/step-up.ts).
  */
@@ -407,12 +409,12 @@ const stepUpEndpoint = createAuthEndpoint('/nokaru/step-up', { method: 'POST' },
       throw stepUpFailed();
     }
   } else {
-    if (typeof body.password !== 'string' || body.password === '' || body.password.length > 256) throw stepUpFailed();
+    if (typeof body.secret !== 'string' || body.secret === '' || body.secret.length > 256) throw stepUpFailed();
     const ip = clientIp(headers);
     // Counted before the check (one synchronous step each), forgiven on success, as DELETE /api/me
     if (!stepUpPasswordByIp.consume(ip)) throw stepUpLimited();
     if (!stepUpPasswordByUser.consume(session.userId)) throw stepUpLimited();
-    if (!(await passwordMatches(session.userId, body.password))) throw stepUpFailed();
+    if (!(await passwordMatches(session.userId, body.secret))) throw stepUpFailed();
     stepUpPasswordByUser.reset(session.userId);
     stepUpPasswordByIp.reset(ip);
   }
