@@ -187,6 +187,18 @@ describe('readiness', () => {
     await act(async () => undefined);
     expect(screen.queryByTestId('recheck-due') !== null).toBe(due);
   });
+
+  // Start light since Nov 17: 14 days on the profile's Dec 1 (Nov 30 on a Los Angeles phone, 13
+  // days), 13 days on its Nov 30 (Dec 1 on an Auckland phone, 14 days). The profile's date decides.
+  it.each([
+    ['is offered at 00:05 UTC on Dec 1', DEC1_0005Z, true],
+    ['is not offered yet at 12:30 UTC on Nov 30', NOV30_1230Z, false],
+  ])('"Recheck how you feel" 14 days after start-light answers on Nov 17 %s', async (_label, at, due) => {
+    jest.useFakeTimers({ now: at });
+    setReadiness({ tier: 'caution', date: '2026-11-17', cleared: false, notes: { disease: false, joint: false } });
+    await render(wrap(<MoveSummary db={createDb('memory')} onStart={jest.fn()} />));
+    expect(screen.queryByTestId('move-recheck') !== null).toBe(due);
+  });
 });
 
 describe('the incline walk', () => {

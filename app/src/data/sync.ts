@@ -38,6 +38,8 @@ import {
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { hasPulled } from './syncMarks';
+import Storage from 'expo-sqlite/kv-store';
+
 import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
 import { dailyStepsCarryOver } from '../features/health/merge';
@@ -1179,8 +1181,38 @@ export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {
 }
 
 /** Throws SyncAborted when the run is cancelled or the gate closes. */
+/** Where the `fields[]` an entity was last pulled with is kept (see resetCursorIfFieldsChanged). */
+export const pulledFieldsKey = (entity: EntityName) => `sync.pulledFields.${entity}`;
+
+/**
+ * A newer app may store columns an older one didn't pull (a saved meal's `kind`, added with
+ * leftovers): rows pulled before then keep those columns empty, and the keyset cursor is past
+ * them, so they would never be read again (QA 2: a "(½)" leftover shown as a usual). When an
+ * entity's `fields[]` differ from the ones it was last pulled with (or were never recorded), its
+ * cursor is reset once, so the next pull reads every row again. `pulledAt` is kept.
+ */
+function resetCursorIfFieldsChanged(db: Db, entity: EntityName): void {
+  const fields = ENTITY_FIELDS[entity].join(',');
+  let pulledWith: string | null = null;
+  try {
+    pulledWith = Storage.getItemSync(pulledFieldsKey(entity));
+  } catch {
+    // Unknown: treated as changed (one extra full pull at most)
+  }
+  if (pulledWith === fields) return;
+  if (readCursor(db, entity)) {
+    db.update(syncState).set({ cursorUpdatedAt: null, cursorDocumentId: null }).where(eq(syncState.entity, entity)).run();
+  }
+  try {
+    Storage.setItemSync(pulledFieldsKey(entity), fields);
+  } catch {
+    // Not kept: the reset may happen again next time, which is only an extra full pull
+  }
+}
+
 async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, run: Run): Promise<void> {
   checkpoint(run);
+  resetCursorIfFieldsChanged(db, entity);
   const base = `/api/${ENTITY_PATHS[entity]}`;
   for (let pages = 0; ; pages++) {
     if (pages >= loopLimits.pull) throw new SyncLoopGuardError(`pull ${entity}`, loopLimits.pull);

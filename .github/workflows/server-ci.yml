@@ -4,6 +4,9 @@ name: server-ci
 # filter skips never reports, so the PR would wait forever.
 on:
   pull_request:
+  # Merge queue entries (docs/ops/merge-queue.md): the required checks must run on the queue's
+  # temporary merge commit too, or the queue waits forever. Job names stay the same.
+  merge_group:
   push:
     branches: [main]
   # release-prepare starts the required checks on its release branch this way: a PR opened with
@@ -50,6 +53,7 @@ jobs:
   # not to enforce them here.
   server-node26:
     name: server-node26 (non-blocking)
+    if: github.event_name != 'merge_group' # non-blocking: not needed in the queue
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -73,13 +77,13 @@ jobs:
       - run: npm run test:tz
 
   # The server suite on Postgres, what Strapi Cloud runs (the other jobs use SQLite). Each Jest
-  # worker gets a schema of its own (tests/helpers/strapi.ts). Non-blocking until it has run green for
-  # a while; then it can become a required check.
+  # worker gets a schema of its own (tests/helpers/strapi.ts). Blocking: several lock, cap and
+  # concurrency tests only bite on Postgres. It runs in the merge queue too, so it can be required.
+  # Its record before this change: 300 runs with no flaky failure (every failure was a real bug).
   server-postgres:
-    name: server-postgres (non-blocking)
+    name: server-postgres
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     services:
       postgres:
         image: postgres:17-alpine
