@@ -1020,6 +1020,18 @@ describe('Amount eaten (meal-finetune §H)', () => {
 });
 
 describe('Meal at large font and with TalkBack (accessibility sweep)', () => {
+  it('the total never breaks mid-number: capped like the cells, one line, shrinks to fit (QA on #261)', async () => {
+    const id = await seedMeal({ items: [{ name: 'Big plate', portion: '1 plate', calories: 1264, proteinG: 88.5 }], calories: 1264, proteinG: 88.5 });
+    await openMeal(id);
+    for (const testID of ['total-kcal', 'total-protein']) {
+      const el = screen.getByTestId(testID);
+      expect(el).toHaveProp('maxFontSizeMultiplier', 1.3);
+      expect(el).toHaveProp('numberOfLines', 1);
+      expect(el).toHaveProp('adjustsFontSizeToFit', true);
+    }
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('1,264');
+  });
+
   it('column heads scale with the cells (to 1.3) and wrap instead of staying at 1×', async () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620 });
     await openMeal(id);
