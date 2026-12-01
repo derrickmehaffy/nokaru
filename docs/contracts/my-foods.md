@@ -24,6 +24,10 @@ label, and for **the whole row** on a meal item.
 | `fibreG` | g | 200 | 0.1 g |
 | `sodiumMg` | mg | 50,000 | whole mg |
 
+- **Bounds:** the table's limits are per serving, on a food and in a label. A meal item's row may
+  stand for up to **20 servings** (the most `servingsEaten` and a meal's `servings` allow), so its
+  limits are 20 × the table's.
+- **Unknown keys are refused:** the object is strict, so any other key is **400** (security).
 - **Each value is a number ≥ 0, or absent.** An unknown value is left out, never sent as 0 and
   never null. An empty object is the same as none, and is stored as none.
 - **Only from labels.** A label's printed numbers, typed by the user or **transcribed** from a photo
@@ -59,13 +63,16 @@ keyset pulls by `updatedAt`.
 | `lastUsedAt`, `useCount` | **server** | as saved meals (§3) |
 | `deletedAt` | client | the tombstone |
 
-- **Cap:** 300 live foods per user (the PM) (409 `cap_reached`, like the saved-meal cap). A tombstone frees
-  its place.
+- **Cap:** 300 live foods per user (the PM). Past it, a create or a restore is **400
+  `too_many_foods`**, the same shape as the saved-meal cap. A tombstone frees its place.
 - **Changing a food changes no meal.** A meal item copies the food's numbers when it is added;
   editing or deleting the food later never touches meals already logged.
 - **A manual food has no nutrients**, and turning a label food into `manual` clears them.
-- **The connector:** not in v1. No MCP tool reads or writes foods, and the `meals` area doesn't
-  cover them yet (M7's tables don't change).
+- **The connector:** not in v1. No MCP tool reads or writes foods. They have their **own area**,
+  `foods`, never `meals` (security):
+  - a legacy grant never covers it (`NOT_IN_LEGACY`);
+  - the consent screen doesn't offer it, so every grant has it at `none`;
+  - a future tool that reads foods comes with its own consent.
 
 ## 3. Using a food in a meal
 
@@ -85,15 +92,18 @@ food is an ordinary meal-entry create or update.
   - `fixed`: `"label"` for a label food, `"hand"` for a manual one;
   - `nutrients`: the food's, scaled (label foods only).
 - **The server checks a sent `food` reference:**
-  - it must be one of the caller's own live foods. Otherwise the reference is dropped and the item
-    is kept as sent, the same as a foreign `savedMeal`;
+  - it must be one of the caller's own live foods, checked with one owner-scoped query. Otherwise
+    the reference is dropped and the item is kept as sent. Another user's food, a deleted one and
+    an unknown id all get exactly the same outcome (security);
   - with a valid reference, `useCount` and `lastUsedAt` count once per meal entry that gains it,
     on create or update.
 - **The server doesn't recompute the item from the food.** The app's numbers are the user's (they
   may have changed the servings). The server only checks the bounds and the §1 rule on nutrients.
 - **The `label` of a whole-meal label entry** (`LabelValues`, [`photo.md`](photo.md#label-entries))
   gains an optional `nutrients` per serving. The server's one label item then carries them scaled
-  by `servingsEaten`, like the totals, and rescales them on a servings change.
+  by `servingsEaten`, like the totals, and rescales them on a servings change. With nutrients, that
+  item is marked `fixed: "label"`, so later edits keep or drop them by the rule below. Without
+  nutrients, it is exactly as before.
 - **Re-estimates** (meal-finetune.md §C):
   - fixed rows come back exactly as they were, nutrients included;
   - the model's rows never have nutrients;
