@@ -220,6 +220,29 @@ describe('ReadinessGate', () => {
     expect(screen.getByTestId('gym-content')).toBeTruthy();
   });
 
+  it('the first time (no readiness record), the intro is about the first gym session', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['ready.intro']);
+    expect(screen.queryByText(copy['readiness.intro.recheck'])).toBeNull();
+  });
+
+  it('a recheck (a readiness record exists): "A quick check on how you\'re feeling now."', async () => {
+    // A held plan's "Quick readiness check" redo.
+    setReadiness({ tier: 'hold', date: '2026-11-20', cleared: false, notes: { disease: false, joint: false } });
+    const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await fireEvent.press(screen.getByTestId('ready-redo'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['readiness.intro.recheck']);
+    await view.unmount();
+
+    // The gym day's readiness link, with a cleared record.
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent("A quick check on how you're feeling now.");
+    expect(screen.queryByText(/before your first gym session/)).toBeNull();
+  });
+
   it('shows the disease note for known disease while already active', async () => {
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     await answer({ disease: 'yes', active: 'yes' });
@@ -289,6 +312,21 @@ describe('GymDayScreen', () => {
     // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
     await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
+  });
+
+  it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    const intro = screen.getByTestId('ready-intro');
+    // Walk up from the check's text: a SafeAreaProvider sits between it and the Modal, so the
+    // check reads the Modal window's insets, not the outer provider's.
+    const chain: string[] = [];
+    for (let n = intro.parent; n; n = n.parent) chain.push(typeof n.type === 'string' ? n.type : (n.type as { displayName?: string; name?: string }).displayName ?? (n.type as { name?: string }).name ?? '');
+    const provider = chain.indexOf('RNCSafeAreaProvider');
+    const modal = chain.findIndex((t) => /Modal/.test(t));
+    expect(provider).toBeGreaterThanOrEqual(0);
+    expect(modal).toBeGreaterThan(provider);
+    expect(screen.getByTestId('readiness-modal-safe-area')).toContainElement(intro);
   });
 
   it('offers the re-check after a year', async () => {
