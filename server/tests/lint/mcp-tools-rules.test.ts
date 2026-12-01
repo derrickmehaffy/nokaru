@@ -28,6 +28,18 @@ describe('MCP tool lint rules', () => {
     expect(await lint(code)).toContain('no-restricted-syntax');
   });
 
+  it.each([
+    ['updateWeight', "export const f = (w: any) => w.updateWeight({});\n"],
+    ['deleteDayOff', "export const f = (w: any) => w.deleteDayOff({});\n"],
+    ['removeWeighIn', "export const removeWeighIn = () => 1;\n"],
+  ])('M7b req. 11: naming %s (weights and days off are insert-only) fails lint', async (_name, code) => {
+    expect(await lint(code)).toContain('no-restricted-syntax');
+  });
+
+  it('M7b: the insert-only writers pass lint', async () => {
+    expect(await lint("export const f = (w: { logWeight(): Promise<void>; markDayOff(): Promise<void> }) => w.logWeight().then(() => w.markDayOff());\n")).not.toContain('no-restricted-syntax');
+  });
+
   it('fetch, and the http modules, are refused', async () => {
     expect(await lint("export const f = () => fetch('https://example.test');\n")).toContain('no-restricted-globals');
     expect(await lint("import https from 'node:https';\nexport default https;\n")).toContain('no-restricted-imports');

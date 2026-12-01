@@ -7,13 +7,14 @@ export { TOMBSTONE_RETENTION_DAYS };
 
 /**
  * What an end user owns, and how it goes when the account is deleted (SEC-016):
- * - every per-user type and the meal thumbnails: **hard-deleted**, tombstones included;
+ * - every per-user type, the meal thumbnails and Claude's change log (`mcp-change`, M7b):
+ *   **hard-deleted**, tombstones included;
  * - the AI usage ledger: **kept, anonymised** (owner link and clientId removed), because the
  *   month's budget is the sum of its costs;
  * - the profile and the sign-in rows are the end-users plugin's (deleted with the user);
  * - the Claude connector's grants, codes and tokens: hard-deleted; its audit rows: kept, anonymised.
  */
-export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo'] as const;
+export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change'] as const;
 const USAGE = 'api::ai-usage.ai-usage';
 
 type Knex = Core.Strapi['db']['connection'];

@@ -11,6 +11,7 @@ import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
 import { isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -117,7 +118,25 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     if (typeof result === 'string') fail(409, 'in_flight', 'An estimate is already running');
     const done = result as PhotoEstimateResult;
     if (done.status === 'failed') fail(502, done.error, 'The photo could not be estimated');
-    return (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
+    const estimate = (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
+    // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale
+    return estimate.kind === 'meal' ? calibrated(estimate, note?.success ? note.data || undefined : undefined) : estimate;
+  };
+
+  /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
+  let warned = false;
+  const mealFactor = (): number => {
+    const factor = photoMealFactor(process.env.AI_PHOTO_MEAL_FACTOR);
+    if (factor !== null) return factor;
+    if (!warned) strapi.log.warn(`[photo] AI_PHOTO_MEAL_FACTOR is not a number from 1 to 2: using ${DEFAULT_PHOTO_MEAL_FACTOR}`);
+    warned = true;
+    return DEFAULT_PHOTO_MEAL_FACTOR;
+  };
+
+  /** A meal photo's estimate, calibrated (calories only), with the factor, the raw total and the range. */
+  const calibrated = (estimate: Extract<PhotoEstimate, { kind: 'meal' }>, note: string | undefined) => {
+    const c = calibrateMealPhoto(estimate.items, { factor: mealFactor(), note, confidence: estimate.confidence });
+    return { ...estimate, items: c.items, calories: c.calories, adjustment: c.adjustment, rawCalories: c.rawCalories, range: c.range };
   };
 
   const sanitized = async (ctx: Ctx, doc: unknown) =>
@@ -208,6 +227,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         keepThumbnail = true;
         if (data.calories !== null && data.calories !== undefined) {
           data.estimateStatus = 'done';
+          // The preview's numbers (camera contract S2): the app passes the preview's `adjustment` as
+          // a form field beside `data`, so the saved meal can say it was adjusted. Kept only when
+          // it's within the factor's bounds, the description doesn't state an amount (then no factor
+          // applies), and the items add up to the sent calories. A bad hint can only mislabel a note
+          // on the owner's own meal.
+          const hint = Number(field(ctx, 'adjustment'));
+          const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number }>) : [];
+          const consistent = items.length > 0 && items.reduce((t, i) => t + i.calories, 0) === data.calories;
+          data.estimateAdjustment =
+            Number.isFinite(hint) && hint > MIN_PHOTO_MEAL_FACTOR && hint <= MAX_PHOTO_MEAL_FACTOR && consistent && !noteStatesAmount(String(data.description)) ? hint : null;
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
@@ -220,12 +249,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           } else if (r.status === 'failed') {
             Object.assign(data, { estimateStatus: 'failed', estimateError: r.error, items, ...own, notes: null });
           } else if (r.estimate.kind === 'meal') {
+            // S2: calibrated (calories only); the factor is kept on the entry for the review's note
+            const meal = calibrated(r.estimate, String(data.description));
             Object.assign(data, {
-              items: r.estimate.items,
-              ...totalsOf(r.estimate.items),
+              items: meal.items,
+              ...totalsOf(meal.items),
               estimateStatus: r.estimate.confidence === 'low' ? 'low' : 'done',
               estimateError: null,
               notes: r.estimate.notes,
+              estimateAdjustment: meal.adjustment > 1 ? meal.adjustment : null,
             });
           } else {
             // Not food (or a label or a scale on a meal create): no thumbnail of it is kept

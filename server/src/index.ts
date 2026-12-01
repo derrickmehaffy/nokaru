@@ -10,6 +10,7 @@ import { publicUrlSourceMessage } from './lib/public-url';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
+import { ownedWriters } from './lib/mcp-write';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
 import { CONSENT_AREAS } from './lib/mcp-areas';
@@ -23,6 +24,7 @@ import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique'
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
+import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { waterCapMiddleware } from './middlewares/document/water-cap';
@@ -49,6 +51,8 @@ export default {
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
+    // M7b: an entry deleted for good takes its Claude changes with it
+    strapi.documents.use(mcpChangeCleanupMiddleware(strapi) as never);
     // "My usuals": a meal logged from a saved meal counts a use of it (the owner's own, live)
     strapi.documents.use(savedMealUseMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
@@ -74,9 +78,11 @@ export default {
     routeAuthEmails(strapi);
     // SEC-053: the daily ceiling on auth emails, counted at the real send
     limitAuthSends(strapi);
-    // The Claude connector's read-only tools (the plugin's services exist by now)
+    // The Claude connector's tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
+    // M7b: a write tool gets only its own writer, bound to the grant
+    registry.setWriters(ownedWriters(strapi));
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
     // M7a: the consent screen offers a level per area

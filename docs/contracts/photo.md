@@ -242,6 +242,20 @@ change is additive. Nothing else in the answers above changes:
   estimates run low · adjusted +20 %" while it is above 1, for transparency.
   - A hand edit of the items or totals sets it to null, and so does a later correction or
     restaurant re-estimate. The numbers are no longer the adjusted ones.
+  - **A pure rescale keeps it** (meal-finetune.md §H's "Amount eaten", QA on #291). That's an
+    update that changes `servings`, where every number sent is the stored one × new servings ÷ old
+    servings, within ±1 kcal and ±0.1 g protein (the my-foods.md §3 tolerance), with the items'
+    names and order unchanged. Anything else with numbers clears it.
+  - **A save with the preview's numbers** (`meal-entries/photo`, `mode=meal`, `calories` set, so
+    no model call) can't calibrate. The app passes the preview's `adjustment` as a form field
+    **beside** `data` (never inside it, where it's stripped). The server stores it as
+    `estimateAdjustment` only when all of these hold:
+    - it's above 1 and at most 2;
+    - the items add up to the sent `calories`;
+    - the description doesn't state an amount (then no factor would have applied).
+
+    Otherwise it stores null. A bad hint can only mislabel the note on the owner's own meal (the
+    photo session's option (a)).
 - **"Remove the +20 %":** the app sends the raw item numbers as a hand edit, which sets
   `estimateAdjustment: null`.
 
