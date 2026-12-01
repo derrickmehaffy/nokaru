@@ -177,11 +177,16 @@ The shared 15/min is ample for scan-by-scan use on a personal or small server (i
 ### 5.6 Compatibility
 
 - **Capability flag:** app-config announces `barcodeLookup: true`, as a literal `true` (COMMON §3). Older apps don't show the button. A server without `NOKARU_OFF_CONTACT` doesn't announce it.
-- **My foods source:** `MyFoodInput.source` is `z.enum(['label', 'manual'])` (`server/src/shared/schemas.ts`), and **apps parse pulled foods with it**. A new value such as `"barcode"` would make 1.3/1.4 apps reject those foods on sync. Options for the PM:
-  1. **Recommended:** save scanned foods as `source: "label"`, since the user confirms values that come from a product label. Add **optional** `barcode` and `dataSource: "openfoodfacts"` fields, which older apps strip. The server keeps those two fields when a later PUT omits them, so an older app's edit doesn't erase them.
-  2. Add `"barcode"` to the enum. That needs a shared-schema PR first, and older apps would fail on any synced barcode food.
+- **My foods source (decided, the PM, 2026-12-01):** a scanned food is saved with **`source: "label"`**. OFF values are transcribed labels, and the user confirms them, which fits my-foods.md's decision 1. **No new enum value**, because 1.3 and 1.4 apps parse pulled foods with `z.enum(['label', 'manual'])` (`server/src/shared/schemas.ts`), and a new value would break their sync. The contract (a shared-schema PR first, then a `my-foods.md` addition):
 
-  my-foods.md's decision 1 says a label read counts as "from labels" only when the user confirms it, so option 1 needs the PM to confirm that a confirmed OFF value qualifies.
+  | New field on `my-foods` | Who sets it | Rules |
+  |---|---|---|
+  | `barcode` | client | optional; 8, 12, 13 or 14 digits with a valid GTIN check digit; only with `source: "label"` |
+  | `dataSource` | client | optional; `"openfoodfacts"` is the only value; only with a `barcode` |
+
+  - **Older apps** strip both fields on pull. The **server keeps both** when a later PUT omits them, so an older app's edit can't erase them. A PUT that sends them as `null` clears them.
+  - **Turning the food into `manual`** clears `barcode` and `dataSource` along with the nutrients, as the existing rule says for nutrients.
+  - **The meal item** copies the numbers as today; neither field is copied into meals.
 - **The connector:** foods have their own `foods` area, which stays at `none` in v1 (my-foods.md §2). Barcode foods change nothing there.
 
 ### 5.7 Privacy and the site
@@ -204,8 +209,8 @@ The shared 15/min is ample for scan-by-scan use on a personal or small server (i
 
 ## 6. Open questions for the PM or the owner
 
-1. **The contact address** for `NOKARU_OFF_CONTACT` on the default server (§5.4).
-2. **`source: "label"` vs a new enum** for scanned foods (§5.6).
+1. **The contact address** for `NOKARU_OFF_CONTACT` on the default server (§5.4). The owner decides this, together with the email routing for nokaru.app. It doesn't block the build: the feature stays off until the address is set.
+2. ~~`source: "label"` vs a new enum~~: **decided**, `source: "label"` with optional `barcode` and `dataSource` (§5.6).
 3. **Contributing back to OFF** (photos or values for missing products) is out of v1. It would need an OFF app account, a consent screen, and Security's review.
 4. **Other countries' barcodes** work the same way. OFF's US coverage figures couldn't be checked: the wiki dashboard is behind a bot check, and the counts page answered 503. Unverified search excerpts suggest several hundred thousand US products.
 
