@@ -1,44 +1,269 @@
 /**
- * The Today tab's workout card (the Main / Today-inner mockups' card that opens Move, PM
- * carry-in on PR 11). It shows what the Move card shows, read-only: the next session (or
- * Resume) and the gym chip with the same words, gym and date handling (useNextSessionGym,
- * useProfileToday: a "This session" pick, trip, default or most recent, re-read after
- * midnight). Tapping anywhere opens Move, where the gym is picked. Before the readiness
- * check, or while the plan is held, it shows the Move card's way in and no chip.
+ * The Today tab's workout card (the Main / Today-inner mockups' card, PM carry-in on PR 11).
  *
- * A bonus walk in progress adds Move's walk line under the session line (`move.walk.*`,
- * walkResumeLine), still read-only: the card only opens Move, whose walk card resumes it.
+ * (4b, owner redesign) Once the readiness check is cleared and no session is open, it is the
+ * "Next session" card, three lines and no boxed icon:
+ *   1. "Session 4 · Week 2" (the plan preview's header words), one line;
+ *   2. "Full body · Big-box gym ▾" (muted), the gym a small inline text button in its own 48 dp
+ *      row (no vertical hitSlop, so it never overlaps lines 1 and 3) that opens the gym picker and
+ *      never the card's tap;
+ *   3. "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4", from the plan preview (the same
+ *      draft Start creates, and the same estimate as the gym day). Above 1.3× text, only
+ *      "6 lifts · ~50 min".
+ * The whole card opens the preview (`onPlan`), the chevron centred. It speaks as one label, and
+ * the gym button as its own.
  *
- * No new copy: the lines are Move's (`move.next.card`, `move.resume`, `move.empty.*`, `move.walk.*`).
+ * Otherwise it opens Move, as before: Resume (with that session's gym, read-only), or before the
+ * readiness check / while the plan is held, the Move card's way in. A bonus walk in progress adds
+ * Move's walk line (`move.walk.*`, walkResumeLine) in every state.
+ *
+ * Dates: the profile's day (useProfileToday), like the gym day and the preview.
  */
-import { Pressable, Text, View } from 'react-native';
+import { exerciseLoad } from '@nokaru/shared';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, label } from '@/theme/type';
+import { body, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { copy, fmt } from './copy';
-import { GymChip } from './GymChip';
+import { copy, fmt, liftWord } from './copy';
+import { parseWeight, possibleSlots } from './draft';
+import type { Anchor } from './GymChip';
+import { GymPicker } from './GymPicker';
+import { pickForNextSession, type GymPick } from './gymToday';
 import { useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
+import { formatWeight, spokenWeight, weekLabel } from './plan';
+import { draftOpen, estimateMinutes, previewPlan, zeroLoad, type Preview } from './preview';
+import { exerciseInfo } from './library';
 import { useProfileToday } from './profileDate';
-import { weekLabel } from './plan';
 import { isCleared, useReadiness } from './readiness';
-import { GYM_TARGET } from './ui';
+import { MIN_TARGET } from './ui';
 
-export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: () => void; refreshKey?: unknown }) {
+/** Lifts named on line 3 before "+N" (the owner's mock: two). */
+export const NAMED_LIFTS = 2;
+/** Above this text scale line 3 keeps only "K lifts · ~X min" (PM). */
+export const NAMES_MAX_FONT_SCALE = 1.3;
+
+export interface NextLine {
+  /** "Session 4 · Week 2", "Session 1 · Week 1" (the gym day's header words, without week 1's "Easy start"). */
+  title: string;
+  /** "6 lifts · ~50 min" */
+  summary: string;
+  /** "Leg press 95", "Chest press 60" (at most NAMED_LIFTS); a lift with no starting weight is its name. */
+  names: string[];
+  /** The lifts possible at this gym (the "6" of "6 lifts"). */
+  lifts: number;
+  /** The whole of line 3 with every name in `names`: "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4". */
+  line: string;
+  /** Line 3 as a screen reader says it ("6 lifts, about 50 minutes. Leg press 95 pounds, …"). */
+  said: string;
+}
+
+/**
+ * The next session's lines, from the plan preview: its session, its estimate, and the starting
+ * weight of its first lifts in the day's order (a loaded lift's number; assisted, bodyweight,
+ * band and a first time are named without one).
+ */
+export function nextLine({ draft }: Preview): NextLine {
+  const n = draft.sequenceNo;
+  // Always "Session N · Week W" (PM): week 1's "· Easy start" would be the first words cut at large text.
+  const title = fmt('gym.header', { n, w: weekLabel(n) });
+  const slots = possibleSlots(draft);
+  const min = estimateMinutes(draft);
+  const summary = fmt('today.next.line', { n: slots.length, liftWord: liftWord(slots.length), min });
+  // A loaded lift at 0 isn't named ("Goblet squat 0", QA on #266): it counts in "+N" instead.
+  const nameable = slots.filter((slot) => !zeroLoad(draft.exercises[slot], draft.exercises[slot].exercise ?? slot));
+  const named = nameable.slice(0, NAMED_LIFTS).map((slot) => {
+    const x = draft.exercises[slot];
+    const variantId = x.exercise ?? slot;
+    const info = exerciseInfo(variantId)?.name ?? variantId;
+    const weighted = exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '';
+    if (!weighted) return { shown: info, said: info };
+    const w = parseWeight(x.weightText);
+    return { shown: `${info} ${formatWeight(w)}`, said: `${info} ${spokenWeight(w, x.unit)}` };
+  });
+  const rest = slots.length - named.length;
+  const names = named.map((x) => x.shown);
+  const line = lineWith({ summary, names, lifts: slots.length }, names.length);
+  const saidNames = named.map((x) => x.said).join(', ') + (rest > 0 ? `, ${fmt('today.next.more.a11y', { n: rest })}` : '');
+  const said = [fmt('today.next.line.a11y', { n: slots.length, liftWord: liftWord(slots.length), min }), saidNames].filter(Boolean).join('. ');
+  return { title, summary, names, lifts: slots.length, line, said };
+}
+
+/** Line 3 naming the first `k` lifts, the rest as "+N". */
+export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'lifts'>, k: number): string {
+  const shown = n.names.slice(0, k);
+  const rest = n.lifts - shown.length;
+  return [n.summary, ...shown, ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])].join(' · ');
+}
+
+/** About how wide a Label character is, in dp at 1× text (Inter 13; COVER's estimate). */
+export const LABEL_CHAR_DP = 6.2;
+
+/**
+ * Line 3 for the room it has (dp, measured): as many names as fit on the one line, so "+N" is
+ * never cut off (the cover fits "6 lifts · ~50 min · Leg press 95 · +5"). Unmeasured: all of them.
+ */
+export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1): string {
+  if (roomDp === null) return n.line;
+  for (let k = n.names.length; k > 0; k--) {
+    const line = lineWith(n, k);
+    if (line.length * LABEL_CHAR_DP * fontScale <= roomDp) return line;
+  }
+  return n.summary;
+}
+
+export function TodayWorkoutCard({
+  db,
+  onOpen,
+  onPlan,
+  onAddGym,
+  refreshKey,
+}: {
+  db: Db;
+  /** Opens Move (Resume, the readiness check, a held plan). */
+  onOpen: () => void;
+  /** Opens the plan preview (`/gym/plan`). Without it the next-session card opens Move too. */
+  onPlan?: () => void;
+  /** "+ Add a gym" in the picker. */
+  onAddGym?: () => void;
+  refreshKey?: unknown;
+}) {
   const { t } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const readiness = useReadiness();
   const today = useProfileToday();
-  const { next, resuming, chipText } = useNextSessionGym(db, today, refreshKey);
+  const { next, gym, gyms, resuming, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const cleared = readiness !== null && isCleared(readiness);
   const walkState = useWalkResume(refreshKey);
   const walk = walkState ? walkResumeLine(walkState) : null;
+  const upcoming = cleared && !resuming;
+
+  // The plan preview, re-run for a pick, a saved session, a new day or a readiness answer.
+  const preview = useMemo(
+    () => (upcoming && !draftOpen(db) ? previewPlan(db) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gym/today/readiness are refresh keys
+    [db, upcoming, version, refreshKey, gym?.clientId, today, readiness],
+  );
+
+  const [picker, setPicker] = useState(false);
+  // Line 3's width, so it names only the lifts that fit (and "+N" is never cut).
+  const [room, setRoom] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
+  const gymRef = useRef<ComponentRef<typeof View>>(null);
+  const measure = () =>
+    gymRef.current?.measureInWindow?.((x: number, y: number, w: number, h: number) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) setAnchor({ x: x + w / 2, y: y + h + 4 });
+    });
+  const choose = (p: GymPick) => {
+    pickForNextSession(p, today);
+    setPicker(false);
+    bumpGym();
+  };
+
+  const card = (pressed: boolean) => ({
+    minHeight: MIN_TARGET,
+    borderRadius: radii.lg,
+    padding: 16,
+    backgroundColor: t.surface,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 12,
+    opacity: pressed ? 0.85 : 1,
+  });
+  const chevron = <Icon name="chevron_right" color={t.muted} />;
+  const walkLine = walk ? (
+    <Text testID="today-walk" style={[label, { color: t.text }]}>
+      {walk}
+    </Text>
+  ) : null;
+
+  if (preview) {
+    const n = nextLine(preview);
+    const names = fontScale <= NAMES_MAX_FONT_SCALE;
+    const gymWords = gym ? gym.name : chipText;
+    const spoken = [fmt('today.next.a11y', { title: n.title }), copy['today.next.kind'], n.said, walk].filter(Boolean).join('. ');
+    return (
+      <>
+        <Pressable
+          testID="today-workout"
+          accessibilityRole="button"
+          accessibilityLabel={spoken}
+          onPress={onPlan ?? onOpen}
+          style={({ pressed }) => card(pressed)}
+        >
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text testID="today-next-title" numberOfLines={1} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+              {n.title}
+            </Text>
+            {/* One line at normal text, the gym's name cut first; at large text the gym takes its own line. */}
+            <View
+              testID="today-gym-row"
+              style={{ flexDirection: 'row', flexWrap: names ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 4, minHeight: MIN_TARGET }}
+            >
+              <Text style={[label, { color: t.muted, flexShrink: 0 }]}>{`${copy['today.next.kind']} ·`}</Text>
+              <Pressable
+                ref={gymRef}
+                testID="today-gym"
+                accessibilityRole="button"
+                accessibilityLabel={chipText}
+                accessibilityHint={copy['today.next.gym.hint']}
+                hitSlop={GYM_HIT_SLOP}
+                onLayout={measure}
+                onPress={() => {
+                  measure();
+                  setPicker(true);
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  flexShrink: 1,
+                  minHeight: MIN_TARGET,
+                  paddingVertical: GYM_ROW_PADDING,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Text testID="today-gym-text" numberOfLines={1} style={[label, { color: t.muted, fontFamily: fonts.body600, flexShrink: 1 }]}>
+                  {gymWords}
+                </Text>
+                <Icon name="expand_more" size={18} color={t.muted} />
+              </Pressable>
+            </View>
+            <Text
+              testID="today-next-line"
+              numberOfLines={1}
+              onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
+              style={[label, { color: t.text, alignSelf: 'stretch' }]}
+            >
+              {names ? fitLine(n, room, fontScale) : n.summary}
+            </Text>
+            {walkLine}
+          </View>
+          {chevron}
+        </Pressable>
+        <GymPicker
+          open={picker}
+          onClose={() => setPicker(false)}
+          gyms={gyms}
+          selected={gym?.clientId ?? null}
+          today={today}
+          anchor={anchor}
+          onPick={choose}
+          onAdd={() => {
+            setPicker(false);
+            onAddGym?.();
+          }}
+        />
+      </>
+    );
+  }
 
   let line: string;
   if (!readiness) line = copy['move.empty.noPlan.cta'];
   else if (!cleared) line = copy['move.empty.held'];
-  else line = resuming ? fmt('move.resume', { n: next }) : fmt('move.next.card', { n: next, w: weekLabel(next) });
+  else line = fmt('move.resume', { n: next });
 
   return (
     <Pressable
@@ -46,33 +271,26 @@ export function TodayWorkoutCard({ db, onOpen, refreshKey }: { db: Db; onOpen: (
       accessibilityRole="button"
       accessibilityLabel={[line, cleared ? chipText : null, walk].filter(Boolean).join(', ')}
       onPress={onOpen}
-      style={({ pressed }) => ({
-        minHeight: GYM_TARGET,
-        borderRadius: radii.lg,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        backgroundColor: t.surface,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        opacity: pressed ? 0.85 : 1,
-      })}
+      style={({ pressed }) => card(pressed)}
     >
-      <View
-        style={{ width: 40, height: 40, borderRadius: radii.md, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <Icon name="fitness_center" color={t.muted} />
-      </View>
-      <View style={{ flex: 1, gap: 8 }}>
-        <Text style={[body, { color: t.text }]}>{line}</Text>
-        {cleared ? <GymChip text={chipText} testID="today-gym-chip" /> : null}
-        {walk ? (
-          <Text testID="today-walk" style={[label, { color: t.text }]}>
-            {walk}
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={[body, { color: t.text, fontFamily: cleared ? fonts.body600 : fonts.body400 }]}>{line}</Text>
+        {/* Resume: the open session's gym, read-only (the card opens Move). */}
+        {cleared ? (
+          <Text testID="today-gym-chip-text" style={[label, { color: t.muted }]}>
+            {chipText}
           </Text>
         ) : null}
+        {walkLine}
       </View>
-      <Icon name="chevron_right" color={t.muted} />
+      {chevron}
     </Pressable>
   );
 }
+
+/**
+ * The gym button is a real 48 dp row (PM): its own height and padding, no vertical hitSlop, so its
+ * touch area never reaches lines 1 or 3 (a tap on their edges opens the preview). 8 dp beside it.
+ */
+export const GYM_HIT_SLOP = { top: 0, bottom: 0, left: 8, right: 8 };
+const GYM_ROW_PADDING = 8;
