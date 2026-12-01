@@ -1,6 +1,6 @@
 import { and, isNull, sql } from 'drizzle-orm';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import type { WeightUnit } from '@nokaru/shared';
 
@@ -10,9 +10,8 @@ import { workoutSessions } from '@/features/gym/schema';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
-import { liftCopy, liftGeometry, liftSeries, monthDay } from './lifts';
+import { liftChartHeight, liftCopy, liftGeometry, liftSeries, monthDay } from './lifts';
 
-const HEIGHT = 160;
 
 /** Live sessions with sets (strength sessions), for the chart. */
 function strengthSessions(db: Db) {
@@ -35,9 +34,11 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
   const series = liftSeries(rows, preferred);
   const [picked, setPicked] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
+  const fontScale = useWindowDimensions().fontScale;
+  const HEIGHT = liftChartHeight(fontScale);
   if (series.length === 0) return null;
   const s = series.find((x) => x.exerciseId === picked) ?? series[0];
-  const g = width > 0 ? liftGeometry(s, width, HEIGHT) : null;
+  const g = width > 0 ? liftGeometry(s, width, HEIGHT, fontScale) : null;
   const last = s.points[s.points.length - 1];
 
   return (
@@ -73,29 +74,30 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
               <Line key={`g${tick.label}`} x1={g.plot.x0} y1={tick.y} x2={g.plot.x1} y2={tick.y} stroke={t.border} strokeWidth={1} />
             ))}
             {g.yTicks.map((tick) => (
-              <SvgText key={`l${tick.label}`} x={0} y={tick.y + 4} fill={t.muted} fontSize={12} fontFamily={fonts.body500}>
+              <SvgText key={`l${tick.label}`} x={0} y={tick.y + g.fontSize / 3} fill={t.muted} fontSize={g.fontSize} fontFamily={fonts.body500}>
                 {tick.label}
               </SvgText>
             ))}
+            <SvgText testID="lift-unit" x={g.unitLabel.x} y={g.unitLabel.y} fill={t.muted} fontSize={g.fontSize} fontFamily={fonts.body600}>
+              {g.unitLabel.text}
+            </SvgText>
             {g.line ? <Path testID="lift-line" d={g.line} fill="none" stroke={t.accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /> : null}
             {g.dots.map((d, i) => (
               <Circle key={i} testID="lift-dot" cx={d.x} cy={d.y} r={4} fill={t.accent} />
             ))}
-            <SvgText x={g.plot.x0} y={HEIGHT - 6} fill={t.muted} fontSize={12} fontFamily={fonts.body500}>
-              {g.startLabel}
-            </SvgText>
-            {s.points.length > 1 ? (
-              <SvgText x={g.plot.x1} y={HEIGHT - 6} textAnchor="end" fill={t.muted} fontSize={12} fontFamily={fonts.body500}>
-                {g.endLabel}
+            {g.dateLabels.map((d) => (
+              <SvgText key={`${d.anchor}${d.text}`} testID="lift-date" x={d.x} y={d.y} textAnchor={d.anchor} fill={t.muted} fontSize={g.fontSize} fontFamily={fonts.body500}>
+                {d.text}
               </SvgText>
-            ) : null}
+            ))}
           </Svg>
         ) : null}
       </View>
       <Text testID="lift-last" style={[label, { color: t.text }]}>
+        {/* As entered (45 kg stays 45 kg): the converted value is only for the chart (QA) */}
         {liftCopy.last
-          .replace('{weight}', Number.isInteger(last.value) ? String(last.value) : last.value.toFixed(1))
-          .replace('{unit}', s.unit)
+          .replace('{weight}', Number.isInteger(last.weight) ? String(last.weight) : String(Number(last.weight.toFixed(2))))
+          .replace('{unit}', last.unit)
           .replace('{date}', monthDay(last.localDate))}
       </Text>
       {s.converted ? (
