@@ -24,7 +24,7 @@ echo "END_USERS_SECRET=$(openssl rand -base64 48)"
 
 ## 2. Create the project
 
-In Strapi Cloud, **Create project** → GitHub → repository `derrickmehaffy/nokaru`, branch `main`.
+In Strapi Cloud, **Create project** → GitHub → repository `nokaru-app/nokaru`, branch `main`.
 Then, under **Show advanced settings**:
 
 | Setting | Value |

@@ -40,10 +40,10 @@ describe('GET /api/notices', () => {
   });
 
   it('answers exactly the contract’s fields, as stored', async () => {
-    await notice({ title: 'Update', body: 'Line one\nLine two', kind: 'compat', important: true, minVersionCode: 10000, maxVersionCode: 10299, link: 'https://github.com/derrickmehaffy/nokaru/releases' });
+    await notice({ title: 'Update', body: 'Line one\nLine two', kind: 'compat', important: true, minVersionCode: 10000, maxVersionCode: 10299, link: 'https://github.com/nokaru-app/nokaru/releases' });
     const [n] = (await list()).body.data;
     expect(Object.keys(n).sort()).toEqual(['body', 'endsAt', 'id', 'important', 'kind', 'link', 'maxVersionCode', 'minVersionCode', 'startsAt', 'title']);
-    expect(n).toMatchObject({ title: 'Update', body: 'Line one\nLine two', kind: 'compat', important: true, minVersionCode: 10000, maxVersionCode: 10299, endsAt: null, link: 'https://github.com/derrickmehaffy/nokaru/releases' });
+    expect(n).toMatchObject({ title: 'Update', body: 'Line one\nLine two', kind: 'compat', important: true, minVersionCode: 10000, maxVersionCode: 10299, endsAt: null, link: 'https://github.com/nokaru-app/nokaru/releases' });
   });
 
   it('Pending reads them too, with the same answer; signed out → 403', async () => {
