@@ -4,6 +4,7 @@
  * call stores nothing; its numbers only fill the sheet, and the owner saves them with "Use these
  * numbers" (the existing label PUT). One read counts toward the day's estimates.
  */
+import { File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { PhotoEstimate } from '@nokaru/shared';
@@ -59,17 +60,40 @@ export function bytesFromBase64(b64: string): Uint8Array {
 }
 
 /**
+ * Deletes a label photo the picker or the resize left in the app's cache (security, #277): the
+ * photo is gone once it is read. Only files under the cache directory, never anything else.
+ */
+export function discardCachedPhoto(uri: string | undefined): void {
+  if (!uri) return;
+  try {
+    if (!uri.startsWith(Paths.cache.uri)) return;
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch (e) {
+    console.warn('label photo: could not delete a cached photo', e instanceof Error ? e.message : e);
+  }
+}
+
+/**
  * Re-encoded as JPEG every time: HEIC and PNG become JPEG, and no EXIF (location) is kept. Returns
  * the JPEG's bytes: the app's fetch (expo/fetch) sends a file part from bytes, not from a uri.
+ * Both photo files (the picker's and the resize's) are deleted here, read or not: the read only
+ * needs the bytes.
  */
 export async function prepareLabelPhoto(photo: { uri: string; width: number; height: number }): Promise<Uint8Array> {
-  const out = await ImageManipulator.manipulateAsync(photo.uri, resizeFor(photo.width, photo.height), {
-    compress: LABEL_PHOTO_QUALITY,
-    format: ImageManipulator.SaveFormat.JPEG,
-    base64: true,
-  });
-  if (!out.base64) throw new Error('no image data');
-  return bytesFromBase64(out.base64);
+  let out: ImageManipulator.ImageResult | undefined;
+  try {
+    out = await ImageManipulator.manipulateAsync(photo.uri, resizeFor(photo.width, photo.height), {
+      compress: LABEL_PHOTO_QUALITY,
+      format: ImageManipulator.SaveFormat.JPEG,
+      base64: true,
+    });
+    if (!out.base64) throw new Error('no image data');
+    return bytesFromBase64(out.base64);
+  } finally {
+    discardCachedPhoto(photo.uri);
+    discardCachedPhoto(out?.uri);
+  }
 }
 
 const LabelReadResponse = z.object({ data: PhotoEstimate });

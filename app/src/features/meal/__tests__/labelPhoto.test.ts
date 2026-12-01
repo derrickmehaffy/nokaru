@@ -23,6 +23,11 @@ jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),
   launchImageLibraryAsync: jest.fn(),
 }));
+const mockDeleted: string[] = [];
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache/' } },
+  File: jest.fn().mockImplementation((uri: string) => ({ exists: true, delete: () => mockDeleted.push(uri) })),
+}));
 jest.mock('expo-image-manipulator', () => ({
   manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/out.jpg', width: 1, height: 1, base64: '/9j/AA==' })),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
@@ -46,6 +51,7 @@ const LABEL = {
 let fetchSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDeleted.length = 0;
   fetchSpy = jest.spyOn(client, 'apiFetch');
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -94,6 +100,32 @@ describe('prepareLabelPhoto', () => {
   it('no image data is an error, not an empty upload', async () => {
     manipulate.mockResolvedValueOnce({ uri: 'file:///cache/out.jpg', width: 1, height: 1 });
     await expect(prepareLabelPhoto({ uri: asset.uri, width: 10, height: 10 })).rejects.toThrow('no image data');
+  });
+});
+
+describe('cached photos are deleted (security on #277)', () => {
+  const picked = { uri: 'file:///cache/ImagePicker/shot.jpg', width: 4000, height: 3000 };
+
+  it('both files go once the bytes are read, before any upload', async () => {
+    await prepareLabelPhoto(picked);
+    expect(mockDeleted).toEqual(['file:///cache/ImagePicker/shot.jpg', 'file:///cache/out.jpg']);
+  });
+
+  it('a failed resize still deletes the picked photo', async () => {
+    manipulate.mockRejectedValueOnce(new Error('decode failed'));
+    await expect(prepareLabelPhoto(picked)).rejects.toThrow('decode failed');
+    expect(mockDeleted).toEqual(['file:///cache/ImagePicker/shot.jpg']);
+  });
+
+  it('no image data: both still go', async () => {
+    manipulate.mockResolvedValueOnce({ uri: 'file:///cache/out.jpg', width: 1, height: 1 });
+    await expect(prepareLabelPhoto(picked)).rejects.toThrow('no image data');
+    expect(mockDeleted).toEqual(['file:///cache/ImagePicker/shot.jpg', 'file:///cache/out.jpg']);
+  });
+
+  it('never deletes outside the cache directory', async () => {
+    await prepareLabelPhoto({ uri: 'content://media/external/images/1', width: 10, height: 10 });
+    expect(mockDeleted).toEqual(['file:///cache/out.jpg']);
   });
 });
 

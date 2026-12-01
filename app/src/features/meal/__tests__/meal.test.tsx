@@ -31,8 +31,13 @@ import * as ImagePicker from 'expo-image-picker';
 // apiFetch, so no test makes a model call.
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
-  launchCameraAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 3000, height: 4000 }] })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///cache/ImagePicker/label.jpg', width: 3000, height: 4000 }] })),
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 1000, height: 1000 }] })),
+}));
+const mockDeletedPhotos: string[] = [];
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache/' } },
+  File: jest.fn().mockImplementation((uri: string) => ({ exists: true, delete: () => mockDeletedPhotos.push(uri) })),
 }));
 jest.mock('expo-image-manipulator', () => ({
   manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568, base64: '/9j/2Q==' })),
@@ -618,6 +623,7 @@ describe('Use the label numbers (meal-finetune §A)', () => {
     let read: jest.SpyInstance;
     beforeEach(() => {
       read = jest.spyOn(apiClient, 'apiFetch');
+      mockDeletedPhotos.length = 0;
       jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
       jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     });
@@ -641,6 +647,8 @@ describe('Use the label numbers (meal-finetune §A)', () => {
       expect(screen.getByTestId('label-preview')).toHaveTextContent('= 380 kcal · 20 g protein');
       expect(read).toHaveBeenCalledTimes(1);
       expect(read.mock.calls[0][0]).toBe('/api/estimate/photo');
+      // The photo and its resized copy are gone from the cache
+      expect(mockDeletedPhotos).toEqual(['file:///cache/ImagePicker/label.jpg', 'file:///cache/label.jpg']);
       // Nothing saved until the owner says so
       expect(row(id)).toMatchObject({ calories: 480, estimateExact: false });
 
@@ -667,6 +675,7 @@ describe('Use the label numbers (meal-finetune §A)', () => {
       await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
       await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
       expect(await screen.findByText("Today's estimates are used up · type the numbers instead")).toBeOnTheScreen();
+      expect(mockDeletedPhotos).toEqual(['file:///cache/ImagePicker/label.jpg', 'file:///cache/label.jpg']);
       expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('');
       await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
       await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '8');
