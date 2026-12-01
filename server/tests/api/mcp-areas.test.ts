@@ -169,6 +169,16 @@ describe('levels are read on every call (req. 1)', () => {
     expect(res.result?.structuredContent).toBeUndefined();
   });
 
+  it('a malformed stored areas value (a string, an array) reads as none, never as the legacy set', async () => {
+    for (const bad of ['meals', ['meals'], 42]) {
+      const { raw, grantId } = await issue(user, null);
+      await q(GRANT).update({ where: { id: grantId }, data: { areas: bad } });
+      expect(await listTools(raw)).toEqual([]);
+    }
+    // A stored null is still the legacy grant
+    expect(await listTools((await issue(user, null)).raw)).toEqual(Object.keys(TOOL_AREAS).sort());
+  });
+
   it('a revoked grant keeps no areas or ceiling, and its token is dead (SEC-054)', async () => {
     const { raw, grantId } = await issue(user, { meals: 'read' });
     await getStrapi().plugin('end-users-mcp').service('oauth').revokeGrant(grantId);

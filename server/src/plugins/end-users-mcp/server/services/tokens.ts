@@ -71,7 +71,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: row.clientId,
       scope: (row.scope ?? '').split(' ').filter(Boolean),
       includeHealthConnect: Boolean(grant.includeHealthConnect),
-      areas: grant.areas && typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : null,
+      // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,
+      // an array) is malformed and reads as no areas at all: fail closed, never open (security)
+      areas: grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {},
     };
   },
 });
