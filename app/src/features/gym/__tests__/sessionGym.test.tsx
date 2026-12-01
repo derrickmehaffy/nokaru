@@ -4,7 +4,7 @@
  */
 import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import { Stack, router } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { act, fireEvent, isHiddenFromAccessibility, renderRouter, screen, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import { eq } from 'drizzle-orm';
 import { PRESETS } from '@nokaru/shared';
@@ -36,7 +36,7 @@ import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { estimateMinutes } from '../preview';
 import { TRIP_COPY } from '../MoveSummary';
-import { fitLine, LABEL_CHAR_DP, lineWith } from '../TodayWorkoutCard';
+import { fitCandidates, fitLine, LABEL_CHAR_DP, lineWith } from '../TodayWorkoutCard';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
@@ -763,6 +763,99 @@ describe('the Today card: the next session (4b) and Resume', () => {
     // Spoken as before: the units in words on each weight.
     const word = unit === 'lb' ? 'pounds' : 'kilograms';
     expect(card().props.accessibilityLabel).toContain(`Leg press ${leg} ${word}, Chest press 60 ${word}, and 4 more`);
+  });
+
+  it('line 3 fits by measurement: QA\'s 5.8 dp a character keeps "Chest press 45 kg" on the cover, a wider one drops the unit', () => {
+    const n = { title: '', summary: '6 lifts · ~40 min', names: ['Chest press 45', 'Leg press 60'], units: ['kg' as const, 'kg' as const], lifts: 6, line: '', said: '' };
+    n.line = lineWith(n, 2);
+    // The fit order (PM): both names with the unit, without it, one name with it, without it.
+    expect(fitCandidates(n)).toEqual([
+      '6 lifts · ~40 min · Chest press 45 · Leg press 60 kg · +4',
+      '6 lifts · ~40 min · Chest press 45 · Leg press 60 · +4',
+      '6 lifts · ~40 min · Chest press 45 kg · +5',
+      '6 lifts · ~40 min · Chest press 45 · +5',
+    ]);
+    // "+N" is never cut: every candidate ends with it whole; the summary is the only line without one.
+    for (const line of fitCandidates(n)) expect(line).toMatch(/ · \+\d$/);
+    // The estimate (6.2 dp) puts "… · Chest press 45 kg · +5" at 260.4 dp, 0.4 over the cover's
+    // 260, and drops the unit. Measured at QA's 5.8 dp a character (243.6 dp), the unit stays.
+    const one = '6 lifts · ~40 min · Chest press 45 kg · +5';
+    expect(fitLine(n, 260)).toBe('6 lifts · ~40 min · Chest press 45 · +5');
+    expect(fitLine(n, 260, 1, (line) => line.length * 5.8)).toBe(one);
+    // A measured width just over the room drops the unit, and keeps the name.
+    expect(fitLine(n, 260, 1, (line) => (line === one ? 260.5 : line.length * 5.8))).toBe('6 lifts · ~40 min · Chest press 45 · +5');
+    // Nothing measured fits: the lifts and minutes alone, never a cut "+N".
+    expect(fitLine(n, 260, 1, () => 999)).toBe('6 lifts · ~40 min');
+    // Until every candidate is measured, the first frame uses the estimate.
+    expect(fitLine(n, 260, 1, (line) => (line === one ? 200 : undefined))).toBe('6 lifts · ~40 min · Chest press 45 · +5');
+    expect(fitLine(n, null, 1, (line) => line.length * 5.8)).toBe(n.line);
+  });
+
+  it('on the cover, line 3 measures its candidates in a hidden row: the estimate first, then the measured fit (kg)', async () => {
+    setDims({ width: 360, fontScale: 1 });
+    addGym('Big-box gym', { isDefault: true });
+    trainWeek1('kg', 87.5);
+    await openToday();
+    const line = within(card()).getByTestId('today-next-line');
+    const hidden = { includeHiddenElements: true };
+    const measurer = (i: number) => screen.getByTestId(`today-next-measure-${i}`, hidden);
+    const layout = (el: ReturnType<typeof measurer>, width: number) =>
+      act(async () => fireEvent(el, 'layout', { nativeEvent: { layout: { width, height: 18, x: 0, y: 0 } } }));
+    // The candidates, in fit order, each laid out uncut.
+    expect([0, 1, 2, 3].map((i) => measurer(i))).toHaveLength(4);
+    expect(measurer(2)).toHaveTextContent('6 lifts · ~50 min · Leg press 90 kg · +5');
+    expect(screen.queryByTestId('today-next-measure-4', hidden)).toBeNull();
+    // Room for 230 dp, nothing measured yet: the estimate (6.2 dp a character) drops the unit.
+    await layout(line, 230);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 · \+5$/);
+    // Measured, "Leg press 90 kg" fits (225 dp): the unit is kept.
+    for (const [i, w] of [[0, 300], [1, 280], [2, 225], [3, 205]] as const) await layout(measurer(i), w);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 kg · \+5$/);
+    // A wider measure (231 dp, just over the room): the unit goes, the name stays.
+    await layout(measurer(2), 231);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 · \+5$/);
+    // More room: both names; less than any candidate: the lifts and minutes, never a cut "+N".
+    await layout(line, 300);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 · Chest press 60 kg · \+4$/);
+    await layout(line, 200);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min$/);
+    // A new text size re-measures: the old widths no longer count, so the estimate is back until then.
+    setDims({ width: 360, fontScale: 1.2 });
+    await layout(line, 300);
+    // 6.2 × 1.2 a character: "… · Leg press 90 kg · +5" (40) is 297.6 dp, both names (50) are 372.
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 kg · \+5$/);
+    for (const [i, w] of [[0, 299], [1, 290], [2, 260], [3, 240]] as const) await layout(measurer(i), w);
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min · Leg press 90 · Chest press 60 kg · \+4$/);
+  });
+
+  it('line 3\'s measuring row is never spoken or touched, and the card says the same', async () => {
+    setDims({ width: 360, fontScale: 1 });
+    addGym('Big-box gym', { isDefault: true });
+    trainWeek1('kg', 87.5);
+    await openToday();
+    const row = screen.getByTestId('today-next-measure', { includeHiddenElements: true });
+    expect(isHiddenFromAccessibility(row)).toBe(true);
+    expect(isHiddenFromAccessibility(screen.getByTestId('today-next-measure-0', { includeHiddenElements: true }))).toBe(true);
+    expect(row.props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true });
+    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ position: 'absolute', opacity: 0 });
+    // In the accessibility tree, only the line shown: none of the candidates.
+    const whole = '6 lifts · ~50 min · Leg press 90 · Chest press 60 kg · +4';
+    expect(screen.getAllByText(whole)).toEqual([within(card()).getByTestId('today-next-line')]);
+    expect(screen.getAllByText(whole, { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.queryByText('6 lifts · ~50 min · Leg press 90 kg · +5')).toBeNull();
+    // Spoken as before.
+    expect(card().props.accessibilityLabel).toContain('Leg press 90 kilograms, Chest press 60 kilograms, and 4 more');
+  });
+
+  it('above 1.3× text there is nothing to measure: "K lifts · ~X min" only', async () => {
+    setDims({ width: 360, fontScale: 1.31 });
+    addGym('Big-box gym', { isDefault: true });
+    trainWeek1('kg', 87.5);
+    await openToday();
+    expect(screen.queryByTestId('today-next-measure', { includeHiddenElements: true })).toBeNull();
+    const line = within(card()).getByTestId('today-next-line');
+    await act(async () => fireEvent(line, 'layout', { nativeEvent: { layout: { width: 600, height: 24, x: 0, y: 0 } } }));
+    expect(line).toHaveTextContent(/^6 lifts · ~50 min$/);
   });
 
   it('uses the same estimate as the gym day; week 1 is "Session 1 · Week 1" (one line)', async () => {

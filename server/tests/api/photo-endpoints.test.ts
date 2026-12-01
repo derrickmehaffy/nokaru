@@ -485,6 +485,17 @@ describe('receipt photos (photo.md "Receipt photos")', () => {
     expect(cleared.status).toBe(200);
     expect(cleared.body.data).toMatchObject({ source: 'manual', photoKind: null });
   });
+  it('a PUT with photoKind: stored on a photo meal, 400 on a manual one (was dropped before this PR, QA 3 on #372)', async () => {
+    const photo = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31 }) })).body.data.documentId as string;
+    const res = await request().put(`/api/meal-entries/${photo}`).set(as(A.token)).send({ data: { photoKind: 'receipt', description: 'Sandwich' } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ description: 'Sandwich', photoKind: 'receipt' });
+    expect((await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: photo } })).photoKind).toBe('receipt');
+    const manual = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, source: 'manual' }) })).body.data.documentId as string;
+    const refused = await request().put(`/api/meal-entries/${manual}`).set(as(A.token)).send({ data: { photoKind: 'receipt' } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.code).toBe('photo_kind_without_photo');
+  });
 });
 
 describe('a receipt meal moved to its label (App 3: "Use the label numbers")', () => {

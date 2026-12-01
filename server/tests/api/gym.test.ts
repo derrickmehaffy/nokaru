@@ -152,3 +152,14 @@ it("B can't read, change or tombstone A's gym, and B's list never shows it", asy
   expect([403, 404]).toContain((await request().put(`${PATH}/${id}`).set(as(B.token)).send({ data: { isDefault: true } })).status);
   expect((await liveGyms(B.token)).map((g) => g.documentId)).not.toContain(id);
 });
+
+describe('plates before the server has them (shared schemas first, gym.md "Plates")', () => {
+  it('a gym sent with plates is saved as before, without them; a PUT with plates changes nothing else', async () => {
+    const res = await create(A.token, { plates: { unit: 'lb', available: [45], machines: {} } });
+    expect(res.status).toBe(201);
+    expect(res.body.data).not.toHaveProperty('plates');
+    const put = await request().put(`${PATH}/${res.body.data.documentId}`).set(as(A.token)).send({ data: { plates: { unit: 'lb', available: [45] } } });
+    expect(put.status).toBe(200);
+    expect(put.body.data).not.toHaveProperty('plates');
+  });
+});
