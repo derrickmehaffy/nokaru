@@ -50,13 +50,19 @@ interface AppConfigState {
   /** The server takes ad-hoc workouts (activity-session, docs/contracts/activity.md): only then the app offers them. */
   activities: boolean;
   fetchedAt: number | null;
+  /**
+   * The installed versionCode when the cache was written. After an upgrade it differs, and the
+   * next refresh reads at once instead of waiting out the throttle, so flags the new build reads
+   * (e.g. `activities`) aren't missing for up to {@link REFETCH_MS}. Null: an older cache.
+   */
+  cachedFor: number | null;
   snoozedAt: number | null;
 }
 
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; fetchedAt?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -64,10 +70,11 @@ function load(): AppConfigState {
       myFoods: cache.myFoods === true,
       activities: cache.activities === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
+      cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, fetchedAt: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -80,6 +87,11 @@ export const serverHasMyFoods = (): boolean => useAppConfig.getState().myFoods;
 export const serverHasActivities = (): boolean => useAppConfig.getState().activities;
 
 const shouldFetch = (last: number | null, at: number) => last == null || at - last >= REFETCH_MS || at < last;
+
+/** The cache was written by another build (an upgrade, or a cache from before this field). */
+export function cacheFromOtherBuild(cachedFor: number | null, installed: number | null): boolean {
+  return installed != null && cachedFor !== installed;
+}
 
 /** The installed build's versionCode (Android's integer build number), or null when unknown. */
 export function versionCodeOf(nativeBuildVersion: string | null | undefined): number | null {
@@ -112,7 +124,9 @@ let inFlight: Promise<void> | null = null;
 export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> {
   if (inFlight) return inFlight;
   const t = now();
-  if (!opts.force && !shouldFetch(useAppConfig.getState().fetchedAt, t)) return Promise.resolve();
+  const installed = installedVersionCode();
+  const { fetchedAt, cachedFor } = useAppConfig.getState();
+  if (!opts.force && !cacheFromOtherBuild(cachedFor, installed) && !shouldFetch(fetchedAt, t)) return Promise.resolve();
   inFlight = (async () => {
     try {
       const body = await apiFetch('/api/app-config', { schema: AppConfigSchema, auth: false, handleAuthErrors: false });
@@ -120,9 +134,12 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       // Only a literal true turns it on; absent (an older server) or anything else is off
       const myFoods = body.myFoods === true;
       const activities = body.activities === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, fetchedAt: t });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, fetchedAt: t, cachedFor: installed });
       try {
-        Storage.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, fetchedAt: t }));
+        Storage.setItemSync(
+          APP_CONFIG_KEY,
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, fetchedAt: t, cachedFor: installed }),
+        );
       } catch {
         // cache only
       }
@@ -152,5 +169,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, fetchedAt: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }
