@@ -16,7 +16,7 @@ import { MARKER_FIELDS, isMarked } from '../lib/mcp-marker';
  * (EU-013 in docs/end-users-feedback.md).
  */
 const SERVER_OWNED = ['owner'] as const;
-const MEAL_SERVER_OWNED = ['estimateStatus', 'estimateError', 'notes', 'hasPhoto', 'estimateExact', 'estimateAdjustment', 'fromLeftoverId'] as const;
+const MEAL_SERVER_OWNED = ['estimateStatus', 'estimateError', 'notes', 'hasPhoto', 'estimateExact', 'estimateAdjustment', 'removedItems', 'fromLeftoverId'] as const;
 const FIXED_AFTER_CREATE = ['clientId'] as const;
 
 export default (config: { uid?: string } | undefined, _ctx: { strapi: Core.Strapi }) => {
