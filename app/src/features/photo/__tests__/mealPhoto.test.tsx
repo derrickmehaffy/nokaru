@@ -122,7 +122,7 @@ it('edits, removes and adds items, then saves with the photo and the reviewed nu
 
   const append = jest.spyOn(FormData.prototype, 'append');
   api.mockImplementationOnce(async (_path: string, init: { body: FormData }) => {
-    const data = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as string);
+    const data = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as unknown as string);
     void init;
     return {
       data: {
@@ -142,7 +142,7 @@ it('edits, removes and adds items, then saves with the photo and the reviewed nu
   const fields = Object.fromEntries(append.mock.calls.map(([k, v]) => [k, v]));
   expect(fields.mode).toBe('meal');
   expect(fields.image).toEqual(expect.objectContaining({ name: 'meal.jpg', type: 'image/jpeg' }));
-  const sent = JSON.parse(fields.data as string);
+  const sent = JSON.parse(fields.data as unknown as string);
   expect(sent).toMatchObject({
     slot: 'dinner',
     source: 'photo',
