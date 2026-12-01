@@ -8,7 +8,7 @@
  * - Before its create is acked it has no `documentId`: its id here is `local:<clientId>`, and
  *   favoriting or logging wait until it syncs (§5).
  */
-import type { Recipe } from '@nokaru/shared';
+import { MAX_USER_RECIPES, type Recipe, USER_RECIPE_LIMITS, UserRecipeInput } from '@nokaru/shared';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import { outbox } from '@/data/schema';
@@ -17,7 +17,6 @@ import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { dropFavorite } from '../prefs';
-import { MAX_USER_RECIPES, USER_RECIPE_LIMITS, UserRecipeInput } from '@nokaru/shared';
 import { userRecipes, type UserRecipeRow } from './schema';
 
 export const LOCAL_PREFIX = 'local:';

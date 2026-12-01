@@ -43,11 +43,11 @@ import {
   MAX_CARDIO,
   MAX_SETS,
   SetHeartRatePatch,
+  UserRecipeInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
 import type { OutboxValidator, PushEntity } from './outbox';
-import { UserRecipeInput } from '@nokaru/shared';
 
 export { MAX_ITEMS } from '@nokaru/shared';
 
