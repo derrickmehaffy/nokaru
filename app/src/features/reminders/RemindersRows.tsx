@@ -91,7 +91,8 @@ export function RemindersRows() {
 }
 
 /** A list of times, 5:00 AM to 11:00 PM in 15-minute steps (nothing fires at night). */
-function TimeSheet({
+/** The 15-minute time picker the reminders use (also Settings › Water's reminder window). */
+export function TimeSheet({
   visible,
   value,
   title,
