@@ -14,7 +14,7 @@ import { addDays, dayRow, datesDesc, mondayOf, pageBounds, weekHeader, weekStats
 import { historyRange } from './queries';
 import { WeekSummary } from './WeekSummary';
 
-const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps', 'water_entries'] as const;
+const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'activity_sessions', 'daily_steps', 'water_entries'] as const;
 
 type Item = { type: 'week'; key: string; text: string } | { type: 'day'; key: string; row: DayRow };
 
