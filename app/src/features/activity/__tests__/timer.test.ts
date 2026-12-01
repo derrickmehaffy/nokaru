@@ -79,3 +79,14 @@ describe('workout timer', () => {
     clearActivityDraft();
   });
 });
+
+describe('account wipe', () => {
+  it('clearAccountDeviceState forgets a workout in progress (it never carries over to another account)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { clearAccountDeviceState } = require('@/auth/accountDeviceState') as typeof import('@/auth/accountDeviceState');
+    saveActivityDraft(start('walk', 'c1', T));
+    expect(loadActivityDraft()).not.toBeNull();
+    clearAccountDeviceState();
+    expect(loadActivityDraft()).toBeNull();
+  });
+});
