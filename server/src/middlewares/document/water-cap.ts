@@ -2,9 +2,9 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
 import { acquireOwnerLock } from '../../lib/owner-lock';
-import { MAX_WATER_ENTRIES_PER_DAY } from '../../shared/schemas';
+import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_WATER_ENTRIES_PER_DAY } from '../../shared/schemas';
 
-const WATER = 'api::water-entry.water-entry';
+type DailyCap = { uid: string; max: number; code: string; message: string };
 
 type Context = { uid: string; action: string; params: { documentId?: string; data?: Record<string, unknown> } };
 type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
@@ -12,16 +12,18 @@ type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn
 const present = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 /**
- * Document Service middleware: at most {@link MAX_WATER_ENTRIES_PER_DAY} live water entries per owner
- * and `localDate`. A write that adds a live row to a day is checked: a create, a restore of a
- * tombstone (`deletedAt: null`), or an update that moves a live row to another `localDate`. Past the
- * cap it is 400 `too_many_water_entries`; a tombstone doesn't count. The count runs under the
- * per-owner lock held until the transaction ends (lib/owner-lock.ts), like the gym cap.
+ * Document Service middleware: at most `cap.max` live rows of `cap.uid` per owner and `localDate`. A
+ * write that adds a live row to a day is checked: a create, a restore of a tombstone
+ * (`deletedAt: null`), or an update that moves a live row to another `localDate`. Past the cap it is
+ * 400 with `cap.code`; a tombstone doesn't count. The count runs under the per-owner lock held until
+ * the transaction ends (lib/owner-lock.ts), like the gym cap.
  */
-export const waterCapMiddleware =
+export const dailyCapMiddleware =
+  (cap: DailyCap) =>
   (strapi: Core.Strapi) =>
   async (context: Context, next: () => Promise<unknown>): Promise<unknown> => {
-    if (context.uid !== WATER || (context.action !== 'create' && context.action !== 'update')) return next();
+    const UID = cap.uid;
+    if (context.uid !== UID || (context.action !== 'create' && context.action !== 'update')) return next();
     const data = context.params.data;
     if (!data) return next();
 
@@ -39,7 +41,7 @@ export const waterCapMiddleware =
     } else {
       self = context.params.documentId;
       if (!self || (!('localDate' in data) && !('deletedAt' in data))) return next();
-      const row = (await strapi.db.query(WATER).findOne({
+      const row = (await strapi.db.query(UID).findOne({
         where: { documentId: self },
         select: ['localDate', 'deletedAt'],
         populate: { owner: { select: ['id'] } },
@@ -54,13 +56,14 @@ export const waterCapMiddleware =
     if (ownerId === null || typeof day !== 'string') return next();
 
     const owner = ownerId;
-    const release = await acquireOwnerLock(`${WATER}:${owner}`);
+    // Its own key: a type with a live key too (activity sessions) takes both locks, always in the same order
+    const release = await acquireOwnerLock(`${UID}:${owner}:per-day`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
         // Held until the (outer) transaction ends, whichever way
         onCommit(release);
         onRollback(release);
-        const meta = strapi.db.metadata.get(WATER);
+        const meta = strapi.db.metadata.get(UID);
         const { joinTable } = meta.attributes.owner as unknown as { joinTable: JoinTable };
         let live = strapi.db
           .connection(meta.tableName)
@@ -70,10 +73,10 @@ export const waterCapMiddleware =
           .where('local_date', day);
         if (self) live = live.whereNot('document_id', self);
         const row = (await live.count({ live: '*' }).first()) as { live: number | string } | undefined;
-        if (Number(row?.live ?? 0) >= MAX_WATER_ENTRIES_PER_DAY) {
-          const message = `At most ${MAX_WATER_ENTRIES_PER_DAY} water entries a day`;
+        if (Number(row?.live ?? 0) >= cap.max) {
+          const message = cap.message;
           throw new errors.ValidationError(message, {
-            code: 'too_many_water_entries',
+            code: cap.code,
             issues: [{ path: ['localDate'], message, code: 'custom' }],
           });
         }
@@ -84,3 +87,19 @@ export const waterCapMiddleware =
       throw error;
     }
   };
+
+/** Water entries: at most {@link MAX_WATER_ENTRIES_PER_DAY} a day (water.md). */
+export const waterCapMiddleware = dailyCapMiddleware({
+  uid: 'api::water-entry.water-entry',
+  max: MAX_WATER_ENTRIES_PER_DAY,
+  code: 'too_many_water_entries',
+  message: `At most ${MAX_WATER_ENTRIES_PER_DAY} water entries a day`,
+});
+
+/** Activity sessions: at most {@link MAX_ACTIVITY_SESSIONS_PER_DAY} a day (activity.md §1). */
+export const activityCapMiddleware = dailyCapMiddleware({
+  uid: 'api::activity-session.activity-session',
+  max: MAX_ACTIVITY_SESSIONS_PER_DAY,
+  code: 'too_many_activity_sessions',
+  message: `At most ${MAX_ACTIVITY_SESSIONS_PER_DAY} activity sessions a day`,
+});

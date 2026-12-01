@@ -12,6 +12,7 @@ export const PER_USER_UIDS = [
   'api::daily-step.daily-step',
   'api::water-entry.water-entry',
   'api::my-food.my-food',
+  'api::activity-session.activity-session',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
