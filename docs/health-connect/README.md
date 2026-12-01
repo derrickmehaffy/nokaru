@@ -14,6 +14,7 @@ It's general knowledge, not about any person, and every claim links to a primary
 | [devices-live.md](devices-live.md) | Live BLE data (heart rate, cycling speed, cadence and power, FTMS bikes and treadmills, SpO₂, blood pressure) and ANT+, and how it gets written to Health Connect | Batch 2 |
 | [best-practices.md](best-practices.md) | Deduplicating across sources, timezones, reconciling steps with distance and calories, merging sleep, sync cadence, battery, consent UX, privacy, testing, and Nokaru's current steps code | Batch 3 |
 | [nokaru-opportunities.md](nokaru-opportunities.md) | A ranked list of the data that would help a weight-loss and gym app most, with the effort for each | Batch 3 |
+| [strength-hr.md](strength-hr.md) | Heart rate during strength sessions: the sample density needed per set and rest, what Zepp and the Helio Strap provide, the other useful types, and recovery-heart-rate display ideas (no medical claims) | Added 2026-12-01 |
 
 ## How to use it
 
