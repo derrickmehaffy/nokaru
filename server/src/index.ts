@@ -22,6 +22,7 @@ import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
+import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
 import { waterCapMiddleware } from './middlewares/document/water-cap';
@@ -46,6 +47,8 @@ export default {
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
+    // M7b: an entry deleted for good takes its Claude changes with it
+    strapi.documents.use(mcpChangeCleanupMiddleware(strapi) as never);
     // "My usuals": a meal logged from a saved meal counts a use of it (the owner's own, live)
     strapi.documents.use(savedMealUseMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);

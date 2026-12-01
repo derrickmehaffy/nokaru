@@ -235,6 +235,16 @@ describe('one documentId, owner-only (C2, req. 9 and 10)', () => {
     expect(errorOf(await callTool(raw, 'delete_meal', { documentId: meal.documentId }))).toBe('No such meal.');
   });
 
+  it('a meal older than 30 days can’t be edited or deleted from Claude (the undo window; security on 2b)', async () => {
+    const old = await mealOf(alice, { localDate: shift(today(), -31) });
+    const recent = await mealOf(alice, { localDate: shift(today(), -30) });
+    const { raw } = await issueGrant(alice, WRITE_ALL);
+    expect(errorOf(await callTool(raw, 'update_meal', { documentId: old.documentId, calories: 1 }))).toMatch(/30 days old/);
+    expect(errorOf(await callTool(raw, 'delete_meal', { documentId: old.documentId }))).toMatch(/30 days old/);
+    expect(await q(MEAL).findOne({ where: { id: old.id } })).toMatchObject({ calories: 300, deletedAt: null });
+    okOf(await callTool(raw, 'update_meal', { documentId: recent.documentId, calories: 1 }));
+  });
+
   it('the meals the read tools return carry their documentId, for edit and delete', async () => {
     const meal = await mealOf(alice);
     const { raw } = await issueGrant(alice, WRITE_ALL);

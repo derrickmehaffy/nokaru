@@ -300,7 +300,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         change.localDate = writeDate(localDateOf(new Date(change.eatenAt), timezone), timezone, now());
       }
       const answer = await inChange(strapi, grant, 'update_meal', MEAL, async () => {
-        const before = await liveMeal(documentId);
+        const before = await liveMeal(documentId, timezone);
         const entry = (await strapi.documents(MEAL as never).update({
           documentId,
           // An ordinary hand edit (sync.md, "Meal entries edited by hand"): the totals are kept as
@@ -317,9 +317,10 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       must('meals');
       const documentId = input.documentId;
       if (typeof documentId !== 'string' || documentId.length < 1 || documentId.length > 64) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+      const timezone = await timezoneOf(strapi, grant);
       let localDate = '';
       const answer = await inChange(strapi, grant, 'delete_meal', MEAL, async () => {
-        const before = await liveMeal(documentId);
+        const before = await liveMeal(documentId, timezone);
         localDate = String(before.localDate ?? '');
         // The app's delete: a tombstone, through the Document Service, so the thumbnail goes too
         // (meal-photo-cleanup.ts). Nothing is ever hard-deleted
@@ -336,11 +337,15 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   /**
    * One of the caller's own live meals, read as the grant reads (owner, tombstones, areas), or the
    * one 404 for anything else: another user's, a missing one, a tombstoned one (req. 9). Inside the
-   * change's lock, so it is still live when written.
+   * change's lock, so it is still live when written. Only a meal of the last 30 days (the user's),
+   * as log_meal: an MCP change never reaches further back than the undo window (security, on 2b).
    */
-  async function liveMeal(documentId: string): Promise<Record<string, unknown>> {
+  async function liveMeal(documentId: string, timezone: string): Promise<Record<string, unknown>> {
     const row = await getOwned(strapi, MEAL, { userId: grant.userId, areas }, documentId, ['documentId', 'clientId', ...MEAL_SNAPSHOT]);
     if (!row) throw new ToolError(NO_SUCH_MEAL, 'not_found');
+    if (String(row.localDate) < shiftDate(localDateOf(now(), timezone), -MAX_DAYS_BACK)) {
+      throw new ToolError(`That meal is more than ${MAX_DAYS_BACK} days old. The user can change it in the app. Nothing was changed.`);
+    }
     return row;
   }
 

@@ -43,7 +43,7 @@ export const mealWriteTools = () => [
     name: 'update_meal',
     title: 'Edit a meal',
     description:
-      'Edits one of the user’s own meals by hand (`documentId` from list_meals or get_today): only `calories`, `proteinG`, `description`, `slot` and `eatenAt` (an ISO time). Calories and protein are kept exactly as sent, as the app’s hand edit does; nothing is re-estimated. Any other field is refused. The user can see and undo the change in the app.',
+      'Edits one of the user’s own meals of the last 30 days by hand (`documentId` from list_meals or get_today): only `calories`, `proteinG`, `description`, `slot` and `eatenAt` (an ISO time). Calories and protein are kept exactly as sent, as the app’s hand edit does; nothing is re-estimated. Any other field is refused. The user can see and undo the change in the app.',
     scope: WRITE_SCOPE,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     inputSchema: z
@@ -66,7 +66,7 @@ export const mealWriteTools = () => [
   {
     name: 'delete_meal',
     title: 'Delete a meal',
-    description: 'Deletes one of the user’s own meals (`documentId` from list_meals or get_today), as the app’s delete does; its photo is removed. One meal per call. The user can see and undo it in the app (the photo doesn’t come back).',
+    description: 'Deletes one of the user’s own meals of the last 30 days (`documentId` from list_meals or get_today), as the app’s delete does; its photo is removed. One meal per call. The user can see and undo it in the app (the photo doesn’t come back).',
     scope: WRITE_SCOPE,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     inputSchema: z.object({ documentId: z.string().min(1).max(64) }).strict(),

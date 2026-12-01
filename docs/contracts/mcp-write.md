@@ -155,6 +155,10 @@ bound (`sync.md`, "Dates are bounded") applies too.
    already tombstoned answers the same **404 tool error** ("No such meal"), with no oracle: the
    same text, and no timing difference by design. There are no bulk or filtered writes, and no
    "all meals on a day".
+   - `update_meal` and `delete_meal` reach only meals of the **last 30 days** (by the meal's
+     current `localDate`, in the user's zone), as `log_meal` does: an older one is a tool error
+     ("change it in the app"), so every MCP change stays inside the undo and snapshot window
+     (security, on #265).
 10. **`delete_meal` only tombstones** (`deletedAt`), through the same path as the app's delete,
     so the meal's thumbnail is removed as today. Nothing is ever hard-deleted.
 11. **Weights and days off are insert-only, enforced on the server:** the context exposes no
