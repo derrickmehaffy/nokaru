@@ -3,6 +3,7 @@
  * which reads are held, the permission sheet, and a window's totals, each type on its own so a
  * missing permission or a failed read only blanks its own numbers.
  */
+import { PermissionsAndroid, Platform } from 'react-native';
 import * as lib from 'react-native-health-connect';
 
 import {
@@ -196,5 +197,29 @@ describe('imports: exercise sessions and their permissions', () => {
     expect(m.requestPermission).toHaveBeenLastCalledWith(expect.arrayContaining([{ accessType: 'read', recordType: 'ReadHealthDataHistory' }]));
     m.getSdkStatus.mockResolvedValue(1);
     await expect(grantedImportReads()).resolves.toEqual({ exercise: false, history: false });
+  });
+
+  it('history: the library never lists it as granted, so Android 14+ is asked directly', async () => {
+    m.getGrantedPermissions.mockResolvedValue([{ accessType: 'read', recordType: 'ExerciseSession' }] as never);
+    const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+    const os = Platform.OS;
+    const version = Platform.Version;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    Object.defineProperty(Platform, 'Version', { value: 34, configurable: true });
+    try {
+      await expect(grantedImportReads()).resolves.toEqual({ exercise: true, history: true });
+      expect(check).toHaveBeenCalledWith('android.permission.health.READ_HEALTH_DATA_HISTORY');
+      check.mockResolvedValue(false);
+      await expect(grantedImportReads()).resolves.toEqual({ exercise: true, history: false });
+      // Before Android 14 there's no such permission: never asked
+      Object.defineProperty(Platform, 'Version', { value: 33, configurable: true });
+      check.mockClear();
+      await expect(grantedImportReads()).resolves.toEqual({ exercise: true, history: false });
+      expect(check).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+      Object.defineProperty(Platform, 'Version', { value: version, configurable: true });
+      check.mockRestore();
+    }
   });
 });

@@ -24,6 +24,7 @@ import {
   requestPermission,
   SdkAvailabilityStatus,
 } from 'react-native-health-connect';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 export type HcStatus = 'available' | 'needsUpdate' | 'unavailable';
 
@@ -294,10 +295,27 @@ export interface ImportGrants {
 
 const EXERCISE_READ = { accessType: 'read', recordType: 'ExerciseSession' } as const;
 const HISTORY_READ = { accessType: 'read', recordType: 'ReadHealthDataHistory' } as const;
-const importGrants = (ps: readonly unknown[]): ImportGrants => {
+const HISTORY_PERMISSION = 'android.permission.health.READ_HEALTH_DATA_HISTORY';
+
+/**
+ * The library (4.1.3) can request the history permission but never lists it among the granted ones
+ * (PermissionUtils.mapPermissionResult only maps record types and background access). From Android 14
+ * Health Connect permissions are runtime permissions, so Android itself answers.
+ */
+async function historyGranted(listed: boolean): Promise<boolean> {
+  if (listed) return true;
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 34) return false;
+  try {
+    return await PermissionsAndroid.check(HISTORY_PERMISSION as Parameters<typeof PermissionsAndroid.check>[0]);
+  } catch {
+    return false;
+  }
+}
+
+const importGrants = async (ps: readonly unknown[]): Promise<ImportGrants> => {
   const list = ps as { recordType?: string; accessType?: string }[];
   const has = (t: string) => list.some((p) => p.accessType === 'read' && p.recordType === t);
-  return { exercise: has(EXERCISE_READ.recordType), history: has(HISTORY_READ.recordType) };
+  return { exercise: has(EXERCISE_READ.recordType), history: await historyGranted(has(HISTORY_READ.recordType)) };
 };
 
 /** What Nokaru holds for imports. Both false when Health Connect is missing or the check fails. */
@@ -305,7 +323,7 @@ export async function grantedImportReads(): Promise<ImportGrants> {
   if (fake?.grantedImportReads) return fake.grantedImportReads();
   try {
     if (!(await usable())) return { exercise: false, history: false };
-    return importGrants(await getGrantedPermissions());
+    return await importGrants(await getGrantedPermissions());
   } catch {
     return { exercise: false, history: false };
   }
@@ -320,7 +338,7 @@ export async function requestImportReads(history: boolean): Promise<ImportGrants
   try {
     if (!(await usable())) return { exercise: false, history: false };
     await requestPermission([EXERCISE_READ, ...WORKOUT_READS.map(readOf), ...(history ? [HISTORY_READ] : [])]);
-    return importGrants(await getGrantedPermissions());
+    return await importGrants(await getGrantedPermissions());
   } catch {
     return { exercise: false, history: false };
   }
