@@ -1,0 +1,33 @@
+name: repo-hygiene
+
+# Fails when a tracked file is a symlink or sits under node_modules (App B's #240 committed
+# `app/node_modules` as a symlink to a local worktree path). Cheap and path-filter-free, so it can
+# be a required check. `pull_request` only, never `pull_request_target`; no secrets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-hygiene-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-hygiene:
+    name: repo-hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Test the check
+        run: node --test .github/scripts/tracked-files.test.mjs
+      - name: No tracked symlinks or node_modules paths
+        run: node .github/scripts/tracked-files.mjs

@@ -16,7 +16,7 @@ import { setDbChangeSource } from '@/data/live';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { saveSession } from '../data';
-import { hintFor, hintText } from '../hint';
+import { hintFor, nextTimeText } from '../progress';
 import { nextTimeLines } from '../reviewNextTime';
 import type { WorkoutSet } from '../schema';
 
@@ -40,14 +40,14 @@ const row = (i: number, sets: WorkoutSet[]) => ({ clientId: `s${i}`, startedAt: 
 describe('nextTimeLines', () => {
   it("12 on every working set adds the machine's increment, as the gym day says it", () => {
     const s = row(2, [set('leg-press', 0, { warmup: true, weight: 45 }), set('leg-press', 1), set('leg-press', 2)]);
-    expect(nextTimeLines(s, [row(1, [set('leg-press', 1, { weight: 85 })]), s]).get('leg-press')).toBe('Next time: try 95 lb');
+    expect(nextTimeLines(s, [row(1, [set('leg-press', 1, { weight: 85 })]), s]).get('leg-press')?.text).toBe('Next time: try 95 lb');
   });
 
   it('is exactly the gym day card\'s line for the same history (same rule, same words)', () => {
     const sets = [set('leg-press', 1, { reps: 10 }), set('leg-press', 2, { reps: 9 })];
     const s = row(3, sets);
-    const line = nextTimeLines(s, [row(2, [set('leg-press', 1, { weight: 100 })]), s]).get('leg-press');
-    const card = hintText(hintFor({ weight: 90, unit: 'lb', reps: [10, 9], sequenceNo: 3, sets, previousTop: { weight: 100, unit: 'lb' } }, 'leg-press'), 'leg-press');
+    const line = nextTimeLines(s, [row(2, [set('leg-press', 1, { weight: 100 })]), s]).get('leg-press')?.text;
+    const card = nextTimeText(hintFor({ weight: 90, unit: 'lb', reps: [10, 9], sequenceNo: 3, sets, previousTop: { weight: 100, unit: 'lb' } }, 'leg-press'), 'leg-press');
     expect(line).toBe(card);
     expect(line).toMatch(/^Next time: /);
   });
@@ -57,7 +57,7 @@ describe('nextTimeLines', () => {
     const s = row(2, sets);
     const withLater = nextTimeLines(s, [s, row(3, [set('leg-press', 1, { weight: 200 })])]).get('leg-press');
     const alone = nextTimeLines(s, [s]).get('leg-press');
-    expect(withLater).toBe(alone);
+    expect(withLater).toEqual(alone);
   });
 
   it('a swap has its own line, keyed by the swap; bodyweight uses its own words; nothing without a done working set', () => {
@@ -69,9 +69,9 @@ describe('nextTimeLines', () => {
     ]);
     const lines = nextTimeLines(s, [s]);
     expect([...lines.keys()].sort()).toEqual(['goblet-squat', 'incline-pushup']);
-    expect(lines.get('incline-pushup')).toBe('Next time: aim for 12 on every set');
+    expect(lines.get('incline-pushup')?.text).toBe('Next time: aim for 12 on every set');
     // Its own rep range (to 15), as the gym day says it for the goblet squat
-    expect(lines.get('goblet-squat')).toBe('Next time: same weight, aim for 15 reps');
+    expect(lines.get('goblet-squat')?.text).toBe('Next time: same weight, aim for 15 reps');
   });
 });
 
@@ -115,7 +115,8 @@ describe('in the review', () => {
     );
     const line = await screen.findByTestId('review-next-leg-press');
     expect(line).toHaveTextContent(/Next time: try 95 lb$/);
-    expect(line.props.accessibilityLabel).toBe('Next time: try 95 lb');
+    // Spoken with the unit in words (as the card speaks it; #221's catch-all)
+    expect(line.props.accessibilityLabel).toBe('Next time: try 95 pounds');
     expect(screen.queryByTestId('review-next-chest-press')).toBeNull();
   });
 });
