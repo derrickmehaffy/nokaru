@@ -5,8 +5,9 @@
  */
 import { exerciseLoad, progressionHint, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
 
+import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
-import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { formatWeight, MAX_WEIGHT, spokenWeight, stepWeight, weightStep } from './plan';
 
 const EPS = 1e-9;
 const to2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,4 +81,32 @@ export function startWeightText(
 ): { weightText: string; unit: WeightUnit | null } {
   const w = startWeight(last, variantId, holdIncrease);
   return w ? { weightText: formatWeight(w.weight), unit: w.unit } : { weightText: '', unit: null };
+}
+
+/**
+ * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
+ * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
+ * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
+ * has one, else the generic line.
+ */
+export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  if (assisted && hint.copyKey === 'hint.holdWeight') {
+    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
+  }
+  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
+  if (hint.copyKey === 'hint.harder') {
+    const own = `harder.${variantId}`;
+    if (own in copy) return own as CopyKey;
+  }
+  return hint.copyKey as CopyKey;
+}
+
+/**
+ * The hint's "Next time…" line (the card's words, and the session review's): `spoken` names the
+ * unit for a screen reader ("95 pounds"), else "95 lb".
+ */
+export function nextTimeText(hint: ProgressionHint, variantId: string, spoken = false): string {
+  const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
+  return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
 }

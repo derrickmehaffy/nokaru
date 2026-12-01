@@ -1,5 +1,5 @@
 import { createEstimator } from '../../src/services/estimator';
-import { SYSTEM_PROMPT, encodeUserText, userPrompt } from '../../src/services/estimator/prompt';
+import { SYSTEM_PROMPT, decodeUserText, encodeUserText, userPrompt } from '../../src/services/estimator/prompt';
 import { burgerEstimate, fakeAnthropic } from '../helpers/fake-anthropic';
 
 const input = { description: 'Cheeseburger with ketchup and a side salad', servings: 1, restaurantPortion: false };
@@ -313,5 +313,42 @@ describe('user text can never close a data tag (encoded &, <, >)', () => {
       expect(encodeUserText(description)).toBe(description);
       expect(userPrompt({ description, restaurantPortion: false })).toBe(`Estimate this meal:\n\n<meal>\n${description}\n</meal>`);
     }
+  });
+});
+
+describe('model text that echoes the encoding is decoded once (QA on #226)', () => {
+  const echo = (items: Array<{ name: string; portion: string }>, notes = '') =>
+    createEstimator({
+      client: fakeAnthropic({ kind: 'ok', output: { ...burgerEstimate, notes, items: items.map((i) => ({ ...i, calories: 100, proteinG: 5 })) } }).client,
+      model: 'm',
+    }).estimate(input);
+
+  it('"Mac &amp; cheese" is stored as "Mac & cheese"; &lt; and &gt; too, in names, portions and notes', async () => {
+    const r = await echo([{ name: 'Mac &amp; cheese', portion: '1 &lt;large&gt; bowl' }], 'Assumed &lt;1 tbsp butter &amp; milk');
+    expect(r.items[0]).toMatchObject({ name: 'Mac & cheese', portion: '1 <large> bowl' });
+    expect(r.notes).toBe('Assumed <1 tbsp butter & milk');
+  });
+
+  it('each entity is decoded exactly once, and other entities are left alone', async () => {
+    const r = await echo([{ name: 'Fish &amp;lt;chips&amp;gt;', portion: '&quot;one&quot; &#38; done' }]);
+    expect(r.items[0]).toMatchObject({ name: 'Fish &lt;chips&gt;', portion: '&quot;one&quot; &#38; done' });
+    expect(decodeUserText(encodeUserText('a & <b> &amp;'))).toBe('a & <b> &amp;');
+  });
+
+  it('servings above 1 decode before the "N ×" prefix', async () => {
+    const r = await createEstimator({
+      client: fakeAnthropic({ kind: 'ok', output: { ...burgerEstimate, items: [{ name: 'R&amp;B wrap', portion: '1 &lt;wrap&gt;', calories: 300, proteinG: 20 }] } }).client,
+      model: 'm',
+    }).estimate({ ...input, servings: 2 });
+    expect(r.items[0]).toMatchObject({ name: 'R&B wrap', portion: '2 × 1 <wrap>' });
+  });
+
+  it('a fixed row the model echoes in encoded form is still recognised and not doubled', async () => {
+    const fixedRow = { name: 'Mac & cheese', portion: '1 bowl', calories: 400, proteinG: 15, fixed: 'hand' as const };
+    const r = await createEstimator({
+      client: fakeAnthropic({ kind: 'ok', output: { ...burgerEstimate, items: [{ name: 'Mac &amp; cheese', portion: '1 bowl', calories: 1, proteinG: 1 }, burgerEstimate.items[0]] } }).client,
+      model: 'm',
+    }).estimate({ ...input, items: [fixedRow], correction: 'x' });
+    expect(r.items).toEqual([fixedRow, burgerEstimate.items[0]]);
   });
 });

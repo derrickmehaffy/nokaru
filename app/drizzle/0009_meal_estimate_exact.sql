@@ -1,0 +1,1 @@
+ALTER TABLE `meal_entries` ADD `estimateExact` integer DEFAULT false NOT NULL;

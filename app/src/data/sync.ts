@@ -91,12 +91,9 @@ export const PULL_PAGE_SIZE = 200;
  * Local columns the server doesn't have. They are never requested in `fields[]`, never
  * sent in bodies (the server answers 400 "Invalid key" for unknown attributes), and a
  * pulled or acked row never overwrites them.
- *  - meal `label`: arrives on the server with camera capture (roadmap 1b); remove the
- *    entry then;
  *  - session `gymClientId`: device-only for good (refs.ts REF_KEEP_COLUMNS, backfill).
  */
 export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
-  meal_entries: ['label'],
   workout_sessions: ['gymClientId'],
 };
 
@@ -483,9 +480,23 @@ function settleCreate(tx: Db, entity: PushEntity, op: OpRow, srv: ServerEntity):
  * doesn't re-POST it. This is generic: every per-user entity goes through here.
  * Returns true when it enqueued ops (the caller emits onEnqueued after commit).
  */
+/**
+ * A row stored before the server had an attribute answers `null` for it (Strapi fills defaults
+ * only on new writes), e.g. a meal's `estimateExact` or a saved meal's `useCount`. A local column
+ * that is NOT NULL with a default can't hold that: the null is dropped, so an insert takes the
+ * default and an update keeps the local value.
+ */
+function withoutNullDefaults(table: (typeof ENTITY_TABLES)[EntityName], fields: Record<string, unknown>): Record<string, unknown> {
+  const cols = getTableColumns(table) as Record<string, { notNull: boolean; hasDefault: boolean }>;
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null && cols[key]?.notNull && cols[key]?.hasDefault) delete fields[key];
+  }
+  return fields;
+}
+
 function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean {
   const table = ENTITY_TABLES[entity];
-  const fields = serverData(entity, pickColumns(table, srv));
+  const fields = withoutNullDefaults(table, serverData(entity, pickColumns(table, srv)));
   fields.deletedAt = srv.deletedAt ?? null;
 
   const local =
