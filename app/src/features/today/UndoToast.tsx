@@ -89,9 +89,13 @@ export function useUndoToast() {
     };
   }, []);
   const reader = useScreenReaderOn();
+  const readerNow = useRef(reader);
   const covered = useCoveredBySheet();
   const holding = reader && covered;
   const holdingNow = useRef(holding);
+  useEffect(() => {
+    readerNow.current = reader;
+  }, [reader]);
 
   const stopTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -127,9 +131,24 @@ export function useUndoToast() {
       const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
       current.current = next;
       setToast(next);
+      const shownAt = Date.now();
+      // The time as known now: a screen reader on (kept current by its listener) gets at least
+      // SCREEN_READER_UNDO_MS, even if it wasn't reported when the screen mounted (QA 1).
+      const ms = Math.max(timeout.current, readerNow.current ? SCREEN_READER_UNDO_MS : 0);
       // Shown under an open sheet with a screen reader on: held until the sheet closes.
-      if (holdingNow.current) held.current = timeout.current;
-      else run(timeout.current);
+      if (holdingNow.current) held.current = ms;
+      else run(ms);
+      // Asked again for this toast: a longer answer (TalkBack just turned on, or "Time to take
+      // action" changed) extends it; a shorter one never cuts it.
+      void undoTimeoutMs().then((fresh) => {
+        timeout.current = fresh;
+        if (current.current?.id !== next.id || fresh <= ms) return;
+        if (held.current !== null) held.current = Math.max(held.current, fresh - (Date.now() - shownAt));
+        else if (deadline.current !== null) {
+          const left = fresh - (Date.now() - shownAt);
+          if (left > deadline.current - Date.now()) run(left);
+        }
+      });
     },
     [end, run],
   );
