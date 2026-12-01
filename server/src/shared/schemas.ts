@@ -73,6 +73,30 @@ const Quantity = z
   .refine((n) => Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9, 'At most 3 decimals');
 
 /**
+ * Label nutrients (my-foods.md §1): each optional, only from a label (typed, or a model
+ * transcription of a label photo the user confirmed), never a model estimate. `.strict()`: an
+ * unknown key is refused. `Nutrients` bounds one serving (a food, a label); `NutrientsRow` a meal
+ * item's whole row, at most MAX_NUTRIENT_SERVINGS servings of it.
+ */
+export const NUTRIENT_MAX = { fatG: 500, carbsG: 500, sugarG: 500, fibreG: 200, sodiumMg: 50_000 } as const;
+export const NUTRIENT_KEYS = Object.keys(NUTRIENT_MAX) as Array<keyof typeof NUTRIENT_MAX>;
+/** The most servings a row's nutrients may stand for (as `servingsEaten` and a meal's `servings`). */
+export const MAX_NUTRIENT_SERVINGS = 20;
+const nutrientsUpTo = (factor: number) =>
+  z
+    .object({
+      fatG: z.number().min(0).max(NUTRIENT_MAX.fatG * factor).optional(),
+      carbsG: z.number().min(0).max(NUTRIENT_MAX.carbsG * factor).optional(),
+      sugarG: z.number().min(0).max(NUTRIENT_MAX.sugarG * factor).optional(),
+      fibreG: z.number().min(0).max(NUTRIENT_MAX.fibreG * factor).optional(),
+      sodiumMg: z.number().min(0).max(NUTRIENT_MAX.sodiumMg * factor).optional(),
+    })
+    .strict();
+export const Nutrients = nutrientsUpTo(1);
+export type Nutrients = z.infer<typeof Nutrients>;
+export const NutrientsRow = nutrientsUpTo(MAX_NUTRIENT_SERVINGS);
+
+/**
  * One item of a meal or saved meal. `quantity`, `unit` and `fixed` are optional (meal-finetune.md
  * §B), so every stored row stays valid. `quantity` and `unit` come together or not at all. On an
  * update `null` clears them: `{ quantity: null }` or `{ unit: null }` alone clears both, and `null`
@@ -87,6 +111,10 @@ export const MealItem = z
     quantity: Quantity.nullable().optional(),
     unit: FoodUnit.nullable().optional(),
     fixed: ItemFixed.nullable().optional(),
+    /** The user's own food this row was added from (my-foods.md §3); the server drops any other. */
+    food: DocumentId.nullable().optional(),
+    /** Label nutrients for the whole row, only on a `fixed: "label"` row (my-foods.md §1). */
+    nutrients: NutrientsRow.nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',
@@ -110,6 +138,8 @@ export const LabelValues = z.object({
   kcalPerServing: z.number().min(0).max(5000),
   proteinPerServing: z.number().min(0).max(500),
   servingsEaten: z.number().positive().max(20),
+  /** Per serving, when the label prints them (my-foods.md §3). */
+  nutrients: Nutrients.optional(),
 });
 export type LabelValues = z.infer<typeof LabelValues>;
 
@@ -254,6 +284,30 @@ export type SavedMealInput = z.infer<typeof SavedMealInput>;
 
 /** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
 export const MAX_SAVED_MEALS = 200;
+
+/** At most this many live foods per user ("My foods", my-foods.md §2). */
+export const MAX_MY_FOODS = 300;
+
+/** A food of the user's own, per serving (my-foods.md §2). Nutrients only with `source: "label"`. */
+export const MyFoodInput = z
+  .object({
+    clientId: ClientId,
+    name: z.string().trim().min(1).max(200),
+    brand: Nullable(z.string().trim().max(100)),
+    servingSize: z.string().trim().min(1).max(100),
+    kcalPerServing: z.number().min(0).max(5000),
+    proteinPerServing: z.number().min(0).max(500),
+    nutrients: Nullable(Nutrients),
+    source: z.enum(['label', 'manual']),
+  });
+export type MyFoodInput = z.infer<typeof MyFoodInput>;
+
+export const MyFood = MyFoodInput.extend({
+  ...Synced,
+  lastUsedAt: Nullable(IsoDateTime),
+  useCount: z.number().int().min(0).nullish(),
+});
+export type MyFood = z.infer<typeof MyFood>;
 
 /** At most this many live leftovers that haven't expired, per owner (meal-finetune.md §G). */
 export const MAX_LEFTOVERS = 20;
