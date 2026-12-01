@@ -241,7 +241,7 @@ describe('Claude Duet feedback: labelled protein targets and actual steps', () =
       const out = (await call(token, name)).structuredContent as Out;
       expect(out.targets).toMatchObject({ proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115 });
     }
-    const days = (await call(token, 'get_days', { from: daysAgo(2), to: today })).structuredContent as Out;
+    const days = (await call(token, 'get_days', { from: daysAgo(2), to: today() })).structuredContent as Out;
     expect(days.targets).toMatchObject({ proteinGoalG: 140, proteinFloorG: 115 });
     // remaining counts down from the goal, not the floor
     const day = (await call(token, 'get_today')).structuredContent as { eaten: { proteinG: number }; remaining: { proteinG: number } };
@@ -262,32 +262,32 @@ describe('Claude Duet feedback: labelled protein targets and actual steps', () =
 
   it('actual steps per day in get_today and get_days, next to the target; Health Connect steps only with the Health Connect share', async () => {
     const carol = await seedUser('Carol Sample', 'CAROLMARK', 70);
-    await steps(carol.id, today, 4321, 'manual');
+    await steps(carol.id, today(), 4321, 'manual');
     await steps(carol.id, daysAgo(1), 8800, 'health_connect');
 
     const plain = await issue(carol, false);
     const today1 = (await call(plain, 'get_today')).structuredContent as { steps: { actual: number | null; target: number | null } };
     expect(today1.steps).toEqual({ actual: 4321, target: 9000 });
-    const days1 = (await call(plain, 'get_days', { from: daysAgo(2), to: today })).structuredContent as { days: Array<{ date: string; steps: number | null }> };
+    const days1 = (await call(plain, 'get_days', { from: daysAgo(2), to: today() })).structuredContent as { days: Array<{ date: string; steps: number | null }> };
     expect(days1.days.map((d) => d.steps)).toEqual([null, null, 4321]);
 
     const withHc = await issue(carol, true);
-    const days2 = (await call(withHc, 'get_days', { from: daysAgo(2), to: today })).structuredContent as { days: Array<{ steps: number | null }> };
+    const days2 = (await call(withHc, 'get_days', { from: daysAgo(2), to: today() })).structuredContent as { days: Array<{ steps: number | null }> };
     expect(days2.days.map((d) => d.steps)).toEqual([null, 8800, 4321]);
   });
 
   it('two rows on one day: the newest wins', async () => {
     const erin = await seedUser('Erin Sample', 'ERINMARK', 75);
-    await steps(erin.id, today, 1000, 'manual');
+    await steps(erin.id, today(), 1000, 'manual');
     await new Promise((r) => setTimeout(r, 20));
-    await steps(erin.id, today, 2500, 'manual');
+    await steps(erin.id, today(), 2500, 'manual');
     const out = (await call(await issue(erin), 'get_today')).structuredContent as { steps: { actual: number | null } };
     expect(out.steps.actual).toBe(2500);
   });
 
   it('no steps at all: null, never 0; a tombstoned row is not counted', async () => {
     const dave = await seedUser('Dave Sample', 'DAVEMARK', 80);
-    const gone = await steps(dave.id, today, 5000, 'manual');
+    const gone = await steps(dave.id, today(), 5000, 'manual');
     await q('api::daily-step.daily-step').update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
     const out = (await call(await issue(dave), 'get_today')).structuredContent as { steps: { actual: number | null } };
     expect(out.steps.actual).toBeNull();
