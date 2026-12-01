@@ -89,3 +89,27 @@ export const areaOfUid = (uid: string): Area | null => UID_AREA[uid as PerUserUi
 
 /** Every per-user type without an area (tests keep this empty). */
 export const unmappedUids = (): string[] => PER_USER_UIDS.filter((uid) => !UID_AREA[uid]);
+
+/**
+ * The areas as the consent screen offers them (M7a slice 1b), in plain words. Health areas are
+ * checkboxes of their own, off unless ticked; Health Connect keeps its form field and disclosure.
+ */
+export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 'write'; health: boolean; field?: string; disclosure?: string }> = [
+  { key: 'meals', label: 'your food log (meals and saved meals)', highest: AREAS.meals, health: false },
+  { key: 'weights', label: 'weight', highest: AREAS.weights, health: false },
+  { key: 'days_off', label: 'days off', highest: AREAS.days_off, health: false },
+  { key: 'gym', label: 'gym sessions and gyms', highest: AREAS.gym, health: false },
+  { key: 'checkins', label: 'weekly check-ins', highest: AREAS.checkins, health: false },
+  { key: 'steps', label: 'steps', highest: AREAS.steps, health: false },
+  { key: 'water', label: 'water', highest: AREAS.water, health: false },
+  { key: 'targets', label: 'your targets and settings', highest: AREAS.targets, health: false },
+  { key: 'health_connect', label: 'Health Connect data', highest: AREAS.health_connect, health: true, field: 'include_health_connect' },
+  {
+    key: 'hurt_reports',
+    label: 'Include “something hurt” notes',
+    highest: AREAS.hurt_reports,
+    health: true,
+    field: 'area_hurt_reports',
+    disclosure: 'Whether something hurt during a workout, where, and your short note. Off unless you tick it.',
+  },
+];

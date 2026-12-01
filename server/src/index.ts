@@ -12,6 +12,7 @@ import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
+import { CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
@@ -70,6 +71,8 @@ export default {
     registry.setReaders(ownedReaders(strapi));
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
+    // M7a: the consent screen offers a level per area
+    registry.setConsentAreas(CONSENT_AREAS);
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({

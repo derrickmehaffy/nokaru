@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 
+import type { ConsentArea } from '../lib/consent-areas';
 import { createCursors, CursorError } from '../lib/cursor';
 import { allScopes } from '../config';
 import { pluginConfig } from '../routes';
@@ -58,6 +59,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    * answers true for the grant (M7: the areas it reads). Default: every tool the scope allows.
    */
   let visibleFor: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
+  /** The app's areas for the per-area consent screen (setConsentAreas); none means the old screen. */
+  let areas: ConsentArea[] = [];
   const secret = () => createHash('sha256').update(`end-users-mcp cursor|${(strapi.config.get('server.app.keys') as string[] | undefined)?.join(',') ?? ''}`).digest('hex');
 
   const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant) => {
@@ -123,6 +126,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** The app's readers, bound per call to the verified grant (the tools' only data access). */
     setReaders(factory: (grant: AccessGrant) => unknown) {
       readersFor = factory;
+    },
+
+    /** The app's areas, offered on the consent screen (M7a slice 1b). */
+    setConsentAreas(defs: ConsentArea[]) {
+      areas = defs.map((d) => Object.freeze({ ...d }));
+    },
+
+    consentAreas(): ConsentArea[] {
+      return areas;
     },
 
     /** The app's per-grant tool visibility (its areas), checked whenever a server is built for a call. */

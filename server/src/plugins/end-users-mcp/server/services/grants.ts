@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_WORDING_VERSION } from '../lib/copy';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WORDING_VERSION } from '../lib/copy';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -101,21 +101,25 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** Records consent: updates the live grant of (user, client) or creates one. */
-    async upsert(input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean }, now = new Date()) {
+    async upsert(
+      input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean; areas?: Record<string, string> },
+      now = new Date()
+    ) {
       const query = strapi.db.query(GRANT);
       const live = await query.findOne({ where: { user: input.userId, clientId: input.clientId, revokedAt: null } });
       // Memo 23: each consent is logged with its time and the wording version shown
-      // A consent sets exactly what was picked: until the per-area consent screen (M7a, slice 1b),
-      // `areas` and `ceiling` are null, which the app reads as the legacy grant (every non-health
-      // area at read; Health Connect only when ticked), so a re-consent never keeps wider levels
+      // A consent sets exactly what was picked, as both the levels in effect and the ceiling (only a
+      // consent sets the ceiling). Without per-area levels (the old screen), both are null, which
+      // the app reads as the legacy grant. Either way a re-consent never keeps wider levels
+      const areas = input.areas ? { ...input.areas } : null;
       const data = {
         clientHost: input.clientHost,
         scope: input.scope,
         includeHealthConnect: input.includeHealthConnect,
-        areas: null,
-        ceiling: null,
+        areas,
+        ceiling: areas,
         lastUsedAt: now,
-        consentVersion: CONSENT_WORDING_VERSION,
+        consentVersion: areas ? CONSENT_AREAS_WORDING_VERSION : CONSENT_WORDING_VERSION,
         consentedAt: now,
       };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };
