@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { AppState, StyleSheet } from 'react-native';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { and, eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -306,6 +306,25 @@ describe('Today', () => {
     expect(liveMeals()[0].slot).toBe('lunch');
     // Cleared with the box: back to the default.
     expect(screen.getByRole('button', { name: /^Breakfast · tap to change/ })).toBeOnTheScreen();
+  });
+
+  it('the composer: one-line placeholder, the example only while empty, send only with text, a muted slot label', async () => {
+    await renderToday();
+    const field = screen.getByLabelText('What did you eat?');
+    expect(field).toHaveProp('placeholder', 'What did you eat?');
+    expect(screen.getByTestId('log-hint')).toHaveTextContent('e.g. "2 eggs, toast, coffee"');
+    expect(screen.getByRole('button', { name: 'Log meal' })).toBeDisabled();
+
+    await fireEvent.changeText(field, 'soup');
+    expect(screen.queryByTestId('log-hint')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Log meal' })).toBeEnabled();
+
+    // The slot is a plain label: no outline, muted, not the accent.
+    const slot = screen.getByRole('button', { name: /^Breakfast · tap to change/ });
+    expect(StyleSheet.flatten(slot.props.style)).not.toHaveProperty('borderWidth');
+    expect(StyleSheet.flatten(within(slot).getByText('Breakfast').props.style).color).not.toBe(tokens.dark.accent);
+    // Today's card spacing: 16 dp, as the other cards.
+    expect(StyleSheet.flatten(screen.getByTestId('log-box').props.style)).toMatchObject({ padding: 16 });
   });
 
   it('the date at 20:30 America/Los_Angeles is still today, not tomorrow (UTC)', async () => {
