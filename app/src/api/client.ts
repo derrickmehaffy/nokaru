@@ -209,7 +209,7 @@ function extractIssues(body: unknown): unknown[] | undefined {
 }
 
 /**
- * JSON fetch against the configured server. Throws ApiError:
+ * JSON fetch against the configured server (a FormData body goes as multipart). Throws ApiError:
  * a base URL failing isAllowedServerUrl (or missing) → kind 'invalid' without any network call.
  * A 401 deletes the stored token (SecureStore `auth.token`) before onUnauthorized fires;
  * the listener routes to sign-in. Outbox ops are never touched here.
@@ -229,6 +229,8 @@ export async function apiFetch<T = unknown>(
      * /api/me, whose 403 means a wrong password, not a role change).
      */
     handleAuthErrors?: boolean;
+    /** Default REQUEST_TIMEOUT_MS. Longer for a call that waits on a model (a photo read). */
+    timeoutMs?: number;
   } = {},
   /** Internal: this is the one resend after a token swap race (see the 401 handling). */
   retried = false,
@@ -239,6 +241,7 @@ export async function apiFetch<T = unknown>(
     handleAuthErrors = true,
     headers: initHeaders,
     signal: callerSignal,
+    timeoutMs = REQUEST_TIMEOUT_MS,
     ...rest
   } = init;
   const base = baseUrl();
@@ -249,7 +252,8 @@ export async function apiFetch<T = unknown>(
   const headers = new Headers(initHeaders);
   headers.set('Accept', 'application/json');
   headers.set('User-Agent', userAgent());
-  if (rest.body != null && !headers.has('Content-Type')) {
+  // A FormData body (a photo upload) sets its own multipart Content-Type with the boundary.
+  if (rest.body != null && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   let sentToken: string | null = null;
@@ -273,7 +277,7 @@ export async function apiFetch<T = unknown>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onCallerAbort = () => controller.abort();
   if (callerSignal?.aborted) controller.abort();
   else callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
@@ -290,9 +294,10 @@ export async function apiFetch<T = unknown>(
       credentials: 'omit',
       signal: controller.signal,
     });
-  } catch {
-    // TypeError (network failure) or AbortError (timeout / caller abort)
-    throw new ApiError('offline');
+  } catch (e) {
+    // TypeError (network failure) or AbortError (timeout / caller abort). The message is the
+    // error's own ("Network request failed"), never the request.
+    throw new ApiError('offline', { message: e instanceof Error ? `offline: ${e.name}: ${e.message}` : undefined });
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', onCallerAbort);
