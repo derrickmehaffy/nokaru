@@ -151,7 +151,7 @@ note "mergeable: $mergeable"
 
 if git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
   ahead=$(git rev-list --count "origin/$branch..HEAD")
-  [ "$ahead" = 0 ] && note "pushed" || note "push: $ahead commit(s) not pushed yet"
+  if [ "$ahead" = 0 ]; then note "pushed"; else note "push: $ahead commit(s) not pushed yet"; fi
 else
   note "push: branch not on origin yet"
 fi
