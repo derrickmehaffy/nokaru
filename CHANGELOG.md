@@ -15,11 +15,11 @@ A big one: easier gym days on the folded screen, much finer control over food, w
 - **Preview the plan** before you start (#266)
 - **A session review** after you finish, also reachable from History, with a "next time" line and personal best badges (#216, #235, #232)
 - **A lift chart** on Progress (#231)
-- Take 15 s off the rest timer as well as adding 30 s, and Skip by holding (#305)
+- Take 15 s off the rest timer, as well as adding 30 s (#305)
 - Weights move in the plate step you use (e.g. 5 lb) and start at the suggested weight (#210, #221)
 - Every exercise links to a web image search, in place of pictures (#225, #243)
 - Your next session, and today's session, show on Today (#282, #297)
-- After 14 days, Nokaru asks again how you're feeling (#302)
+- If your readiness answers held back increases, Move offers a quick recheck after 14 days (#302)
 - Many layout fixes for the folded screen and large text (#253, #288, #320)
 
 ### Food
