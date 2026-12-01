@@ -10,6 +10,7 @@ import { useLive } from '@/data/live';
 import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
+import { unitFor } from '@/features/water/units';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -24,6 +25,7 @@ import { goalDateRange } from './goalDate';
 import { HistoryPreview } from './HistoryPreview';
 import { Staircase } from './Staircase';
 import { staircase } from './staircase';
+import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
   bareWeight,
@@ -209,6 +211,7 @@ export function ProgressScreen() {
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
   const liftsEl = <LiftChart db={db} units={units} />;
+  const waterEl = <WaterProgress db={db} today={today} start={start} unit={unitFor(units)} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -256,6 +259,7 @@ export function ProgressScreen() {
             </View>
             <View style={styles.column}>
               {chart}
+              {waterEl}
               {liftsEl}
               {historyEl}
             </View>
@@ -265,6 +269,7 @@ export function ProgressScreen() {
             {hero}
             {chart}
             {stairsEl}
+            {waterEl}
             {liftsEl}
             {historyEl}
             {list}
