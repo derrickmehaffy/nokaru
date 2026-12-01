@@ -182,11 +182,19 @@ The server can't see Health Connect, so these rules are the app's. The server en
   most. Its `hcRecordId` and `hcOrigin` are the ones stored. Any other record that meets the
   overlap rule for the same workout also gets **no row**: it's the same activity from another app,
   and a row would count it twice (a design anti-goal).
-- **A deleted import stays deleted.** An import whose row the user deleted is never imported again.
-  The app tells by the tombstone, which keeps its `hcRecordId`, and tombstones are kept 90 days
-  ([`sync.md`](sync.md)). That's well past the 30 days Health Connect lets the app read back
-  without the history permission. With that permission (§4), the app keeps its own list of the
-  record ids it deleted.
+- **Between imports.** A record that overlaps an imported workout by more than half of the
+  shorter one also gets **no row**, whether that workout is already stored or was created earlier
+  in the same pass. So one walk recorded by both Zepp and Samsung Health counts once.
+- **A deleted import stays deleted.** Today the only deletes are merges, and a merged record stays
+  held by the live Nokaru workout's `hcRecordId`, which the import always skips. The app can't
+  delete a workout yet, and the connector is read-only. While a phone keeps syncing, its
+  tombstones (which keep their `hcRecordId`, [`sync.md`](sync.md)) are never pruned.
+  - **The gap:** after the 90-day purge, a full re-pull or a new phone with a history import (§4)
+    could bring back a deleted import. That opens only once deleting a workout exists.
+  - **When the app adds deleting a workout,** it keeps a bounded on-device list of deleted record
+    ids, so a history import can't bring one back after the purge. The list holds ids only, is
+    never sent or logged, and is cleared with the account (`clearAccountDeviceState`). Security's
+    conditions on #345 apply to that PR.
 - **Re-reads.** Zepp writes only after the band syncs. Until it does, the app shows "Waiting for
   strap data" and re-reads later. Each re-read replaces `enrichment` (with a new `readAt`).
 
