@@ -72,8 +72,11 @@ least one area is `write`, and the consent screen shows it.
      without leaving the app, while it stays within what was consented. **Above the ceiling is
      400 `reconsent_required`.**
    - **Step-up for any raise in the app** (`none` to `read`, or `read` to `write`, within the
-     ceiling): the request is accepted only if the app session authenticated within the **last 10
-     minutes**. Otherwise it needs the **TOTP code** if two-factor is on, or else the
+     ceiling): the request is accepted only if the app session's **last credential check** was
+     within the **last 10 minutes**. That is the later of the session's `createdAt` (written at
+     sign-in, after the password, or the code and the 2FA step) and its last successful step-up
+     (`stepUpAt`, kept server-side per session). A session refresh or a token rotation never counts
+     (QA 1). Otherwise it needs the **TOTP code** if two-factor is on, or else the
      **password**, and answers 401 `step_up_required` until given. **Lowering never needs
      step-up.**
      - **Step-up is not a guessing oracle** (security, at 5fa4f0d). It reuses the existing verify
@@ -100,6 +103,10 @@ least one area is `write`, and the consent screen shows it.
      Its output schema marks those parts optional.
    - The output never reveals what was left out: the keys are simply **absent**. There are no
      "hidden" counts, and no empty-but-present keys that differ by whether data exists.
+   - **No `notifications/tools/list_changed`:** the endpoint is stateless (each request builds its
+     own server from the grant), so there is no open stream to send it on. Visibility is
+     re-evaluated on every request instead. After a downgrade, the next `tools/list` reflects it, and
+     a call to a now-hidden tool is "unknown tool" and runs nothing (QA 1).
 
 **Settings › Claude access (the app):**
 - `GET /api/me/connected-apps` adds `areas` and `ceiling` per connection.
@@ -133,6 +140,11 @@ least one area is `write`, and the consent screen shows it.
 | `log_weight` | `weights: write` | `{ clientId, kg, localDate? }` | Adds a weigh-in (**insert-only**) |
 | `mark_day_off` | `days_off: write` | `{ clientId, localDate }` | Marks a day off (**insert-only**) |
 
+**Dates (QA 1):** `localDate` on `log_meal`, `log_weight` and `mark_day_off` is computed and
+checked in the **user's time zone**. It defaults to today, may be at most **30 days back**, and is
+**never in the future**; anything else is a tool error that writes nothing. The general record-date
+bound (`sync.md`, "Dates are bounded") applies too.
+
 **Tool annotations:**
 - `log_*` and `mark_day_off`: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint:
   true`;
@@ -154,8 +166,11 @@ least one area is `write`, and the consent screen shows it.
     - Anything else is refused before validation: `owner`, `clientId`, `deletedAt`,
       `estimateExact`, `estimateStatus`, `label`, `source`, `items`, the marker fields,
       `restaurantPortion` and `correction`.
-    - It's an ordinary hand edit: numbers sent without items keep the app's rules, and the entry
-      becomes `estimateExact: false`, as meal-label.ts does for any hand edit.
+    - It's an ordinary hand edit, the same as the app's: `calories` or `proteinG` sent without
+      items are **kept as the user's edit**, and the stored `items` are left unchanged. So the items
+      may then not sum to the totals, exactly as after a hand edit of the totals in the app
+      (`sync.md`, "Meal entries edited by hand"). The app shows the totals as edited. The entry
+      becomes `estimateExact: false`, as meal-label.ts does for any hand edit (QA 1).
 13. **No model spend from an MCP update** (condition 4): `update_meal` never re-estimates. A
     `restaurantPortion` or `correction` can't be sent (requirement 12), and changing the
     description doesn't trigger an estimate. Only `log_meal` calls the model, under the caps in §5.
@@ -170,7 +185,10 @@ least one area is `write`, and the consent screen shows it.
 ## 5. Caps (security condition 5, the owner's numbers)
 
 15. **Writes:** at most **50 a day per grant**, and at most **100 a day per user across all their
-    grants** (both config), across all write tools. Past either one, the call is a **429** tool
+    grants** (both config), across all write tools. **The day is UTC**, as the estimator's daily
+    limit. **Every write attempt that passes the area check counts**, including one refused by
+    validation or a 404, so retries can't probe for free. A call refused by the cap itself (429), or
+    hidden by the levels, doesn't count (QA 1). Past either one, the call is a **429** tool
     error. Against prompt injection, this caps what a hijacked conversation can do. The per-user
     cap stops more grants from multiplying the per-grant one (security A).
 16. **The estimator (`log_meal`)** reserves atomically through `services/ledger.ts`:
@@ -288,7 +306,8 @@ while a change is `undoable`.
      applies;
   2. a migrated grant's ceiling has no `write`, so a PATCH to `write` is 400;
   3. an MCP access token on the settings endpoints is 401;
-  4. a raise with a session older than 10 minutes is 401 `step_up_required`; with the right TOTP
+  4. a raise with a session whose last credential check is older than 10 minutes is 401
+     `step_up_required`, even right after a session refresh; with the right TOTP
      (2FA on) or password (2FA off) it applies; a wrong one is the same fixed 401; a lower never
      asks; after N wrong step-ups the PATCH is 429; a TOTP code reused within its window is
      refused; no `stepUp` value appears in logs, the audit or an error body;
@@ -321,6 +340,11 @@ while a change is `undoable`.
   - `restaurantPortion` and `correction` are refused.
 - **C5 (15–16):**
   - the 51st write on a grant is 429, and the 101st across two grants of one user is 429;
+  - a write refused by validation counts toward the cap; a 429 doesn't; the count resets at 00:00
+    UTC;
+  - `log_*` and `mark_day_off` refuse a future `localDate` and one more than 30 days back, in the
+    user's time zone;
+  - `update_meal` with totals and no items keeps the items and stores the totals as the edit;
   - `log_meal` caps refuse and release;
   - concurrent calls can't pass a cap;
   - the MCP 50% share holds;
