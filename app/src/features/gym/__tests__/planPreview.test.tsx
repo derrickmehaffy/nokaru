@@ -312,6 +312,31 @@ describe('estimateMinutes', () => {
   });
 });
 
+describe('the gym card\'s first-time line is the preview\'s', () => {
+  // PM: the card and the preview can't disagree. Every load in a fixture: the default (no gym)
+  // is all loaded machines; a gym with only bands and an assisted machine gives bodyweight
+  // (box squat, incline push-up), band (band row) and assisted (assisted pull-up).
+  it.each<[string, Record<string, object> | null]>([
+    ['loaded', null],
+    ['bodyweight, band and assisted', { bands: {}, 'assisted-pullup': {} }],
+  ])('%s', async (_name, equipment) => {
+    if (equipment) createGym(db, { name: 'Home', preset: null, equipment, isDefault: true });
+    const rows = lifts(previewRows(previewPlan(db)));
+    const loads = new Set(rows.map((r) => exerciseLoad(r.variantId)));
+    if (equipment) expect([...loads].sort()).toEqual(['assisted', 'band', 'bodyweight']);
+    else expect([...loads]).toEqual(['external']);
+    const { GymDayScreen } = jest.requireActual<typeof import('../GymDayScreen')>('../GymDayScreen');
+    await render(wrap(<GymDayScreen db={db} />));
+    for (const r of rows) {
+      const row = screen.queryByTestId(`row-${r.slot}`);
+      if (row) await fireEvent.press(row);
+      const line = screen.getByTestId(`first-time-${r.slot}`);
+      expect(line).toHaveTextContent(r.why);
+      expect(line.props.accessibilityLabel).toBe(r.whySaid);
+    }
+  });
+});
+
 describe('Move: See the plan', () => {
   const move = (onPlan = jest.fn()) => render(wrap(<MoveSummary db={db} onStart={jest.fn()} onPlan={onPlan} />));
 

@@ -402,7 +402,7 @@ export const copy = {
   // ({weight}: "100 lb"; {help}: "40 lb").
   'plan.today.same': 'Same as last time: {weight}',
   'plan.today.same.assist': 'Same as last time: {help} of help',
-  // App copy, pending PM confirmation: the same at no help, and for a band (no weight to name).
+  // App copy, PM-approved: the same at no help, and for a band (no weight to name).
   'plan.today.same.noHelp': 'Same as last time: no help',
   'plan.today.same.band': 'Same band as last time',
   'move.recent': 'Recent sessions',
