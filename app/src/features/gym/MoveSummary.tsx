@@ -49,6 +49,7 @@ import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToda
 import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
+import { profileToday, useProfileToday } from './profileDate';
 import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
@@ -74,9 +75,9 @@ function recentRow(s: WorkoutSessionRow): string {
 export const MOVE_DATE_CHECK_MS = 60_000;
 
 /**
- * The device-local date (what Start's session uses), re-checked when the app comes to the
- * foreground and every minute, like Today's date. After midnight the chip then reads the
- * new day's pick and trip, matching what Start will use.
+ * The device-local date, re-checked when the app comes to the foreground and every minute.
+ * Daily steps only (PM ruling: steps use the phone's days). The gym uses the profile's day
+ * (useProfileToday in profileDate.ts), which is what Start's session uses.
  */
 export function useDeviceToday(): string {
   const [today, setToday] = useState(() => localToday(clockNow()));
@@ -216,7 +217,7 @@ export function MoveSummary({
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const today = useDeviceToday();
+  const today = useProfileToday();
   const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
     () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
@@ -287,7 +288,7 @@ export function MoveSummary({
         <GymButton
           testID="move-held-cleared"
           label={copy['move.held.cleared']}
-          onPress={() => setReadiness({ ...readiness, cleared: true, date: localToday() })}
+          onPress={() => setReadiness({ ...readiness, cleared: true, date: profileToday() })}
         />
       </>
     );

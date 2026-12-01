@@ -232,6 +232,10 @@ export type WeightEntryInput = z.infer<typeof WeightEntryInput>;
 export const WeightEntry = WeightEntryInput.extend(Synced);
 export type WeightEntry = z.infer<typeof WeightEntry>;
 
+/** A saved meal's kind (meal-finetune.md §G): absent or null is `usual`. */
+export const SavedMealKind = z.enum(['usual', 'leftover']);
+export type SavedMealKind = z.infer<typeof SavedMealKind>;
+
 export const SavedMealInput = z.object({
   clientId: ClientId,
   name: z.string().trim().min(1).max(120),
@@ -239,11 +243,22 @@ export const SavedMealInput = z.object({
   items: MealItems,
   calories: z.int().min(0),
   proteinG: z.number().min(0),
+  /** v1.3.0, additive; fixed at create (ignored on update). */
+  kind: Nullable(SavedMealKind),
+  /** A leftover only: defaults to, and is at most, the server's time + 72 h. Fixed at create. */
+  expiresAt: Nullable(IsoDateTime),
+  /** Create only, never stored: the leftover this one is the rest of; caps `expiresAt` at its own. */
+  fromLeftover: DocumentId.optional(),
 });
 export type SavedMealInput = z.infer<typeof SavedMealInput>;
 
 /** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
 export const MAX_SAVED_MEALS = 200;
+
+/** At most this many live leftovers that haven't expired, per owner (meal-finetune.md §G). */
+export const MAX_LEFTOVERS = 20;
+/** How long a leftover is offered. */
+export const LEFTOVER_HOURS = 72;
 
 /**
  * Server-owned use of a saved meal, for ranking "My usuals": bumped when the owner logs a meal entry
@@ -255,7 +270,10 @@ const SavedMealUse = {
   useCount: z.int().min(0).nullish().transform((v) => v ?? 0),
 };
 
-export const SavedMeal = SavedMealInput.extend(Synced).extend(SavedMealUse);
+export const SavedMeal = SavedMealInput.omit({ fromLeftover: true })
+  .extend(Synced)
+  .extend(SavedMealUse)
+  .extend({ kind: SavedMealKind.nullish().transform((v) => v ?? 'usual'), expiresAt: IsoDateTime.nullish().transform((v) => v ?? null) });
 export type SavedMeal = z.infer<typeof SavedMeal>;
 
 export const DayOffInput = z.object({
@@ -341,6 +359,28 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
+
+/** At most this many live water entries per owner and `localDate` (400 `too_many_water_entries`). */
+export const MAX_WATER_ENTRIES_PER_DAY = 100;
+
+/** One drink of water (v1.3.0). Always ml: above 0, at most 5000, at most 1 decimal. */
+export const WaterEntryInput = z.object({
+  clientId: ClientId,
+  loggedAt: IsoDateTime,
+  localDate: LocalDate,
+  amountMl: z
+    .number()
+    .positive()
+    .max(5000)
+    .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal'),
+  source: z.enum(['manual']),
+  /** The phone's IANA zone when it was logged (optional, stored as sent). */
+  timeZone: Nullable(IanaTimeZone),
+});
+export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
+
+export const WaterEntry = WaterEntryInput.extend(Synced);
+export type WaterEntry = z.infer<typeof WaterEntry>;
 
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
