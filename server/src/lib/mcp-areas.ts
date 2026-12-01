@@ -49,6 +49,8 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::my-food.my-food': 'foods',
   // activity.md §5: workouts; only grants consented on the 1.4.0 wording read them (lib/owned.ts)
   'api::activity-session.activity-session': 'gym',
+  // user-recipes.md §5: the meals area; no connector tool reads them in 1.5
+  'api::user-recipe.user-recipe': 'meals',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
