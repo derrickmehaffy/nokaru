@@ -21,6 +21,7 @@ import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
 import { installWorkoutRereads } from '@/features/activity/rereads';
+import { installGymHeartRate } from '@/features/gym/hrRereads';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
@@ -102,6 +103,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (!dbReady) return undefined;
     return installWorkoutRereads(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
+  // A gym session's heart rate (design goal 6), once the band's app has written it.
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installGymHeartRate(getAppDb(), now, () => useAppConfig.getState().activities);
   }, [dbReady]);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).

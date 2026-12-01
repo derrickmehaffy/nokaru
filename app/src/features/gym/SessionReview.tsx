@@ -1,8 +1,15 @@
+import { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ActivityEnrichment as SharedEnrichment } from '@nokaru/shared';
 
+import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { pendingOpState } from '@/data/outbox';
+import { activityCopy } from '@/features/activity/copy';
+import { askWorkoutReadsOnce } from '@/features/activity/enrichment';
+import { EnrichmentLine } from '@/features/activity/EnrichmentLine';
+import type { ActivityEnrichment } from '@/features/activity/schema';
 import { gymRefLabel } from '@/features/gyms/data';
 import { uses24hClock } from '@/features/gyms/locale';
 import { longDay } from '@/features/history/logic';
@@ -17,7 +24,9 @@ import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { copy as gymCopy } from './copy';
-import { buildReview, clockLabel, reviewCopy, rfmt, totalsLine, type ReviewItem } from './review';
+import { hasNumbers } from './heartRate';
+import { rereadGymNumbers } from './hrRereads';
+import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type ReviewItem } from './review';
 import { PbBadge } from './PbBadge';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
@@ -40,6 +49,17 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
   const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
+  const units = useProfile((s) => s.profile?.units) ?? 'imperial';
+  // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
+  // this session read at once (the band may have synced since)
+  const finished = !!row?.endedAt;
+  useEffect(() => {
+    if (!finished) return;
+    void (async () => {
+      await askWorkoutReadsOnce();
+      await rereadGymNumbers(db, clockNow(), { clientId });
+    })();
+  }, [db, clientId, finished]);
 
   if (!row) {
     return (
@@ -78,6 +98,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           <Text testID="session-review-totals" style={[body, { color: t.text }]}>
             {totalsLine(r)}
           </Text>
+          {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
 
         {r.items.map((item) => (
@@ -107,7 +128,14 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
     return (
       <View testID={`review-cardio-${item.cardio}`} style={[styles.card, styles.row, { backgroundColor: t.surface }]}>
         <Icon name="directions_walk" size={20} color={t.muted} />
-        <Text style={[label, { color: t.text, flex: 1 }]}>{item.name}</Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[label, { color: t.text }]}>{item.name}</Text>
+          {item.enrichment && hasNumbers(item.enrichment) ? (
+            <Text testID={`review-cardio-hr-${item.cardio}`} style={[caption, { color: t.muted }]}>
+              {cardioNumbers(item.enrichment)}
+            </Text>
+          ) : null}
+        </View>
         <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>{rfmt('cardio.minutes', { min: item.minutes })}</Text>
       </View>
     );
@@ -154,13 +182,24 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
           <Text style={[caption, { color: t.muted }]}>{rfmt('swapped', { name: item.swappedFrom })}</Text>
         </View>
       ) : null}
-      {item.sets.map((s, i) => (
-        <View key={i} accessible accessibilityLabel={`${s.label}: ${s.text}`} style={[styles.row, { paddingLeft: 22 }]}>
-          {/* A minimum, not a fixed width: at large text the word stays whole ("Warm‑up") and the value wraps under it */}
-          <Text style={[body, { color: t.muted, minWidth: 84, flexShrink: 0 }]}>{s.label}</Text>
-          <Text style={[body, { color: s.done ? t.text : t.muted, fontFamily: s.done ? fonts.numeral600 : undefined }]}>{s.text}</Text>
-        </View>
-      ))}
+      {item.sets.map((s, i) => {
+        const hr = setHrText(s.hr);
+        return (
+          <View key={i} accessible accessibilityLabel={`${s.label}: ${s.text}${hr ? `. ${hr.spoken}` : ''}`} style={{ gap: 2 }}>
+            <View style={[styles.row, { paddingLeft: 22 }]}>
+              {/* A minimum, not a fixed width: at large text the word stays whole ("Warm‑up") and the value wraps under it */}
+              <Text style={[body, { color: t.muted, minWidth: 84, flexShrink: 0 }]}>{s.label}</Text>
+              <Text style={[body, { color: s.done ? t.text : t.muted, fontFamily: s.done ? fonts.numeral600 : undefined }]}>{s.text}</Text>
+            </View>
+            {hr ? (
+              <View testID={`review-hr-${item.slot}-${i}`} style={[styles.row, { paddingLeft: 22 + 84 + 8 }]}>
+                <Icon name="favorite" size={14} color={t.muted} />
+                <Text style={[caption, { color: t.muted, flexShrink: 1 }]}>{hr.text}</Text>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
       {next ? (
         <View testID={`review-next-${item.slot}`} accessible accessibilityLabel={next.spoken} style={[styles.row, { paddingLeft: 22, paddingTop: 4 }]}>
           <Icon name="trending_up" size={18} color={t.accent} />
@@ -189,3 +228,18 @@ const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 14, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
 });
+
+/** The shared (server) shape, every number present, for the activity line. */
+function localEnrichment(e: SharedEnrichment): ActivityEnrichment {
+  return { avgHr: e.avgHr ?? null, maxHr: e.maxHr ?? null, activeKcal: e.activeKcal ?? null, distanceM: e.distanceM ?? null, from: e.from ?? [], readAt: e.readAt };
+}
+
+/** A cardio block's numbers: "Avg 131 bpm · max 150 · 96 kcal". */
+function cardioNumbers(e: SharedEnrichment): string {
+  const parts: string[] = [];
+  if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
+  if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
+  if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
+  return parts.join(' · ');
+}
+

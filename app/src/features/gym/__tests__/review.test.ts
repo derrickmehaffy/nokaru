@@ -88,7 +88,7 @@ it('a swap is marked only when the exercise differs from the slot; an exercise w
 it('a walk session (no sets) lists only its cardio, with no skipped slots', () => {
   const r = buildReview(row([], { cardio: [{ kind: 'incline_walk', minutes: 25 }] }));
   expect(r.walkOnly).toBe(true);
-  expect(r.items).toEqual([{ kind: 'cardio', cardio: 'incline_walk', name: 'Incline walk', minutes: 25 }]);
+  expect(r.items).toEqual([{ kind: 'cardio', cardio: 'incline_walk', name: 'Incline walk', minutes: 25, enrichment: null }]);
   expect(totalsLine(r)).toBe('Incline walk 25 min');
   expect(historyRowText(r)).toBe('Incline walk · 52 min');
 });

@@ -18,6 +18,7 @@ import m0013 from './0013_saved_meal_leftovers.sql';
 import m0014 from './0014_my_foods.sql';
 import m0015 from './0015_meal_photo_fields.sql';
 import m0016 from './0016_activity_sessions.sql';
+import m0017 from './0017_session_enrichment.sql';
 
   export default {
     journal,
@@ -38,7 +39,8 @@ m0012,
 m0013,
 m0014,
 m0015,
-m0016
+m0016,
+m0017
     }
   }
   
