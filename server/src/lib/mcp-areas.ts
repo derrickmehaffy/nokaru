@@ -51,10 +51,11 @@ const isArea = (key: string): key is Area => Object.prototype.hasOwnProperty.cal
 const isLevel = (value: unknown): value is Level => typeof value === 'string' && (LEVELS as readonly string[]).includes(value);
 
 /**
- * Areas that didn't exist when the read-only consent screen was shown, so a legacy grant never
- * covers them: they need a fresh per-area consent (water, added in v1.3.0 after that wording).
+ * Areas the read-only consent wording never named ("food log, calories and protein, weight and
+ * trend, gym sessions, steps and targets", copy.ts `consent.read`), so a legacy grant never covers
+ * them: they need a fresh per-area consent. Water (added in v1.3.0) and check-ins (security).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health

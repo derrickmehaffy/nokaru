@@ -97,9 +97,14 @@ describe('the area table', () => {
     expect(Object.values(legacy)).not.toContain('write');
     for (const area of HEALTH_AREAS) expect(legacy[area]).toBeUndefined();
     expect(legacyAreas(true).health_connect).toBe('read');
-    // An area added after the read-only consent (water) is never in the legacy set
-    expect(legacy.water).toBeUndefined();
-    expect(legacyAreas(true).water).toBeUndefined();
+    // Areas the read-only consent wording never named (water, check-ins) are never in the legacy set
+    for (const area of ['water', 'checkins'] as const) {
+      expect(legacy[area]).toBeUndefined();
+      expect(legacyAreas(true)[area]).toBeUndefined();
+      expect(effectiveAreas(null, true)[area]).toBeUndefined();
+    }
+    // The ones it named stay: food, weight, gym, steps, targets, and days off (shown on that screen's tools)
+    expect(legacy).toMatchObject({ meals: 'read', weights: 'read', gym: 'read', steps: 'read', targets: 'read', days_off: 'read' });
   });
 
   it('an area at none (or a type with no area) is refused in the reader itself, so no tool can skip it (req. 6)', async () => {
