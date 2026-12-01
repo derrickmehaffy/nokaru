@@ -57,7 +57,7 @@ describe('schema', () => {
   });
 
   it.each([...PER_USER_UIDS])('%s has Draft & Publish off', (uid) => {
-    expect(getStrapi().contentType(uid as never).options?.draftAndPublish).toBe(false);
+    expect((getStrapi().contentType(uid as never) as unknown as { options?: { draftAndPublish?: boolean } }).options?.draftAndPublish).toBe(false);
   });
 
   it('one live row per owner: a second weight with the same externalId, or day-off on the same localDate, is 409', async () => {
