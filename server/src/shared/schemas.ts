@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
+import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
@@ -56,12 +57,41 @@ const Synced = {
   updatedAt: IsoDateTime,
 };
 
-export const MealItem = z.object({
-  name: z.string().trim().min(1).max(200),
-  portion: z.string().max(200),
-  calories: z.int().min(0),
-  proteinG: z.number().min(0),
-});
+/** The units an item's amount may use (docs/contracts/meal-finetune.md §B). */
+export const FoodUnit = z.enum(FOOD_UNITS);
+export type FoodUnit = z.infer<typeof FoodUnit>;
+
+/** `hand`: the user set the row's numbers; `label`: from a nutrition label. Re-estimates keep fixed rows. */
+export const ItemFixed = z.enum(['hand', 'label']);
+export type ItemFixed = z.infer<typeof ItemFixed>;
+
+/** An amount: above 0, at most 10,000, at most 3 decimals. */
+const Quantity = z
+  .number()
+  .positive()
+  .max(MAX_QUANTITY)
+  .refine((n) => Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9, 'At most 3 decimals');
+
+/**
+ * One item of a meal or saved meal. `quantity`, `unit` and `fixed` are optional (meal-finetune.md
+ * §B), so every stored row stays valid. `quantity` and `unit` come together or not at all. On an
+ * update `null` clears them: `{ quantity: null }` or `{ unit: null }` alone clears both, and `null`
+ * for one with a value for the other is refused.
+ */
+export const MealItem = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    portion: z.string().max(200),
+    calories: z.int().min(0),
+    proteinG: z.number().min(0),
+    quantity: Quantity.nullable().optional(),
+    unit: FoodUnit.nullable().optional(),
+    fixed: ItemFixed.nullable().optional(),
+  })
+  .refine((i) => (i.quantity != null) === (i.unit != null), {
+    message: 'quantity and unit come together',
+    path: ['quantity'],
+  });
 export type MealItem = z.infer<typeof MealItem>;
 
 /** At most this many items in one meal or saved meal. */
@@ -101,6 +131,12 @@ export const MealEntryInput = z.object({
 });
 export type MealEntryInput = z.input<typeof MealEntryInput>;
 
+/**
+ * A correction to a logged meal, in a few words (meal-finetune.md §C): sent on a `PUT` only, stored
+ * on the entry, and it re-estimates the meal. `null` clears it without estimating.
+ */
+export const Correction = z.string().trim().min(1).max(200);
+
 export const EstimateStatus = z.enum(['pending', 'done', 'low', 'failed']);
 /** Why `estimateStatus` is `failed`. `not_food`: the photo showed no food (or a scale, on a meal). */
 export const EstimateError = z.enum(['daily_limit', 'budget', 'model', 'model_output_invalid', 'not_food']);
@@ -118,6 +154,8 @@ export const MealEntry = MealEntryInput.extend({
   hasPhoto: Flag,
   /** The totals are exact (computed from a nutrition label), not estimated. */
   estimateExact: Flag,
+  /** The owner's last correction, shown as "Fixed: …"; null when there is none. */
+  correction: Correction.nullish().transform((v) => v ?? null),
 });
 export type MealEntry = z.infer<typeof MealEntry>;
 
@@ -207,7 +245,17 @@ export type SavedMealInput = z.infer<typeof SavedMealInput>;
 /** At most this many live (not tombstoned) saved meals per owner; the next create is 400 `too_many_saved_meals`. */
 export const MAX_SAVED_MEALS = 200;
 
-export const SavedMeal = SavedMealInput.extend(Synced);
+/**
+ * Server-owned use of a saved meal, for ranking "My usuals": bumped when the owner logs a meal entry
+ * with `source: 'saved'` that names it (create only). Ignored on input. A row from before these
+ * fields may answer `useCount: null`, which parses as 0.
+ */
+const SavedMealUse = {
+  lastUsedAt: IsoDateTime.nullish().transform((v) => v ?? null),
+  useCount: z.int().min(0).nullish().transform((v) => v ?? 0),
+};
+
+export const SavedMeal = SavedMealInput.extend(Synced).extend(SavedMealUse);
 export type SavedMeal = z.infer<typeof SavedMeal>;
 
 export const DayOffInput = z.object({
@@ -294,6 +342,28 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
 
+/** At most this many live water entries per owner and `localDate` (400 `too_many_water_entries`). */
+export const MAX_WATER_ENTRIES_PER_DAY = 100;
+
+/** One drink of water (v1.3.0). Always ml: above 0, at most 5000, at most 1 decimal. */
+export const WaterEntryInput = z.object({
+  clientId: ClientId,
+  loggedAt: IsoDateTime,
+  localDate: LocalDate,
+  amountMl: z
+    .number()
+    .positive()
+    .max(5000)
+    .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal'),
+  source: z.enum(['manual']),
+  /** The phone's IANA zone when it was logged (optional, stored as sent). */
+  timeZone: Nullable(IanaTimeZone),
+});
+export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
+
+export const WaterEntry = WaterEntryInput.extend(Synced);
+export type WaterEntry = z.infer<typeof WaterEntry>;
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
@@ -323,6 +393,70 @@ export const CardioBlock = z.object({
 });
 export type CardioBlock = z.infer<typeof CardioBlock>;
 
+/** At most this many slot outcomes in one session (docs/contracts/gym.md, "Slot outcomes"). */
+export const MAX_SLOTS = 20;
+
+export const SlotOutcomeKind = z.enum(['done', 'skipped', 'done_later', 'swapped']);
+export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'other']);
+export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'preference', 'other']);
+
+/**
+ * How one planned slot went. `reason` is required for `skipped` (a {@link SkipReason}) and
+ * `swapped` (a {@link SwapReason}), and refused for `done` and `done_later`. `order` is required for
+ * every slot that was done (`done`, `done_later`, `swapped`) and must be null for `skipped`. A slot
+ * swapped and done later is `swapped`: its `order` shows the move. Unknown keys are stripped.
+ * Messages name the field, never the value.
+ */
+export const SlotOutcome = z
+  .object({
+    exerciseId: ExerciseId,
+    order: z.int().min(1).max(MAX_SLOTS).nullable().optional(),
+    outcome: SlotOutcomeKind,
+    reason: z.string().nullable().optional(),
+  })
+  .superRefine((slot, ctx) => {
+    const reasons = slot.outcome === 'skipped' ? SkipReason : slot.outcome === 'swapped' ? SwapReason : null;
+    if (reasons && !reasons.safeParse(slot.reason).success) {
+      ctx.addIssue({ code: 'custom', path: ['reason'], message: `A ${slot.outcome} slot needs a reason: ${reasons.options.join(', ')}` });
+    }
+    if (!reasons && slot.reason != null) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Only a skipped or swapped slot has a reason' });
+    if (slot.outcome === 'skipped' && slot.order != null) ctx.addIssue({ code: 'custom', path: ['order'], message: 'A skipped slot has no order' });
+    if (slot.outcome !== 'skipped' && slot.order == null) ctx.addIssue({ code: 'custom', path: ['order'], message: `A ${slot.outcome} slot needs its order` });
+  });
+export type SlotOutcome = z.infer<typeof SlotOutcome>;
+
+/** The slots of one session: unique `exerciseId`, and unique `order` where set. */
+export const SlotOutcomes = z
+  .array(SlotOutcome)
+  .max(MAX_SLOTS)
+  .superRefine((slots, ctx) => {
+    slots.forEach((slot, i) => {
+      if (slots.findIndex((s) => s.exerciseId === slot.exerciseId) !== i) ctx.addIssue({ code: 'custom', path: [i, 'exerciseId'], message: 'Each exerciseId once' });
+      if (slot.order != null && slots.findIndex((s) => s.order === slot.order) !== i) ctx.addIssue({ code: 'custom', path: [i, 'order'], message: 'Each order once' });
+    });
+  });
+
+export const HurtArea = z.enum(['knee', 'back', 'shoulder', 'other']);
+
+/**
+ * "Did something hurt?" Health data: owner-only, in export and deletion, never logged or sent to
+ * analytics, not on the connector. `area` and `note` only with `yes`; the note is the only free
+ * text (never logged: at most its length).
+ */
+export const SomethingHurt = z
+  .object({
+    answer: z.enum(['none', 'yes']),
+    area: HurtArea.nullable().optional(),
+    note: z.string().trim().min(1).max(100).nullable().optional(),
+  })
+  .superRefine((hurt, ctx) => {
+    if (hurt.answer === 'none') {
+      if (hurt.area != null) ctx.addIssue({ code: 'custom', path: ['area'], message: 'Only with answer yes' });
+      if (hurt.note != null) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Only with answer yes' });
+    }
+  });
+export type SomethingHurt = z.infer<typeof SomethingHurt>;
+
 /**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
@@ -340,6 +474,10 @@ export const WorkoutSessionInput = z.object({
   sets: z.array(WorkoutSet).max(MAX_SETS).default([]),
   cardio: z.array(CardioBlock).max(MAX_CARDIO).default([]),
   notes: Nullable(z.string().trim().max(500)),
+  /** v1.3.0, additive: how each planned slot went. A PUT replaces it whole; null clears it. */
+  slots: Nullable(SlotOutcomes),
+  /** v1.3.0, additive: health data (see {@link SomethingHurt}). */
+  somethingHurt: Nullable(SomethingHurt),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 

@@ -147,7 +147,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     const row = screen.getByTestId('row-chest-press');
     expect(within(row).getByText(fmt('lift.row.next', { machine: 'Chest press', sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
     expect(flat(row).minHeight).toBeGreaterThanOrEqual(64);
-    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Chest press', status: '1 set' }));
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.start.a11y', { machine: 'Chest press', status: '1 set' }));
     expect(row.props.accessibilityState).toMatchObject({ expanded: false });
   });
 
@@ -358,32 +358,32 @@ describe('screen-reader labels after a swap', () => {
     const instead = fmt('lift.swap.instead', { machine: 'Leg press' });
     // The header says both, as the visible "Instead of Leg press" line under it does.
     expect(screen.getByTestId('swapped-leg-press')).toHaveTextContent(instead);
-    expect(screen.getByTestId('name-leg-press').props.accessibilityLabel).toBe(`${shown}, ${instead}`);
+    expect(screen.getByTestId('name-leg-press').props.accessibilityLabel).toBe(fmt('lift.card.current.a11y', { machine: `${shown}, ${instead}` }));
     // Every control names the exercise shown, never the machine planned.
     const controls = [
       screen.getByTestId('weight-leg-press').props.accessibilityLabel,
       screen.getByTestId('toggle-leg-press-0').props.accessibilityLabel,
       screen.getByTestId('toggle-leg-press-1').props.accessibilityLabel,
       screen.getByTestId('more-leg-press').props.accessibilityLabel,
-      screen.getByLabelText(`${shown} weight down 5 lb`).props.accessibilityLabel,
-      screen.getByLabelText(`${shown} weight up 5 lb`).props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight down 5 pounds`).props.accessibilityLabel,
+      screen.getByLabelText(`${shown} weight up 5 pounds`).props.accessibilityLabel,
     ];
     expect(controls).toEqual([
-      `${shown} weight in lb`,
+      `${shown} weight in pounds`,
       `${shown} ${copy['lift.warmupSet']}`,
       `${shown} ${fmt('lift.set', { n: 1 })}`,
       fmt('lift.more.a11y', { machine: shown }),
-      `${shown} weight down 5 lb`,
-      `${shown} weight up 5 lb`,
+      `${shown} weight down 5 pounds`,
+      `${shown} weight up 5 pounds`,
     ]);
     for (const l of controls) expect(l).not.toMatch(/Leg press/);
     // The weight buttons show their step, so they can't be mistaken for the reps buttons (owner)
-    expect(screen.getByLabelText(`${shown} weight up 5 lb`)).toHaveTextContent('+5');
-    expect(screen.getByLabelText(`${shown} weight down 5 lb`)).toHaveTextContent('−5');
+    expect(screen.getByLabelText(`${shown} weight up 5 pounds`)).toHaveTextContent('+5');
+    expect(screen.getByLabelText(`${shown} weight down 5 pounds`)).toHaveTextContent('−5');
     // Collapsed, the row says both too.
     await expand('chest-press');
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
-      fmt('lift.row.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
+      fmt('lift.row.start.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
     );
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
   });
@@ -432,7 +432,7 @@ describe('an added optional set on the collapsed row', () => {
     expect(within(row).getByText(text)).toBeOnTheScreen();
     // Done keeps its check icon: the state isn't colour alone.
     expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional · 25 lb' }));
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional · 25 pounds' }));
     expectNoClipping(row);
 
     // Ticked: "+1 optional done".
@@ -451,7 +451,7 @@ describe('an added optional set on the collapsed row', () => {
     expect(doneText).toBe('Leg press · 1 of 1 · +1 optional done · 25 lb');
     expect(within(row).getByText(doneText)).toBeOnTheScreen();
     expect(within(row).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional done · 25 lb' }));
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · +1 optional done · 25 pounds' }));
     expectNoClipping(row);
   });
 
@@ -462,7 +462,7 @@ describe('an added optional set on the collapsed row', () => {
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     const row = screen.getByTestId('row-leg-press');
     expect(within(row).getByText(fmt('lift.row.done', { machine: 'Leg press', n: 1, sets: 1, weight: '25 lb' }))).toBeOnTheScreen();
-    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · 25 lb' }));
+    expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · 25 pounds' }));
     expect(within(row).queryByText(/optional/)).toBeNull();
   });
 

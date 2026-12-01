@@ -33,7 +33,10 @@ const TOTALS = ['calories', 'proteinG', 'items'] as const;
  *   estimate runs (calories are set);
  * - `source: 'label'` without a label is refused (400);
  * - an update that sends a new label (a change of servings) rescales the same way;
- * - an update that edits the totals by hand, or removes the label, makes the entry no longer exact.
+ * - an update that edits the totals by hand, or removes the label, makes the entry no longer exact;
+ * - removing the label (`label: null`) from a label entry also makes it `source: 'manual'`: its
+ *   numbers are the user's now, and a row with `source: 'label'` and no label is one a client could
+ *   never write (meal-finetune.md §A). Sending `source: 'label'` with `label: null` is refused.
  */
 export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
   return async (ctx: Ctx, next: () => Promise<void>) => {
@@ -64,6 +67,18 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
         applyLabel(data, label, name ?? '');
       } else {
         data.estimateExact = false;
+        if (data.source === 'label') {
+          throw new errors.ValidationError('Invalid input', {
+            issues: [{ path: ['source'], message: 'A label entry needs its label', code: 'custom' }],
+          });
+        }
+        if (data.source === undefined && ctx.params.id && ctx.state.user?.documentId) {
+          const current = (await strapi.db.query(MEAL).findOne({
+            where: { documentId: ctx.params.id, owner: { documentId: ctx.state.user.documentId } },
+            select: ['source'],
+          })) as { source: string | null } | null;
+          if (current?.source === 'label') data.source = 'manual';
+        }
       }
     } else if (TOTALS.some((key) => key in data)) {
       data.estimateExact = false;

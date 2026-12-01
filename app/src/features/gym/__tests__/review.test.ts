@@ -61,18 +61,19 @@ it('lists the slots in program order (sets saved out of order too), each set as 
   ]);
   const a = r.items[1];
   expect(a.kind === 'exercise' && a.sets.map((s) => `${s.label}: ${s.text}`)).toEqual([
-    'Warm-up: 45 lb × 10',
+    'Warm‑up: 45 lb × 10',
     'Set 1: 90 lb × 10',
     'Set 2: 90 lb × 9',
   ]);
   const b = r.items[2];
   expect(b.kind === 'exercise' && [b.name, b.swappedFrom, b.done, b.total]).toEqual([name(swap), name(B), 2, 3]);
-  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['25 kg × 11', 'BW × 12', 'not done']);
+  // A machine (or dumbbell) move ticked with no weight is "0 lb", never "BW" (QA on #216)
+  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['25 kg × 11', '0 lb × 12', 'not done']);
   const d = r.items[4];
   expect(d.kind === 'exercise' && d.sets[0].text).toBe('92.5 lb × 10');
   expect(r.items[6]).toEqual({ kind: 'skipped', slot: F, name: name(F) });
   expect(r.minutes).toBe(52);
-  expect(totalsLine(r)).toBe('5 of 6 exercises · 7 of 8 sets · Warm-up 5 min · Finisher 8 min');
+  expect(totalsLine(r)).toBe('5 of 6 exercises · 7 of 8 sets · Warm‑up 5 min · Finisher 8 min');
   expect(historyRowText(r)).toBe('Gym session · 52 min · 7 sets');
 });
 
@@ -105,4 +106,33 @@ it('an unfinished session has no length; an unknown slot from a newer library st
 it('clock times follow the profile zone and the device clock', () => {
   expect(clockLabel('2026-12-03T02:02:00.000Z', 'America/Los_Angeles', true)).toBe('18:02');
   expect(clockLabel('2026-12-03T02:02:00.000Z', 'America/Los_Angeles', false)).toBe('6:02 PM');
+});
+
+it('BW only for a real bodyweight move; Band for a band move; help for the assisted machine (from the catalog)', () => {
+  const text = (slot: string, swapId: string | undefined, o: Partial<WorkoutSet>) => {
+    const r = buildReview(row([set(slot, 1, { ...(swapId ? { swapId } : {}), ...o })]));
+    const e = r.items.find((i) => i.kind === 'exercise');
+    return e?.kind === 'exercise' ? e.sets[0].text : null;
+  };
+  // Bodyweight swaps: the weight isn't shown at all
+  expect(text('leg-press', 'box-squat-bw', { weight: 0, reps: 12 })).toBe('BW × 12');
+  expect(text('chest-press', 'incline-pushup', { weight: 0, reps: 8 })).toBe('BW × 8');
+  expect(text('seated-row', 'band-row', { weight: 0, reps: 15 })).toBe('Band × 15');
+  // Assisted: the counterweight is help
+  expect(text('lat-pulldown', 'assisted-pullup', { weight: 40, reps: 8 })).toBe('40 lb of help × 8');
+  expect(text('lat-pulldown', 'assisted-pullup', { weight: 0, reps: 6 })).toBe('No help × 6');
+  // Machines: the weight as entered, 0 included
+  expect(text('leg-press', undefined, { weight: 0, reps: 10 })).toBe('0 lb × 10');
+  expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('92.5 kg × 10');
+});
+
+it('a bodyweight move with added weight says it ("BW + 10 lb × 10"); "Warm‑up" never breaks (QA)', () => {
+  const r = buildReview(row([set('chest-press', 1, { swapId: 'incline-pushup', weight: 10, reps: 10 }), set('chest-press', 2, { swapId: 'incline-pushup', weight: 0, reps: 8 })]));
+  const e = r.items.find((i) => i.kind === 'exercise');
+  expect(e?.kind === 'exercise' && e.sets.map((s) => s.text)).toEqual(['BW + 10 lb × 10', 'BW × 8']);
+  const w = buildReview(row([set('leg-press', 0, { warmup: true, weight: 45 })]));
+  const x = w.items.find((i) => i.kind === 'exercise');
+  // U+2011, a non-breaking hyphen: no line break inside the word at large text
+  expect(x?.kind === 'exercise' && x.sets[0].label).toBe('Warm\u2011up');
+  expect(totalsLine(w)).toContain('Warm\u2011up 5 min');
 });

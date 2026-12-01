@@ -8,8 +8,9 @@
  * A slot with no sets in a strength session was skipped; why (not here, nothing possible, all
  * busy) and "Do later" aren't stored.
  */
-import { SLOTS } from '@nokaru/shared';
+import { exerciseLoad, SLOTS } from '@nokaru/shared';
 
+import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
@@ -22,14 +23,21 @@ export const reviewCopy = {
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',
   'time.open': 'Started {start} · not finished',
-  'set.warmup': 'Warm-up',
+  // A non-breaking hyphen (U+2011): never "Warm / -up" at 200% (QA)
+  'set.warmup': 'Warm‑up',
   'set.n': 'Set {n}',
   'set.notDone': 'not done',
   'set.text': '{weight} {unit} × {reps}',
   'set.bodyweight': 'BW × {reps}',
+  'set.bodyweightPlus': 'BW + {weight} {unit} × {reps}',
+  'set.band': 'Band × {reps}',
+  'set.help': '{weight} {unit} of help × {reps}',
+  'set.noHelp': 'No help × {reps}',
+  'head.count': '{done} of {total}',
+  'head.a11y': '{n}. {name}, {done} of {total} sets done',
   swapped: 'Swapped from {name}',
   skipped: 'Skipped',
-  'cardio.warmup': 'Warm-up',
+  'cardio.warmup': 'Warm‑up',
   'cardio.finisher': 'Finisher',
   'cardio.incline_walk': 'Incline walk',
   'cardio.minutes': '{min} min',
@@ -51,7 +59,7 @@ export function rfmt(key: ReviewCopyKey, vars: Record<string, string | number> =
 export interface ReviewSet {
   /** "Warm-up" or "Set 1" (working sets are numbered from 1, warm-ups apart). */
   label: string;
-  /** "90 lb × 10", "BW × 12", or "not done". */
+  /** "90 lb × 10", "BW × 12", "Band × 12", "40 lb of help × 8", "No help × 8", or "not done". */
   text: string;
   done: boolean;
   warmup: boolean;
@@ -62,6 +70,8 @@ export type ReviewItem =
   | {
       kind: 'exercise';
       slot: SlotId;
+      /** The exercise done: the swap when swapped, else the slot's (personal bests are keyed by it). */
+      exerciseId: string;
       /** What was done: the swap's name when swapped, else the slot's. */
       name: string;
       /** The slot's own exercise when a swap was done instead, else null. */
@@ -91,9 +101,26 @@ export interface SessionReview {
 
 const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
 
-function setText(s: WorkoutSet): string {
+/**
+ * A set by the exercise's load in the catalog (as the gym day's "Last time" line): BW only for a
+ * real bodyweight move, Band for a band one, help for an assisted machine, and otherwise the
+ * weight as entered, 0 included ("0 lb × 10": a machine ticked with no weight, never "BW").
+ */
+function setText(s: WorkoutSet, exerciseId: string): string {
   if (!s.done || s.reps == null) return reviewCopy['set.notDone'];
-  if (s.weight === 0) return rfmt('set.bodyweight', { reps: s.reps });
+  const load = exerciseLoad(exerciseId);
+  // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
+  if (load === 'bodyweight') {
+    return s.weight > 0
+      ? rfmt('set.bodyweightPlus', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps })
+      : rfmt('set.bodyweight', { reps: s.reps });
+  }
+  if (load === 'band') return rfmt('set.band', { reps: s.reps });
+  if (load === 'assisted') {
+    return s.weight === 0
+      ? rfmt('set.noHelp', { reps: s.reps })
+      : rfmt('set.help', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
+  }
   return rfmt('set.text', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
 }
 
@@ -136,15 +163,17 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
       let n = 0;
       const rows: ReviewSet[] = mine.map((s) => ({
         label: s.warmup ? reviewCopy['set.warmup'] : rfmt('set.n', { n: ++n }),
-        text: setText(s),
+        text: setText(s, swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
       }));
       const working = rows.filter((r) => !r.warmup);
-      const done = working.filter((r) => r.done).length;
+      // The one count (setCount.ts), as Move's recent sessions and the saved card
+      const done = doneWorkingSets(mine);
       items.push({
         kind: 'exercise',
         slot,
+        exerciseId: swapId ?? slot,
         name: nameOf(swapId ?? slot),
         swappedFrom: swapId && swapId !== slot ? nameOf(slot) : null,
         sets: rows,

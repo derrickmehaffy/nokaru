@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   type GestureResponderEvent,
   Keyboard,
@@ -25,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, progressionHint, setsFor, weekOf, type EquipmentFamily, type ProgressionHint } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -35,11 +36,11 @@ import { pendingOpState } from '@/data/outbox';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
 import { useSyncStatus } from '@/state/syncStatus';
+import { ImageSearchLink } from '@/features/exercises/ImageSearchLink';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { ExerciseImage } from '@/ui/ExerciseImage';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, updateGym } from '@/features/gyms/data';
@@ -50,19 +51,22 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
+import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
+  activeSlot,
   changeGym,
   clearDraft,
   createDraft,
-  currentSlot,
   doLater,
+  dropStaleStartNow,
   hasLoggedSet,
   doneSetCount,
   loadDraft,
   onDraftGymRekeyed,
   possibleSlots,
+  requiredSetLeft,
+  startNow as chooseStartNow,
   MAX_WEIGHT,
   nextLabelAfter,
   nextSlotAfter,
@@ -97,10 +101,13 @@ import {
   formatWeight,
   weekLabel,
   SESSION_MINUTES,
+  spokenUnit,
+  spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
+import { hintFor, nextTimeText, raisesWeight } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -112,7 +119,7 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { getReadiness, holdsIncrease, localToday, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -152,6 +159,8 @@ export function initDraft(db: Db): GymDraft {
     gym,
     lastUsed: lastUsedBySlot(db, gym),
     last: nearestLast(lastWeights(db, { gym })),
+    // A readiness result that says start light: no increase is pre-filled (PM).
+    holdIncrease: holdsIncrease(getReadiness()),
   });
   saveDraft(draft);
   return draft;
@@ -566,11 +575,14 @@ function GymDay({
     const r = draftRef.current.rest;
     if (!r) return;
     restEnded();
-    update((d) => ({ ...d, rest: null }));
     // The list advances now, never on the tick: from the card the rest started on to what the
-    // bar named next (that card again while it has a set to do). A row tapped meanwhile stays.
+    // bar named next (that card again while it has a set to do, or the Start now choice). A row
+    // tapped meanwhile stays. A Start now choice that is finished (or swapped, or gone) is dropped
+    // here, after "Next" was read from it: the day's order is current again.
     const from = r.afterSlot;
-    if (from) setPick((p) => (p === from ? nextSlotAfter(draftRef.current, from, r.afterIndex) : p));
+    const next = from ? nextSlotAfter(draftRef.current, from, r.afterIndex) : null;
+    update((d) => dropStaleStartNow({ ...d, rest: null }));
+    if (from) setPick((p) => (p === from ? next : p));
   }, [update, restEnded]);
 
   const addRest = () => {
@@ -778,11 +790,34 @@ function GymDay({
     closeSwap();
     laterAndMove(slot);
   };
-  // Do later moves the slot behind the others, so it isn't the one open any more.
+  // Start now (owner feedback: busy machines): a row's exercise becomes the current one. It opens,
+  // the rest bar's "Next" and the advance after a rest follow it, and the screen reader's focus
+  // goes to its card's title. The choice is kept in the draft (device-only), so a fold, an unfold
+  // or a relaunch keeps it; save and discard clear it with the draft.
+  const focusCardTitle = useRef(false);
+  const cardTitle = useRef<ComponentRef<typeof Text>>(null);
+  const startNowAt = (slot: SlotId) => {
+    update((d) => chooseStartNow(d, slot));
+    setPick(slot);
+    focusCardTitle.current = true;
+  };
+  // Do later moves the slot behind the others, so it isn't the one open any more (a Start now
+  // choice of it is dropped too: doLater).
   const laterAndMove = (slot: SlotId) => {
     setPick((p) => (p === slot ? null : p));
     update((d) => doLater(d, slot));
   };
+
+  // After Start now, the newly current card's title takes the screen reader's focus once it's laid
+  // out (on the inner screen the right pane remounts for it).
+  useEffect(() => {
+    if (!focusCardTitle.current) return;
+    focusCardTitle.current = false;
+    const id = setTimeout(() => {
+      if (cardTitle.current) AccessibilityInfo.sendAccessibilityEvent(cardTitle.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [pick, draft.startNow]);
 
   // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
   const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
@@ -827,7 +862,8 @@ function GymDay({
   // Gym density A: the user's pick while it's still done this session, else the current exercise.
   const order = slotOrder(draft);
   const open = possibleSlots(draft);
-  const expanded = pick !== null && open.includes(pick) ? pick : currentSlot(draft);
+  const current = activeSlot(draft);
+  const expanded = pick !== null && open.includes(pick) ? pick : current;
 
   const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
@@ -881,6 +917,7 @@ function GymDay({
   const warmupRow = (
     <CardioRow
       testID="warmup-card"
+      machine={cardio.warmup.equipment}
       text={cardioRow('warmup', cardio.warmup, PLANNED_MINUTES.warmup, draft.warmup.doneMinutes)}
       lines={warmupLines}
       timer={draft.warmup}
@@ -893,6 +930,7 @@ function GymDay({
   const finisherRow = (
     <CardioRow
       testID="finisher-card"
+      machine={cardio.finisher.equipment}
       text={cardioRow('finisher', cardio.finisher, PLANNED_MINUTES.finisher, draft.finisher.doneMinutes)}
       lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
       timer={draft.finisher}
@@ -959,8 +997,11 @@ function GymDay({
     );
   };
   // An exercise as one row; at 600 dp and up `selected` says whether the right pane shows it.
+  // A row of an exercise with a required set left is Start now (the whole 64 dp row); any other
+  // row (all done: the optional set) opens without changing what's current.
   const exerciseRow = (exIdx: number, selected?: boolean) => {
     const e = SLOT_EXERCISES[exIdx];
+    const startable = e.slot !== expanded && requiredSetLeft(draft, e.slot);
     return (
       <ExerciseRow
         key={e.id}
@@ -969,7 +1010,9 @@ function GymDay({
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
-        onOpen={() => setPick(e.slot)}
+        startable={startable}
+        largeText={largeText}
+        onOpen={() => (startable ? startNowAt(e.slot) : setPick(e.slot))}
       />
     );
   };
@@ -987,8 +1030,13 @@ function GymDay({
         week={week}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
+        current={cardEx.slot === current}
+        titleRef={cardTitle}
+        onBusyLater={() => laterAndMove(cardEx.slot)}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
+        holdIncrease={draft.holdIncrease === true}
+        suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
@@ -1238,6 +1286,8 @@ export const LIST_PANE_DP = 300;
 const PANE_GAP = 16;
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
+/** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
+const CARD_FOCUS_DELAY_MS = 100;
 /** The rest dock's padding above and below the bar (the bottom inset is added under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
@@ -1349,6 +1399,7 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
  */
 function CardioRow({
   testID,
+  machine,
   text,
   lines,
   timer,
@@ -1358,6 +1409,8 @@ function CardioRow({
   onDone,
 }: {
   testID: string;
+  /** This gym's machine for the block (shared selectCardio): its "What it looks like ↗" link. */
+  machine: string | null;
   text: string;
   lines: string[];
   timer: CardioTimer;
@@ -1434,6 +1487,7 @@ function CardioRow({
               {l}
             </Text>
           ))}
+          {machine ? <ImageSearchLink machine={machine} name={text} testID={`${testID}-look`} /> : null}
         </View>
       ) : null}
     </View>
@@ -1450,12 +1504,15 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
 
-/** The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band, or none typed. */
-function rowWeight(x: SlotDraft, variantId: string): string | null {
+/**
+ * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
+ * or none typed. `spoken`: as the screen reader says it ("90 pounds").
+ */
+function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | null {
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
   const n = parseWeight(x.weightText);
-  const w = `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
   // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
   if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
   return w;
@@ -1472,6 +1529,8 @@ function ExerciseRow({
   draft: x,
   later,
   selected,
+  startable = false,
+  largeText = false,
   onOpen,
 }: {
   index: number;
@@ -1484,6 +1543,10 @@ function ExerciseRow({
    * where a tap expands the row in place.
    */
   selected?: boolean;
+  /** A tap makes it the current exercise (Start now): it has a required set left and isn't open. */
+  startable?: boolean;
+  /** Large text: the Start now cue is its icon only, so the name keeps its room. */
+  largeText?: boolean;
   onOpen: () => void;
 }) {
   const { t } = useTheme();
@@ -1496,6 +1559,7 @@ function ExerciseRow({
   const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
   const weight = rowWeight(x, variantId);
+  const spokenW = rowWeight(x, variantId, true);
   // Sets added past the required ones ("+ 2nd set (optional)"). With any, a done or partial row
   // counts the required sets and names the added ones: "Leg press · 1 of 1 · +1 optional · 25 lb".
   const added = x.sets.filter((s) => !s.warmup && s.setIndex > requiredSets);
@@ -1507,36 +1571,39 @@ function ExerciseRow({
   const reqDone = optional ? doneN - added.filter((s) => s.done).length : doneN;
   // The selected row beside its card (two panes) says which set is up: "Leg press · set 1 of 2".
   const current = selected === true && state !== 'done';
-  const text = current
-    ? fmt('lift.row.current', { machine: name, n: Math.min(doneN + 1, sets), sets })
-    : state === 'next'
-      ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
-      : state === 'later'
-        ? fmt('lift.row.later', { machine: name })
-        : optional
-          ? weight
-            ? fmt('lift.row.optional', { machine: name, n: reqDone, sets, optional, weight })
-            : fmt('lift.row.optional.noWeight', { machine: name, n: reqDone, sets, optional })
-          : weight
-            ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
-            : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
-  // The screen reader hears the status without the name twice: "Leg press, 2 of 2 · 90 lb. Tap to open."
-  const status = text.slice(name.length + ' · '.length);
+  const rowText = (weight: string | null) =>
+    current
+      ? fmt('lift.row.current', { machine: name, n: Math.min(doneN + 1, sets), sets })
+      : state === 'next'
+        ? fmt('lift.row.next', { machine: name, sets, setsWord: plural(sets, 'set', 'sets') })
+        : state === 'later'
+          ? fmt('lift.row.later', { machine: name })
+          : optional
+            ? weight
+              ? fmt('lift.row.optional', { machine: name, n: reqDone, sets, optional, weight })
+              : fmt('lift.row.optional.noWeight', { machine: name, n: reqDone, sets, optional })
+            : weight
+              ? fmt(state === 'done' ? 'lift.row.done' : 'lift.row.partial', { machine: name, n: doneN, sets, weight })
+              : fmt('lift.row.noWeight', { machine: name, n: doneN, sets });
+  const text = rowText(weight);
+  // The screen reader hears the status without the name twice, and the unit in words:
+  // "Leg press, 2 of 2 · 90 pounds. Tap to open."
+  const status = rowText(spokenW).slice(name.length + ' · '.length);
+  // A moved row is spoken as "Moved to later", not the bare "later" the row shows (PM)
+  const spokenStatus = state === 'later' ? copy['lift.row.later.spoken'] : status;
   const trailing = state === 'next' || state === 'later' ? weight : null;
   // One column: a chevron that expands the row in place. Two panes: the selected row is outlined and
   // points at its pane (an outline and an arrow, not colour alone); the others have no arrow.
   const twoPane = selected !== undefined;
-  const chevron = twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
+  const chevron = startable ? null : twoPane ? (selected ? 'chevron_right' : null) : 'expand_more';
+  const machine = swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name;
   const icon = { done: 'check_circle', partial: 'timelapse', later: 'schedule', next: 'radio_button_unchecked' }[state];
   return (
     <View testID={`machine-${e.id}`}>
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt('lift.row.a11y', {
-          machine: swap ? `${name}, ${fmt('lift.swap.instead', { machine: e.name })}` : name,
-          status,
-        })}
+        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })}
         accessibilityState={twoPane ? { selected } : { expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({
@@ -1559,6 +1626,13 @@ function ExerciseRow({
           {text}
         </Text>
         {trailing ? <Muted testID={`row-weight-${e.id}`}>{trailing}</Muted> : null}
+        {/* Start now: a play icon and the words (the icon alone at large text), never colour alone. */}
+        {startable ? (
+          <View testID={`row-start-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <Icon name="play_arrow" size={22} color={t.accent} />
+            {largeText ? null : <Text style={[label, { color: t.accent }]}>{copy['lift.row.start']}</Text>}
+          </View>
+        ) : null}
         {chevron ? (
           <Icon testID={`row-chevron-${e.id}`} name={chevron} size={22} color={selected ? t.accent : t.muted} />
         ) : null}
@@ -1567,51 +1641,21 @@ function ExerciseRow({
   );
 }
 
-/**
- * The next-session hint for one variant, from @nokaru/shared. No history: null (not []), which
- * the shared rule answers with firstTime (the card shows the first-time copy instead of a hint).
- */
-export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
-  const unit = last?.unit ?? 'lb';
-  return progressionHint({
-    lastSessionSets: last ? last.sets : null,
-    increment: { value: weightStep(unit), unit },
-    previousTopWeight: last?.previousTop ?? null,
-    // Assisted takes help off; bodyweight and band never get a weight (shared #75).
-    load: variantId ? exerciseLoad(variantId) : 'external',
-  });
-}
-
-/**
- * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
- * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
- * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
- * has one, else the generic line.
- */
-export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  if (assisted && hint.copyKey === 'hint.holdWeight') {
-    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
-  }
-  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
-  if (hint.copyKey === 'hint.harder') {
-    const own = `harder.${variantId}`;
-    if (own in copy) return own as CopyKey;
-  }
-  return hint.copyKey as CopyKey;
-}
+// The hint helpers live in progress.ts (shared with the session review); re-exported for existing imports
+export { hintCopyKey, hintFor } from './progress';
 
 /**
  * "Last time" for this variant, by its load: a weight for external moves, help for assisted
  * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
  */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null): string {
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
   const reps = last.reps.map((r) => r ?? '–').join('/');
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band') {
     return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
   }
-  const w = `${formatWeight(last.weight)} ${last.unit}`;
+  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
+  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
   const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
   return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
 }
@@ -1625,6 +1669,8 @@ function MachineCard({
   setupSeen: seen,
   last,
   atGym,
+  holdIncrease = false,
+  suggested = false,
   onWeightText,
   onStepWeight,
   onStepReps,
@@ -1636,7 +1682,16 @@ function MachineCard({
   onCardLayout,
   onRowLayout,
   onWeightFocus,
+  current = false,
+  titleRef,
+  onBusyLater,
 }: {
+  /** The current exercise (Start now, else the day's order): its title says so to screen readers. */
+  current?: boolean;
+  /** The title, for the screen reader's focus after Start now. */
+  titleRef?: RefObject<ComponentRef<typeof Text> | null>;
+  /** "Busy, do later": the same action as ⋯ › Do later, in one tap. */
+  onBusyLater?: () => void;
   /** Default `machine-<id>`; the right pane's card is `pane-machine-<id>` (its row keeps `machine-<id>`). */
   testID?: string;
   /** The card's y in the list, and a row's box in the card ('weight', or a set's index): GymDay keeps them in view. */
@@ -1652,6 +1707,10 @@ function MachineCard({
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
+  /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
+  holdIncrease?: boolean;
+  /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
+  suggested?: boolean;
   onWeightText: (text: string) => void;
   onStepWeight: (dir: 1 | -1) => void;
   /** The ⋯ button: Swap and Do later, with where it was pressed (an anchored menu on the inner screen). */
@@ -1670,6 +1729,28 @@ function MachineCard({
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
   const hint = hintFor(last, variantId);
+  // The weight field started at last time's weight instead of this increase: say so, in its place.
+  const heldBack = holdIncrease && raisesWeight(hint);
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  const hintText = (spoken: boolean) => {
+    const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
+    if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+    // The field started at this suggestion: say why today's number is what it is.
+    if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
+      const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
+      const step = weight(change, hint.unit);
+      const today = weight(hint.nextWeight, hint.unit);
+      // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
+      // today's weight instead (PM: never "Up 1.5 kg").
+      const normal = hint.unit === last.unit && change === weightStep(hint.unit);
+      // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
+      if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
+      if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
+      if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
+      return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
+    }
+    return nextTimeText(hint, variantId, spoken);
+  };
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -1690,12 +1771,14 @@ function MachineCard({
   // Controls are named for the exercise shown; the header also says which machine was planned
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
   const instead = fmt('lift.swap.instead', { machine: e.name });
+  const headerName = swap ? `${name}, ${instead}` : name;
   const title = (
     <Text
+      ref={titleRef}
       testID={`name-${e.id}`}
       accessibilityRole="header"
       // Always set: Android keeps an old label when the prop goes back to undefined (after a gym change).
-      accessibilityLabel={swap ? `${name}, ${instead}` : name}
+      accessibilityLabel={current ? fmt('lift.card.current.a11y', { machine: headerName }) : headerName}
       maxFontSizeMultiplier={1.6}
       style={[headline, { color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
     >
@@ -1709,11 +1792,6 @@ function MachineCard({
   return (
     <Card testID={testID ?? `machine-${e.id}`} onLayout={(ev) => onCardLayout?.(e.id, ev.nativeEvent.layout.y)}>
       <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <ExerciseImage
-          testID={`image-${e.id}`}
-          imageId={swap ? swap.imageId : e.imageId}
-          name={name}
-        />
         {/* The title shrinks and wraps at words; ⋯ keeps its 56 dp column. At large text the title
             takes its own line under them, so a long word ("Bodyweight") never breaks mid-word. */}
         {stacked ? <View style={{ flexGrow: 1 }} /> : title}
@@ -1741,23 +1819,35 @@ function MachineCard({
       </View>
       {stacked ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {/* Always on the open card (never shown or hidden by a tick), so nothing under it moves when
+          a set is logged. */}
+      {onBusyLater ? (
+        <GymButton
+          testID={`busy-later-${e.id}`}
+          icon="schedule"
+          label={copy['lift.busyLater']}
+          accessibilityLabel={fmt('lift.busyLater.a11y', { machine: name })}
+          accessibilityHint={fmt('lift.more.later.a11y.hint', { machine: name })}
+          onPress={onBusyLater}
+          style={{ alignSelf: 'flex-start' }}
+        />
+      ) : null}
       <Muted>{target}</Muted>
       {last ? (
-        <Muted testID={`last-${e.id}`}>
+        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
           {lastLine(last, variantId, atGym)}
         </Muted>
       ) : null}
       {hint && hint.type !== 'firstTime' ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
-          <Text testID={`hint-${e.id}`} style={[label, { color: t.text, flex: 1 }]}>
-            {fmt(hintCopyKey(hint, variantId), {
-              nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-              prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
-            })}
+          <Text testID={`hint-${e.id}`} accessibilityLabel={hintText(true)} style={[label, { color: t.text, flex: 1 }]}>
+            {hintText(false)}
           </Text>
         </View>
       ) : null}
+      {/* What it looks like: an image search for what's done here (the swap when swapped) */}
+      <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
       <Pressable
         testID={`howto-${e.id}`}
         accessibilityRole="button"
@@ -1790,13 +1880,17 @@ function MachineCard({
 
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <Text style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}>
+        <Text
+          testID={`weight-label-${e.id}`}
+          accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+          style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
+        >
           {fmt('lift.weight', { unit: draft.unit })}
         </Text>
         <Stepper
           compact
-          minusLabel={`${name} weight down ${weightStepText(draft.unit)} ${draft.unit}`}
-          plusLabel={`${name} weight up ${weightStepText(draft.unit)} ${draft.unit}`}
+          minusLabel={`${name} weight down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          plusLabel={`${name} weight up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
           minusText={`−${weightStepText(draft.unit)}`}
           plusText={`+${weightStepText(draft.unit)}`}
           onMinus={() => onStepWeight(-1)}
@@ -1829,7 +1923,7 @@ function MachineCard({
                   setEditingWeight(false);
                   onWeightFocus?.(null);
                 }}
-                accessibilityLabel={`${name} weight in ${draft.unit}`}
+                accessibilityLabel={`${name} weight in ${spokenUnit(draft.unit)}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
@@ -1858,7 +1952,12 @@ function MachineCard({
         </Stepper>
       </View>
       {capNote ? (
-        <Muted testID={`weight-cap-${e.id}`}>{fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}</Muted>
+        <Muted
+          testID={`weight-cap-${e.id}`}
+          accessibilityLabel={fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: spokenUnit(draft.unit, MAX_WEIGHT) })}
+        >
+          {fmt('lift.weight.cap', { max: MAX_WEIGHT, unit: draft.unit })}
+        </Muted>
       ) : null}
 
       {draft.sets.map((s, i) => {
