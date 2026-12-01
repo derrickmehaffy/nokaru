@@ -22,6 +22,7 @@ import { markDayOff } from '@/features/dayoff/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { UNDO_MS } from '@/features/today/UndoToast';
+import { historyCopy } from '../copy';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -302,5 +303,32 @@ describe('A past day', () => {
   it.each(['2026-12-01', 'not-a-date'])('%s goes back to the list', async (d) => {
     await renderRouter(routes, { initialUrl: `/history/${d}` });
     expect(await screen.findByTestId('history-list')).toBeOnTheScreen();
+  });
+});
+
+describe('backfill is bounded to the last 365 days (the server refuses older new records, #245)', () => {
+  it('canBackfill: 365 days back is still in; 366 is out; today is in', () => {
+    const { canBackfill } = jest.requireActual<typeof import('../logic')>('../logic');
+    expect(canBackfill('2025-11-28', '2026-11-28')).toBe(true);
+    expect(canBackfill('2025-11-27', '2026-11-28')).toBe(false);
+    expect(canBackfill('2026-11-28', '2026-11-28')).toBe(true);
+  });
+
+  it('a day over a year ago can be looked at, not added to: no log box, no day menu, a note', async () => {
+    await meal('2025-06-01', 500, 30, '12:30', 'Old lunch');
+    await renderRouter(routes, { initialUrl: '/history/2025-06-01' });
+    expect(await screen.findByText('Old lunch')).toBeOnTheScreen();
+    expect(screen.getByTestId('history-too-old')).toHaveTextContent('Days more than a year ago can be looked at, but not added to.');
+    expect(screen.queryByLabelText('Day menu')).toBeNull();
+    expect(screen.queryByPlaceholderText(historyCopy['day.forgot.placeholder'].replace('{day}', 'Sun'))).toBeNull();
+    expect(screen.queryAllByPlaceholderText(/./)).toHaveLength(0);
+  });
+
+  it('within the year, adding works as before', async () => {
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    expect(screen.queryByTestId('history-too-old')).toBeNull();
+    expect(screen.getByLabelText('Day menu')).toBeOnTheScreen();
+    expect(screen.queryAllByPlaceholderText(/./).length).toBeGreaterThan(0);
   });
 });

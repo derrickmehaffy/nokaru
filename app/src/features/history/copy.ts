@@ -1,5 +1,6 @@
 /** History copy. Days off and unlogged days are neutral states: never red, no judgement. */
 export const historyCopy = {
+  'day.tooOld': 'Days more than a year ago can be looked at, but not added to.',
   title: 'History',
   eyebrow: 'Progress',
   'summary.label': 'Last 7 days',
