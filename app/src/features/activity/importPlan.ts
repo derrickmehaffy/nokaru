@@ -11,10 +11,13 @@
  *  3. A deleted row held it (the user removed it, or a merge replaced it): never brought back.
  *  4. It overlaps a Nokaru workout by more than half of the shorter of the two: it merges into
  *     that workout (sets `hcRecordId`, `hcOrigin` and `enrichment`) and never gets a row. Each
- *     workout takes at most one record, the one overlapping it most.
+ *     workout takes at most one record, the one overlapping it most; any other record overlapping
+ *     a Nokaru workout that way is the same activity from another app and gets no row either.
  *  5. It overlaps a gym session by more than half of the shorter: it belongs to that gym day
  *     (a band's "strength training", a finisher). No row; the gym day reads its own numbers.
- *  6. Otherwise a new `health_connect` row, unless it's longer than 24 h, starts before 2010 or in
+ *  6. It overlaps another imported workout (stored, or created earlier in this pass) the same
+ *     way: the same activity recorded by two apps. No second row.
+ *  7. Otherwise a new `health_connect` row, unless it's longer than 24 h, starts before 2010 or in
  *     the future, or its day already holds the 50 workouts the server keeps.
  */
 import { MAX_ACTIVITY_SESSIONS_PER_DAY } from '@nokaru/shared';
@@ -96,6 +99,8 @@ export function planImport({ records, rows, gym, now, localDateOf }: PlanInput):
       if (!cur || o > cur.overlap) best.set(target.clientId, { record, overlap: o });
     }
   }
+  const nokaruWindows = live.filter((r) => r.source === 'nokaru').map(windowOfRow);
+  const importWindows = live.filter((r) => r.source === 'health_connect').map(windowOfRow);
   const mergeOf = new Map<string, string>(); // record id → target clientId
   for (const [clientId, { record }] of best) if (!mergeOf.has(record.id)) mergeOf.set(record.id, clientId);
 
@@ -111,12 +116,15 @@ export function planImport({ records, rows, gym, now, localDateOf }: PlanInput):
     }
     if (holder || deletedIds.has(record.id)) continue;
     const w = windowOfRecord(record);
+    if (nokaruWindows.some((n) => mergesInto(w, n))) continue;
     if (gym.some((g) => mergesInto(w, g))) continue;
+    if (importWindows.some((n) => mergesInto(w, n))) continue;
     if (span(w) > MAX_SPAN_MS || w.start < EARLIEST_MS || w.end > now) continue;
     const localDate = localDateOf(w.start);
     const n = perDay.get(localDate) ?? 0;
     if (n >= MAX_ACTIVITY_SESSIONS_PER_DAY) continue;
     perDay.set(localDate, n + 1);
+    importWindows.push(w);
     heldBy.set(record.id, { clientId: '', source: 'health_connect', hcRecordId: record.id, startedAt: '', endedAt: '', deletedAt: null, localDate });
     out.push({ kind: 'create', record, localDate });
   }

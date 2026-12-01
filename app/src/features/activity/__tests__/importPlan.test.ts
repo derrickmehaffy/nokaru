@@ -58,15 +58,29 @@ describe('planImport', () => {
     expect(out).toEqual([{ kind: 'merge', record: expect.objectContaining({ id: 'r1' }), targetClientId: 'mine', tombstone: null }]);
   });
 
-  it('a workout takes only the record overlapping it most; the other one is imported', () => {
-    const out = plan([rec('small', T0, T0 + 20 * M), rec('big', T0 + 5 * M, T0 + 60 * M)], [row('mine', T0 + 5 * M, T0 + 60 * M)]);
-    expect(out.find((a) => a.record.id === 'big')).toMatchObject({ kind: 'merge', targetClientId: 'mine' });
-    expect(out.find((a) => a.record.id === 'small')).toMatchObject({ kind: 'create' });
+  it('a workout takes only the record overlapping it most; another app’s copy of it gets no row', () => {
+    const out = plan(
+      [rec('zepp', T0 + 5 * M, T0 + 60 * M), rec('samsung', T0 + 6 * M, T0 + 55 * M, { origin: 'com.sec.android.app.shealth' })],
+      [row('mine', T0 + 5 * M, T0 + 60 * M)],
+    );
+    expect(out).toEqual([{ kind: 'merge', record: expect.objectContaining({ id: 'zepp' }), targetClientId: 'mine', tombstone: null }]);
   });
 
-  it('a workout that already holds a record takes no other', () => {
-    const out = plan([rec('r2', T0, T0 + H)], [row('mine', T0, T0 + H, { hcRecordId: 'r1' })]);
-    expect(out).toEqual([{ kind: 'create', record: expect.objectContaining({ id: 'r2' }), localDate: '2026-11-30' }]);
+  it('a record only partly over a workout is still its own', () => {
+    // 20 min, 5 of them over the workout: not more than half of the shorter
+    const out = plan([rec('small', T0, T0 + 20 * M)], [row('mine', T0 + 15 * M, T0 + 60 * M)]);
+    expect(out).toEqual([{ kind: 'create', record: expect.objectContaining({ id: 'small' }), localDate: '2026-11-30' }]);
+  });
+
+  it('a workout that already holds a record takes no other, and the other gets no row', () => {
+    expect(plan([rec('r2', T0, T0 + H)], [row('mine', T0, T0 + H, { hcRecordId: 'r1' })])).toEqual([]);
+  });
+
+  it('the same activity from two apps, with no workout of yours: one row', () => {
+    const two = [rec('zepp', T0, T0 + H), rec('samsung', T0 + 2 * M, T0 + H, { origin: 'com.sec.android.app.shealth' })];
+    expect(plan(two).map((a) => a.record.id)).toEqual(['zepp']);
+    // Already imported from one app: the other's copy is left out
+    expect(plan([two[1]], [row('imp', T0, T0 + H, { source: 'health_connect', hcRecordId: 'zepp' })])).toEqual([]);
   });
 
   it('already merged into a Nokaru workout, or already imported: nothing to do', () => {
