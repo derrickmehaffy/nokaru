@@ -157,6 +157,10 @@ it('Settings › Water reminder: an end before the start is refused and says so;
 
 it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
   await renderRouter(routes(), { initialUrl: '/settings/water' });
+  // The profile's bounds, in his unit (500–6,000 ml)
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '250');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(screen.getByTestId('water-goal-note')).toHaveTextContent('Enter 17 to 202 oz.');
   await fireEvent.changeText(screen.getByTestId('water-goal-input'), '80');
   await fireEvent.press(screen.getByTestId('water-goal-save'));
   expect(screen.getByTestId('water-goal-note')).toHaveTextContent('Goal saved');
