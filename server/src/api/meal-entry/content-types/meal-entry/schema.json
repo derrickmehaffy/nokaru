@@ -152,6 +152,20 @@
     "deletedAt": {
       "type": "datetime"
     },
+    "removedItems": {
+      "type": "json",
+      "private": true
+    },
+    "fromLeftoverId": {
+      "type": "string",
+      "maxLength": 64,
+      "private": true
+    },
+    "estimateAdjustment": {
+      "type": "decimal",
+      "min": 1,
+      "max": 2
+    },
     "addedBy": {
       "type": "enumeration",
       "enum": [
@@ -167,16 +181,6 @@
     "byClient": {
       "type": "string",
       "maxLength": 255
-    },
-    "fromLeftoverId": {
-      "type": "string",
-      "maxLength": 64,
-      "private": true
-    },
-    "estimateAdjustment": {
-      "type": "decimal",
-      "min": 1,
-      "max": 2
     }
   },
   "indexes": [
