@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { resetStepUps } from '../../src/lib/step-up';
+import { internalStepUpSecret, isInternalStepUp, resetStepUps } from '../../src/lib/step-up';
 import { stepUpPasswordByIp, stepUpPasswordByUser } from '../../src/auth/account-security';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -179,11 +179,6 @@ describe('step-up for a raise (no 2FA: the password)', () => {
     }
     // Counted: the sixth, with the right password, is limited
     expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(429);
-    // And on the endpoint directly, a short value is the fixed 401 too
-    const fresh = await member();
-    const direct = await request().post('/api/auth/nokaru/step-up').set(as(fresh.token)).send({ secret: 'abc' });
-    expect(direct.status).toBe(401);
-    expect(direct.body).toEqual({ code: 'STEP_UP_FAILED', message: 'That could not be verified.' });
     stepUpPasswordByUser.reset(u.documentId);
   });
 
@@ -244,7 +239,7 @@ describe('only an app session, and nothing echoed or logged', () => {
       data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: g.id, clientId: CLIENT, resource: 'http://localhost:1337/api/fitness/mcp', scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
     });
     expect((await patch(u, g.documentId, { areas: { meals: 'none' } }, raw)).status).toBe(401);
-    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ secret: TEST_PASSWORD })).status).toBe(401);
+    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ secret: TEST_PASSWORD })).status).toBe(404);
   });
 
   it('no stepUp value appears in logs, the audit or an error body', async () => {
@@ -265,13 +260,45 @@ describe('only an app session, and nothing echoed or logged', () => {
     }
   });
 
-  it('the step-up endpoint answers only 204, the fixed 401 or 429, with no user state', async () => {
+  it('the step-up endpoint is internal: a direct call is a fixed 404, with or without a session, a guessed header or a spoofed address (QA 1 on #262)', async () => {
     const u = await member();
-    const ok = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ secret: TEST_PASSWORD });
-    expect(ok.status).toBe(204);
-    expect(ok.text).toBe('');
-    const bad = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).send({ secret: 'nope-nope-nope' });
-    expect(bad.status).toBe(401);
-    expect(JSON.stringify(bad.body)).not.toMatch(/twoFactor|email|user/i);
+    for (const headers of [{}, { 'x-nokaru-step-up': 'guess' }, { 'x-nokaru-step-up': '0'.repeat(64), 'X-Forwarded-For': '203.0.113.9' }]) {
+      const res = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).set(headers).send({ secret: TEST_PASSWORD });
+      expect(res.status).toBe(404);
+      expect(res.text).toBe('');
+    }
+    const anon = await request().post('/api/auth/nokaru/step-up').send({ secret: TEST_PASSWORD });
+    expect(anon.status).toBe(404);
+  });
+
+  it('a forged X-Forwarded-For on the PATCH doesn’t move the per-IP limiter: it counts the address Koa resolved', async () => {
+    // The client forges the leftmost entry; the trusted proxy appends the address it saw
+    const forged = '198.51.100.7';
+    const seen = '203.0.113.5';
+    const u = await member();
+    const g = await grantFor(u, { meals: 'none' }, CEILING);
+    await ageSessions(u);
+    const keys = stepUpPasswordByIp.size();
+    const res = await request()
+      .patch(`/api/me/connected-apps/${g.documentId}`)
+      .set(as(u.token))
+      .set('X-Forwarded-For', `${forged}, ${seen}`)
+      .send({ areas: { meals: 'read' }, stepUp: { password: 'wrong-pass-forged' } });
+    expect(res.status).toBe(401);
+    // Counted, but never under the forged address
+    expect(stepUpPasswordByIp.count(forged)).toBe(0);
+    expect(stepUpPasswordByIp.count(seen)).toBe(1);
+    expect(stepUpPasswordByIp.size()).toBeGreaterThanOrEqual(Math.max(keys, 1));
+    stepUpPasswordByIp.reset(seen);
+    stepUpPasswordByUser.reset(u.documentId);
+  });
+
+  it('the internal secret is compared in constant time and only the exact value passes', () => {
+    const secret = internalStepUpSecret();
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(isInternalStepUp(secret)).toBe(true);
+    expect(isInternalStepUp(secret.slice(0, -1))).toBe(false);
+    expect(isInternalStepUp(`${secret}0`)).toBe(false);
+    expect(isInternalStepUp(undefined)).toBe(false);
   });
 });

@@ -201,7 +201,8 @@ export function HistoryDayScreen({
       <WaterDayList
         db={db}
         date={date}
-        day={day}
+        // "Sun, Nov 29", not just "Sun" (QA 2 on #280)
+        day={longDay(date)}
         tz={tz}
         unit={waterUnit}
         visible={drinks}
