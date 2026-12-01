@@ -23,6 +23,12 @@ const mealEstimate: PhotoEstimate = {
   confidence: 'medium',
   notes: 'Assumed a 6 oz breast.',
 };
+/** As served after camera contract S2's calibration: calories × 1.20 (half up), protein as read. */
+const calibratedItems = [
+  { name: 'Grilled chicken breast', portion: '6 oz', calories: 336, proteinG: 52 },
+  { name: 'White rice', portion: '1 cup', calories: 246, proteinG: 4.3 },
+];
+const calibratedMeal = { ...mealEstimate, items: calibratedItems, calories: 582, adjustment: 1.2, rawCalories: 485, range: { low: 466, high: 728 } };
 const labelEstimate: PhotoEstimate = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, confidence: 'high', notes: null };
 const scaleEstimate: PhotoEstimate = { kind: 'scale', value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null };
 const unknownEstimate: PhotoEstimate = { kind: 'unknown', reason: 'A photo of a keyboard.' };
@@ -126,7 +132,7 @@ describe('POST /api/estimate/photo', () => {
   it('auto: one call with the normalised photo and the note; answers the PhotoEstimate; one ledger row', async () => {
     const res = await estimatePhoto(A.token, { mode: 'auto', note: 'I ate half' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual(mealEstimate);
+    expect(res.body.data).toEqual(calibratedMeal);
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0]).toMatchObject({ mode: 'auto', note: 'I ate half' });
     expect(fake.calls[0].image.mime).toBe('image/jpeg');
@@ -276,8 +282,8 @@ describe('POST /api/meal-entries/photo', () => {
   it('without calories: estimated from the photo (mode meal), totals from the items', async () => {
     const res = await createWithPhoto(A.token, entry({ note: undefined }));
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ source: 'photo', calories: 485, proteinG: 56.3, estimateStatus: 'done', notes: 'Assumed a 6 oz breast.', hasPhoto: true });
-    expect(res.body.data.items).toEqual(mealEstimate.items);
+    expect(res.body.data).toMatchObject({ source: 'photo', calories: 582, proteinG: 56.3, estimateStatus: 'done', notes: 'Assumed a 6 oz breast.', hasPhoto: true, estimateAdjustment: 1.2 });
+    expect(res.body.data.items).toEqual(calibratedItems);
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0].mode).toBe('meal');
     expect(await usageRows().count()).toBe(1);

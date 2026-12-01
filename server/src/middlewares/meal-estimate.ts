@@ -210,6 +210,8 @@ const estimating = (strapi: Core.Strapi) => {
     apply(data, result, isCreate);
     // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
     if (fromLabel && result.status !== 'failed') data.source = 'ai';
+    // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)
+    if (!isCreate && result.status !== 'failed') data.estimateAdjustment = null;
     return next();
   };
 };
