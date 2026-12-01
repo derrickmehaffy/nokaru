@@ -575,6 +575,22 @@ export const MAX_CARDIO = 4;
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
 export const ExerciseId = z.string().trim().min(1).max(64);
 
+/**
+ * A set's heart-rate summary (v1.4.0, activity.md §2): numbers the phone worked out from Health
+ * Connect, never raw samples. Health data: on the connector only with `health_connect`.
+ */
+export const SetHeartRate = z
+  .object({
+    /** Average bpm over the set. */
+    avg: Nullable(z.int().min(20).max(250)),
+    /** Highest bpm over the set. */
+    max: Nullable(z.int().min(20).max(250)),
+    /** How far the rate fell in the minute after the set, in bpm. */
+    recoveryDrop: Nullable(z.int().min(0).max(200)),
+  })
+  .refine((h) => h.avg == null || h.max == null || h.max >= h.avg, { path: ['max'], message: 'max is at least avg' });
+export type SetHeartRate = z.infer<typeof SetHeartRate>;
+
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
   exerciseId: ExerciseId,
@@ -587,6 +603,8 @@ export const WorkoutSet = z.object({
   done: z.boolean(),
   /** v1.4.0, additive: when the set was ticked done (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
   doneAt: Nullable(IsoDateTime),
+  /** v1.4.0, additive: its heart-rate summary (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
+  hr: Nullable(SetHeartRate),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -688,6 +706,8 @@ export const WorkoutSessionInput = z.object({
   slots: Nullable(SlotOutcomes),
   /** v1.3.0, additive: health data (see {@link SomethingHurt}). */
   somethingHurt: Nullable(SomethingHurt),
+  /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
+  enrichment: Nullable(ActivityEnrichment),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
