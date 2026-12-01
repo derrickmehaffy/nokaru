@@ -12,6 +12,7 @@
 import { SLOTS } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
+import { newClientId } from '@/data/ids';
 import { useAuth } from '@/auth/state';
 import { setClaudeDemo } from '@/features/claudeAccess/devDemo';
 import { clearDraft, createDraft, restNextLabel, saveDraft, type GymDraft } from '@/features/gym/draft';
@@ -71,7 +72,7 @@ export function applyFixture(scenario: string, params: Record<string, string | u
       const restSec = num(params.restSec) ?? 90;
       const done = num(params.done) ?? 1;
       const d: GymDraft = createDraft({
-        clientId: globalThis.crypto.randomUUID(),
+        clientId: newClientId(),
         sequenceNo: 1,
         localDate: new Date(now).toISOString().slice(0, 10),
         now,

@@ -52,7 +52,7 @@ export const TYPE_ICON: Record<ActivityType, string> = {
   run: 'directions_run',
   ride: 'directions_bike',
   hike: 'hiking',
-  elliptical: 'elliptical',
+  elliptical: 'nordic_walking',
   row: 'rowing',
   swim: 'pool',
   yoga: 'self_improvement',

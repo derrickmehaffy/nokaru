@@ -3,6 +3,7 @@ import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, use
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { newClientId } from '@/data/ids';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -60,7 +61,7 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
     return () => sub.remove();
   }, []);
 
-  if (!draft) return <TypePicker onPick={(type) => update(start(type, globalThis.crypto.randomUUID(), clockNow()))} />;
+  if (!draft) return <TypePicker onPick={(type) => update(start(type, newClientId(), clockNow()))} />;
   if (draft.endedAt == null) return <Live draft={draft} onChange={update} />;
   return (
     <Summary

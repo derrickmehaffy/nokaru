@@ -90,3 +90,20 @@ describe('account wipe', () => {
     expect(loadActivityDraft()).toBeNull();
   });
 });
+
+describe('type tile icons', () => {
+  it('every icon is a glyph in the bundled Material Symbols font (an unknown name draws as text)', () => {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const { TYPE_ICON } = require('../copy') as typeof import('../copy');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const font = fs.readFileSync(
+      path.join(__dirname, '../../../../node_modules/@expo-google-fonts/material-symbols-rounded/400Regular/MaterialSymbolsRounded_400Regular.ttf'),
+    );
+    // The glyph names are in the font's post table as plain ASCII, each prefixed by its length
+    const has = (name: string) => font.includes(Buffer.concat([Buffer.from([name.length]), Buffer.from(name, 'ascii')]));
+    expect(has('elliptical')).toBe(false);
+    for (const icon of Object.values(TYPE_ICON)) expect([icon, has(icon)]).toEqual([icon, true]);
+  });
+});
