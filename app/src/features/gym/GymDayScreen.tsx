@@ -120,7 +120,7 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { profileToday, useProfileToday } from './profileDate';
+import { useProfileToday } from './profileDate';
 import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
@@ -1621,7 +1621,7 @@ function CompactRestBar({
 }
 
 /** The open card's exercise name (task COVER): Space Grotesk at 22, between Headline and Title. */
-const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
+export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
 
 /** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
 const SET_LABEL_MIN = 60;

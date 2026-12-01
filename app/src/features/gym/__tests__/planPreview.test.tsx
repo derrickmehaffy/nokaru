@@ -9,8 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { WeightUnit } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
-import { syncState } from '@/data/schema';
-import { outbox } from '@/data/schema';
+import { outbox, syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
@@ -344,7 +343,7 @@ describe('the preview screen', () => {
     await openPreview();
     expect(screen.getByTestId('plan-panes')).toBeOnTheScreen();
     // The first lift is selected; its detail says where it starts and why, and last time's sets.
-    expect(screen.getByTestId('plan-row-leg-press')).toHaveAccessibilityState({ selected: true });
+    expect(screen.getByTestId('plan-row-leg-press').props.accessibilityState).toMatchObject({ selected: true });
     expect(screen.getByTestId('plan-detail-start')).toHaveTextContent('Start at 105 lb');
     expect(screen.getByTestId('plan-detail-last')).toHaveTextContent('Last time: 100 lb × 12/12');
     await fireEvent.press(screen.getByTestId('plan-row-chest-press'));
@@ -357,28 +356,41 @@ describe('the preview screen', () => {
   it('inner: a first-time lift opens its setup tips', async () => {
     setDims({ ...INNER, fontScale: 1 });
     await openPreview();
-    expect(screen.getByTestId('plan-howto')).toHaveAccessibilityState({ expanded: true });
+    expect(screen.getByTestId('plan-howto').props.accessibilityState).toMatchObject({ expanded: true });
     expect(screen.queryByTestId('plan-detail-start')).toBeNull();
   });
 
   it.each([
     ['cover', COVER],
     ['inner', INNER],
-  ] as const)('200%% text on the %s: the header scrolls with the list, nothing is cut short', async (_where, dims) => {
+  ] as const)('200%% text on the %s: a one-line top bar, titles up to two lines, the why lines never cut', async (_where, dims) => {
     setDims({ ...dims, fontScale: 2 });
     trainWeek1();
     await openPreview();
-    // The header is in the list (it scrolls away), so the rows keep the room.
-    expect(screen.getByTestId('plan-list')).toContainElement(screen.getByTestId('plan-header'));
-    // No text is cut to a line count: rows grow and the why line wraps.
-    const all = screen.UNSAFE_root.findAll((n) => typeof n.props.numberOfLines === 'number');
-    expect(all).toHaveLength(0);
-    expect(screen.getByTestId('plan-start')).toBeOnTheScreen();
-  });
-
-  it('1× text: the header stays above the list', async () => {
-    await openPreview();
+    // The gym day's slim top bar (#253): one line, outside the list, so it never grows.
+    expect(screen.getByTestId('plan-header').props.numberOfLines).toBe(1);
     expect(screen.getByTestId('plan-list')).not.toContainElement(screen.getByTestId('plan-header'));
+    // Only the top bar and the lift titles have a line cap; everything else wraps.
+    type Node = { type: string; props: Record<string, unknown>; children?: (Node | string)[] | null };
+    const capped: { lines: unknown; text: string }[] = [];
+    const textOf = (n: Node | string): string => (typeof n === 'string' ? n : (n.children ?? []).map(textOf).join(''));
+    const walk = (n: Node | string) => {
+      if (typeof n === 'string') return;
+      if (n.props.numberOfLines !== undefined) capped.push({ lines: n.props.numberOfLines, text: textOf(n) });
+      (n.children ?? []).forEach(walk);
+    };
+    const tree = screen.toJSON() as Node | Node[];
+    (Array.isArray(tree) ? tree : [tree]).forEach(walk);
+    const names = ['Leg press', 'Chest press', 'Seated row', 'Lat pulldown', 'Seated leg curl', 'Shoulder press'];
+    for (const c of capped) {
+      if (c.lines === 1) expect(c.text).toBe('Session 4 · Week 2');
+      else {
+        expect(c.lines).toBe(2);
+        expect(names.some((nm) => c.text.startsWith(nm))).toBe(true);
+      }
+    }
+    if (dims === COVER) expect(screen.getByTestId('plan-why-leg-press').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('plan-start')).toBeOnTheScreen();
   });
 });
 

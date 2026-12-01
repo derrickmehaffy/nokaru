@@ -128,8 +128,11 @@ export type PreviewRow =
       title: string;
       /** The starting weight Start pre-fills ("95 lb", "40 lb of help"); null for bodyweight, band or a first time. */
       weight: string | null;
+      /** The same, as a screen reader says it ("95 pounds"). */
+      weightSaid: string | null;
       /** Why that weight (the gym card's line, hintLine), or the first-time line. */
       why: string;
+      whySaid: string;
       /** "Instead of Lat pulldown" for a swap. */
       swap: string | null;
       /** "Light warm-up set first, about half weight" where the lift has one. */
@@ -178,6 +181,21 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       .filter((p): p is string => p !== null)
       .map(sentence)
       .join(' ');
-    return { kind: 'lift', slot, variantId, name: info.name, sets, title: fmt('plan.row', { machine: info.name, sets }), weight, why, swap, warmup, label, last };
+    return {
+      kind: 'lift',
+      slot,
+      variantId,
+      name: info.name,
+      sets,
+      title: fmt('plan.row', { machine: info.name, sets }),
+      weight,
+      weightSaid: spoken,
+      why,
+      whySaid,
+      swap,
+      warmup,
+      label,
+      last,
+    };
   });
 }

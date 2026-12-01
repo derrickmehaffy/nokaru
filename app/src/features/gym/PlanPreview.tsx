@@ -4,10 +4,11 @@
  * no outbox, no server field; fully offline). So it shows this gym's swaps and the weights Start
  * pre-fills, with the gym card's own why line.
  *
- * Cover (one column, the owner's screen at the gym): the header, the gym chip (it opens the
- * picker, and the preview re-runs for the gym picked), the warm-up, one row per lift, the
- * finisher, and Start session pinned at the bottom above the navigation bar's inset. At large
- * text the header scrolls with the list, so the rows keep the room; rows wrap, never clip.
+ * Cover (one column, the owner's screen at the gym), in the gym day's hierarchy (#253): a slim
+ * one-line top bar (Back and "Session 4 · Week 2"), then in the list the estimate line, the gym
+ * chip (it opens the picker, and the preview re-runs for the gym picked), the warm-up, one compact
+ * row per lift (its title up to two lines), the finisher, and Start session pinned at the bottom
+ * above the navigation bar's inset. At 200% text the rows grow and the why lines wrap.
  *
  * Inner (600 dp and up): two panes like the gym day. The list on the left (a tap selects a lift),
  * the selected lift's detail on the right (its prescription, the starting weight and why, last
@@ -24,7 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, fonts, headline, label } from '@/theme/type';
+import { body, fonts, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { cardioFor, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
@@ -32,7 +33,7 @@ import { PLANNED_MINUTES, possibleSlots } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
-import { otherGymWords } from './GymDayScreen';
+import { CARD_TITLE, otherGymWords } from './GymDayScreen';
 import { exerciseInfo, rirFor } from './library';
 import { useNextSessionGym } from './MoveSummary';
 import { weekLabel } from './plan';
@@ -60,9 +61,8 @@ export interface PlanPreviewProps {
 export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: PlanPreviewProps) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const largeText = fontScale > 1.3;
   const readiness = useReadiness();
   const today = useProfileToday();
   const { gyms, gym, chipText, version, bumpGym, resuming } = useNextSessionGym(db, today);
@@ -103,8 +103,9 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
   const n = possibleSlots(draft).length;
   const sub = fmt('gym.header.sub', { min: estimateMinutes(draft), n, liftWord: liftWord(n) });
 
+  // The gym day's slim top bar (#253): one line, so it never grows at large text.
   const header = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <View testID="plan-topbar" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 16, minHeight: GYM_TARGET }}>
       <Pressable
         testID="plan-back"
         accessibilityRole="button"
@@ -114,12 +115,15 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
       >
         <Icon name="arrow_back" color={t.text} />
       </Pressable>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text testID="plan-header" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[headline, { color: t.text }]}>
-          {headerText}
-        </Text>
-        <Muted testID="plan-header-sub">{sub}</Muted>
-      </View>
+      <Text
+        testID="plan-header"
+        accessibilityRole="header"
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.6}
+        style={[title, { color: t.text, flex: 1 }]}
+      >
+        {headerText}
+      </Text>
     </View>
   );
 
@@ -127,6 +131,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
   const warmupSets = warmupSetsLine(draft);
   const list = (
     <>
+      <Muted testID="plan-header-sub">{sub}</Muted>
       <GymChip testID="plan-gym-chip" text={chipText} onPress={() => setPicker(true)} onAnchor={setAnchor} />
       <PlainRow
         testID="plan-warmup"
@@ -154,19 +159,18 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
 
   return (
     <View testID="plan-preview" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-      {largeText ? null : <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>{header}</View>}
+      <View style={{ paddingHorizontal: 4 }}>{header}</View>
       {wide ? (
         <View testID="plan-panes" style={{ flex: 1, flexDirection: 'row', gap: 16, paddingHorizontal: 16 }}>
           <ScrollView
             testID="plan-list"
             style={{ width: LIST_PANE, flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={{ paddingTop: 12, gap: 8, paddingBottom: 24 + insets.bottom }}
+            contentContainerStyle={{ paddingTop: 4, gap: 8, paddingBottom: 24 + insets.bottom }}
           >
-            {largeText ? header : null}
             {list}
           </ScrollView>
           <View testID="plan-pane" style={{ flex: 1 }}>
-            <ScrollView key={selected?.slot ?? 'none'} contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: 24 }}>
+            <ScrollView key={selected?.slot ?? 'none'} contentContainerStyle={{ paddingTop: 4, gap: 12, paddingBottom: 24 }}>
               {selected ? (
                 <LiftDetail row={selected} week={planWeek} atGym={otherGymWords(db, preview.inputs.lastAt[selected.variantId])} />
               ) : null}
@@ -177,8 +181,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
         </View>
       ) : (
         <>
-          <ScrollView testID="plan-list" style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 8 }}>
-            {largeText ? header : null}
+          <ScrollView testID="plan-list" style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 8 }}>
             {list}
           </ScrollView>
           {footer}
@@ -209,7 +212,7 @@ function PlainRow({ testID, title, lines = [], muted = false }: { testID: string
       testID={testID}
       accessible
       accessibilityLabel={[title, ...lines].join('. ')}
-      style={{ backgroundColor: t.surface, borderRadius: radii.md, padding: 16, gap: 4, minHeight: GYM_TARGET, justifyContent: 'center' }}
+      style={{ backgroundColor: t.surface, borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 2, minHeight: GYM_TARGET, justifyContent: 'center' }}
     >
       <Text style={[body, { color: muted ? t.muted : t.text, fontFamily: muted ? fonts.body400 : fonts.body600 }]}>{title}</Text>
       {lines.map((l) => (
@@ -229,9 +232,9 @@ function LiftRow({ row }: { row: LiftPreviewRow }) {
       testID={`plan-row-${row.slot}`}
       accessible
       accessibilityLabel={row.label}
-      style={{ backgroundColor: t.surface, borderRadius: radii.md, padding: 16, gap: 4 }}
+      style={{ backgroundColor: t.surface, borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 2 }}
     >
-      <Text testID={`plan-title-${row.slot}`} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+      <Text testID={`plan-title-${row.slot}`} numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
         {row.title}
       </Text>
       <Text testID={`plan-why-${row.slot}`} style={[label, { color: t.text }]}>
@@ -268,7 +271,9 @@ function LiftRowCompact({ row, selected, onPress }: { row: LiftPreviewRow; selec
       })}
     >
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{row.name}</Text>
+        <Text numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+          {row.name}
+        </Text>
         <Muted>{line}</Muted>
       </View>
       {selected ? <Icon name="chevron_right" size={22} color={t.accent} /> : null}
@@ -292,16 +297,22 @@ function LiftDetail({ row, week, atGym }: { row: LiftPreviewRow; week: number; a
       testID={`plan-detail-${row.slot}`}
       style={{ backgroundColor: t.surfaceHi, borderRadius: radii.lg, padding: 16, gap: 10, borderWidth: 1, borderColor: t.accentSoft }}
     >
-      <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[headline, { color: t.text }]}>
+      {/* The gym card's title: 22 sp, up to two lines (#253). */}
+      <Text accessibilityRole="header" numberOfLines={2} maxFontSizeMultiplier={1.6} style={[CARD_TITLE, { color: t.text }]}>
         {row.name}
       </Text>
       <Muted>{target}</Muted>
       {row.weight ? (
-        <Text testID="plan-detail-start" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+        <Text
+          testID="plan-detail-start"
+          accessibilityLabel={fmt('plan.detail.start', { weight: row.weightSaid ?? row.weight })}
+          style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
           {fmt('plan.detail.start', { weight: row.weight })}
         </Text>
       ) : null}
-      <Text style={[label, { color: t.text }]}>{row.why}</Text>
+      <Text testID="plan-detail-why" accessibilityLabel={row.whySaid} style={[label, { color: t.text }]}>
+        {row.why}
+      </Text>
       {row.last ? (
         <Muted testID="plan-detail-last" accessibilityLabel={lastLine(row.last, row.variantId, atGym, true)}>
           {lastLine(row.last, row.variantId, atGym)}
