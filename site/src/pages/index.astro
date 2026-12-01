@@ -44,7 +44,7 @@ const trend = points
         protein fills in a moment later. Every row stays editable.
       </p>
       <ul class="ticks">
-        <li>Coming soon: photograph a plate, or a nutrition label for exact numbers.</li>
+        <li>Photograph a plate for an estimate you review before saving, or a nutrition label for exact numbers.</li>
         <li>Re-log a usual meal or a saved recipe in one tap, with undo.</li>
         <li>Works offline. Nothing waits on the network.</li>
       </ul>
@@ -146,31 +146,44 @@ const trend = points
     </figure>
   </section>
 
-  {/* PM: draft for v1.3.0; merge after the Release publishes. Confirm the final list at the cut.
-      The workout preview and less scrolling are still being built: confirm or cut them at the freeze. "What it looks like" is #225. */}
+  {/* What's new in 1.3, from the v1.3.0 CHANGELOG (release PR #329). User-facing items only. */}
   <section id="whats-new" class="news wrap" aria-labelledby="news-title">
     <h2 id="news-title">What's new in 1.3</h2>
     <p>Changes that came from real gym sessions and everyday meal logging.</p>
     <div class="news-cols">
       <div>
-        <h3><Icon name="fitness_center" size={20} /> In the gym</h3>
+        <h3><Icon name="edit_note" size={20} /> Meals</h3>
         <ul class="ticks">
-          <li><strong>Review a session.</strong> When you finish, you see what you did: each exercise with its sets and weights, and anything you swapped or skipped. Past sessions open from History too.</li>
-          <li><strong>Start any exercise now.</strong> Machine busy? Tap <em>Busy, do later</em> and come back to it, or tap another exercise to start it now.</li>
-          <li><strong>Weights step in 5 lb.</strong> The buttons show the step and land on a multiple of 5 lb (2.5 kg). You can still type any weight.</li>
-          <li><strong>Start at the suggested weight.</strong> When you've earned an increase, the lift starts at the new weight and says why. If your readiness check said to start light, it keeps last time's weight instead.</li>
-          <li><strong>What it looks like.</strong> Every exercise has a link that opens a DuckDuckGo image search for it in your browser, so you can see the move or spot the machine.</li>
-          <li><strong>See the workout first.</strong> A preview of the day's exercises before you start.</li>
-          <li><strong>Less scrolling.</strong> The next set and its weight stay in view while you log.</li>
+          <li><strong>Log a meal from a photo.</strong> Take a picture of your plate and review the estimate before it saves. With no signal, the photo waits on your phone and is estimated when you're back online.</li>
+          <li><strong>Read a nutrition label.</strong> Photograph a label to fill in its numbers, or type them in. The meal uses those numbers exactly, with no estimate.</li>
+          <li><strong>My foods.</strong> Keep the foods you buy, with their label numbers, and add one to a meal in a tap.</li>
+          <li><strong>My usuals.</strong> Your saved meals in one list. Log one with a tap, or edit or delete it.</li>
+          <li><strong>Fine-tune a meal.</strong> Change an amount and the calories and protein follow. Say what's off, like "whole milk, not skim", and Nokaru estimates again. Remove an item and it stays removed.</li>
+          <li><strong>Leftovers.</strong> Ate half? Save the rest as a leftover and log it later.</li>
+        </ul>
+        <h3><Icon name="show_chart" size={20} /> Water and progress</h3>
+        <ul class="ticks">
+          <li><strong>Water.</strong> Log drinks with your own containers, set an optional daily goal and an optional reminder, and see the week on Progress.</li>
+          <li><strong>Nutrition details.</strong> Calories and protein by day, week and month.</li>
+          <li><strong>Lifts and steps on Progress.</strong> A chart per lift, personal-best badges, and steps against your target.</li>
         </ul>
       </div>
       <div>
-        <h3><Icon name="edit_note" size={20} /> Meals</h3>
+        <h3><Icon name="fitness_center" size={20} /> In the gym</h3>
         <ul class="ticks">
-          <li><strong>Use the label numbers.</strong> Type the calories and protein from the label and how many servings you ate. The meal uses those numbers exactly, with no estimate.</li>
-          <li><strong>Change an amount.</strong> Change 1 cup to 1.5 cups, and the calories and protein follow.</li>
-          <li><strong>Fix it in words.</strong> Say what's off, like "whole milk, not skim", and Nokaru estimates again. Numbers you typed stay as they are.</li>
-          <li><strong>My usuals.</strong> Your saved meals in one list. Log one with a tap, or edit or delete it.</li>
+          <li><strong>See the workout first.</strong> A preview of the day's exercises before you start, and your next session on Today.</li>
+          <li><strong>One exercise at a time.</strong> On the folded cover screen you see just the current exercise and what's up next, so there's less to scroll. It's on by default and can be turned off in Settings.</li>
+          <li><strong>Start any exercise now.</strong> Machine busy? Tap <em>Busy, do later</em> and come back to it, or start another one now.</li>
+          <li><strong>Start at the suggested weight.</strong> When you've earned an increase, the lift starts at the new weight and says why. If your readiness check said to start light, it keeps last time's weight, and after 14 days it asks how you feel again.</li>
+          <li><strong>Weights step in 5 lb.</strong> The buttons land on a multiple of 5 lb (2.5 kg). You can still type any weight.</li>
+          <li><strong>Review a session.</strong> When you finish, see each exercise with its sets and weights, and what's next time. Past sessions open from History too.</li>
+          <li><strong>What it looks like.</strong> Every exercise has a link that opens a DuckDuckGo image search for it in your browser.</li>
+        </ul>
+        <h3><Icon name="shield_lock" size={20} /> Account and Claude</h3>
+        <ul class="ticks">
+          <li><strong>Two-step sign-in.</strong> Add an authenticator app, with backup codes, and change your password in the app.</li>
+          <li><strong>Choose what Claude can do.</strong> Area by area: nothing, read, or let it log meals and weigh-ins for you. Every change Claude makes is listed in the app, with Undo.</li>
+          <li><strong>Important notices.</strong> Optional: a notification when there's a notice about the service.</li>
         </ul>
       </div>
     </div>
@@ -501,6 +514,7 @@ const trend = points
   }
 
   .news h3 {
+    margin-top: 1.5rem;
     display: flex;
     align-items: center;
     gap: 0.5rem;
