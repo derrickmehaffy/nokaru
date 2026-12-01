@@ -174,6 +174,19 @@ The server can't see Health Connect, so these rules are the app's. The server en
       this merge. It keeps its own `enrichment` and sets no `hcRecordId` or `hcOrigin`.
 
     A second 409 is treated like the second case. App tests pin both paths.
+- **A whole gym session** (App B, import). An import that overlaps a gym session's own window
+  (`startedAt` to `endedAt`) by more than half of the shorter one also gets **no row**. It doesn't
+  join the session as a record: the session's own `enrichment` (§2) is read for that window. So a
+  band's "strength training" record for a gym day never shows as a second workout of type `other`.
+- **One record per workout.** A Nokaru workout takes at most one record: the one that overlaps it
+  most. Its `hcRecordId` and `hcOrigin` are the ones stored. Any other record that meets the
+  overlap rule for the same workout also gets **no row**: it's the same activity from another app,
+  and a row would count it twice (a design anti-goal).
+- **A deleted import stays deleted.** An import whose row the user deleted is never imported again.
+  The app tells by the tombstone, which keeps its `hcRecordId`, and tombstones are kept 90 days
+  ([`sync.md`](sync.md)). That's well past the 30 days Health Connect lets the app read back
+  without the history permission. With that permission (§4), the app keeps its own list of the
+  record ids it deleted.
 - **Re-reads.** Zepp writes only after the band syncs. Until it does, the app shows "Waiting for
   strap data" and re-reads later. Each re-read replaces `enrichment` (with a new `readAt`).
 
