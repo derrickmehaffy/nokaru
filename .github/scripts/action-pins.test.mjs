@@ -204,6 +204,12 @@ describe('checkoutProblems (persist-credentials, OA-002)', () => {
     assert.deepEqual(checkoutProblems(steps('      - name: Check out', `        uses: ${co}`, '      - run: x', '        with:')), [{ line: 3, problem: 'sets no persist-credentials (use false)' }]);
   });
 
+  it('fails closed on a dashless checkout whose step start cannot be found, even with persist set', () => {
+    // `uses:` without a `- ` of its own, under a shallower key that is not a list item at its level
+    const yml = ['    steps:', `        uses: ${co}`, '        with:', '          persist-credentials: false'].join('\n');
+    assert.deepEqual(checkoutProblems(yml), [{ line: 2, problem: 'cannot find the start of this checkout step' }]);
+  });
+
   it('fails closed on a checkout outside a steps list, instead of throwing', () => {
     assert.deepEqual(checkoutProblems(`uses: ${co}`), [{ line: 1, problem: 'is not inside a steps list' }]);
   });
@@ -215,6 +221,19 @@ describe('checkoutProblems (persist-credentials, OA-002)', () => {
   it('handles CRLF', () => {
     assert.deepEqual(checkoutProblems(`steps:\r\n  - uses: ${co}\r\n    with:\r\n      persist-credentials: false\r\n`), []);
     assert.equal(checkoutProblems(`steps:\r\n  - uses: ${co}\r\n  - run: x\r\n`).length, 1);
+  });
+
+  it('scanCheckouts reads local composite actions under .github/actions too', () => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    try {
+      mkdirSync(join(root, '.github/workflows'), { recursive: true });
+      mkdirSync(join(root, '.github/actions/setup'), { recursive: true });
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: ${co}\n    with:\n      persist-credentials: false\n`);
+      writeFileSync(join(root, '.github/actions/setup/action.yml'), `runs:\n  using: composite\n  steps:\n    - uses: ${co}\n`);
+      assert.deepEqual(scanCheckouts(root), [{ file: '.github/actions/setup/action.yml', line: 4, problem: 'sets no persist-credentials (use false)' }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('scanCheckouts and the CLI report a bare checkout with its file and line', () => {
