@@ -299,6 +299,8 @@ export interface LabelDraft {
   kcal: string;
   protein: string;
   servings: string;
+  /** The serving the numbers are for, as read from a label photo ("1 bar (40 g)"). */
+  servingSize?: string;
 }
 
 export function labelDraftFrom(label: MealLabel | null | undefined): LabelDraft {
@@ -307,7 +309,16 @@ export function labelDraftFrom(label: MealLabel | null | undefined): LabelDraft 
     kcal: String(label.kcalPerServing),
     protein: proteinText(label.proteinPerServing),
     servings: servingsText(label.servingsEaten),
+    servingSize: label.servingSize,
   };
+}
+
+/** The sheet after a label photo is read: its per-serving numbers, the servings eaten kept. */
+export function labelDraftFromRead(
+  d: LabelDraft,
+  read: { servingSize: string; kcalPerServing: number; proteinPerServing: number },
+): LabelDraft {
+  return { ...d, kcal: String(read.kcalPerServing), protein: proteinText(read.proteinPerServing), servingSize: read.servingSize };
 }
 
 /** Servings as typed: digits and one decimal point, two decimal places ("1.5", "0.25"). */
@@ -322,7 +333,7 @@ const servingsText = (n: number) => String(Math.round(n * 100) / 100);
 export type ParsedLabel = { ok: true; label: LabelValues } | { ok: false; message: string };
 
 /** The sheet as a label: calories and protein per serving (or the totals), and servings eaten. */
-export function parseLabelDraft(d: LabelDraft, servingSize: string = LABEL_SERVING): ParsedLabel {
+export function parseLabelDraft(d: LabelDraft, servingSize: string = d.servingSize ?? LABEL_SERVING): ParsedLabel {
   const kcal = d.kcal.trim() === '' ? null : Number.parseInt(d.kcal, 10);
   const protein = d.protein.trim() === '' || d.protein === '.' ? null : Number.parseFloat(d.protein);
   const servings = d.servings.trim() === '' || d.servings === '.' ? null : Number.parseFloat(d.servings);
