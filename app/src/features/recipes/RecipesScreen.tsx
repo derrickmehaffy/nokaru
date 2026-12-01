@@ -18,6 +18,7 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, shownRecipes, TAG_CHIPS, type Left, type RecipeTag } from './logic';
+import { useFavoriteIds, useHiddenIds } from './prefs';
 import { refreshRecipes, useRecipes } from './store';
 
 /** What is left today: the day's targets less what is logged. Null without a profile basis. */
@@ -69,6 +70,8 @@ function RecipeLibrary() {
   const router = useRouter();
   const { recipes, loading, failed, fetchedAt } = useRecipes();
   const left = useLeftToday();
+  const favorites = useFavoriteIds();
+  const hidden = useHiddenIds();
   const [tags, setTags] = useState<ReadonlySet<RecipeTag>>(new Set());
   const [fitsToday, setFitsToday] = useState(false);
   useEffect(() => {
@@ -82,7 +85,9 @@ function RecipeLibrary() {
       else next.add(tag);
       return next;
     });
-  const shown = shownRecipes(recipes, { tags, fitsToday, left });
+  // "Not for me" recipes are left out (Settings brings them back)
+  const visible = hidden.length > 0 ? recipes.filter((r) => !hidden.includes(r.documentId)) : recipes;
+  const shown = shownRecipes(visible, { tags, fitsToday, left });
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -101,16 +106,20 @@ function RecipeLibrary() {
         ))}
       </View>
 
-      {recipes.length === 0 ? (
+      {visible.length === 0 ? (
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           {loading ? (
             <Text style={[body, { color: t.muted }]}>Loading recipes…</Text>
           ) : (
             <>
               <Text style={[body, { color: t.text }]}>
-                {failed ? "Couldn't load the recipes. They need a connection the first time." : 'No recipes yet.'}
+                {failed && recipes.length === 0
+                  ? "Couldn't load the recipes. They need a connection the first time."
+                  : recipes.length > 0
+                    ? 'Every recipe is hidden. Bring them back in Settings.'
+                    : 'No recipes yet.'}
               </Text>
-              <Button variant="secondary" title="Try again" onPress={() => void refreshRecipes({ force: true })} />
+              {recipes.length === 0 ? <Button variant="secondary" title="Try again" onPress={() => void refreshRecipes({ force: true })} /> : null}
             </>
           )}
         </View>
@@ -124,12 +133,13 @@ function RecipeLibrary() {
           ) : null}
           {shown.map((r) => {
             const fit = left ? fitText(fitOf(r, left)) : null;
+            const fav = favorites.includes(r.documentId);
             const numbers = `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`;
             return (
               <Pressable
                 key={r.documentId}
                 accessibilityRole="button"
-                accessibilityLabel={`${r.title}, ${numbers} a serving${fit ? `, ${fit}` : ''}`}
+                accessibilityLabel={`${r.title}${fav ? ', favorite' : ''}, ${numbers} a serving${fit ? `, ${fit}` : ''}`}
                 onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
                 style={styles.row}
               >
@@ -140,6 +150,7 @@ function RecipeLibrary() {
                   <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
                   {fit ? <Text style={[caption, { color: t.text }]}>{fit}</Text> : null}
                 </View>
+                {fav ? <Icon name="star" filled size={20} color={t.accent} /> : null}
                 <Icon name="chevron_right" color={t.muted} />
               </Pressable>
             );

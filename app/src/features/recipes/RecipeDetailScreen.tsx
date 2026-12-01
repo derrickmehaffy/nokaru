@@ -18,6 +18,7 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
+import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
 import { useLeftToday } from './RecipesScreen';
 import { refreshRecipes, useRecipes } from './store';
 
@@ -52,6 +53,7 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
   const [slot, setSlot] = useState<Slot>(() => defaultSlot(new Date(now()), tz));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const favorite = useFavoriteIds().includes(recipe.documentId);
   const at = recipeAt(recipe, servings);
   const fit = left ? fitOf(recipe, left, servings) : null;
 
@@ -71,9 +73,41 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     }
   };
 
+  const star = () => {
+    if (!toggleFavorite(recipe.documentId)) {
+      setError("Couldn't save that. Try again.");
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(favorite ? 'Removed from favorites' : 'Added to favorites. It shows on Today.');
+  };
+  const hide = () => {
+    if (!hideRecipe(recipe.documentId)) {
+      setError("Couldn't save that. Try again.");
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(`${recipe.title} hidden. Bring it back in Settings.`);
+    if (router.canGoBack()) router.back();
+    else router.replace('/recipes');
+  };
+
   return (
     <View testID="recipe-detail" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title={recipe.title} eyebrow="Recipe" back />
+      <ScreenHeader
+        title={recipe.title}
+        eyebrow="Recipe"
+        back
+        right={
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Favorite"
+            accessibilityState={{ checked: favorite }}
+            onPress={star}
+            style={styles.headerBtn}
+          >
+            <Icon name="star" filled={favorite} color={favorite ? t.accent : t.muted} />
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={styles.content}>
         {recipe.tags.length > 0 ? (
           <View style={styles.tags}>
@@ -119,6 +153,11 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
             </View>
           ))}
         </View>
+
+        <Pressable accessibilityRole="button" accessibilityLabel="Not for me. Hide this recipe" onPress={hide} style={styles.hide}>
+          <Icon name="visibility_off" size={20} color={t.muted} />
+          <Text style={[body, { color: t.muted, flexShrink: 1 }]}>Not for me. Hide this recipe</Text>
+        </Pressable>
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
@@ -211,6 +250,8 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   stepN: { width: 20 },
   footer: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  headerBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  hide: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, alignSelf: 'center', paddingHorizontal: 8 },
   slots: { flexDirection: 'row', gap: 4 },
   slot: { flex: 1, minHeight: 48, borderRadius: radii.full, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },

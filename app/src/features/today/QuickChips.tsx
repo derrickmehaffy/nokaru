@@ -7,6 +7,8 @@ import { fonts, label } from '@/theme/type';
 export interface QuickChip {
   key: string;
   title: string;
+  /** What TalkBack says, when the title alone reads badly (a "★" prefix); else the title. */
+  a11y?: string;
   onPress: () => void;
 }
 
@@ -19,7 +21,7 @@ export function QuickChips({ chips }: { chips: QuickChip[] }) {
         <Pressable
           key={c.key}
           accessibilityRole="button"
-          accessibilityLabel={c.title}
+          accessibilityLabel={c.a11y ?? c.title}
           onPress={c.onPress}
           style={({ pressed }) => [styles.chip, { backgroundColor: t.surface2, opacity: pressed ? 0.85 : 1 }]}
         >
