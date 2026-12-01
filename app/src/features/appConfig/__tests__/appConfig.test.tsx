@@ -93,6 +93,17 @@ describe('refreshAppConfig', () => {
     expect(useAppConfig.getState().gymHrPatch).toBe(false);
   });
 
+  it('userRecipes only when the server says exactly true (user-recipes.md §7; QA 1)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().userRecipes).toBe(true);
+    for (const v of [1, 'true', {}]) {
+      answer = { status: 200, body: { minVersionCode: 10200, userRecipes: v } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState().userRecipes).toBe(false);
+    }
+  });
+
   it('reads and caches myFoods: true only when the server says exactly true (my-foods.md §6)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, myFoods: true } };
     await refreshAppConfig();

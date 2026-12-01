@@ -53,9 +53,15 @@ describe('the form’s rules', () => {
     expect(validateInput('user_recipes', { clientId: '7f0b6c1e-3a2d-4c5e-8f9a-0b1c2d3e4f50', ...('draft' in r ? r.draft : {}) }, 'create')).toBeNull();
   });
 
-  it('typed numbers are kept only when both are typed (one alone is estimated with the other)', () => {
+  it('typed numbers need both; one alone is an error, never silently dropped (QA 1)', () => {
     expect(recipeDraft(fields({ calories: '520', protein: '41.26' }))).toMatchObject({ draft: { caloriesPerServing: 520, proteinPerServing: 41.3 } });
-    expect(recipeDraft(fields({ calories: '520', protein: '' }))).toMatchObject({ draft: { caloriesPerServing: null, proteinPerServing: null } });
+    expect(recipeDraft(fields({ calories: '520', protein: '' }))).toEqual({ errors: { protein: RECIPE_FORM_COPY.both } });
+    expect(recipeDraft(fields({ calories: '', protein: '30' }))).toEqual({ errors: { calories: RECIPE_FORM_COPY.both } });
+  });
+
+  it('servings are checked as stored: 0.001 rounds to 0 and says so, not "Give it a name" (QA 1)', () => {
+    expect(recipeDraft(fields({ servings: '0.001' }))).toEqual({ errors: { servings: RECIPE_FORM_COPY.servings } });
+    expect(recipeDraft(fields({ servings: '2.005' }))).toMatchObject({ draft: { servings: 2.01 } });
   });
 
   it('says what’s wrong, field by field', () => {
@@ -98,6 +104,17 @@ describe('writes', () => {
       .run();
     await expect(createMyRecipe(db, { ...base, title: 'One more', caloriesPerServing: null, proteinPerServing: null })).rejects.toBeInstanceOf(TooManyRecipesError);
     expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+
+  it('deleting one not synced yet drops it and its queued create, and touches no favorite', async () => {
+    const db = createMemoryDb();
+    const d = recipeDraft(fields());
+    if (!('draft' in d)) throw new Error('draft');
+    const clientId = await createMyRecipe(db, d.draft);
+    const r = myRecipeById(db, `local:${clientId}`)!;
+    await deleteMyRecipe(db, r);
+    expect(myRecipes(db)).toEqual([]);
+    expect(db.select().from(outbox).all()).toEqual([]);
   });
 
   it('deleting one takes it out of the favorites in the same action', async () => {

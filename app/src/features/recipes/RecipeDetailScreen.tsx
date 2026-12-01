@@ -7,6 +7,7 @@ import { defaultSlot, type Recipe } from '@nokaru/shared';
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
+import { useLive } from '@/data/live';
 import type { Slot } from '@/data/schema';
 import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
@@ -20,7 +21,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
 import { useLeftToday } from './RecipesScreen';
-import { deleteMyRecipe, isMine, reestimateMyRecipe } from './mine/data';
+import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
 import { useMyRecipe } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
 
@@ -64,6 +65,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const canStar = !own || own.synced;
   const canLog = !own || (own.synced && own.numbers);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const reestimate = useLive(() => (own ? reestimateState(db, own.clientId) : 'none'), [db, own?.clientId], ['outbox']);
   const at = recipeAt(recipe, servings);
   const fit = left ? fitOf(recipe, left, servings) : null;
 
@@ -164,7 +166,12 @@ function Detail({ recipe }: { recipe: Recipe }) {
                   : 'No calories yet.'}
             </Text>
             <Button variant="secondary" icon="edit" title="Add calories" onPress={() => router.push(`/recipe/edit/${own.clientId}` as Href)} />
-            {own.synced ? <Button variant="plain" icon="refresh" title="Estimate again" onPress={() => void estimateAgain()} /> : null}
+            {own.synced && reestimate === 'none' ? <Button variant="plain" icon="refresh" title="Estimate again" onPress={() => void estimateAgain()} /> : null}
+            {reestimate !== 'none' ? (
+              <Text testID="recipe-reestimate" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
+                {reestimate === 'waiting' ? 'Estimating again…' : "Couldn't estimate right now (today's limit may be used up). It tries again later."}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <View

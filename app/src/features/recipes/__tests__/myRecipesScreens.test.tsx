@@ -4,7 +4,7 @@
  * logging, favoriting, editing and deleting, with the §4 rules for a recipe without numbers.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderHook, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import type { Profile, Recipe } from '@nokaru/shared';
 
 import { listRecipes } from '@/api/recipes';
@@ -19,6 +19,7 @@ import { setDbChangeSource } from '@/data/live';
 import { mealEntries, outbox } from '@/data/schema';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { RecipesScreen } from '@/features/recipes/RecipesScreen';
+import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { resetRecipes } from '@/features/recipes/store';
 import { useNetwork } from '@/state/network';
 import { clearProfile, setProfile, useProfile } from '@/state/profile';
@@ -170,6 +171,27 @@ describe('the Recipes tab', () => {
   });
 });
 
+describe('favorites and hidden (QA 1)', () => {
+  it('a favorite of yours with numbers is a Today chip; one without numbers is not', async () => {
+    db.insert(userRecipes)
+      .values([row('c1', { documentId: 'ur1', caloriesPerServing: 520, proteinPerServing: 41 }), row('c2', { documentId: 'ur2', title: 'Lentil soup' })])
+      .run();
+    setProfile({ ...PROFILE, favoriteRecipes: ['ur2', 'ur1', 'rec-oats'] });
+    const { result } = await renderHook(() => useFavoriteRecipes(), {
+      wrapper: ({ children }) => <DbProvider db={db}>{children}</DbProvider>,
+    });
+    await waitFor(() => expect(result.current.map((r) => r.documentId)).toEqual(['ur1', 'rec-oats']));
+  });
+
+  it('a recipe of yours in the hidden list (another device, an old app) is left out of the list', async () => {
+    db.insert(userRecipes).values(row('c1', { documentId: 'ur1', caloriesPerServing: 520, proteinPerServing: 41 })).run();
+    setProfile({ ...PROFILE, hiddenRecipes: ['ur1'] });
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Protein oats');
+    expect(screen.queryByText('Chicken chili')).toBeNull();
+  });
+});
+
 describe('a recipe of yours', () => {
   it('synced with numbers: I made this logs it with its id, and it can be a favorite', async () => {
     db.insert(userRecipes).values(row('c1', { documentId: 'ur1', caloriesPerServing: 520, proteinPerServing: 41 })).run();
@@ -192,6 +214,11 @@ describe('a recipe of yours', () => {
     expect(screen.getByTestId('recipe-cant-log')).toHaveTextContent('Add calories to log this recipe.');
     await fireEvent.press(screen.getByText('Estimate again'));
     await waitFor(() => expect(db.select().from(outbox).all().map((o) => o.payload)).toEqual([{ reestimate: true }]));
+    expect(await screen.findByText('Estimating again…')).toBeOnTheScreen();
+    expect(screen.queryByText('Estimate again')).toBeNull();
+    // The server refused it for now (429 daily_limit): the op stays and retries; the screen says so (QA 1)
+    db.update(outbox).set({ attempts: 1, lastError: '{"kind":"server","status":429}' }).run();
+    expect(await screen.findByText("Couldn't estimate right now (today's limit may be used up). It tries again later.")).toBeOnTheScreen();
   });
 
   it('edit: the form opens filled in and saves the change', async () => {

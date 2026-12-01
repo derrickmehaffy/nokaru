@@ -11,6 +11,8 @@
 import type { Recipe } from '@nokaru/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 
+import { outbox } from '@/data/schema';
+
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
@@ -92,8 +94,35 @@ export async function reestimateMyRecipe(db: Db, clientId: string): Promise<void
   await enqueue(db, { entity: 'user_recipes', clientId, op: 'update', payload: { reestimate: true } });
 }
 
-/** Deletes it, and takes it out of the favorites in the same action (§5). */
-export async function deleteMyRecipe(db: Db, r: MyRecipe): Promise<void> {
-  await enqueue(db, { entity: 'user_recipes', clientId: r.mine.clientId, op: 'delete' });
-  if (r.mine.synced) dropFavorite(r.documentId);
+/** The favorites change couldn't be stored, so the recipe wasn't deleted either. */
+export class FavoriteNotSavedError extends Error {
+  constructor() {
+    super('favorite_not_saved');
+  }
 }
+
+/**
+ * Deletes it, and takes it out of the favorites in the same action (§5). The favorite goes first:
+ * if that can't be stored nothing is deleted (no Today chip left pointing at nothing). The profile
+ * patch and the outbox are separate queues, so this order is the guarantee, not one transaction.
+ */
+export async function deleteMyRecipe(db: Db, r: MyRecipe): Promise<void> {
+  if (r.mine.synced && !dropFavorite(r.documentId)) throw new FavoriteNotSavedError();
+  await enqueue(db, { entity: 'user_recipes', clientId: r.mine.clientId, op: 'delete' });
+}
+
+/**
+ * "Estimate again" still queued (§3): `waiting` until it's sent, `retrying` once the server refused
+ * it for now (a 429 `daily_limit`/`budget` keeps the op and retries later). None when not asked.
+ */
+export function reestimateState(db: Db, clientId: string): 'none' | 'waiting' | 'retrying' {
+  const op = db
+    .select({ payload: outbox.payload, attempts: outbox.attempts, lastError: outbox.lastError })
+    .from(outbox)
+    .where(and(eq(outbox.entity, 'user_recipes'), eq(outbox.clientId, clientId), eq(outbox.op, 'update')))
+    .all()
+    .find((o) => o.payload?.reestimate === true);
+  if (!op) return 'none';
+  return op.attempts > 0 || op.lastError != null ? 'retrying' : 'waiting';
+}
+

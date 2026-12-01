@@ -57,21 +57,25 @@ export const RECIPE_FORM_COPY = {
   steps: `Up to ${C.steps} steps.`,
   calories: `Calories a serving: a whole number from 1 to ${C.calories.toLocaleString('en-US')}, or leave it blank to estimate.`,
   protein: `Protein a serving: 0 to ${C.protein} g, or leave it blank to estimate.`,
+  both: 'Fill in both calories and protein, or leave both blank to estimate them.',
+  invalid: "Something in this recipe can't be saved. Check each field.",
 } as const;
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s.trim().replace(',', '.')));
 
 /**
  * The recipe these fields make, or what's wrong with them. Blank ingredient rows and steps are
- * dropped; calories and protein are both typed or both left blank (one alone would mix the user's
- * number with an estimate of the other, so the blank one is estimated with it).
+ * dropped; calories and protein are both typed, or both left blank for the estimator (one alone is
+ * an error, never silently dropped).
  */
 export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { errors: Partial<Record<FieldKey, string>> } {
   const errors: Partial<Record<FieldKey, string>> = {};
   const title = f.title.trim();
   if (!title || title.length > C.title) errors.title = RECIPE_FORM_COPY.title;
-  const servings = num(f.servings);
-  if (servings == null || !Number.isFinite(servings) || servings <= 0 || servings > C.servings) errors.servings = RECIPE_FORM_COPY.servings;
+  const servingsRaw = num(f.servings);
+  // Checked as it will be stored (2 decimals): 0.001 rounds to 0, which isn't a serving count (QA 1)
+  const servings = servingsRaw == null || !Number.isFinite(servingsRaw) ? null : Math.round(servingsRaw * 100) / 100;
+  if (servings == null || servings <= 0 || servings > C.servings) errors.servings = RECIPE_FORM_COPY.servings;
   const prep = num(f.prepMinutes) ?? 0;
   if (!Number.isInteger(prep) || prep < 0 || prep > C.prepMinutes) errors.prepMinutes = RECIPE_FORM_COPY.prepMinutes;
   const ingredients = f.ingredients.map((i) => ({ qty: i.qty.trim(), name: i.name.trim() })).filter((i) => i.name !== '');
@@ -82,6 +86,11 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
   const protein = num(f.protein);
   if (kcal != null && (!Number.isInteger(kcal) || kcal < 1 || kcal > C.calories)) errors.calories = RECIPE_FORM_COPY.calories;
   if (protein != null && (!Number.isFinite(protein) || protein < 0 || protein > C.protein)) errors.protein = RECIPE_FORM_COPY.protein;
+  // One alone would be dropped silently (the estimator sets both): say so instead (QA 1)
+  if ((kcal == null) !== (protein == null) && !errors.calories && !errors.protein) {
+    if (kcal == null) errors.calories = RECIPE_FORM_COPY.both;
+    else errors.protein = RECIPE_FORM_COPY.both;
+  }
   if (Object.keys(errors).length) return { errors };
 
   const both = kcal != null && protein != null;
@@ -90,7 +99,7 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
     summary: f.summary.trim() || null,
     ingredients: ingredients.map((i) => ({ qty: i.qty.slice(0, C.qty), name: i.name.slice(0, C.ingredientName) })),
     steps: steps.map((s) => s.slice(0, C.step)),
-    servings: Math.round(servings! * 100) / 100,
+    servings: servings!,
     prepMinutes: prep,
     tags: [...new Set(f.tags)].slice(0, C.tags),
     caloriesPerServing: both ? kcal : null,
@@ -98,6 +107,12 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
   };
   // The same rules the outbox applies (and the server): never queue what would be refused
   const ok = UserRecipeInput.omit({ clientId: true }).safeParse(draft);
-  if (!ok.success) return { errors: { title: RECIPE_FORM_COPY.title } };
+  if (!ok.success) {
+    // Name the field the rule refused, never a guess (QA 1: a bad number showed "Give it a name.")
+    const field = ok.error.issues[0]?.path[0];
+    const key: FieldKey =
+      field === 'servings' ? 'servings' : field === 'prepMinutes' ? 'prepMinutes' : field === 'ingredients' ? 'ingredients' : field === 'steps' ? 'steps' : field === 'caloriesPerServing' ? 'calories' : field === 'proteinPerServing' ? 'protein' : 'title';
+    return { errors: { [key]: key === 'title' && field !== 'title' ? RECIPE_FORM_COPY.invalid : RECIPE_FORM_COPY[key] } };
+  }
   return { draft };
 }
