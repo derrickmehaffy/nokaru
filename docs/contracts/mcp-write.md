@@ -76,6 +76,11 @@ least one area is `write`, and the consent screen shows it.
      minutes**. Otherwise it needs the **TOTP code** if two-factor is on, or else the
      **password**, and answers 401 `step_up_required` until given. **Lowering never needs
      step-up.**
+     - **Step-up is not a guessing oracle** (security, at 5fa4f0d). It reuses the existing verify
+       paths and their protections: the TOTP replay claim and attempt cap (SEC-044), and for the
+       password, the sign-in rate limit per user and per IP. A wrong step-up is one fixed 401 that
+       doesn't say which part was wrong; past the limit it is 429.
+     - `stepUp` values are **never logged, audited or echoed** in an error.
    - **The settings endpoints take an app session only.** An MCP access token presented there is
      refused (401), tested.
    - **Every raise and every lower writes an audit row**: the grant id, the area, and the levels
@@ -260,7 +265,9 @@ while a snapshot exists.
   2. a migrated grant's ceiling has no `write`, so a PATCH to `write` is 400;
   3. an MCP access token on the settings endpoints is 401;
   4. a raise with a session older than 10 minutes is 401 `step_up_required`; with the right TOTP
-     (2FA on) or password (2FA off) it applies; a wrong one is refused; a lower never asks;
+     (2FA on) or password (2FA off) it applies; a wrong one is the same fixed 401; a lower never
+     asks; after N wrong step-ups the PATCH is 429; a TOTP code reused within its window is
+     refused; no `stepUp` value appears in logs, the audit or an error body;
   5. presets leave the health areas as they are; a health raise works only within its ceiling,
      one area at a time, with the disclosure flag (without it, 400);
   6. every raise and lower writes an audit row with ids and levels only;
