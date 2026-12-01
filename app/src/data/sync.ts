@@ -16,6 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
+import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
@@ -59,6 +60,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   workout_sessions: 'workout-sessions',
   check_ins: 'check-ins',
   daily_steps: 'daily-steps',
+  water_entries: 'water-entries',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -72,8 +74,25 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'gyms',
   'workout_sessions',
   'daily_steps',
+  'water_entries',
   'check_ins',
 ];
+/**
+ * Types the app ships before the server has them (a draft contract): while their path answers 404
+ * the type doesn't exist yet. A create stays pending (backoff, no failure) and the pull is skipped
+ * quietly, so nothing is lost and nothing is reported; once the server lands they sync. Water
+ * entries (docs/contracts/water.md, draft) until the server builds `water-entries`.
+ */
+export { AHEAD_OF_SERVER } from './ahead';
+
+/**
+ * A server without the type's route: Strapi answers 404, or 405 when another route shares the
+ * path (seen on a real server: POST → 405, Allow: HEAD, GET), and a proxy may say 501.
+ */
+const NOT_ON_SERVER: ReadonlySet<number> = new Set(NOT_ON_SERVER_STATUSES);
+export const notOnServer = (entity: string, e: unknown): boolean =>
+  AHEAD_OF_SERVER.has(entity as EntityName) && e instanceof ApiError && e.status !== undefined && NOT_ON_SERVER.has(e.status);
+
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
 
@@ -601,6 +620,8 @@ export function resetSyncRuntime(): void {
  *    reconnect trigger retries at once)
  *  - server (5xx): stop; op kept with attempts+1 and backoff
  *  - 404 on PUT (the row is gone or not the caller's): the op moves to 'failed'; continue
+ *  - any server answer (404/405/5xx…) for an AHEAD_OF_SERVER type: op kept pending with
+ *    backoff and skipped; the flush continues (it can never block the other ops)
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
  *  - invalid (400) / unexpected conflict on PUT: the op moves to 'failed' (lastError,
@@ -792,6 +813,19 @@ async function adoptExisting(db: Db, api: Api, o: OpRow, base: string, run: Run,
     applyServerRow(tx as unknown as Db, entity, srv);
   });
   return 'acked';
+}
+
+/**
+ * A row the server just answered outside the outbox (a photo meal saved by
+ * `POST /api/meal-entries/photo`, camera contract) stored as a pull would store it, so it shows
+ * at once instead of on the next pull. Ops it leaves for the flush are announced.
+ */
+export function storeServerRow(db: Db, entity: EntityName, srv: Record<string, unknown> & { documentId: string; updatedAt: string; clientId?: string }): void {
+  let enqueued = false;
+  db.transaction((tx) => {
+    enqueued = applyServerRow(tx as unknown as Db, entity, srv);
+  });
+  if (enqueued) emitEnqueued();
 }
 
 /**
@@ -1011,6 +1045,13 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
       return { stop: 'offline' };
     case 'server':
+      // A type ahead of the server never blocks the queue: whatever the server says about it
+      // (404/405/501: not built yet; 5xx or anything else), the op stays pending with backoff,
+      // is skipped for this pass, and the other ops carry on.
+      if (AHEAD_OF_SERVER.has(o.entity as EntityName)) {
+        bump(describe());
+        return 'skip';
+      }
       // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
       // stopping would block the whole queue behind it: fail this op, carry on.
       if (e.status === 404) {
@@ -1221,6 +1262,11 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
       pullErrors.delete(entity);
     } catch (e) {
       if (e instanceof SyncAborted) return { ...result, stoppedBy: e.reason };
+      // Not on the server yet (AHEAD_OF_SERVER): nothing to pull, nothing to report
+      if (notOnServer(entity, e)) {
+        pullErrors.delete(entity);
+        continue;
+      }
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);

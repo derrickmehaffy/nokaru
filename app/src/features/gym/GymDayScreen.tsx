@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -86,9 +86,9 @@ import {
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
+import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
-import { nextUndoneSet, revealBy, type Box } from './reveal';
+import { cardTopTarget, nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
@@ -100,14 +100,14 @@ import {
   formatClock,
   formatWeight,
   weekLabel,
-  SESSION_MINUTES,
   spokenUnit,
   spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
-import { hintFor, nextTimeText, raisesWeight } from './progress';
+import { estimateMinutes, rowWeight, startInputs } from './preview';
+import { firstTimeLine, hintLine, lastLine } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -120,8 +120,8 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { profileToday, useProfileToday } from './profileDate';
-import { getReadiness, holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { useProfileToday } from './profileDate';
+import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -140,21 +140,9 @@ export function initDraft(db: Db): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
-  const now = clockNow();
-  // The profile's day, like History and the review (profileDate.ts), not the device's
-  const localDate = profileToday(now);
-  const gym = gymForSession(db, localDate);
-  const draft = createDraft({
-    clientId: newId(),
-    sequenceNo: next,
-    localDate,
-    now,
-    gym,
-    lastUsed: lastUsedBySlot(db, gym),
-    last: nearestLast(lastWeights(db, { gym })),
-    // A readiness result that says start light: no increase is pre-filled (PM).
-    holdIncrease: holdsIncrease(getReadiness()),
-  });
+  // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
+  const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
+  const draft = createDraft({ clientId: newId(), ...inputs });
   saveDraft(draft);
   return draft;
 }
@@ -176,7 +164,7 @@ function gymKeyOf(db: Db, ref: string | null): GymKey | null {
  * "at {gym}" for last time's sets from another gym (brief §3.2, §6.1): its name, or "a gym
  * you removed"; nothing for the null gym, or a gym this device hasn't pulled yet.
  */
-function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
+export function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
   const ref = at && !at.here ? (at.elsewhere?.gymRef ?? null) : null;
   if (!ref) return null;
   const l = gymRefLabel(db, ref);
@@ -390,8 +378,22 @@ function GymDay({
       fingerDown.current = false;
     },
   };
+  // After Start now, Busy or Do later (task QW): the newly current card's top is brought into view
+  // once that card is laid out, below the sticky header and above the rest bar, the way GD5 brings
+  // the next set up. Never with a finger on the list. The request expires, so a later layout of the
+  // same card (a set added) never scrolls by surprise.
+  const pendingCardTop = useRef<{ exId: string; until: number } | null>(null);
   const onCardLayout = useCallback((exId: string, y: number) => {
     geom.current.card[exId] = y;
+    const p = pendingCardTop.current;
+    if (!p || p.exId !== exId) return;
+    pendingCardTop.current = null;
+    const g = geom.current;
+    if (Date.now() > p.until || fingerDown.current || g.height <= 0) return;
+    // The rest dock while resting (the cover), the footer at all times (the right pane).
+    const cover = dockNow.current?.height ?? 0;
+    const to = cardTopTarget(y, { offset: g.offset, height: g.height, cover }, CARD_HEAD, CARD_TOP_GAP);
+    if (to !== null) cardScroll.current?.scrollTo({ y: to, animated: true });
   }, []);
   const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
     geom.current.rows[`${exId}/${row}`] = box;
@@ -551,6 +553,8 @@ function GymDay({
   // Gym density A: which exercise is expanded. `pick` is the user's own row tap, or the card a set
   // was just ticked on (it stays open through its rest); otherwise the derived current one.
   const [pick, setPick] = useState<SlotId | null>(null);
+  // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
+  const [foldOpen, setFoldOpen] = useState(false);
 
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
@@ -797,36 +801,50 @@ function GymDay({
   };
   const swapLater = (slot: SlotId) => {
     closeSwap();
-    laterAndMove(slot);
+    laterAndMove(slot, true);
   };
   // Start now (owner feedback: busy machines): a row's exercise becomes the current one. It opens,
   // the rest bar's "Next" and the advance after a rest follow it, and the screen reader's focus
   // goes to its card's title. The choice is kept in the draft (device-only), so a fold, an unfold
   // or a relaunch keeps it; save and discard clear it with the draft.
-  const focusCardTitle = useRef(false);
+  // The delay before the newly current card's title takes the focus, or null for none.
+  const focusCardTitle = useRef<number | null>(null);
   const cardTitle = useRef<ComponentRef<typeof Text>>(null);
+  /** The card to bring into view once it's laid out (task QW). */
+  const revealCard = (slot: SlotId | null) => {
+    const ex = slot ? SLOT_EXERCISES.find((x) => x.slot === slot) : undefined;
+    pendingCardTop.current = ex ? { exId: ex.id, until: Date.now() + CARD_TOP_WAIT_MS } : null;
+  };
   const startNowAt = (slot: SlotId) => {
     update((d) => chooseStartNow(d, slot));
     setPick(slot);
-    focusCardTitle.current = true;
+    focusCardTitle.current = CARD_FOCUS_DELAY_MS;
+    revealCard(slot);
   };
   // Do later moves the slot behind the others, so it isn't the one open any more (a Start now
-  // choice of it is dropped too: doLater).
-  const laterAndMove = (slot: SlotId) => {
-    setPick((p) => (p === slot ? null : p));
+  // choice of it is dropped too: doLater). The card that opens instead comes into view, and the
+  // screen reader's focus goes to its title, as after Start now (task QW).
+  const laterAndMove = (slot: SlotId, fromSheet = false) => {
+    const nextPick = pick === slot ? null : pick;
+    setPick(nextPick);
     update((d) => doLater(d, slot));
+    const d = draftRef.current;
+    revealCard(nextPick !== null && possibleSlots(d).includes(nextPick) ? nextPick : activeSlot(d));
+    // From the ⋯ menu or the swap sheet, after the sheet hands the focus back to ⋯ (its 100 ms).
+    focusCardTitle.current = fromSheet ? CARD_FOCUS_AFTER_SHEET_MS : CARD_FOCUS_DELAY_MS;
   };
 
   // After Start now, the newly current card's title takes the screen reader's focus once it's laid
   // out (on the inner screen the right pane remounts for it).
   useEffect(() => {
-    if (!focusCardTitle.current) return;
-    focusCardTitle.current = false;
+    const delay = focusCardTitle.current;
+    if (delay === null) return;
+    focusCardTitle.current = null;
     const id = setTimeout(() => {
       if (cardTitle.current) AccessibilityInfo.sendAccessibilityEvent(cardTitle.current, 'focus');
-    }, CARD_FOCUS_DELAY_MS);
+    }, delay);
     return () => clearTimeout(id);
-  }, [pick, draft.startNow]);
+  }, [pick, draft.startNow, draft.order]);
 
   // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
   const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
@@ -837,7 +855,7 @@ function GymDay({
   };
   const moreLater = (slot: SlotId) => {
     closeMore();
-    laterAndMove(slot);
+    laterAndMove(slot, true);
   };
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
   // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
@@ -874,7 +892,8 @@ function GymDay({
   const current = activeSlot(draft);
   const expanded = pick !== null && open.includes(pick) ? pick : current;
 
-  const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
+  // The same estimate as the plan preview (estimateMinutes): the lifts possible here, their sets.
+  const headerSub = fmt('gym.header.sub', { min: estimateMinutes(draft), n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
   const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
   // The gym is set once a set is logged: it moves from the chip into the header's sub-line (or,
@@ -1113,6 +1132,27 @@ function GymDay({
       />
     ) : null;
 
+  // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
+  // ticked) and not open fold into one row, just above the open card (or, with none open, where the
+  // first of them was). It takes the place of the finished lift's own row at the same height, so a
+  // lift finishing moves nothing above the next card. Partly done, moved (later) and not-started
+  // lifts keep their rows; a skipped or not-possible lift keeps its own dimmed row where it was.
+  // A tap shows them, each its own row (re-openable as before); a second tap folds them again.
+  const folded = wide ? [] : order.filter((s) => s !== expanded && open.includes(s) && !requiredSetLeft(draft, s));
+  const foldAt = folded.length === 0 ? null : expanded !== null ? expanded : folded[0];
+  const foldBlock =
+    folded.length === 0 ? null : (
+      <Fragment key="fold-done">
+        <FoldRow
+          names={folded.map((s) => slotName(draft, s))}
+          open={foldOpen}
+          largeText={largeText}
+          onToggle={() => setFoldOpen((o) => !o)}
+        />
+        {foldOpen ? folded.map((s) => exerciseRow(SLOT_EXERCISES.findIndex((x) => x.slot === s))) : null}
+      </Fragment>
+    );
+
   // The one-line header (task COVER): the open lift and its next set to do, or the warm-up or
   // finisher while it runs or when no lift is open.
   const cardioNow = (kind: 'warmup' | 'finisher') =>
@@ -1221,9 +1261,14 @@ function GymDay({
               {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
-              {order.map((slot) => {
+              {order.flatMap((slot) => {
                 const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
-                return skippedRow(exIdx) ?? (slot === expanded ? card : exerciseRow(exIdx));
+                const skipped = skippedRow(exIdx);
+                if (skipped) return [skipped];
+                // Task QW: the finished lifts fold into one row above the open card.
+                if (folded.includes(slot)) return slot === foldAt ? [foldBlock] : [];
+                if (slot === expanded) return slot === foldAt ? [foldBlock, card] : [card];
+                return [exerciseRow(exIdx)];
               })}
               {finisherRow}
               {finishBlock}
@@ -1384,6 +1429,14 @@ export function paneLayout(width: number): { wide: boolean; listWidth: number } 
 const PANE_BOTTOM = 24;
 /** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
 const CARD_FOCUS_DELAY_MS = 100;
+/** After Do later from a sheet: later than the sheet's own focus return (100 ms), so the title wins. */
+const CARD_FOCUS_AFTER_SHEET_MS = 250;
+/** A card's head (its name beside Busy and ⋯): what must show for its top to count as in view (task QW). */
+const CARD_HEAD = 64;
+/** Room left above a card's top when it's brought into view. */
+const CARD_TOP_GAP = 8;
+/** How long a card-into-view request waits for the card's layout before it's dropped. */
+const CARD_TOP_WAIT_MS = 1000;
 /** The rest dock's padding above and below the bar (the bottom inset is added under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
@@ -1632,7 +1685,7 @@ function CompactRestBar({
 }
 
 /** The open card's exercise name (task COVER): Space Grotesk at 22, between Headline and Title. */
-const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
+export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
 
 /** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
 const SET_LABEL_MIN = 60;
@@ -1761,19 +1814,6 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
 
-/**
- * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
- * or none typed. `spoken`: as the screen reader says it ("90 pounds").
- */
-function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | null {
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
-  const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
-  // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
-  if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
-  return w;
-}
 
 /**
  * Whether a collapsed row's words, weight and Start now cue fit on one line (task COVER, QA): a
@@ -1805,6 +1845,49 @@ export function rowFits({
   if (startable) used += 12 + 24 + (cueWords ? 2 + copy['lift.row.start'].length * 6 * fs : 0);
   if (chevron) used += 12 + 22;
   return used <= rowWidth;
+}
+
+/**
+ * The cover's finished lifts as one row (task QW): "3 done · Leg press, Chest press, Seated row",
+ * a filled check and the words (never colour alone), one line cut with an ellipsis at normal text
+ * and wrapping at words at large text. As tall as an exercise row (64 dp), so it takes a finished
+ * row's place without moving anything. One screen-reader stop: "3 lifts done: …. Show them".
+ */
+function FoldRow({ names, open, largeText, onToggle }: { names: string[]; open: boolean; largeText: boolean; onToggle: () => void }) {
+  const { t } = useTheme();
+  const n = names.length;
+  const list = names.join(', ');
+  return (
+    <Pressable
+      testID="fold-done"
+      accessibilityRole="button"
+      accessibilityLabel={fmt(open ? 'lift.fold.a11y.hide' : 'lift.fold.a11y.show', { n, liftWord: liftWord(n), names: list })}
+      accessibilityState={{ expanded: open }}
+      onPress={onToggle}
+      style={({ pressed }) => ({
+        minHeight: 64,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingLeft: 16,
+        paddingRight: 12,
+        paddingVertical: 8,
+        borderRadius: radii.lg,
+        backgroundColor: t.surface,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name="check_circle" filled color={t.accent} />
+      <Text
+        testID="fold-done-text"
+        numberOfLines={largeText ? undefined : 1}
+        style={[body, { fontFamily: fonts.body600, color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
+      >
+        {fmt('lift.fold', { n, names: list })}
+      </Text>
+      <Icon testID="fold-done-chevron" name={open ? 'expand_less' : 'expand_more'} size={22} color={t.muted} />
+    </Pressable>
+  );
 }
 
 /**
@@ -1950,24 +2033,9 @@ function ExerciseRow({
   );
 }
 
-// The hint helpers live in progress.ts (shared with the session review); re-exported for existing imports
-export { hintCopyKey, hintFor } from './progress';
+export { hintFor } from './progress';
 
-/**
- * "Last time" for this variant, by its load: a weight for external moves, help for assisted
- * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
- */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
-  const reps = last.reps.map((r) => r ?? '–').join('/');
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band') {
-    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
-  }
-  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
-  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
-  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
-  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
-}
+export { hintCopyKey, lastLine } from './progress';
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
@@ -2040,29 +2108,9 @@ function MachineCard({
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
-  const hint = hintFor(last, variantId);
-  // The weight field started at last time's weight instead of this increase: say so, in its place.
-  const heldBack = holdIncrease && raisesWeight(hint);
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  const hintText = (spoken: boolean) => {
-    const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
-    if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
-    // The field started at this suggestion: say why today's number is what it is.
-    if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
-      const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
-      const step = weight(change, hint.unit);
-      const today = weight(hint.nextWeight, hint.unit);
-      // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
-      // today's weight instead (PM: never "Up 1.5 kg").
-      const normal = hint.unit === last.unit && change === weightStep(hint.unit);
-      // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
-      if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
-      if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
-      if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
-      return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
-    }
-    return nextTimeText(hint, variantId, spoken);
-  };
+  // The same line the plan preview shows (hintLine): null for a first time.
+  const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
+  const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -2173,17 +2221,22 @@ function MachineCard({
       <Muted>{target}</Muted>
       {/* A first time says how to pick a weight with the plan, not behind How to set up (which
           now starts closed, task COVER). */}
-      {last ? null : <Muted testID={`first-time-${e.id}`}>{copy['lift.firstTime']}</Muted>}
+      {/* By the exercise's load, the same words as the plan preview (firstTimeLine, PM). */}
+      {last ? null : (
+        <Muted testID={`first-time-${e.id}`} accessibilityLabel={firstTimeLine(variantId, (swap ?? e).repRange, true)}>
+          {firstTimeLine(variantId, (swap ?? e).repRange)}
+        </Muted>
+      )}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
           {lastLine(last, variantId, atGym)}
         </Muted>
       ) : null}
-      {hint && hint.type !== 'firstTime' ? (
+      {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
-          <Text testID={`hint-${e.id}`} accessibilityLabel={hintText(true)} style={[label, { color: t.text, flex: 1 }]}>
-            {hintText(false)}
+          <Text testID={`hint-${e.id}`} accessibilityLabel={hintSaid ?? undefined} style={[label, { color: t.text, flex: 1 }]}>
+            {hintShown}
           </Text>
         </View>
       ) : null}

@@ -47,7 +47,8 @@ export type OutboxStatus = 'pending' | 'failed';
 /**
  * Synced per-user entities. `workout_sessions` is defined in features/gym/schema.ts,
  * `gyms` in features/gyms/schema.ts (contract: docs/contracts/gym.md), `check_ins` in
- * features/checkin/schema.ts and `daily_steps` in features/health/schema.ts. Recipes are NOT here: read-only shared data is
+ * features/checkin/schema.ts, `daily_steps` in features/health/schema.ts and `water_entries` in
+ * features/water/schema.ts (contract: docs/contracts/water.md, draft). Recipes are NOT here: read-only shared data is
  * cached with TanStack Query (task E2, roadmap §3.6), not synced into SQLite.
  */
 export type EntityName =
@@ -58,7 +59,8 @@ export type EntityName =
   | 'gyms'
   | 'workout_sessions'
   | 'check_ins'
-  | 'daily_steps';
+  | 'daily_steps'
+  | 'water_entries';
 
 export interface MealItem {
   name: string;
@@ -141,6 +143,13 @@ export const savedMeals = sqliteTable('saved_meals', {
   items: text('items', { mode: 'json' }).$type<MealItem[]>().notNull(),
   calories: integer('calories').notNull(),
   proteinG: real('proteinG').notNull(),
+  /** Server-owned (#215): when it was last logged, and how often. Never sent; ranks "My usuals". */
+  lastUsedAt: text('lastUsedAt'),
+  useCount: integer('useCount').notNull().default(0),
+  /** meal-finetune.md §G: null or 'usual' is a usual; 'leftover' is the rest of a meal, for later. Fixed at create. */
+  kind: text('kind').$type<'usual' | 'leftover'>(),
+  /** A leftover's end: hidden after it, even offline (the server tombstones it). Fixed at create. */
+  expiresAt: text('expiresAt'),
 });
 
 export const dayOffs = sqliteTable(

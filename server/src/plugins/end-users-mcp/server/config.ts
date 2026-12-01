@@ -17,12 +17,23 @@ export interface McpPluginConfig {
   refreshGraceSeconds: number;
   /** Tool calls per user. */
   rateLimit: { perMinute: number; perDay: number };
+  /**
+   * MCP writes per UTC day (M7b, mcp-write.md §5): per grant, and per user across all their grants.
+   * Every write attempt counts; one refused by the cap doesn't.
+   */
+  writeCaps: { perGrantPerDay: number; perUserPerDay: number };
   /** Calls per IP to /authorize, /token and /register. */
   oauthRateLimitPerMinute: number;
   /** Sign-in attempts per IP and email on the authorize page (callNative skips Better Auth's router limit). */
   signInRateLimitPerMinute: number;
   /** The base resource scope every token grants (read-only). */
   scope: string;
+  /**
+   * The write scope (M7b, for example `nokaru.write`), or empty for a read-only connector. A client
+   * may ask for it; the consent screen then offers `write` levels, and it is granted only when the
+   * user picked at least one. Write tools need it (registry.ts).
+   */
+  writeScope: string;
   /**
    * More resource scopes a client may ask for (for example `nokaru.write`). Empty today: adding
    * one is a config change, but the consent screen must offer it as an opt-in first.
@@ -61,9 +72,11 @@ export const defaultConfig: McpPluginConfig = {
   refreshTokenTtl: 30 * 24 * 60 * 60,
   refreshGraceSeconds: 60,
   rateLimit: { perMinute: 60, perDay: 2000 },
+  writeCaps: { perGrantPerDay: 50, perUserPerDay: 100 },
   oauthRateLimitPerMinute: 30,
   signInRateLimitPerMinute: 5,
   scope: 'nokaru.read',
+  writeScope: '',
   extraScopes: [],
   resourceName: 'Nokaru',
   allowedRedirectHosts: ['claude.ai', 'claude.com'],
@@ -99,6 +112,8 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.refreshGraceSeconds, 'refreshGraceSeconds');
   positive(config.rateLimit?.perMinute, 'rateLimit.perMinute');
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
+  positive(config.writeCaps?.perGrantPerDay, 'writeCaps.perGrantPerDay');
+  positive(config.writeCaps?.perUserPerDay, 'writeCaps.perUserPerDay');
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
   positive(config.signInRateLimitPerMinute, 'signInRateLimitPerMinute');
   for (const [name, list] of [['allowedRedirectHosts', config.allowedRedirectHosts], ['allowedRoles', config.allowedRoles]] as const) {
@@ -109,6 +124,9 @@ export function validateConfig(config: McpPluginConfig): void {
   for (const key of ['timeoutMs', 'maxBytes', 'minCacheSeconds', 'maxCacheSeconds'] as const) positive(config.cimd?.[key], `cimd.${key}`);
   const token = (v: unknown) => typeof v === 'string' && /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(v) && v !== 'offline_access';
   if (!token(config.scope)) throw new Error('end-users-mcp: scope must be one RFC 6749 scope token');
+  if (typeof config.writeScope !== 'string' || (config.writeScope !== '' && (!token(config.writeScope) || config.writeScope === config.scope))) {
+    throw new Error('end-users-mcp: writeScope must be empty or one scope token other than scope');
+  }
   if (!Array.isArray(config.extraScopes) || !config.extraScopes.every(token)) throw new Error('end-users-mcp: extraScopes must be scope tokens');
   // SEC-035: the consent screen offers no opt-in for another scope yet, so none can be configured
   if (config.extraScopes.length > 0) throw new Error('end-users-mcp: extraScopes must stay empty until the consent screen offers each as an opt-in');
@@ -131,4 +149,4 @@ export function endpoints(config: McpPluginConfig, requestOrigin?: string) {
 }
 
 /** Every resource scope the server grants: the base one first. */
-export const allScopes = (config: McpPluginConfig): string[] => [...new Set([config.scope, ...(config.extraScopes ?? [])])];
+export const allScopes = (config: McpPluginConfig): string[] => [...new Set([config.scope, ...(config.writeScope ? [config.writeScope] : []), ...(config.extraScopes ?? [])])];

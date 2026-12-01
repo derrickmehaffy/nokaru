@@ -33,6 +33,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { leftoverChipTitle, logLeftover, undoLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
@@ -56,6 +57,8 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { WaterCard } from '@/features/water/WaterCard';
+import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
 
 export function TodayScreen() {
@@ -77,7 +80,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
 
   // --- toast + deferred delete -------------------------------------------------
   const { toast, show: showToast, undo } = useUndoToast();
@@ -207,6 +210,21 @@ export function TodayScreen() {
   }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
+  // Leftovers first, soonest to expire first: one tap logs it and uses it up (meal-finetune §G)
+  for (const l of leftovers) {
+    quickChips.push({
+      key: `leftover-${l.clientId}`,
+      title: leftoverChipTitle(l),
+      onPress: () =>
+        logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
+          .then(({ clientId }) =>
+            showToast(`Added ${l.name}`, () => {
+              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', e));
+            }),
+          )
+          .catch((e: unknown) => console.warn('today: could not log the leftover', e)),
+    });
+  }
   if (yesterdayDinner) {
     quickChips.push({
       key: 'yesterday',
@@ -279,13 +297,25 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
   const logEl = (
     <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
   );
-  // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
-  const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
+  // Water (owner request): its adds and removes use this screen's undo toast
+  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
+  // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
+  // its gym button the gym picker; Resume and the readiness check open Move.
+  const workoutEl = (
+    <TodayWorkoutCard
+      db={db}
+      refreshKey={focused}
+      onOpen={() => router.push('/move')}
+      onPlan={() => router.push('/gym/plan')}
+      onAddGym={() => router.push('/settings/gyms/add')}
+    />
+  );
   const listEl = (
     <MealList
       meals={meals}
@@ -330,6 +360,7 @@ export function TodayScreen() {
             <View style={styles.left}>
               {heroEl}
               <StatChips chips={chips} notes={stepsNotes} />
+              {waterEl}
             </View>
             <View style={styles.right}>
               {bannerEl}
@@ -345,6 +376,7 @@ export function TodayScreen() {
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {waterEl}
             {workoutEl}
             {logEl}
             {listEl}

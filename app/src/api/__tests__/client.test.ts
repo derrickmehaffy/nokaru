@@ -47,6 +47,32 @@ describe('apiFetch', () => {
     expect(h.get('content-type')).toBe('application/json');
   });
 
+  it('a FormData body (a photo) keeps its own multipart Content-Type', async () => {
+    fetchMock.mockResolvedValue(res(200, {}));
+    const form = new FormData();
+    form.append('mode', 'label');
+    await apiFetch('/api/estimate/photo', { method: 'POST', body: form });
+    const init = fetchMock.mock.calls[0][1];
+    expect(init.body).toBe(form);
+    expect(new Headers(init.headers).get('content-type')).toBeNull();
+  });
+
+  it('timeoutMs replaces the usual request timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_u: string, init: RequestInit) => new Promise((_r, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')))));
+      const p = apiFetch('/api/estimate/photo', { method: 'POST', timeoutMs: 60_000 });
+      const settled = jest.fn();
+      p.catch(settled);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(settled).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(30_000);
+      await expect(p).rejects.toMatchObject({ kind: 'offline' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('network failure → ApiError offline', async () => {
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
     await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'offline' });

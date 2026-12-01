@@ -14,12 +14,16 @@ import { createGym } from '@/features/gyms/data';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
+
 import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY, setupSeen } from '../setupSeen';
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  // A finished lift on the cover is folded into one row (task QW): show them first.
+  const fold = screen.queryByTestId('fold-done');
+  if (!screen.queryByTestId(`row-${slot}`) && fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }
@@ -114,7 +118,7 @@ describe('B. setup behind "How to set up"', () => {
     expect(toggle.props.accessibilityHint).toBe(fmt('lift.howTo.a11y.hint', { machine: 'Leg press' }));
     expect(screen.queryByTestId('setup-leg-press')).toBeNull();
     // How to pick a weight the first time stays in view, under the plan line.
-    expect(screen.getByTestId('first-time-leg-press')).toHaveTextContent(copy['lift.firstTime']);
+    expect(screen.getByTestId('first-time-leg-press')).toHaveTextContent(copy['lift.firstTime.loaded']);
     // It opens and closes again on a tap.
     await fireEvent.press(toggle);
     await expand('leg-press');
@@ -417,7 +421,8 @@ describe('G. the gym folds into the session line once a set is logged', () => {
     setDims({ ...size, fontScale });
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     const view = await openDay();
-    const sub = fmt('gym.header.sub', { min: 50, n: 6, liftWord: 'lifts' });
+    // Session 1 is week 1: about 40 min (estimateMinutes, as the plan preview says).
+    const sub = fmt('gym.header.sub', { min: 40, n: 6, liftWord: 'lifts' });
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(sub, { exact: true });
     expect(screen.getByTestId('gym-chip')).toBeOnTheScreen();
     expect(screen.queryByTestId('gym-header-gym')).toBeNull();

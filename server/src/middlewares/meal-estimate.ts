@@ -7,7 +7,7 @@ import type { EstimateInput, EstimateResult, Estimator } from '../services/estim
 import type { MealItem } from '../shared/schemas';
 import { acquireOwnerLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { reserve, settle } from '../services/ledger';
+import { isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
 
 export { DAILY_LIMIT, monthSpentUsd } from '../services/ledger';
@@ -44,7 +44,7 @@ const servings = (v: unknown): number | null => {
  * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
  *   else its own calories and protein (null when it sent none).
  */
-const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
+export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
   if (result.status === 'failed') {
     if (!isCreate) {
       Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
@@ -196,8 +196,10 @@ const estimating = (strapi: Core.Strapi) => {
       conflict.name = 'ConflictError';
       throw conflict;
     }
-    if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation }, isCreate);
+    if (isRefusal(reservation)) {
+      // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added
+      // later, is stored as `budget`: 1.2.x parses estimateError strictly (S1)
+      applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
       return next();
     }
 
@@ -205,9 +207,11 @@ const estimating = (strapi: Core.Strapi) => {
 
     await settle(strapi, reservation, model, result.usage);
 
-    apply(data, result, isCreate);
+    applyEstimate(data, result, isCreate);
     // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
     if (fromLabel && result.status !== 'failed') data.source = 'ai';
+    // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)
+    if (!isCreate && result.status !== 'failed') data.estimateAdjustment = null;
     return next();
   };
 };

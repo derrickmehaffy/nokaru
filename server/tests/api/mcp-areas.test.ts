@@ -75,6 +75,10 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
+
+/** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
+const READ_TOOLS = Object.entries(TOOL_AREAS).filter(([, needs]) => !needs.write).map(([name]) => name).sort();
+
 describe('the area table', () => {
   it('every per-user type is mapped to an area (req. 5)', () => {
     expect(unmappedUids()).toEqual([]);
@@ -116,7 +120,7 @@ describe('the area table', () => {
 describe('tools follow the levels (req. 1 and 4)', () => {
   it('a legacy grant (null areas) sees every tool, as before', async () => {
     const { raw } = await issue(user, null);
-    expect(await listTools(raw)).toEqual(Object.keys(TOOL_AREAS).sort());
+    expect(await listTools(raw)).toEqual(READ_TOOLS);
   });
 
   it('meals only: the meal tools, and get_today without the other areas’ parts (absent, never empty)', async () => {
@@ -197,7 +201,7 @@ describe('levels are read on every call (req. 1)', () => {
       expect(await listTools(raw)).toEqual([]);
     }
     // A stored null is still the legacy grant
-    expect(await listTools((await issue(user, null)).raw)).toEqual(Object.keys(TOOL_AREAS).sort());
+    expect(await listTools((await issue(user, null)).raw)).toEqual(READ_TOOLS);
   });
 
   it('a revoked grant keeps no areas or ceiling, and its token is dead (SEC-054)', async () => {

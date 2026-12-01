@@ -197,6 +197,11 @@ export function createFakeServer() {
     }
     table(type).push(row);
     applyGymDefault(type, row);
+    // meal-finetune §G: a meal naming the owner's live leftover uses it up (tombstoned now)
+    if (type === 'meal-entries' && row.source === 'saved' && typeof row.savedMeal === 'string') {
+      const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === owner && !r.deletedAt && r.kind === 'leftover');
+      if (l) Object.assign(l, { deletedAt: ts, updatedAt: stamp() });
+    }
     return row;
   }
 
@@ -219,7 +224,10 @@ export function createFakeServer() {
       return row;
     }
     const fixed = ((row.items as Record<string, unknown>[] | null) ?? []).filter((it) => it.fixed);
-    const items = [...fixed, { name: String(row.description), portion: '1 serving', calories: 420, proteinG: 28 }];
+    // The model's estimate is for one serving: × servings (the amount eaten), fixed rows unscaled (#222)
+    const servings = typeof row.servings === 'number' ? row.servings : 1;
+    const estimate = { calories: Math.round(420 * servings), proteinG: Math.round(28 * servings * 10) / 10 };
+    const items = [...fixed, { name: String(row.description), portion: '1 serving', ...estimate }];
     Object.assign(row, {
       items,
       calories: items.reduce((a, it) => a + Number(it.calories), 0),
@@ -357,8 +365,15 @@ export function createFakeServer() {
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
       if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
+      const wasLive = !row.deletedAt;
       Object.assign(row, data, { updatedAt: stamp() });
       if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
+      // meal-finetune §G: deleting a meal logged from a leftover restores it, unless it expired
+      if (type === 'meal-entries' && wasLive && row.deletedAt && row.source === 'saved' && typeof row.savedMeal === 'string') {
+        const now = stamp();
+        const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === server.user && r.deletedAt && r.kind === 'leftover');
+        if (l && typeof l.expiresAt === 'string' && Date.parse(l.expiresAt) > Date.parse(now)) Object.assign(l, { deletedAt: null, updatedAt: now });
+      }
       applyGymDefault(type, row);
       return respond(row);
     }

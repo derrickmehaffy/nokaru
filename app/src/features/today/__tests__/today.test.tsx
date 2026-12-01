@@ -12,9 +12,12 @@ import { DbProvider } from '@/data/DbProvider';
 import { isUuidV4 } from '@/data/ids';
 import { setDbChangeSource } from '@/data/live';
 import { enqueue } from '@/data/outbox';
-import { mealEntries, outbox } from '@/data/schema';
+import { mealEntries, outbox, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
+import type { LeftoverRow, MealRow } from '@/data/queries';
+import { logLeftover, saveRest } from '@/features/leftovers/logic';
+import { deleteMeal } from '@/features/today/logic';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -408,6 +411,195 @@ describe('Today', () => {
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: 'Protein shake' }));
     expect(liveMeals()[0]).toMatchObject({ description: 'Shake with milk', calories: 160, proteinG: 25, source: 'saved' });
+  });
+
+  it('leftovers come first ("Leftover: … (½)"), log with one tap, and the server uses them up (meal-finetune §G)', async () => {
+    const server = createFakeServer();
+    const leftover = server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 22 }],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+      expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+    });
+    server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Old curry (½)',
+      description: 'Old curry',
+      items: [],
+      calories: 300,
+      proteinG: 10,
+      kind: 'leftover',
+      // Expired an hour ago: hidden on the device, even before the server sweeps it
+      expiresAt: new Date(at('10:00') - 3600_000).toISOString(),
+    });
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    await renderToday();
+    const chip = await screen.findByRole('button', { name: /^Leftover: Burrito bowl \(½\)/ });
+    expect(screen.queryByRole('button', { name: /^Leftover: Old curry/ })).toBeNull();
+    await fireEvent.press(chip);
+    await waitFor(() =>
+      expect(liveMeals()[0]).toMatchObject({ description: 'Burrito bowl', calories: 400, source: 'saved', savedMeal: leftover.documentId }),
+    );
+    // Gone at once on the device; the server uses it up when the meal syncs
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull());
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull();
+  });
+
+  describe('Undo after logging a leftover puts it back (QA 2 on #263)', () => {
+    const LEFTOVER = {
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 22 }],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+    };
+    const chipName = /^Leftover: Burrito bowl \(½\)/;
+    const pull = (server: ReturnType<typeof createFakeServer>) =>
+      act(async () => {
+        await syncAll(db, server.api);
+      });
+
+    async function logAndUndo(server: ReturnType<typeof createFakeServer>, opts: { syncFirst: boolean }) {
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      if (opts.syncFirst) await pull(server);
+      await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+      // Back at once, before any sync
+      expect(await screen.findByRole('button', { name: chipName })).toBeOnTheScreen();
+      await waitFor(() => expect(liveMeals()).toEqual([]));
+    }
+
+    it('after the meal synced: the server restores it, and it stays after a pull', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      await logAndUndo(server, { syncFirst: true });
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).not.toBeNull();
+      await pull(server);
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).toBeNull();
+      expect(server.rows('meal-entries').every((m) => m.deletedAt)).toBe(true);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it('before the meal synced (offline): back at once; on reconnect the server ends with it live', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      server.offline = true;
+      await logAndUndo(server, { syncFirst: false });
+      server.offline = false;
+      await pull(server);
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).toBeNull();
+      expect(server.rows('meal-entries').filter((m) => !m.deletedAt)).toEqual([]);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it('a leftover never synced: created again as it was', async () => {
+      const server = createFakeServer();
+      const clientId = globalThis.crypto.randomUUID();
+      const expiresAt = new Date(at('10:00') + 48 * 3600_000).toISOString();
+      await enqueue(db, { entity: 'saved_meals', clientId, op: 'create', payload: { ...LEFTOVER, expiresAt } });
+      await logAndUndo(server, { syncFirst: false });
+      await pull(server);
+      const live = server.rows('saved-meals').filter((r) => !r.deletedAt);
+      expect(live).toEqual([expect.objectContaining({ clientId, name: 'Burrito bowl (½)', kind: 'leftover', expiresAt, calories: 400 })]);
+      expect(server.rows('meal-entries').filter((m) => !m.deletedAt)).toEqual([]);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it.each([
+      // A leftover with no description is logged under its own name ("Burrito bowl (½)")
+      ['', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['Leftover: Burrito bowl (½)', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['', 0.6, 'Burrito bowl (40%)', 'Burrito bowl (16%)'],
+    ])('the rest of a leftover meal (description %j, eaten %s of %s) is named %s: no prefix, no fraction twice (QA 2 on #279)', async (description, eaten, name, restName) => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', {
+        clientId: globalThis.crypto.randomUUID(),
+        ...LEFTOVER,
+        name,
+        description,
+        expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+      });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      db.update(mealEntries).set({ servings: eaten }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.name).toBe(restName);
+    });
+
+    it('a rest saved from that meal goes with it: the restored leftover covers the whole rest (server #272)', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      // Half of it eaten, the rest saved for later
+      db.update(mealEntries).set({ servings: 0.5 }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.clientId)).toEqual([rest.clientId]);
+      // Half of the (½) leftover: named as a quarter of the original meal, never "(½)" again
+      expect(server.rows('saved-meals').find((r) => r.clientId === rest.clientId)?.name).toBe('Burrito bowl (¼)');
+
+      await act(async () => {
+        await deleteMeal(db, mealId);
+      });
+      // At once: the original back, the rest gone
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, l.clientId)).get()?.deletedAt).toBeNull();
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.deletedAt).not.toBeNull();
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.documentId)).toEqual([leftover.documentId]);
+      expect(server.violations).toEqual([]);
+    });
+
+    it('deleting the meal later (not Undo) shows the leftover again too, offline', async () => {
+      const server = createFakeServer();
+      server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(liveMeals()).toHaveLength(1));
+      await pull(server);
+      server.offline = true;
+      await act(async () => {
+        await deleteMeal(db, liveMeals()[0].clientId);
+      });
+      expect(await screen.findByRole('button', { name: chipName })).toBeOnTheScreen();
+    });
+
+    it('expired by the time of Undo: the meal goes, the leftover stays gone', async () => {
+      const server = createFakeServer();
+      server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 60_000).toISOString() });
+      await pull(server);
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(liveMeals()).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      clockMs = at('10:02');
+      await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(liveMeals()).toEqual([]));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      expect(db.select().from(savedMeals).get()?.deletedAt).not.toBeNull();
+    });
   });
 
   it('online but the server unreachable shows "Can\'t reach the server · saving here" until a good pass', async () => {
