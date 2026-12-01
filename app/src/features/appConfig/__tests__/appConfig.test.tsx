@@ -79,7 +79,17 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, fetchedAt: NOW });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, fetchedAt: NOW });
+  });
+
+  it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, gymHrPatch: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().gymHrPatch).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ gymHrPatch: true });
+    answer = { status: 200, body: { minVersionCode: 10200, gymHrPatch: 'true' } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().gymHrPatch).toBe(false);
   });
 
   it('reads and caches myFoods: true only when the server says exactly true (my-foods.md §6)', async () => {
