@@ -76,6 +76,17 @@ describe('planImport', () => {
     expect(plan([rec('r2', T0, T0 + H)], [row('mine', T0, T0 + H, { hcRecordId: 'r1' })])).toEqual([]);
   });
 
+  it('which copy is kept never depends on the order Health Connect returns them', () => {
+    const a = rec('b-id', T0, T0 + H, { origin: 'com.strava' });
+    const b = rec('a-id', T0, T0 + H, { origin: ZEPP });
+    const c = rec('c-id', T0 + M, T0 + H, { origin: 'com.example.early' });
+    for (const order of [[a, b, c], [c, b, a], [b, c, a]]) {
+      // Same start: the app name decides (com.huami… before com.strava); the later start loses
+      expect(plan(order).map((x) => x.record.id)).toEqual(['a-id']);
+      expect(plan(order, [row('mine', T0, T0 + H)])).toEqual([{ kind: 'merge', record: expect.objectContaining({ id: 'a-id' }), targetClientId: 'mine', tombstone: null }]);
+    }
+  });
+
   it('the same activity from two apps, with no workout of yours: one row', () => {
     const two = [rec('zepp', T0, T0 + H), rec('samsung', T0 + 2 * M, T0 + H, { origin: 'com.sec.android.app.shealth' })];
     expect(plan(two).map((a) => a.record.id)).toEqual(['zepp']);

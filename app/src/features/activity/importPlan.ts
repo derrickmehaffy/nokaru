@@ -75,7 +75,13 @@ export interface PlanInput {
   localDateOf: (ms: number) => string;
 }
 
-export function planImport({ records, rows, gym, now, localDateOf }: PlanInput): ImportAction[] {
+/** The order records are kept in when several are one activity: earliest start, then app, then id (#347). */
+const byKeep = (a: HcExercise, b: HcExercise) =>
+  Date.parse(a.startTime) - Date.parse(b.startTime) || (a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function planImport({ records: given, rows, gym, now, localDateOf }: PlanInput): ImportAction[] {
+  // Deterministic: a re-run or a second phone keeps the same record of one activity
+  const records = [...given].sort(byKeep);
   const live = rows.filter((r) => r.deletedAt == null);
   const heldBy = new Map<string, (typeof rows)[number]>();
   for (const r of live) if (r.hcRecordId) heldBy.set(r.hcRecordId, r);
