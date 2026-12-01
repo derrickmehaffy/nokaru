@@ -1,6 +1,6 @@
 /**
  * "One exercise at a time" (task ONEPAGE): on the folded (single-column) screen, the gym day shows
- * only the warm-up, the fold of done lifts, the open card and one "Up next" line. Off by default.
+ * only the warm-up, the fold of done lifts, the open card and one "Up next" line. On by default (PM, 1.3.0); turning it off stores '0'.
  *
  * A device preference, like the check-in reminder: one kv-store flag, never synced, never an
  * outbox op, and not account data, so an account clear keeps it.
@@ -12,9 +12,9 @@ export const ONE_PAGE_KEY = 'gym.onePage';
 
 function read(): boolean {
   try {
-    return Storage.getItemSync(ONE_PAGE_KEY) === '1';
+    return Storage.getItemSync(ONE_PAGE_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -27,8 +27,7 @@ export function onePageOn(): boolean {
 
 export function setOnePage(on: boolean): void {
   try {
-    if (on) Storage.setItemSync(ONE_PAGE_KEY, '1');
-    else Storage.removeItemSync(ONE_PAGE_KEY);
+    Storage.setItemSync(ONE_PAGE_KEY, on ? '1' : '0');
   } catch {
     // A storage failure only loses the preference; the gym day still follows the switch this run.
   }

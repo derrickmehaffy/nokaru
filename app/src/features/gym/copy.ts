@@ -470,17 +470,17 @@ export const copy = {
 
   // One exercise at a time (task ONEPAGE): a device setting; on the cover, the gym day shows the
   // open card and one line for what's next.
-  // App copy, pending PM confirmation: the Settings › Gym switch and its one-line description.
+  // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
-  // App copy, pending PM confirmation: the line under the open card ({k}: the lifts after {name}),
+  // App copy, PM-approved: the line under the open card ({k}: the lifts after {name}),
   // and its form with nothing after {name}.
   'gym.upNext': 'Up next: {name} · {k} more',
   'gym.upNext.last': 'Up next: {name}',
-  // App copy, pending PM confirmation: its spoken label (one stop; a tap shows every exercise).
+  // App copy, PM-approved: its spoken label (one stop; a tap shows every exercise).
   'gym.upNext.a11y': 'Up next: {name}, then {k} more. Show all exercises',
   'gym.upNext.last.a11y': 'Up next: {name}. Show all exercises',
-  // App copy, pending PM confirmation: the same line with every exercise shown (visible and spoken).
+  // App copy, PM-approved: the same line with every exercise shown (visible and spoken).
   'gym.showOne': 'Show one exercise',
 
   // Resume
