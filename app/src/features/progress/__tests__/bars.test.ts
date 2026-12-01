@@ -24,7 +24,10 @@ describe('daily bars', () => {
       fontSize: 12,
       format: (v) => `${v}`,
     });
-    expect(g.topLabel).toBe('2000');
+    // With a target, the label is the target's value, just above its line
+    expect(g.topLabel).toBe('1893');
+    expect(g.topY).toBeCloseTo((g.targetY as number) - 4);
+    expect(barGeometry({ days: [{ localDate: 'a', value: 1200 }], target: null, width: 300, height: 150, fontSize: 12, format: (v) => `${v}` }).topLabel).toBe('2000');
     expect(g.bars.map((b) => [b.localDate, b.atTarget])).toEqual([
       ['a', false],
       ['c', true],

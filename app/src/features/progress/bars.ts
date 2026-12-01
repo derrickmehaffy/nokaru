@@ -40,7 +40,10 @@ export interface BarGeometry {
   plot: { x0: number; x1: number; y0: number; y1: number };
   bars: { localDate: string; x: number; y: number; w: number; h: number; atTarget: boolean }[];
   targetY: number | null;
-  /** The top of the scale, as a label on the left. */
+  /**
+   * One label on the left: the target's value just above its line when there's a target (a round
+   * scale top in ml reads oddly in oz: "67.6 oz"), else the scale's top.
+   */
   topLabel: string;
   topY: number;
 }
@@ -56,7 +59,7 @@ export function niceCeil(v: number): number {
 export function barGeometry(input: BarInput): BarGeometry {
   const { days, target, width, height, fontSize, format } = input;
   const max = niceCeil(Math.max(target ?? 0, ...days.map((d) => d.value ?? 0)));
-  const topLabel = format(max);
+  const topLabel = format(target ?? max);
   // The top label sits above the plot (its own line), so the bars use the full width
   const plot = { x0: 0, x1: width, y0: fontSize + 8, y1: height - fontSize - 8 };
   const n = Math.max(days.length, 1);
@@ -77,7 +80,10 @@ export function barGeometry(input: BarInput): BarGeometry {
         atTarget: target != null && (d.value as number) >= target,
       };
     });
-  return { plot, bars, targetY: target != null ? y(target) : null, topLabel, topY: fontSize };
+  const targetY = target != null ? y(target) : null;
+  // Above the target line, but never above the top of the card
+  const topY = targetY != null ? Math.max(fontSize, targetY - 4) : fontSize;
+  return { plot, bars, targetY, topLabel, topY };
 }
 
 /** Average over the days with a value (null with none). */
