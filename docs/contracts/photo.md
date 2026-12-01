@@ -173,7 +173,7 @@ Server-owned fields sent by a client are ignored, not refused.
 
 ## Camera logging, step 2 (post-release)
 
-Status: **draft; decisions taken by the PM (2026-12-01); the cap amount is the owner's call**.
+Status: **draft; decisions taken by the PM and the owner (2026-12-01)**.
 Built after v1.3.0 is cut. Sources: the photo session's plan, §4, §5, §7 and §8, S1–S3. Every
 change is additive. Nothing else in the answers above changes:
 - label prefill uses the existing `mode=label` answer;
@@ -185,9 +185,8 @@ change is additive. Nothing else in the answers above changes:
 
 ### S1. A per-user monthly AI cap
 
-- **`AI_USER_MONTHLY_BUDGET_USD`**, a config value, never hard-coded. The proposed default is
-  **3**, and the amount is **the owner's call** (it's spending). It is a cap on one user's spend
-  this UTC month,
+- **`AI_USER_MONTHLY_BUDGET_USD`**, a config value, never hard-coded, with the default **3**
+  (USD), approved by the owner. It is a cap on one user's spend this UTC month,
   over **every** AI call on the ledger: typed meals, photos, previews, labels, scales and
   re-estimates.
 - **Where it's checked:** in `reserve()`, under the same per-owner lock, with one more SUM of
