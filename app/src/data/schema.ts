@@ -27,9 +27,9 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type EstimateStatus = z.infer<typeof SharedEstimateStatus>;
 export type EstimateError = z.infer<typeof SharedEstimateError>;
 /**
- * Meal sources come from the shared schema. Since server #12 it includes 'photo' and 'label'
- * (camera capture, roadmap 1b); the app does not produce them yet.
- * TODO(1b): the local-only `label` column (LOCAL_ONLY_FIELDS) must become the shared LabelValues.
+ * Meal sources come from the shared schema. Since server #12 it includes 'photo' and 'label'.
+ * The app writes a meal's `label` ("Use the label numbers", docs/contracts/meal-finetune.md §A);
+ * the server then sets `source: 'label'` and `estimateExact`.
  */
 export type MealSource = z.infer<typeof SharedMealSource>;
 export type WeightSource = z.infer<typeof SharedWeightSource>;
@@ -100,6 +100,8 @@ export const mealEntries = sqliteTable(
     estimateStatus: text('estimateStatus').$type<EstimateStatus>().notNull().default('pending'),
     estimateError: text('estimateError').$type<EstimateError>(),
     notes: text('notes'),
+    /** Server-owned: the totals come from a nutrition label (docs/contracts/photo.md). Never sent. */
+    estimateExact: integer('estimateExact', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );
