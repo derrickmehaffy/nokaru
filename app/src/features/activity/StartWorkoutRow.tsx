@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
-import { useLive } from '@/data/live';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -27,10 +26,12 @@ export function StartWorkoutRow({ refreshKey }: { refreshKey?: unknown }) {
   // so Today, which stays mounted, kept "Start a workout" during a workout (found on #343).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey is the re-read trigger
   const draft = useMemo(() => loadActivityDraft(), [refreshKey]);
-  // Today's workouts so far (design goal 7): "Today: 2 workouts · 52 min" under Start a workout
+  // Today's workouts so far (design goal 7): "Today: 2 workouts · 52 min" under Start a workout.
+  // Re-read on focus like the draft (finishing a workout always comes back here), not a live query.
   const db = useDb();
   const today = useDeviceToday();
-  const done = useLive(() => activitiesBetween(db, today, today), [db, today], ['activity_sessions']);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey is the re-read trigger
+  const done = useMemo(() => activitiesBetween(db, today, today), [db, today, refreshKey]);
   if (!on) return null;
   const title = draft ? `${activityCopy.inProgress} · ${typeName(draft.type)}` : activityCopy.start;
   const doneMinutes = done.reduce((sum, w) => sum + movingMinutes(w), 0);
