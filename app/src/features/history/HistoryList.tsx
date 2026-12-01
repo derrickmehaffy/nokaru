@@ -5,6 +5,7 @@ import type { Profile } from '@nokaru/shared';
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { dailyTargets } from '@/features/today/logic';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
@@ -13,7 +14,7 @@ import { addDays, dayRow, datesDesc, mondayOf, pageBounds, weekHeader, weekStats
 import { historyRange } from './queries';
 import { WeekSummary } from './WeekSummary';
 
-const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps'] as const;
+const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps', 'water_entries'] as const;
 
 type Item = { type: 'week'; key: string; text: string } | { type: 'day'; key: string; row: DayRow };
 
@@ -37,6 +38,8 @@ export function useHistory(db: Db, today: string, profile: Profile | null, pages
 
   return useMemo(() => {
     const targetOf = (d: string) => (profile ? (dailyTargets(profile, d)?.calories ?? null) : null);
+    const unit = unitFor(profile?.units);
+    const water = (ml: number) => formatAmount(ml, unit);
     const proteinTarget = profile ? (dailyTargets(profile, today)?.proteinG ?? null) : null;
     // "Last 7 days": the seven finished days before today (today is still going)
     const last7 = datesDesc(addDays(today, -7), addDays(today, -1)).filter((d) => d >= start);
@@ -51,7 +54,7 @@ export function useHistory(db: Db, today: string, profile: Profile | null, pages
         const finished = datesDesc(monday, addDays(monday, 6)).filter((x) => x < today && x >= start);
         items.push({ type: 'week', key: `w${monday}`, text: weekHeader(monday, weekStats(finished, range, proteinTarget)) });
       }
-      items.push({ type: 'day', key: d, row: dayRow(d, today, range, targetOf) });
+      items.push({ type: 'day', key: d, row: dayRow(d, today, range, targetOf, water) });
     }
     return { items, summary, hasMore, targets: profile ? dailyTargets(profile, today) : null, proteinTarget };
   }, [range, oldest, today, start, profile, hasMore]);

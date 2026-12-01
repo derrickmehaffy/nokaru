@@ -8,10 +8,11 @@ import { DayRowView } from '@/features/history/HistoryList';
 import { addDays, datesDesc, dayRow } from '@/features/history/logic';
 import { historyRange } from '@/features/history/queries';
 import { dailyTargets } from '@/features/today/logic';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, label, sectionLabel } from '@/theme/type';
 
-const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps'] as const;
+const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps', 'water_entries'] as const;
 
 /** Progress's History card: the last 3 days (as in History) and "See all". */
 export function HistoryPreview({ db, today, profile }: { db: Db; today: string; profile: Profile | null }) {
@@ -22,7 +23,15 @@ export function HistoryPreview({ db, today, profile }: { db: Db; today: string; 
   const start = profile?.startDate ?? today;
   const rows = datesDesc(from, today)
     .filter((d) => d >= start)
-    .map((d) => dayRow(d, today, range, (x) => (profile ? (dailyTargets(profile, x)?.calories ?? null) : null)));
+    .map((d) =>
+      dayRow(
+        d,
+        today,
+        range,
+        (x) => (profile ? (dailyTargets(profile, x)?.calories ?? null) : null),
+        (ml) => formatAmount(ml, unitFor(profile?.units)),
+      ),
+    );
 
   return (
     <View testID="history-preview" style={{ gap: 8 }}>
