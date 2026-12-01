@@ -160,6 +160,15 @@ export function MealPhotoScreen() {
     { kcal: 0, protein: 0 },
   );
   const reviewing = stage.kind === 'review' || stage.kind === 'saving';
+  // The preview's own numbers still on screen: its range and "+20 %" describe them. Once a number is
+  // edited (or a row added or removed) they don't, and the save stores no adjustment (QA 2 on #300)
+  const asEstimated =
+    reviewing &&
+    rows.length === stage.read.items.length &&
+    rows.every((r, i) => {
+      const it = stage.read.items[i];
+      return Number.parseInt(r.kcal, 10) === it.calories && Math.round((Number.parseFloat(r.protein) || 0) * 10) === Math.round(it.proteinG * 10);
+    });
 
   return (
     <View testID="meal-photo" style={{ flex: 1, backgroundColor: t.bg }}>
@@ -219,17 +228,17 @@ export function MealPhotoScreen() {
               </Text>
               <Text
                 testID="photo-total"
-                accessibilityLabel={`${groupThousands(totals.kcal)} kcal${stage.read.range ? `, likely ${stage.read.range.low} to ${stage.read.range.high}` : ''}`}
+                accessibilityLabel={`${groupThousands(totals.kcal)} kcal${asEstimated && stage.read.range ? `, likely ${stage.read.range.low} to ${stage.read.range.high}` : ''}`}
                 style={[styles.total, { color: t.text }]}
               >
                 {`${groupThousands(totals.kcal)} kcal`}
               </Text>
-              {stage.read.range ? (
+              {asEstimated && stage.read.range ? (
                 <Text testID="photo-range" style={[caption, { color: t.muted }]}>
                   {`Likely ${groupThousands(stage.read.range.low)}–${groupThousands(stage.read.range.high)} kcal`}
                 </Text>
               ) : null}
-              {stage.read.adjustment ? (
+              {asEstimated && stage.read.adjustment ? (
                 <Text testID="photo-adjustment" style={[caption, { color: t.text }]}>
                   {adjustmentText(stage.read.adjustment)}
                 </Text>

@@ -63,6 +63,8 @@ const create = async (over: Record<string, unknown> = {}, token = member.token) 
 const put = (id: string, data: Record<string, unknown>, token = member.token) => request().put(`${MEALS}/${id}`).set(as(token)).send({ data });
 const stored = (documentId: string) => getStrapi().db.query('api::meal-entry.meal-entry').findOne({ where: { documentId } });
 const prompt = (i = 0) => fake.calls[i].messages[0].content;
+/** Items as a client sent them: without a label row's server-kept per-serving values (my-foods.md §3). */
+const noPer = (items: Array<Record<string, unknown>>) => items.map(({ perServing: _p, ...rest }) => rest);
 
 describe('a correction re-estimates and is stored', () => {
   it('stores the trimmed correction, re-estimates once from description, items and correction, and returns it', async () => {
@@ -174,7 +176,7 @@ describe('fixed rows', () => {
     const entry = await create({ items: [burger, bar], calories: 680, proteinG: 48 });
     useFake(0, { kind: 'ok', output: { ...doubled, items: [...doubled.items, { name: 'Protein bar', portion: '1 bar', calories: 1, proteinG: 1 }] } });
     const res = await put(entry.documentId, { correction: NOTE });
-    expect(res.body.data.items).toEqual([bar, doubled.items[0]]);
+    expect(noPer(res.body.data.items)).toEqual([bar, doubled.items[0]]);
     expect(res.body.data).toMatchObject({ calories: 960, proteinG: 65 });
     expect(prompt()).toContain('- Protein bar | 1 bar | 200 kcal | 20 g protein | fixed');
   });
@@ -182,7 +184,7 @@ describe('fixed rows', () => {
   it('a restaurant re-estimate keeps fixed rows too; without fixed rows its prompt is unchanged', async () => {
     const withFixed = await create({ items: [burger, bar], calories: 680, proteinG: 48 });
     const res = await put(withFixed.documentId, { restaurantPortion: true });
-    expect(res.body.data.items[0]).toEqual(bar);
+    expect(noPer(res.body.data.items)[0]).toEqual(bar);
     expect(prompt()).toContain('| fixed');
     expect(prompt()).not.toContain('Cheeseburger | 1 burger');
 
@@ -307,7 +309,7 @@ describe('item amounts and the §E merge over HTTP', () => {
       .set(as(member.token))
       .send({ data: { items: [bare(bar as never), bare(rice), { ...bare(rice), portion: '2 cups', calories: 410 }] } });
     expect(res.status).toBe(200);
-    expect(res.body.data.items).toEqual([bar, rice, { ...bare(rice), portion: '2 cups', calories: 410 }]);
+    expect(noPer(res.body.data.items)).toEqual([bar, rice, { ...bare(rice), portion: '2 cups', calories: 410 }]);
     expect(res.body.data).toMatchObject({ calories: 815, proteinG: 28.6 });
 
     const edited = await request().put(`${path}/${id}`).set(as(member.token)).send({ data: { items: [{ ...bare(bar as never), calories: 210 }] } });
