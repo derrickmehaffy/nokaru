@@ -107,6 +107,9 @@ publishes.
      it in the release PR before publishing, by merging main into the release branch. That's a new
      head, so it needs QA again.
    - The branch is deleted on merge; the tag keeps it.
+   - **Once `main` has a merge queue** (squash only), the release PR is merged **outside the queue**
+     with the repository-admin bypass: `gh pr merge <N> --merge --admin`. That bypass is for release
+     PRs only ([merge-queue.md](ops/merge-queue.md#release-prs)).
    - The next release-prepare refuses until this is done: main's version would be behind the tag.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the
