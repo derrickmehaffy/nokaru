@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -213,7 +213,8 @@ function MealEditor({
   const labelExact = isLabelExact(meal);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
-  const [portionBase, setPortionBase] = useState<(ItemDraft & { i: number }) | null>(null);
+  // A ref, not state: Enter and the blur that follows both end the edit, and only the first may act.
+  const portionBase = useRef<(ItemDraft & { i: number }) | null>(null);
   const [rowNotes, setRowNotes] = useState<Record<number, string>>({});
   const [pendingRescale, setPendingRescale] = useState<{ i: number; calories: string; proteinG: string; ratio: number; from: string } | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
@@ -247,9 +248,13 @@ function MealEditor({
     note(r.i, `Numbers follow the amount (was ${r.from})`);
   };
   /** A portion edit ended: rescale the row's numbers when the old and new amounts allow it. */
+  // A large rescale waiting for a yes: TalkBack hears the question at once.
+  useEffect(() => {
+    if (pendingRescale) AccessibilityInfo.announceForAccessibility(rescaleQuestion(pendingRescale.ratio));
+  }, [pendingRescale]);
   const endPortion = (i: number) => {
-    const before = portionBase?.i === i ? portionBase : null;
-    setPortionBase(null);
+    const before = portionBase.current?.i === i ? portionBase.current : null;
+    portionBase.current = null;
     const now = draft.items[i];
     if (!before || !now) return;
     const r = rescaleItem(before, now.portion);
@@ -411,7 +416,8 @@ function MealEditor({
               {draft.items.map((it, i) => {
                 const name = it.name.trim() || `Item ${i + 1}`;
                 return (
-                  <View key={i} style={styles.itemRow}>
+                  <Fragment key={i}>
+                  <View style={styles.itemRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <TextInput
                         accessibilityLabel={`Item ${i + 1} name`}
@@ -429,8 +435,12 @@ function MealEditor({
                         placeholderTextColor={t.muted}
                         maxLength={200}
                         onChangeText={(v) => changeItem(i, { portion: v })}
-                        onFocus={() => setPortionBase({ ...it, i })}
+                        onFocus={() => {
+                          portionBase.current = { ...it, i };
+                        }}
+                        onSubmitEditing={() => endPortion(i)}
                         onBlur={() => endPortion(i)}
+                        returnKeyType="done"
                         style={[styles.portionInput, { color: t.muted }]}
                       />
                       {rowNotes[i] ? (
@@ -442,6 +452,25 @@ function MealEditor({
                     <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v) })} integer />
                     <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v) })} />
                   </View>
+                  {pendingRescale?.i === i ? (
+                    // Right under the row it asks about, so it's on screen where the edit was made.
+                    <Confirm
+                      testID="rescale-confirm"
+                      live="assertive"
+                      message={rescaleQuestion(pendingRescale.ratio)}
+                      confirm="Change numbers"
+                      cancel="Keep numbers"
+                      onConfirm={() => {
+                        applyRescale(pendingRescale);
+                        setPendingRescale(null);
+                      }}
+                      onCancel={() => {
+                        note(pendingRescale.i, 'Numbers not changed');
+                        setPendingRescale(null);
+                      }}
+                    />
+                  ) : null}
+                  </Fragment>
                 );
               })}
             </>
@@ -548,21 +577,6 @@ function MealEditor({
           </View>
         ) : null}
 
-        {pendingRescale ? (
-          <Confirm
-            message={`That's ${ratioText(pendingRescale.ratio)} the amount it was. Change the numbers to match?`}
-            confirm="Change numbers"
-            cancel="Keep numbers"
-            onConfirm={() => {
-              applyRescale(pendingRescale);
-              setPendingRescale(null);
-            }}
-            onCancel={() => {
-              note(pendingRescale.i, 'Numbers not changed');
-              setPendingRescale(null);
-            }}
-          />
-        ) : null}
 
         {confirmRestaurant ? (
           <Confirm
@@ -588,7 +602,8 @@ function MealEditor({
           <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Delete</Text>
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Button title="Save" busy={busy} onPress={() => void save()} />
+          {/* Held while a large rescale is unanswered: saving would store the new portion with the old numbers */}
+          <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
     </View>
@@ -757,22 +772,29 @@ function NumberCell({
   );
 }
 
+/** The question a large rescale asks (QA: shown under the row and announced). */
+const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
+
 function Confirm({
   message,
   confirm,
   cancel,
   onConfirm,
   onCancel,
+  testID,
+  live = 'polite',
 }: {
   message: string;
   confirm: string;
   cancel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  testID?: string;
+  live?: 'polite' | 'assertive';
 }) {
   const { t } = useTheme();
   return (
-    <View accessibilityLiveRegion="polite" style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
+    <View testID={testID} accessibilityLiveRegion={live} style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
       <Text style={[body, { color: t.text }]}>{message}</Text>
       <View style={styles.confirmButtons}>
         <View style={{ flex: 1 }}>
