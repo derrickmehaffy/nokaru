@@ -111,6 +111,12 @@ const updated = '2026-12-01';
       <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
     </ul>
 
+    <h3 id="voice">Speaking a meal</h3>
+    <ul>
+      <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic to speak a meal. Nokaru asks for it the first time you do, and never listens in the background.</li>
+      <li><strong>Your speech is turned into text on your phone.</strong> The audio is never stored and never sent anywhere, not to Nokaru's server and not to Anthropic. Only the text, which you can edit, is used, exactly like a meal you type.</li>
+    </ul>
+
     <h2 id="connector">The Claude connector</h2>
     <p>
       You can connect Claude to your Nokaru account, so you can ask it about your progress (for
@@ -159,7 +165,7 @@ const updated = '2026-12-01';
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts, location or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>).</li>
+      <li>No access to your contacts, location or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
       <li>No push notifications from a server. Notifications come only from the app on your phone: the gym rest timer, and two you can turn on: a water reminder every 2 hours within hours you choose (Settings › Water), and important notices the app checks for in the background about once an hour (Settings › About › Notices). All of them need your permission to show notifications.</li>
     </ul>
 
