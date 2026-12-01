@@ -11,7 +11,7 @@ import { clearProfile, setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch } from '@/state/profilePatch';
 import { MAX_USER_RECIPES } from '../mine/contract';
 import { createMyRecipe, deleteMyRecipe, myRecipeById, myRecipes, reestimateMyRecipe, toRecipe, TooManyRecipesError, updateMyRecipe } from '../mine/data';
-import { EMPTY_FIELDS, recipeDraft, RECIPE_FORM_COPY, type RecipeFields } from '../mine/form';
+import { editPatch, EMPTY_FIELDS, recipeDraft, RECIPE_FORM_COPY, type RecipeFields } from '../mine/form';
 import { userRecipes } from '../mine/schema';
 import { shownRecipes } from '../logic';
 
@@ -57,6 +57,13 @@ describe('the form’s rules', () => {
     expect(recipeDraft(fields({ calories: '520', protein: '41.26' }))).toMatchObject({ draft: { caloriesPerServing: 520, proteinPerServing: 41.3 } });
     expect(recipeDraft(fields({ calories: '520', protein: '' }))).toEqual({ errors: { protein: RECIPE_FORM_COPY.both } });
     expect(recipeDraft(fields({ calories: '', protein: '30' }))).toEqual({ errors: { calories: RECIPE_FORM_COPY.both } });
+  });
+
+  it('an edit never re-sends estimated numbers as typed ones; a changed number goes up (QA 1)', () => {
+    const d = recipeDraft(fields({ calories: '520', protein: '41' }));
+    if (!('draft' in d)) throw new Error('draft');
+    expect(editPatch(d.draft, { caloriesPerServing: 520, proteinPerServing: 41 })).not.toHaveProperty('caloriesPerServing');
+    expect(editPatch(d.draft, { caloriesPerServing: 500, proteinPerServing: 41 })).toMatchObject({ caloriesPerServing: 520, proteinPerServing: 41 });
   });
 
   it('servings are checked as stored: 0.001 rounds to 0 and says so, not "Give it a name" (QA 1)', () => {

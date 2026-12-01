@@ -21,7 +21,7 @@ import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { TAG_CHIPS, type RecipeTag } from '../logic';
 import { MAX_USER_RECIPES, USER_RECIPE_CAPS as C } from './contract';
 import { createMyRecipe, LOCAL_PREFIX, TooManyRecipesError, updateMyRecipe } from './data';
-import { EMPTY_FIELDS, fieldsOf, recipeDraft, type FieldKey, type RecipeFields } from './form';
+import { editPatch, EMPTY_FIELDS, fieldsOf, recipeDraft, type FieldKey, type RecipeFields } from './form';
 import { userRecipes, type UserRecipeRow } from './schema';
 
 export function RecipeFormScreen({ clientId }: { clientId: string | null }) {
@@ -65,7 +65,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
     setBusy(true);
     try {
       let clientId = row?.clientId;
-      if (row) await updateMyRecipe(db, row.clientId, r.draft);
+      if (row) await updateMyRecipe(db, row.clientId, editPatch(r.draft, row));
       else clientId = await createMyRecipe(db, r.draft);
       AccessibilityInfo.announceForAccessibility(row ? 'Recipe saved' : 'Recipe added');
       const id = row?.documentId ?? `${LOCAL_PREFIX}${clientId}`;

@@ -116,3 +116,15 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
   }
   return { draft };
 }
+
+/**
+ * What an edit sends: the draft, less calories and protein when they're the stored values (QA 1).
+ * Re-sending estimated numbers would mark them as typed by the user (§3) and block a later
+ * "Estimate again" from ever replacing them; only a change the user made goes up.
+ */
+export function editPatch(draft: MyRecipeDraft, row: Pick<UserRecipeRow, 'caloriesPerServing' | 'proteinPerServing'>): Partial<MyRecipeDraft> {
+  const { caloriesPerServing, proteinPerServing, ...rest } = draft;
+  const changed = caloriesPerServing !== row.caloriesPerServing || proteinPerServing !== row.proteinPerServing;
+  return changed ? { ...rest, caloriesPerServing, proteinPerServing } : rest;
+}
+
