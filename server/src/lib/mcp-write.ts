@@ -271,7 +271,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       const reservation = await reserve(strapi, { ownerId: grant.userId, clientId: base.data.clientId, model, mcp: mcpEstimateLimits() });
       if (reservation === 'saved') throw new ToolError(TAKEN, 'conflict');
       if (reservation === 'in_flight') throw new ToolError('That meal is still being estimated. Try again in a minute with the same clientId.', 'conflict');
-      if (reservation === 'daily_limit' || reservation === 'budget') applyEstimate(data, { status: 'failed', error: reservation }, true);
+      // Any other refusal, whatever the ledger adds later (a user's monthly cap, camera S1), is a spent
+      // allowance: never a model call, stored as `budget` (1.2.x parses estimateError strictly)
+      if (typeof reservation === 'string') applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, true);
       else {
         const result = await estimator.estimate({ description: text, servings: 1, restaurantPortion: false });
         await settle(strapi, reservation, model, result.usage);
