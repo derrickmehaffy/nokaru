@@ -23,6 +23,9 @@ export const AREAS = {
   targets: 'read',
   health_connect: 'read',
   hurt_reports: 'read',
+  // "My foods" (my-foods.md §2): no connector tool reads them yet, so no grant has them; when one
+  // does, it needs its own consent (security, on #273)
+  foods: 'read',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -43,6 +46,7 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::check-in.check-in': 'checkins',
   'api::daily-step.daily-step': 'steps',
   'api::water-entry.water-entry': 'water',
+  'api::my-food.my-food': 'foods',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -53,9 +57,10 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
 /**
  * Areas the read-only consent wording never named ("food log, calories and protein, weight and
  * trend, gym sessions, steps and targets", copy.ts `consent.read`), so a legacy grant never covers
- * them: they need a fresh per-area consent. Water (added in v1.3.0) and check-ins (security).
+ * them: they need a fresh per-area consent. Water (added in v1.3.0), check-ins (security) and My
+ * foods (security, on #273).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health

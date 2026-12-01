@@ -2,8 +2,8 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
-import { mergeItems, tidyItem, type Item } from '../lib/item-merge';
-import { CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { mergeItems, nutrientsOffLabel, tidyItem, type Item } from '../lib/item-merge';
+import { MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -16,6 +16,17 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::check-in.check-in': CheckInInput,
   'api::daily-step.daily-step': DailyStepsInput,
   'api::water-entry.water-entry': WaterEntryInput,
+  'api::my-food.my-food': MyFoodInput,
+};
+
+const MY_FOOD = 'api::my-food.my-food';
+const isEmpty = (n: unknown) => !n || (typeof n === 'object' && Object.keys(n as object).length === 0);
+
+/** Label nutrients only on label rows (my-foods.md §1): 400 `nutrients_not_from_label` otherwise. */
+const checkItemNutrients = (items: unknown) => {
+  if (!Array.isArray(items)) return;
+  const at = nutrientsOffLabel(items as Item[]);
+  if (at >= 0) refuse('nutrients_not_from_label', 'items', 'Nutrients only on a label row (fixed: "label")');
 };
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -74,6 +85,23 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     return row?.items ?? null;
   };
 
+  /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
+  const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
+    if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
+    let source = kept.source as string | undefined;
+    if (source === undefined) {
+      const user = ctx.state?.user?.documentId;
+      const row = ctx.params?.id && typeof user === 'string'
+        ? ((await strapi.db.query(MY_FOOD).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select: ['source'] })) as { source?: string } | null)
+        : null;
+      source = row?.source;
+    }
+    if (source === 'manual') {
+      if (kept.nutrients) refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
+      kept.nutrients = null;
+    }
+  };
+
   return async (ctx: Ctx, next: () => Promise<void>) => {
     const body = ctx.request.body;
     const data = body?.data;
@@ -85,7 +113,15 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
-      if (hasItems && Array.isArray(created.items)) created.items = (created.items as Item[]).map(tidyItem);
+      if (hasItems && Array.isArray(created.items)) {
+        created.items = (created.items as Item[]).map(tidyItem);
+        checkItemNutrients(created.items);
+      }
+      // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
+      if (config.uid === MY_FOOD) {
+        if (isEmpty(created.nutrients)) created.nutrients = null;
+        if (created.nutrients && created.source !== 'label') refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
+      }
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -99,7 +135,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
       }
       // Items sent without the new fields keep what the stored ones had (meal-finetune.md §E)
-      if (hasItems && Array.isArray(kept.items)) kept.items = mergeItems(kept.items as Item[], await storedItems(ctx));
+      if (hasItems && Array.isArray(kept.items)) {
+        kept.items = mergeItems(kept.items as Item[], await storedItems(ctx));
+        checkItemNutrients(kept.items);
+      }
+      if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
       // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
       // sums. Totals the user sends are kept as their edit.
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {

@@ -20,6 +20,7 @@ import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
+import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
@@ -53,6 +54,8 @@ export default {
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
     strapi.documents.use(waterCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
+    // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
+    strapi.documents.use(myFoodsMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
     strapi.documents.use(approvedEmailMiddleware(strapi) as never);
     registerNokaruEmails(strapi);
