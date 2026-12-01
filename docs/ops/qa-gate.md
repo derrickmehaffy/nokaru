@@ -66,6 +66,31 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 - **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session. Read-only default workflow permissions **don't** stop it: an explicit `permissions:` block in the PR's workflow overrides the default. **The control is process: auto-merge is never enabled on a PR whose file list includes `.github/`.** Check `gh pr view N --json files -q '.files[].path'` first. Those PRs are merged by hand after QA and security.
 - **Tested:** the rules are covered by `.github/scripts/qa-gate.test.mjs`. The cases include spoofed authors (another id, the owner's login on another id, a bot), short and stale shas, CHANGES REQUESTED after APPROVED, a missing security comment, edited verdicts, quoted verdicts, `.github/` changes and injection text. The tests run in `pr-title` (all script tests) and again inside the job before it sets the status.
 
+## Release PRs (opened by `GITHUB_TOKEN`)
+
+`release-prepare` opens the release PR (`release/vX.Y.Z` → `main`) and pushes its branch with the workflow's `GITHUB_TOKEN`. GitHub doesn't start new workflow runs for events caused by `GITHUB_TOKEN`, with two exceptions ([GITHUB_TOKEN docs](https://docs.github.com/en/actions/concepts/security/github_token), checked 2026-12-01):
+- `workflow_dispatch` and `repository_dispatch` always run;
+- `pull_request` events (opened, synchronize, reopened) caused by `GITHUB_TOKEN` create runs **waiting for approval**, shown in a banner on the PR.
+
+Whether that second exception also covers `pull_request_target`, which `qa-gate` uses, isn't stated (**unverified**). Either way the gate doesn't depend on it:
+
+| Event | Fires `qa-gate`? | Effect |
+|---|---|---|
+| The PR is opened, and the branch is pushed by `release-prepare` | **No**, or a run waiting for approval | The release head starts with **no** `qa-gate` status. GitHub shows the required check as "Expected — waiting for status", which blocks merging just like pending. Approving a waiting run only sets pending, so there's no need to. |
+| QA posts `QA: APPROVED <sha>`, and security posts `SECURITY: GO <sha>`, from the owner account | **Yes** (`issue_comment`, owner id) | Each comment re-evaluates the gate on the release PR's current head, so it turns **success** once both name that head. |
+| A cherry-pick PR into `release/vX.Y.Z` is merged by the owner account | **Yes** (`pull_request_target` synchronize on the release PR, caused by a user) | The new head starts **pending** and needs fresh verdicts naming it. |
+| A later push to the branch by a workflow (`GITHUB_TOKEN`) | **No** | The new head has no status until the next owner comment. |
+
+**So release PRs get their status from the comments.** The usual verdicts are enough: QA's `QA: APPROVED <head>` (which `release-publish` already requires) plus security's `SECURITY: GO <head>`.
+
+- **If the gate looks stuck** on a release PR, post any comment from the owner account (for example `qa-gate: re-check`). That re-evaluates it.
+- **The CI checks:** `release-prepare` starts `app-checks`, `server-checks` and `repo-hygiene` on the branch through `workflow_dispatch`, which does run (see `release-prepare.yml`).
+
+**Merging:**
+- Classic protection on `main` has **`enforce_admins: true`** (read 2026-12-01), so `qa-gate` and the other checks are required **for admins too**, and `gh pr merge --admin` doesn't skip them.
+- A release PR merges with `gh pr merge <N> --merge` once `qa-gate` is green. It never uses `--auto --squash`.
+- After the move to `nokaru-app`, the ruleset's admin bypass changes this; see [merge-queue.md](merge-queue.md#release-prs).
+
 ## Turning on auto-merge (PM, after this merges)
 
 Repository settings, applied by the PM. Read [repo-rulesets.md](../repo-rulesets.md) first.
