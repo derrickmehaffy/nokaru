@@ -113,6 +113,10 @@ export const mealEntries = sqliteTable(
     estimateExact: integer('estimateExact', { mode: 'boolean' }).notNull().default(false),
     /** The owner's last correction ("Fixed: …", meal-finetune.md §C). Never logged. */
     correction: text('correction'),
+    /** Server-owned: a 512 px photo is kept (`GET /api/meal-entries/:documentId/photo`). Never sent. */
+    hasPhoto: integer('hasPhoto', { mode: 'boolean' }).notNull().default(false),
+    /** Server-owned: the meal-photo calorie factor applied (camera contract S2), or null. Never sent. */
+    estimateAdjustment: real('estimateAdjustment'),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );

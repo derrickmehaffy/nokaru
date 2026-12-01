@@ -177,6 +177,25 @@ function baseUrl(): string {
   return resolveServerUrl();
 }
 
+/**
+ * An owner-only image on the server (a meal's thumbnail, docs/contracts/photo.md) as an `<Image>`
+ * source: the URL and the Bearer header, under the same server-URL check as apiFetch. Null with no
+ * allowed server or no token. The token goes only to the configured server, as on every request.
+ */
+export async function authorizedImage(path: string): Promise<{ uri: string; headers: Record<string, string> } | null> {
+  const base = baseUrl();
+  if (!base || !isAllowedServerUrl(base)) return null;
+  await settledTokenSwap();
+  let token: string | null = null;
+  try {
+    token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  } catch (e) {
+    console.warn('authorizedImage: could not read auth token', e);
+  }
+  if (!token) return null;
+  return { uri: `${base}${path.startsWith('/') ? path : `/${path}`}`, headers: { Authorization: `Bearer ${token}` } };
+}
+
 async function parseBody(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return undefined;
