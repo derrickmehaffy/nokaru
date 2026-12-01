@@ -1,8 +1,8 @@
 # MCP write access with per-area permissions (M7): spec
 
 **Status: approved in principle by the owner (2026-12-01).** This revision follows his model and
-security's 8 conditions for widening meals to edit and delete, which the PM accepted. It needs
-**security's re-review, then QA's, before any code**. Every numbered **requirement** has a test
+security's 8 conditions for widening meals to edit and delete, which the PM accepted. **Security:
+GO** at b8849b2, with additions A–E and the C8 extras folded in below. **QA next, then M7a.** Every numbered **requirement** has a test
 (§8). Owner: the Server session. The app's settings screen is for an app session (§7).
 
 The owner's words: "I want MCP write access … but the user should have control if MCP is
@@ -74,6 +74,8 @@ least one area is `write`, and the consent screen shows it.
    - a tool that reads several areas (for example `get_today`: meals, days off, steps and
      targets) **leaves out** the parts of an area the grant doesn't have, instead of being hidden.
      Its output schema marks those parts optional.
+   - The output never reveals what was left out: the keys are simply **absent**. There are no
+     "hidden" counts, and no empty-but-present keys that differ by whether data exists.
 
 **Settings › Claude access (the app):**
 - `GET /api/me/connected-apps` adds `areas` and `writeAllowed`.
@@ -139,8 +141,10 @@ least one area is `write`, and the consent screen shows it.
 
 ## 5. Caps (security condition 5, the owner's numbers)
 
-15. **Writes:** at most **50 a day per grant** (config), across all write tools; the 51st is a
-    **429** tool error. Against prompt injection, this caps what a hijacked conversation can do.
+15. **Writes:** at most **50 a day per grant**, and at most **100 a day per user across all their
+    grants** (both config), across all write tools. Past either one, the call is a **429** tool
+    error. Against prompt injection, this caps what a hijacked conversation can do. The per-user
+    cap stops more grants from multiplying the per-grant one (security A).
 16. **The estimator (`log_meal`)** reserves atomically through `services/ledger.ts`:
     - the per-user daily 60 (`DAILY_LIMIT`), which always wins;
     - **30 a day across all of the user's grants** (config);
@@ -157,7 +161,8 @@ least one area is `write`, and the consent screen shows it.
 On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
 - `addedBy`: `mcp` or null;
 - `lastEditedBy`: `mcp` or null;
-- `byClient`: the grant's `clientHost`, at most 255 characters.
+- `byClient`: the grant's `clientHost`, at most 255 characters. The app shows it as **plain text
+  only, never a link** (security C).
 
 18. **Only the server sets them, and only for an MCP write.**
     - `log_*` sets `addedBy`; `update_meal` and `delete_meal` set `lastEditedBy`.
@@ -167,16 +172,28 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
 19. **Every MCP change keeps an exact before-snapshot** in a private `mcp-change` table:
     - the grant id, the tool, the entry's documentId, the time, and the entry's user-editable
       fields as they were (none for a create);
-    - owner-only, hidden from the admin content manager and the connector;
-    - deleted with the entry, and with the account;
-    - kept 30 days.
+    - **the entry's `updatedAt` right after the change**, which undo compares against (security D);
+    - owner-only;
+    - no Content API routes and hidden from the admin content manager and the connector. The same
+      holds for `mcp-audit`, and a test checks `GET /api/mcp-changes` and `/api/mcp-audits` give
+      403 or 404 (security E);
+    - **included in the account export** as the user's own data, and deleted with the entry and
+      with the account;
+    - kept 30 days, purged by **a real daily cron task**, with a test.
 20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`):
     - it's owner-scoped, and another user's id is 404;
     - it restores the snapshot exactly: a create's undo tombstones the entry, an update's restores
-      the fields, and a delete's un-tombstones the entry;
+      the fields, and a delete's un-tombstones the entry. **The photo isn't restored:** a delete
+      removed the thumbnail, so an undone delete comes back with `hasPhoto: false` (security B);
+    - it re-runs the owner and live checks, and any cap that applies to that type's writes
+      (security B);
     - it **never calls the model**;
-    - it's refused (409 `changed_since`) if the entry was edited again after that change, so it
-      never overwrites the user's own later edit;
+    - it's refused (409 `changed_since`) if the entry's `updatedAt` differs from the one stored in
+      the snapshot row, so it never overwrites the user's own later edit. The comparison is
+      server-side and never uses a client time (security D). An app edit clears `lastEditedBy` but
+      keeps `addedBy`, the snapshot and the audit row, so undo after it is that 409;
+    - **an undo happens once:** a second undo of the same change is 409 or 404, never a second
+      effect;
     - there's no MCP tool for undo.
 
 **In the app:** "Added by Claude" or "Edited by Claude" (or the `byClient` host), with **Undo**
@@ -209,6 +226,8 @@ while a snapshot exists.
 ## 8. Tests (a test per requirement; security's 8 conditions are marked C1–C8)
 
 - **C1, permissions (1–4):**
+  - a grant at `meals: read` (and one at `none`) calling `update_meal` and `delete_meal` by name
+    changes nothing (security's C8 test 2);
   - a downgrade in the app hits a live token on its next call;
   - a revoke kills it;
   - an upgrade by PATCH is 400 `reconsent_required`;
@@ -216,7 +235,8 @@ while a snapshot exists.
   - a wider refresh gets `invalid_scope`;
   - health areas are `none` under both presets;
   - a hidden tool called by name does nothing;
-  - `get_today` leaves out an area it lacks.
+  - `get_today` leaves out an area it lacks, and its output is the same shape whether or not that
+    area has data.
 - **Filtering (5–8):**
   - every per-user type is mapped;
   - a fake uid reads as empty;
@@ -234,19 +254,24 @@ while a snapshot exists.
   - `update_meal` makes no ledger row and no model call, whatever it changes;
   - `restaurantPortion` and `correction` are refused.
 - **C5 (15–16):**
-  - the 51st write on a grant is 429;
+  - the 51st write on a grant is 429, and the 101st across two grants of one user is 429;
   - `log_meal` caps refuse and release;
   - concurrent calls can't pass a cap;
   - the MCP 50% share holds;
   - the destructive annotations are set.
 - **C6 (18–20):**
-  - the marker can't be set by the app or by sync;
+  - the marker can't be set by the app's create or update, the sync push, or an outbox replay;
   - undo restores exactly, is owner-scoped, makes no model call, and is refused after a later
-    edit;
+    edit (409 `changed_since`, by the stored `updatedAt`);
+  - a create's undo, then a second undo of it: one effect only, then 409 or 404;
+  - an undone delete comes back with `hasPhoto: false`;
+  - the snapshot is in the account export and purged after 30 days by the cron task;
+  - `GET /api/mcp-changes` and `/api/mcp-audits` are 403 or 404;
   - there's no MCP undo tool.
 - **C7:**
   - audit rows carry no text;
   - SEC-054 revocation kills a write grant.
-- **C8:** security's own eight, listed in their review, mapped onto the items above. Any that
-  isn't covered gets its own test.
+- **C8:** security's eight are mapped above: 1 → C2, 2 → C1 (`meals: read` on write tools),
+  3 → C1, 4 → C3, 5 → C5, 6 → C4, 7 → C6 (with sync and outbox replay), 8 → C6 (a create's undo
+  and a re-undo).
 - **Idempotency (14):** as approved before (retry, another type or owner, soft-deleted, mismatch).
