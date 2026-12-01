@@ -210,6 +210,7 @@ const j = a.join(' ');
 if (a[1] === '-X') { process.exit(0); }
 if (/\\/comments\\?/.test(j)) { process.stdout.write(process.env.FAKE_COMMENTS); process.exit(0); }
 if (/\\/files\\?/.test(j)) { process.stdout.write(process.env.FAKE_FILES); process.exit(0); }
+if (/\\/compare\\//.test(j)) { process.stdout.write(process.env.FAKE_COMPARE); process.exit(0); }
 if (/\\/pulls\\/\\d+$/.test(a[1])) { process.stdout.write(process.env.FAKE_PULL); process.exit(0); }
 process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
 `;
@@ -219,14 +220,14 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
     writeFileSync(join(dir, 'gh'), FAKE_GH);
     chmodSync(join(dir, 'gh'), 0o755);
   };
-  const run = ({ ref = `refs/heads/gh-readonly-queue/main/pr-42-${'e'.repeat(40)}`, sha = QSHA, pull = {}, comments, files = [{ filename: 'docs/a.md' }], extra = [] } = {}) => {
+  const run = ({ ref = `refs/heads/gh-readonly-queue/main/pr-42-${'e'.repeat(40)}`, sha = QSHA, pull = {}, comments, files = [{ filename: 'docs/a.md' }], extra = [], compare = { status: 'ahead', behind_by: 0 } } = {}) => {
     if (!dir) setup();
     const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
     const p = { state: 'open', base: { ref: 'main' }, head: { sha: HEAD, repo: { full_name: REPO } }, changed_files: files.length, auto_merge: null, ...pull };
     const cs = comments ?? [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
     const r = spawnSync(process.execPath, [SCRIPT, '--repo', REPO, ...extra, '--queue-ref', ref, '--queue-sha', sha], {
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_PULL: JSON.stringify(p), FAKE_COMMENTS: JSON.stringify([cs]), FAKE_FILES: JSON.stringify([files]) },
+      env: { PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_PULL: JSON.stringify(p), FAKE_COMMENTS: JSON.stringify([cs]), FAKE_FILES: JSON.stringify([files]), FAKE_COMPARE: JSON.stringify(compare) },
     });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
     const posts = calls.filter((x) => x[1] === '-X');
@@ -278,6 +279,15 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(99);
     assert.equal(posted(run({ pull: { base: { ref: 'release/v1.5' } } })).state, 'failure');
     assert.equal(posted(run({ pull: { state: 'closed' } })).state, 'failure');
     assert.equal(posted(run({ pull: { head: { sha: HEAD, repo: { full_name: 'someone/fork' } } } })).state, 'failure');
+  });
+
+  it('the queue commit must contain the judged PR head (compare: not behind it)', () => {
+    const ok = run();
+    assert.ok(ok.calls.some((x) => x[1] === `repos/${REPO}/compare/${HEAD}...${QSHA}`), 'compares head...queue commit');
+    assert.equal(posted(run({ compare: { status: 'identical', behind_by: 0 } })).state, 'success');
+    for (const compare of [{ status: 'diverged', behind_by: 1 }, { status: 'behind', behind_by: 2 }, { status: 'ahead', behind_by: 1 }, {}]) {
+      assert.equal(posted(run({ compare })).state, 'failure', JSON.stringify(compare));
+    }
   });
 
   it('in the queue, the PR comes from the queue ref only: a stray --pr is ignored', () => {

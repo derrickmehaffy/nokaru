@@ -200,6 +200,19 @@ async function main(argv) {
   const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments?per_page=100`]));
   const comments = pages.flat();
   const files = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr}/files?per_page=100`])).flat();
+  // The queue commit must contain the head that was judged (security, #373): compare says the head
+  // is an ancestor when the queue commit is not behind it. Anything else fails closed.
+  if (queue) {
+    let contains = false;
+    if (/^[0-9a-f]{40}$/.test(String(headSha))) {
+      const cmp = JSON.parse(gh(['api', `repos/${repo}/compare/${headSha}...${queueSha}`]));
+      contains = cmp.behind_by === 0 && (cmp.status === 'ahead' || cmp.status === 'identical');
+    }
+    if (!contains) {
+      console.log(`${where}: the queue commit does not contain the PR head: qa-gate = failure.`);
+      return post(target, 'failure', 'The queue commit does not contain the approved PR head');
+    }
+  }
   // A .github/ PR never passes in the queue: GitHub doesn't document which qa-gate.yml a merge_group
   // run uses, so such PRs land only by hand (docs/ops/merge-queue.md), never through the queue
   if (queue && (touchesGithub(files) || (typeof pull.changed_files === 'number' && pull.changed_files > files.length))) {
