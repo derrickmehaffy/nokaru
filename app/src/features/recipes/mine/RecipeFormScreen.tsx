@@ -19,7 +19,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { TAG_CHIPS, type RecipeTag } from '../logic';
-import { MAX_USER_RECIPES, USER_RECIPE_CAPS as C } from './contract';
+import { MAX_USER_RECIPES, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { createMyRecipe, LOCAL_PREFIX, TooManyRecipesError, updateMyRecipe } from './data';
 import { editPatch, EMPTY_FIELDS, fieldsOf, recipeDraft, type FieldKey, type RecipeFields } from './form';
 import { userRecipes, type UserRecipeRow } from './schema';
@@ -108,7 +108,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
               testID={`recipe-qty-${i}`}
               value={ing.qty}
               onChangeText={(v) => set('ingredients', f.ingredients.map((x, n) => (n === i ? { ...x, qty: v } : x)))}
-              maxLength={C.qty}
+              maxLength={C.ingredientQty}
               placeholder="Amount"
               accessibilityLabel={`Ingredient ${i + 1} amount`}
               style={{ width: 110 }}

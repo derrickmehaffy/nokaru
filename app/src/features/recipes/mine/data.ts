@@ -9,7 +9,7 @@
  *   favoriting or logging wait until it syncs (§5).
  */
 import type { Recipe } from '@nokaru/shared';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import { outbox } from '@/data/schema';
 
@@ -17,7 +17,7 @@ import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { dropFavorite } from '../prefs';
-import { MAX_USER_RECIPES, UserRecipeInput } from './contract';
+import { MAX_USER_RECIPES, USER_RECIPE_LIMITS, UserRecipeInput } from '@nokaru/shared';
 import { userRecipes, type UserRecipeRow } from './schema';
 
 export const LOCAL_PREFIX = 'local:';
@@ -85,8 +85,50 @@ export async function createMyRecipe(db: Db, draft: MyRecipeDraft): Promise<stri
 }
 
 /** Saves edits (only the fields given). */
+/**
+ * Per-serving values for a new number of servings, so the recipe's total stays (§2: 2 → 4 servings
+ * halves them), rounded as the server stores them: kcal whole and 1–5,000, protein 0.1 g and ≤ 500.
+ */
+export function rescaledPerServing(
+  v: Pick<UserRecipeRow, 'caloriesPerServing' | 'proteinPerServing'>,
+  before: number,
+  after: number
+): Pick<UserRecipeRow, 'caloriesPerServing' | 'proteinPerServing'> {
+  const L = USER_RECIPE_LIMITS;
+  const kcal = v.caloriesPerServing;
+  const protein = v.proteinPerServing;
+  return {
+    caloriesPerServing: kcal == null ? null : Math.min(L.caloriesPerServing, Math.max(1, Math.round((kcal * before) / after))),
+    proteinPerServing: protein == null ? null : Math.min(L.proteinPerServing, Math.round(((protein * before) / after) * 10) / 10),
+  };
+}
+
+/**
+ * An edit. A new number of servings without new values rescales them (§2), so the recipe's total
+ * stays:
+ * - when a queued op already carries the values (a create not sent yet, or an edit of them), the
+ *   new count folds into it, so the rescaled values go up with it: the old ones would be stored as
+ *   sent;
+ * - otherwise the server rescales its stored values, which are never sent back (they'd count as
+ *   typed: §3), and only the local row is rescaled here, until the pull brings the server's.
+ */
 export async function updateMyRecipe(db: Db, clientId: string, patch: Partial<MyRecipeDraft>): Promise<void> {
+  const row = db.select().from(userRecipes).where(eq(userRecipes.clientId, clientId)).get();
+  const after = patch.servings;
+  const rescale = row != null && after != null && after !== row.servings && !('caloriesPerServing' in patch) && !('proteinPerServing' in patch);
+  if (!rescale) return enqueue(db, { entity: 'user_recipes', clientId, op: 'update', payload: { ...patch } });
+
+  const values = rescaledPerServing(row, row.servings, after);
+  const last = db
+    .select()
+    .from(outbox)
+    .where(and(eq(outbox.entity, 'user_recipes'), eq(outbox.clientId, clientId)))
+    .orderBy(desc(outbox.id))
+    .get();
+  const carries = last != null && (last.op === 'create' || (last.op === 'update' && last.payload != null && ('caloriesPerServing' in last.payload || 'proteinPerServing' in last.payload)));
+  if (carries) return enqueue(db, { entity: 'user_recipes', clientId, op: 'update', payload: { ...patch, ...values } });
   await enqueue(db, { entity: 'user_recipes', clientId, op: 'update', payload: { ...patch } });
+  db.update(userRecipes).set(values).where(eq(userRecipes.clientId, clientId)).run();
 }
 
 /** "Estimate again" (§3): the server re-estimates from the stored recipe. */

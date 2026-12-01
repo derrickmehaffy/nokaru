@@ -4,7 +4,7 @@
  * shows what this returns.
  */
 import type { RecipeTag } from '../logic';
-import { USER_RECIPE_CAPS as C, UserRecipeInput } from './contract';
+import { USER_RECIPE_LIMITS as C, UserRecipeInput } from '@nokaru/shared';
 import type { MyRecipeDraft } from './data';
 import type { UserRecipeRow } from './schema';
 
@@ -55,8 +55,8 @@ export const RECIPE_FORM_COPY = {
   prepMinutes: 'Prep time in whole minutes, up to 24 hours.',
   ingredients: `Add at least one ingredient (up to ${C.ingredients}).`,
   steps: `Up to ${C.steps} steps.`,
-  calories: `Calories a serving: a whole number from 1 to ${C.calories.toLocaleString('en-US')}, or leave it blank to estimate.`,
-  protein: `Protein a serving: 0 to ${C.protein} g, or leave it blank to estimate.`,
+  calories: `Calories a serving: a whole number from 1 to ${C.caloriesPerServing.toLocaleString('en-US')}, or leave it blank to estimate.`,
+  protein: `Protein a serving: 0 to ${C.proteinPerServing} g, or leave it blank to estimate.`,
   both: 'Fill in both calories and protein, or leave both blank to estimate them.',
   invalid: "Something in this recipe can't be saved. Check each field.",
 } as const;
@@ -84,8 +84,8 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
   if (steps.length > C.steps) errors.steps = RECIPE_FORM_COPY.steps;
   const kcal = num(f.calories);
   const protein = num(f.protein);
-  if (kcal != null && (!Number.isInteger(kcal) || kcal < 1 || kcal > C.calories)) errors.calories = RECIPE_FORM_COPY.calories;
-  if (protein != null && (!Number.isFinite(protein) || protein < 0 || protein > C.protein)) errors.protein = RECIPE_FORM_COPY.protein;
+  if (kcal != null && (!Number.isInteger(kcal) || kcal < 1 || kcal > C.caloriesPerServing)) errors.calories = RECIPE_FORM_COPY.calories;
+  if (protein != null && (!Number.isFinite(protein) || protein < 0 || protein > C.proteinPerServing)) errors.protein = RECIPE_FORM_COPY.protein;
   // One alone would be dropped silently (the estimator sets both): say so instead (QA 1)
   if ((kcal == null) !== (protein == null) && !errors.calories && !errors.protein) {
     if (kcal == null) errors.calories = RECIPE_FORM_COPY.both;
@@ -97,7 +97,7 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
   const draft: MyRecipeDraft = {
     title,
     summary: f.summary.trim() || null,
-    ingredients: ingredients.map((i) => ({ qty: i.qty.slice(0, C.qty), name: i.name.slice(0, C.ingredientName) })),
+    ingredients: ingredients.map((i) => ({ qty: i.qty.slice(0, C.ingredientQty), name: i.name.slice(0, C.ingredientName) })),
     steps: steps.map((s) => s.slice(0, C.step)),
     servings: servings!,
     prepMinutes: prep,

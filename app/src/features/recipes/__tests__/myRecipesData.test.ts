@@ -9,8 +9,8 @@ import { outbox } from '@/data/schema';
 import { validateInput } from '@/data/inputValidators';
 import { clearProfile, setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch } from '@/state/profilePatch';
-import { MAX_USER_RECIPES } from '../mine/contract';
-import { createMyRecipe, deleteMyRecipe, myRecipeById, myRecipes, reestimateMyRecipe, toRecipe, TooManyRecipesError, updateMyRecipe } from '../mine/data';
+import { MAX_USER_RECIPES } from '@nokaru/shared';
+import { createMyRecipe, deleteMyRecipe, myRecipeById, myRecipes, reestimateMyRecipe, rescaledPerServing, toRecipe, TooManyRecipesError, updateMyRecipe } from '../mine/data';
 import { editPatch, EMPTY_FIELDS, recipeDraft, RECIPE_FORM_COPY, type RecipeFields } from '../mine/form';
 import { userRecipes } from '../mine/schema';
 import { shownRecipes } from '../logic';
@@ -102,6 +102,41 @@ describe('writes', () => {
     // "Estimate again" is update-only: never folded into a create
     await reestimateMyRecipe(db, clientId);
     expect(db.select().from(outbox).all().map((o) => o.op)).toEqual(['create', 'update']);
+  });
+
+  it('values are per serving: a new count rescales them, rounded as stored, so the total stays (§2)', () => {
+    expect(rescaledPerServing({ caloriesPerServing: 500, proteinPerServing: 41 }, 2, 4)).toEqual({ caloriesPerServing: 250, proteinPerServing: 20.5 });
+    expect(rescaledPerServing({ caloriesPerServing: 333, proteinPerServing: 10 }, 1, 3)).toEqual({ caloriesPerServing: 111, proteinPerServing: 3.3 });
+    expect(rescaledPerServing({ caloriesPerServing: 1, proteinPerServing: 0.1 }, 1, 4)).toEqual({ caloriesPerServing: 1, proteinPerServing: 0 });
+    expect(rescaledPerServing({ caloriesPerServing: 4000, proteinPerServing: 400 }, 4, 2)).toEqual({ caloriesPerServing: 5000, proteinPerServing: 500 });
+    expect(rescaledPerServing({ caloriesPerServing: null, proteinPerServing: null }, 2, 4)).toEqual({ caloriesPerServing: null, proteinPerServing: null });
+  });
+
+  it('a synced recipe: servings go up alone (the server rescales), and the local row is rescaled meanwhile', async () => {
+    const db = createMemoryDb();
+    db.insert(userRecipes).values({ ...base, clientId: 'c1', documentId: 'ur1', title: 'Eggs', caloriesPerServing: 500, proteinPerServing: 41 }).run();
+    await updateMyRecipe(db, 'c1', { servings: 4 });
+    expect(db.select().from(outbox).all().map((o) => o.payload)).toEqual([{ servings: 4 }]);
+    expect(myRecipeById(db, 'ur1')).toMatchObject({ caloriesPerServing: 250, proteinPerServing: 20.5 });
+  });
+
+  it('an edit that sets the values is the user’s: nothing rescaled', async () => {
+    const db = createMemoryDb();
+    db.insert(userRecipes).values({ ...base, clientId: 'c1', documentId: 'ur1', title: 'Eggs', caloriesPerServing: 500, proteinPerServing: 41 }).run();
+    await updateMyRecipe(db, 'c1', { servings: 4, caloriesPerServing: 480, proteinPerServing: 40 });
+    expect(db.select().from(outbox).all()[0].payload).toMatchObject({ servings: 4, caloriesPerServing: 480, proteinPerServing: 40 });
+    expect(myRecipeById(db, 'ur1')).toMatchObject({ caloriesPerServing: 480, proteinPerServing: 40 });
+  });
+
+  it('a create not sent yet carries the values: the new count goes up with them rescaled', async () => {
+    const db = createMemoryDb();
+    const d = recipeDraft(fields({ servings: '2', calories: '500', protein: '41' }));
+    if (!('draft' in d)) throw new Error('draft');
+    const clientId = await createMyRecipe(db, d.draft);
+    await updateMyRecipe(db, clientId, { servings: 4 });
+    const ops = db.select().from(outbox).all();
+    expect(ops.map((o) => o.op)).toEqual(['create']);
+    expect(ops[0].payload).toMatchObject({ servings: 4, caloriesPerServing: 250, proteinPerServing: 20.5 });
   });
 
   it('the 201st recipe is refused before anything is queued', async () => {

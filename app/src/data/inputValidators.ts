@@ -47,7 +47,7 @@ import {
 import { z } from 'zod';
 
 import type { OutboxValidator, PushEntity } from './outbox';
-import { UserRecipeInput } from '../features/recipes/mine/contract';
+import { UserRecipeInput } from '@nokaru/shared';
 
 export { MAX_ITEMS } from '@nokaru/shared';
 
