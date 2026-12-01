@@ -303,7 +303,11 @@ describe('6. never published', () => {
     expect(taskLines).toEqual(['tasks=()', NATIVE_TESTS_TASK]);
     // the gradlew line passes only that array: no extra tasks, flags or init scripts on it
     expect(ci.split('\n').filter((l) => /gradlew/.test(l)).map((l) => l.trim())).toEqual([NATIVE_TESTS_GRADLEW]);
-    for (const banned of [/assemble/i, /bundle(Release|Debug|Qa)/i, /publish/i, /install(Debug|Release|Qa)/i, /\bQa[A-Z]\w*UnitTest/, /testQa/i, /-PNOKARU_QA/, /--init-script|-I\s/]) {
+    // NOKARU_QA is banned outright in android-ci: as -P, as ORG_GRADLE_PROJECT_*, or as a plain env
+    // var that prebuild or a config plugin could read. The JVM option variables (GRADLE_OPTS,
+    // JAVA_OPTS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS) can set -Dorg.gradle.project.* (security and QA 3,
+    // after #335 / on #362)
+    for (const banned of [/assemble/i, /bundle(Release|Debug|Qa)/i, /publish/i, /install(Debug|Release|Qa)/i, /\bQa[A-Z]\w*UnitTest/, /testQa/i, /NOKARU_QA/, /GRADLE_OPTS|JAVA_OPTS|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS/, /--init-script|-I\s/]) {
       expect({ banned: String(banned), match: banned.test(ci) }).toEqual({ banned: String(banned), match: false });
     }
   });
