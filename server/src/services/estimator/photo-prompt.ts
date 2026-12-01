@@ -48,6 +48,8 @@ const MODE_LINE: Record<PhotoMode, string> = {
   meal: 'This photo should show a meal. Read it as a meal; if it shows no food, answer "unknown".',
   label: 'This photo should show a nutrition facts label. Read the label; if it shows no label, answer "unknown".',
   scale: 'This photo should show a bathroom scale display. Read the weight; if it shows no scale display, answer "unknown".',
+  // Not reachable yet: the endpoint refuses mode=receipt until the receipt estimator lands
+  receipt: 'This photo should show an order receipt. If it shows no receipt, answer "unknown".',
 };
 
 export interface PhotoPromptInput {
