@@ -303,7 +303,9 @@ describe('6. never published', () => {
     expect(taskLines).toEqual(['tasks=()', NATIVE_TESTS_TASK]);
     // the gradlew line passes only that array: no extra tasks, flags or init scripts on it
     expect(ci.split('\n').filter((l) => /gradlew/.test(l)).map((l) => l.trim())).toEqual([NATIVE_TESTS_GRADLEW]);
-    for (const banned of [/assemble/i, /bundle(Release|Debug|Qa)/i, /publish/i, /install(Debug|Release|Qa)/i, /\bQa[A-Z]\w*UnitTest/, /testQa/i, /-PNOKARU_QA/, /--init-script|-I\s/]) {
+    // ORG_GRADLE_PROJECT_* and GRADLE_OPTS set a Gradle property through the environment, past the
+    // -P ban (security, after #335)
+    for (const banned of [/assemble/i, /bundle(Release|Debug|Qa)/i, /publish/i, /install(Debug|Release|Qa)/i, /\bQa[A-Z]\w*UnitTest/, /testQa/i, /-PNOKARU_QA/, /ORG_GRADLE_PROJECT_NOKARU_QA/, /GRADLE_OPTS/, /--init-script|-I\s/]) {
       expect({ banned: String(banned), match: banned.test(ci) }).toEqual({ banned: String(banned), match: false });
     }
   });
