@@ -83,6 +83,9 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     } else if (TOTALS.some((key) => key in data)) {
       data.estimateExact = false;
     }
+    // A hand edit of the numbers (or a label) means they're no longer the adjusted photo estimate
+    // (camera contract S2)
+    if (TOTALS.some((key) => key in data) || 'label' in data) data.estimateAdjustment = null;
     return next();
   };
 };
