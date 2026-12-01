@@ -113,7 +113,9 @@ food is an ordinary meal-entry create or update.
   "Amount eaten") and when the user edits them by hand. Only the first keeps the label.
   - **The server keeps the label's per-serving values.** A `fixed: "label"` row stores, server-side,
     `perServing: { kcal, proteinG, nutrients? }`. It's set from the row when the row is created, or
-    from the label on a label entry. A client never sets it: it's dropped from what a client sends.
+    from the label on a label entry (or derived from the stored row, for a row from before). It
+    comes back with the item in reads, and older apps drop it. A client never sets it: anything
+    sent for it is ignored.
   - **A row's servings** are its `quantity` when its `unit` is `serving` (else 1), times the meal
     entry's `servings` (§H's amount eaten, default 1). For example, 2 bars of a ½-eaten meal are 1
     serving.
