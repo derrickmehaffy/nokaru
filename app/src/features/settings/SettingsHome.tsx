@@ -29,6 +29,7 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { OnePageRow } from './OnePageRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
@@ -235,6 +236,7 @@ export function SettingsHome() {
           onPress={() => router.push('/settings/gyms')}
         />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
+        <OnePageRow />
         <CheckInReminderRow />
       </Section>
 

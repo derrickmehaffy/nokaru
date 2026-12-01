@@ -98,8 +98,24 @@ async function advance(ms: number) {
   });
 }
 
+/**
+ * On the cover the finished lifts are folded into one row (task QW): show them, as a user would.
+ * Nothing when there's no fold row or it's already open.
+ */
+async function showDone() {
+  const fold = screen.queryByTestId('fold-done');
+  if (fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
+}
+
+/** A finished lift's row (shown from the fold on the cover). */
+async function doneRow(slot: string) {
+  if (!screen.queryByTestId(`row-${slot}`)) await showDone();
+  return screen.getByTestId(`row-${slot}`);
+}
+
 /** Open a collapsed exercise: tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  if (!screen.queryByTestId(`row-${slot}`) && screen.queryByTestId(`weight-${slot}`) === null) await showDone();
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }
@@ -184,7 +200,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     expect(screen.queryByTestId('rest-panel')).toBeNull();
     expect(openSlots()).toEqual(['chest-press']);
     // The done row: a check icon and "n of sets", with the weight once one is typed.
-    const done = screen.getByTestId('row-leg-press');
+    const done = await doneRow('leg-press');
     expect(within(done).getByText('check_circle', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(within(done).getByText(fmt('lift.row.noWeight', { machine: 'Leg press', n: 1, sets: 1 }))).toBeOnTheScreen();
   });
@@ -247,7 +263,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
       },
     });
     await openDay();
-    const row = screen.getByTestId('row-lat-pulldown');
+    const row = await doneRow('lat-pulldown');
     const n = x.sets.filter((st) => !st.warmup).length;
     const name = row.props.accessibilityLabel.split(',')[0];
     expect(within(row).getByText(fmt('lift.row.done', { machine: name, n, sets: n, weight: copy['lift.help.none'] }))).toBeOnTheScreen();
@@ -256,7 +272,7 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     await act(async () => screen.unmount());
     saveDraft({ ...loadDraft()!, exercises: { ...loadDraft()!.exercises, 'lat-pulldown': { ...loadDraft()!.exercises['lat-pulldown'], weightText: '20' } } });
     await openDay();
-    expect(within(screen.getByTestId('row-lat-pulldown')).getByText(new RegExp(`· ${fmt('lift.help', { weight: '20 lb' })}$`))).toBeOnTheScreen();
+    expect(within(await doneRow('lat-pulldown')).getByText(new RegExp(`· ${fmt('lift.help', { weight: '20 lb' })}$`))).toBeOnTheScreen();
   });
 
   it('keeps the visible content in place: maintainVisibleContentPosition, with every card a direct child', async () => {
@@ -414,10 +430,10 @@ describe('screen-reader labels after a swap', () => {
     // The weight buttons show their step, so they can't be mistaken for the reps buttons (owner)
     expect(screen.getByLabelText(`${shown} weight up 5 pounds`)).toHaveTextContent('+5');
     expect(screen.getByLabelText(`${shown} weight down 5 pounds`)).toHaveTextContent('−5');
-    // Collapsed, the row says both too.
+    // Collapsed, the row says both too: "Start {shown} now, instead of Leg press. 1 set." (QA nit on #217).
     await expand('chest-press');
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
-      fmt('lift.row.start.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
+      fmt('lift.row.start.swap.a11y', { machine: shown, planned: 'Leg press', status: '1 set' }),
     );
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
   });
@@ -461,7 +477,7 @@ describe('an added optional set on the collapsed row', () => {
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     await expand('chest-press');
 
-    let row = screen.getByTestId('row-leg-press');
+    let row = await doneRow('leg-press');
     const added = fmt('lift.row.optional.count', { n: 1 });
     expect(added).toBe('+1 optional');
     const text = fmt('lift.row.optional', { machine: 'Leg press', n: 1, sets: 1, optional: added, weight: '25 lb' });
@@ -477,7 +493,7 @@ describe('an added optional set on the collapsed row', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     await expand('chest-press');
-    row = screen.getByTestId('row-leg-press');
+    row = await doneRow('leg-press');
     const doneText = fmt('lift.row.optional', {
       machine: 'Leg press',
       n: 1,
@@ -497,7 +513,7 @@ describe('an added optional set on the collapsed row', () => {
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
     await finishSlot('leg-press');
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
-    const row = screen.getByTestId('row-leg-press');
+    const row = await doneRow('leg-press');
     expect(within(row).getByText(fmt('lift.row.done', { machine: 'Leg press', n: 1, sets: 1, weight: '25 lb' }))).toBeOnTheScreen();
     expect(row.props.accessibilityLabel).toBe(fmt('lift.row.a11y', { machine: 'Leg press', status: '1 of 1 · 25 pounds' }));
     expect(within(row).queryByText(/optional/)).toBeNull();
@@ -510,7 +526,7 @@ describe('an added optional set on the collapsed row', () => {
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     await expand('chest-press');
-    const row = screen.getByTestId('row-leg-press');
+    const row = await doneRow('leg-press');
     expect(within(row).getByText('Leg press · 1 of 1 · +1 optional')).toBeOnTheScreen();
     // The saved draft is the same shape: the added set is one more set row, nothing else.
     expect(loadDraft()!.exercises['leg-press'].sets).toHaveLength(3);

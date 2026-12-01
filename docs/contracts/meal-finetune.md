@@ -183,6 +183,32 @@ can be reversed by guessing. The same rule applies to `description`.
   never appears, including on a model failure and on a 400;
 - the app's outbox and sync tests assert the same for the console when the op fails.
 
+### C addendum: a removed item stays removed
+
+A food the user removed from a meal never comes back through a re-estimate (the PM: "a fixed or
+corrected item's removal sticks").
+- **Recorded on the server.** A meal-entry `PUT` that sends `items` compares the item names
+  (trimmed, case-insensitive) with the stored items. A name that was there and isn't now is added
+  to the meal's server-owned `removedItems`. The app sends nothing new; per-item Remove is an
+  ordinary `items` edit.
+- **Brought back by hand only.** A later `PUT` whose items include that name again takes it off
+  the list.
+- **A rename counts as a removal.** Names are compared, not rows, so renaming a row by hand
+  ("Chips" to "Crisps") records the old name as removed. A re-estimate then won't bring back a
+  "Chips" row, which is what the user's edit implies (QA 1).
+- **Cleared by a label.** A label (§A) replaces the items and clears the list.
+- **Limits.** At most 50 names, the newest kept, each at most 200 characters.
+- **On any re-estimate** (a correction or a restaurant portion):
+  - the names go to the model inside a `<removed>` data block, encoded like any user text, with
+    the instruction to leave them out even where the description mentions them;
+  - any row the model returns with one of those names is dropped after the call, the same
+    backstop as for fixed rows.
+- **Server-owned.** A client can't set `removedItems` (it is stripped from every create and
+  update), and it is never returned in reads or pulls.
+- **What still brings a food back.** A correction that names a removed food doesn't: the removal
+  wins until the row is added again.
+- **The golden set is unchanged.** With no removed names, the prompt is byte-identical to before.
+
 ## D. Saved meals ("My usuals")
 
 - When items are sent, the totals are recomputed from them, as on meal entries.
@@ -290,6 +316,22 @@ can't run past 72 h from the first meal.
 
 A 409 duplicate, another user's id and a tombstoned id change nothing, as in §D.
 
+**Undo of a logged leftover** (QA 2 on #263). The meal that used a leftover up keeps a link to it,
+`fromLeftoverId`:
+- the link is **server-owned**: never client-writable (stripped like `owner`) and never returned in
+  reads;
+- when that meal is **tombstoned** (the app's delete, or Undo right after logging), the leftover
+  comes back in the same transaction: untombstoned, with `updatedAt` moved so the next pull carries
+  it;
+- **only** if it is still the meal owner's, still a leftover, and **not expired**. An expired one
+  stays used up;
+- the link is then cleared, so a second delete of the same meal restores nothing. Logging the
+  leftover again with a new meal links that meal instead;
+- restoring creates nothing, so it never counts against the 20-leftover cap.
+
+So the app's Undo just deletes the meal and pulls. If "Save the rest" created a new leftover
+alongside, Undo deletes that one too: the restored original covers the whole rest again.
+
 **"My usuals"** lists `kind` usual (or null) only. Leftovers get their own short list, soonest
 `expiresAt` first.
 
@@ -313,6 +355,10 @@ is tombstoned. This is accepted, since 1.3.0 replaces 1.2.x.
    that one's `expiresAt` (or an earlier one sent), never later. A chain of three stays within the
    first one's expiry. A foreign or unknown `fromLeftover` is ignored, giving the default +72 h.
    `fromLeftover` with `usual` is 400.
+9. Undo: a logged leftover's meal, tombstoned, brings the leftover back (the pull carries it), once.
+   An expired one isn't restored. Another owner's is never touched. A client can't set
+   `fromLeftoverId`, and reads never return it.
+
 ## H. Amount eaten (app only, no server change)
 
 "Amount eaten" sets the meal entry's existing **`servings`** to the amount eaten, as a multiple of the

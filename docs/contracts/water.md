@@ -40,10 +40,11 @@ One row per drink, modelled on `weight-entries` and `daily-steps`. Shared schema
   `ValidationError` with `error.details.issues[]`. Nothing is stored.
 - **Account deletion and export** include water entries, like every other per-user type.
 
-## The goal (not in this contract)
+## The goal
 
-The daily goal (default 64 fl oz, about 1,893 ml; user-editable) is a **device setting** for now. A
-later, additive `waterGoalMl` on the profile ([`profile.md`](profile.md)) can sync it.
+The daily goal (default 64 fl oz, about 1,893 ml; user-editable) is a device setting in 1.3.0.
+The server keeps an optional `waterGoalMl` on the profile (500–6000 ml, [`profile.md`](profile.md)),
+so a later app can sync it across devices with `PATCH /api/me/profile { waterGoalMl }`.
 
 ## Before the server has it
 

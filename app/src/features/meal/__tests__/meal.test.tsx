@@ -23,6 +23,26 @@ import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import * as apiClient from '@/api/client';
+import { ApiError } from '@/api/client';
+import * as ImagePicker from 'expo-image-picker';
+
+// Label photos: the camera, the photo picker and the resize are faked; the read is a mocked
+// apiFetch, so no test makes a model call.
+jest.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///cache/ImagePicker/label.jpg', width: 3000, height: 4000 }] })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 1000, height: 1000 }] })),
+}));
+const mockDeletedPhotos: string[] = [];
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: { uri: 'file:///cache/' } },
+  File: jest.fn().mockImplementation((uri: string) => ({ exists: true, delete: () => mockDeletedPhotos.push(uri) })),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568, base64: '/9j/2Q==' })),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
+}));
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -597,6 +617,107 @@ describe('Use the label numbers (meal-finetune §A)', () => {
     expect(row(id)).toMatchObject({ calories: 480, source: 'ai', estimateExact: false });
     expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
   });
+
+  describe('Photograph the label', () => {
+    const READ = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, confidence: 'high', notes: null };
+    let read: jest.SpyInstance;
+    beforeEach(() => {
+      read = jest.spyOn(apiClient, 'apiFetch');
+      mockDeletedPhotos.length = 0;
+      jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      read.mockRestore();
+      jest.mocked(console.warn).mockRestore();
+    });
+
+    it('fills the sheet from the photo; "Use these numbers" saves the label as read', async () => {
+      const id = await estimatedMeal();
+      read.mockResolvedValue({ data: READ });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.changeText(screen.getByLabelText('Servings eaten'), '2');
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+
+      await waitFor(() => expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('190'));
+      expect(screen.getByLabelText('Protein per serving, g')).toHaveDisplayValue('10');
+      // The servings eaten are the owner's, never the photo's
+      expect(screen.getByLabelText('Servings eaten')).toHaveDisplayValue('2');
+      expect(screen.getByTestId('label-photo-note')).toHaveTextContent(/^Read from the photo, per 1 bar \(40 g\)/);
+      expect(screen.getByTestId('label-preview')).toHaveTextContent('= 380 kcal · 20 g protein');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0][0]).toBe('/api/estimate/photo');
+      // The photo and its resized copy are gone from the cache
+      expect(mockDeletedPhotos).toEqual(['file:///cache/ImagePicker/label.jpg', 'file:///cache/label.jpg']);
+      // Nothing saved until the owner says so
+      expect(row(id)).toMatchObject({ calories: 480, estimateExact: false });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+      await waitFor(() => expect(row(id)).toMatchObject({ calories: 380, proteinG: 20, source: 'label', estimateExact: true }));
+      server.clearRequests();
+      await sync();
+      expect(mealPuts()).toEqual([{ label: { servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, servingsEaten: 2 } }]);
+      expect(server.violations).toEqual([]);
+    });
+
+    it('a hard-to-read label asks for a check', async () => {
+      await estimatedMeal();
+      read.mockResolvedValue({ data: { ...READ, confidence: 'low' } });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo' }));
+      expect(await screen.findByText(/^Hard to read · check these against the label/)).toBeOnTheScreen();
+      expect(jest.mocked(ImagePicker.requestCameraPermissionsAsync)).not.toHaveBeenCalled();
+    });
+
+    it("today's estimates used up: says so, fills nothing, typing still works", async () => {
+      const id = await estimatedMeal();
+      read.mockRejectedValue(new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }));
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      expect(await screen.findByText("Today's estimates are used up · type the numbers instead")).toBeOnTheScreen();
+      expect(mockDeletedPhotos).toEqual(['file:///cache/ImagePicker/label.jpg', 'file:///cache/label.jpg']);
+      expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('');
+      await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+      await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '8');
+      await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+      await waitFor(() => expect(row(id)).toMatchObject({ calories: 200, proteinG: 8, estimateExact: true }));
+    });
+
+    it('camera refused: no read, and the photo picker is offered', async () => {
+      await estimatedMeal();
+      jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({ granted: false } as never);
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      expect(await screen.findByText('Camera access is off · choose a photo instead')).toBeOnTheScreen();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('Cancel while reading drops the read', async () => {
+      const id = await estimatedMeal();
+      let answer!: (v: unknown) => void;
+      read.mockImplementation(() => new Promise((r) => (answer = r)));
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      await screen.findByTestId('label-reading');
+      expect(screen.getByRole('button', { name: 'Choose a photo' })).toBeDisabled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByTestId('label-sheet')).toBeNull();
+      await act(async () => answer({ data: READ }));
+      // Opened again: empty, nothing read into it
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('');
+      expect(screen.queryByTestId('label-photo-note')).toBeNull();
+      expect(row(id)).toMatchObject({ calories: 480, estimateExact: false });
+    });
+
+    it('offline: the photo buttons wait for a connection; typing works', async () => {
+      await estimatedMeal();
+      useNetwork.setState({ online: false });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      expect(screen.getByRole('button', { name: 'Photograph the label' })).toBeDisabled();
+      expect(screen.getByText('Reading a photo needs a connection. You can still type the numbers.')).toBeOnTheScreen();
+    });
+  });
 });
 
 describe('the keyboard (edge to edge)', () => {
@@ -857,16 +978,82 @@ describe('Fix this (meal-finetune §C)', () => {
   });
 });
 
-describe('the keyboard (edge to edge)', () => {
-  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
-    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+describe('Save the rest for later (meal-finetune §G)', () => {
+  async function halfSandwich() {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32, description: 'Burrito bowl' });
+    await sync();
     await openMeal(id);
-    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
-    expect(padding()).toBe(24);
-    await act(async () => {
-      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id).servings).toBe(0.5));
+    return id;
+  }
+  const leftovers = () => db.select().from(savedMeals).all().filter((r) => r.kind === 'leftover');
+
+  it('offered only below All; saves the rest scaled from the whole meal, for 72 h', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await openMeal(id);
+    expect(screen.queryByRole('button', { name: /^Save the rest for later/ })).toBeNull();
+    await renderRouter(routes, { initialUrl: '/' });
+    await halfSandwich();
+    await fireEvent.press(await screen.findByRole('button', { name: /^Save the rest for later, ½ of the meal/ }));
+    expect(await screen.findByTestId('rest-saved')).toHaveTextContent(/The rest is saved for later · on Today until /);
+    const [l] = leftovers();
+    expect(l).toMatchObject({
+      name: 'Burrito bowl (½)',
+      kind: 'leftover',
+      calories: 310,
+      proteinG: 16,
+      expiresAt: new Date(at('13:30') + 72 * 3600_000).toISOString(),
     });
-    expect(padding()).toBe(344);
+    expect(l.items).toEqual([
+      { ...SANDWICH[0], calories: 230, proteinG: 15 },
+      { ...SANDWICH[1], calories: 80, proteinG: 1 },
+    ]);
+    server.clearRequests();
+    await sync();
+    const post = server.requests.find((r) => r.method === 'POST' && r.path === '/api/saved-meals')!;
+    expect(post.body!.data).toMatchObject({ kind: 'leftover', expiresAt: l.expiresAt });
+    expect(post.body!.data).not.toHaveProperty('fromLeftover');
+  });
+
+  it('the rest of a leftover names it (fromLeftover) and never outlives it', async () => {
+    // A leftover from yesterday, on the server, logged today
+    const parentExpiry = new Date(at('13:30') + 24 * 3600_000).toISOString();
+    const parent = server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 20 }],
+      calories: 400,
+      proteinG: 20,
+      kind: 'leftover',
+      expiresAt: parentExpiry,
+    });
+    await sync();
+    const id = globalThis.crypto.randomUUID();
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: id,
+      op: 'create',
+      payload: {
+        eatenAt: new Date(at('12:55')).toISOString(),
+        localDate: TODAY,
+        slot: 'lunch',
+        description: 'Burrito bowl',
+        calories: 400,
+        proteinG: 20,
+        items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 20 }],
+        source: 'saved',
+        savedMeal: parent.documentId,
+      },
+    });
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id).servings).toBe(0.5));
+    await fireEvent.press(await screen.findByRole('button', { name: /^Save the rest for later/ }));
+    await screen.findByTestId('rest-saved');
+    const ops = db.select().from(outbox).all().filter((o) => o.entity === 'saved_meals' && o.op === 'create');
+    expect(ops[0].payload).toMatchObject({ kind: 'leftover', fromLeftover: parent.documentId, expiresAt: parentExpiry });
   });
 });
 
@@ -1019,7 +1206,130 @@ describe('Amount eaten (meal-finetune §H)', () => {
   });
 });
 
+describe('Remove an item (owner bug)', () => {
+  async function sandwich() {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await sync();
+    await openMeal(id);
+    return id;
+  }
+
+  it('✕ removes the row at once, the totals follow, Save sends the items without it', async () => {
+    const id = await sandwich();
+    const remove = screen.getByRole('button', { name: 'Remove Potato chips' });
+    expect(StyleSheet.flatten(remove.props.style)).toMatchObject({ width: 48, minHeight: 48 });
+    await fireEvent.press(remove);
+    expect(screen.queryByLabelText('Potato chips, calories')).toBeNull();
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('460');
+    expect(screen.getByTestId('total-protein')).toHaveTextContent('30');
+    expect(await screen.findByText('Removed Potato chips')).toBeOnTheScreen();
+    // Nothing is sent until Save
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 460, proteinG: 30 }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ items: [SANDWICH[0]], calories: 460, proteinG: 30 }]);
+  });
+
+  it('Undo puts the row back in its place', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Turkey sandwich' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('160');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
+    const names = screen.getAllByLabelText(/^Item \d name$/).map((n) => n.props.value);
+    expect(names).toEqual(['Turkey sandwich', 'Potato chips']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 620 }));
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+
+  it('removing the last row leaves the totals to type; Save sends items []', async () => {
+    const id = await seedMeal({ items: [SANDWICH[1]], calories: 160, proteinG: 2 });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    expect(screen.getByLabelText('Calories')).toHaveDisplayValue('');
+    await fireEvent.changeText(screen.getByLabelText('Calories'), '120');
+    await fireEvent.changeText(screen.getByLabelText('Protein in grams'), '2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ items: [], calories: 120, proteinG: 2 }));
+  });
+
+  it('on a label-exact meal a removal is a hand edit (no longer exact)', async () => {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    await sync();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Granola bar' }));
+    // At once, before Save (QA 1): no "From label", no exact-label card, and the Total says nothing stale
+    expect(screen.queryByText('From label')).toBeNull();
+    expect(screen.queryByTestId('label-card')).toBeNull();
+    expect(screen.getByTestId('total-row').props.accessibilityLabel).toBe('');
+    // Undo brings the label's numbers back, and with them "From label"
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('From label')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Granola bar' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ items: [], estimateExact: false }));
+    await sync();
+    expect(server.rows('meal-entries')[0]).toMatchObject({ estimateExact: false });
+  });
+
+  it('a removed fixed row stays out of a later re-estimate', async () => {
+    const id = await sandwich();
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '200'); // now fixed: hand
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), 'no mayo');
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    await sync();
+    await waitFor(() => expect(row(id).correction).toBe('no mayo'));
+    expect((row(id).items ?? []).map((it) => it.name)).not.toContain('Potato chips');
+  });
+
+  it('with Amount eaten set, a removal scales consistently (All afterwards doubles what is left)', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 310 }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Potato chips' }));
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('230');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 230, proteinG: 15 }));
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 460, proteinG: 30 }));
+    expect((row(id).items ?? []).map((it) => it.name)).toEqual(['Turkey sandwich']);
+  });
+});
+
 describe('Meal at large font and with TalkBack (accessibility sweep)', () => {
+  it('the total never breaks mid-number at 2×: the shared TotalNumber (capped, one line, shrinks to fit)', async () => {
+    setDims({ fontScale: 2 });
+    const id = await seedMeal({ items: [{ name: 'Big plate', portion: '1 plate', calories: 1264, proteinG: 88.5 }], calories: 1264, proteinG: 88.5 });
+    await openMeal(id);
+    for (const testID of ['total-kcal', 'total-protein']) {
+      const el = screen.getByTestId(testID);
+      expect(el).toHaveProp('maxFontSizeMultiplier', 1.3);
+      expect(el).toHaveProp('numberOfLines', 1);
+      expect(el).toHaveProp('adjustsFontSizeToFit', true);
+    }
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('1,264');
+  });
+
   it('column heads scale with the cells (to 1.3) and wrap instead of staying at 1×', async () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620 });
     await openMeal(id);

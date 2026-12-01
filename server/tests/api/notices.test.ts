@@ -24,7 +24,7 @@ beforeEach(async () => {
 const notice = (data: Record<string, unknown>) =>
   getStrapi()
     .documents(NOTICE as never)
-    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as Promise<{ documentId: string }>;
+    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as unknown as Promise<{ documentId: string }>;
 const list = (token = member.token) => request().get('/api/notices').set(as(token));
 
 describe('GET /api/notices', () => {
@@ -105,14 +105,14 @@ describe('GET /api/app-config', () => {
     const anon = await request().get('/api/app-config');
     expect(anon.status).toBe(200);
     // No public URL in tests: the connector address is null
-    expect(anon.body).toEqual({ minVersionCode: null, connectorUrl: null });
+    expect(anon.body).toEqual({ minVersionCode: null, myFoods: true, connectorUrl: null });
     expect(anon.headers['cache-control']).toBe('public, max-age=300');
     expect(anon.headers['set-cookie']).toBeUndefined();
     await getStrapi().documents('api::app-config.app-config' as never).create({ data: { minVersionCode: 10200 } } as never);
     for (const token of [member.token, pending.token]) {
       const res = await request().get('/api/app-config').set(as(token));
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ minVersionCode: 10200, connectorUrl: null });
+      expect(res.body).toEqual({ minVersionCode: 10200, myFoods: true, connectorUrl: null });
       expect(res.headers['cache-control']).toBe('public, max-age=300');
     }
   });

@@ -111,7 +111,11 @@ least one area is `write`, and the consent screen shows it.
 **Settings › Claude access (the app):**
 - `GET /api/me/connected-apps` adds `areas` and `ceiling` per connection.
 - `PATCH /api/me/connected-apps/:id { areas, preset?, stepUp? }`:
-  - `stepUp` is `{ totp }` or `{ password }`, needed only for a raise outside the 10-minute window;
+  - `stepUp` is `{ code }` when two-factor is on (a 6-digit authenticator code, or a backup code),
+    or `{ password }` when it's off. It's needed only for a raise outside the 10-minute window.
+    These are the only names: any other key (`totp`, for example) is ignored, so the step-up
+    fails with the same fixed 401 `step_up_failed`. Sending the wrong one of the two (a password
+    while two-factor is on) is that same 401;
   - `preset` is `read_only` or `read_write_all`, applied within the ceiling and never to the health
     areas;
   - a level above the ceiling is 400 `reconsent_required`, and nothing is changed;
@@ -155,12 +159,22 @@ bound (`sync.md`, "Dates are bounded") applies too.
    already tombstoned answers the same **404 tool error** ("No such meal"), with no oracle: the
    same text, and no timing difference by design. There are no bulk or filtered writes, and no
    "all meals on a day".
+   - `update_meal` and `delete_meal` reach only meals of the **last 30 days** (by the meal's
+     current `localDate`, in the user's zone), as `log_meal` does: an older one gets the same 404
+     ("No such meal") as any other, so the answer is no oracle, and every MCP change stays inside
+     the undo and snapshot window (security and the PM, on #265).
 10. **`delete_meal` only tombstones** (`deletedAt`), through the same path as the app's delete,
     so the meal's thumbnail is removed as today. Nothing is ever hard-deleted.
 11. **Weights and days off are insert-only, enforced on the server:** the context exposes no
     update or delete for those types. A lint rule plus a test check it (SEC-034/035, extended).
     When an app rule would replace something (a second weigh-in on a day, or a day off that would
     move a planned session), MCP refuses and says what's already there.
+    - The same-day weigh-in check counts **only weigh-ins the grant can read**: a Health Connect one
+      counts only when Health Connect is shared, so the refusal never reveals Health Connect data.
+      The cost: an MCP weigh-in can then be the one the app shows for that day. It's marked "Added
+      by Claude" and can be undone (security, on #265).
+    - Days off move no gym session (nothing in the app or the server does), so `mark_day_off` only
+      refuses a date that is already a day off.
 12. **`update_meal` goes through validate-input**, with the meal-entry `.partial()` schema, and a
     fixed **allowlist: `calories`, `proteinG`, `description`, `slot`, `eatenAt`**.
     - Anything else is refused before validation: `owner`, `clientId`, `deletedAt`,
@@ -223,8 +237,11 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - no Content API routes and hidden from the admin content manager and the connector. The same
       holds for `mcp-audit`, and a test checks `GET /api/mcp-changes` and `/api/mcp-audits` give
       403 or 404 (security E);
-    - **included in the account export** as the user's own data, and deleted with the entry and
-      with the account;
+    - **not in an account export** (the server has none; security and the PM, on #265): a snapshot
+      holds only the prior values of the user's own fields, is owner-only, is reachable only
+      through undo, is purged after 30 days, and is deleted with the entry and with the account.
+      If an account export is added later, the snapshots go in it. The privacy policy's M7
+      wording (Site session) says "Claude's changes are kept for 30 days so you can undo them";
     - kept 30 days, purged by **a real daily cron task**, with a test.
 20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`). Its answers, which
     the app maps (App B):
@@ -368,7 +385,8 @@ while a change is `undoable`.
   - the list answers `{ changes, nextBefore }`, and the undo answers 200 `{ change }`, 409
     `changed_since`, 409 `already_undone` or 404, as specified;
   - an undone delete comes back with `hasPhoto: false`;
-  - the snapshot is in the account export and purged after 30 days by the cron task;
+  - the snapshot is purged after 30 days by the cron task, and deleted with the entry and the
+    account;
   - `GET /api/mcp-changes` and `/api/mcp-audits` are 403 or 404;
   - there's no MCP undo tool;
   - **(21)** the marker fields are present on the meal, weight and day-off pulls, and a create,

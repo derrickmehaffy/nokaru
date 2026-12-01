@@ -16,6 +16,14 @@ export const reminderCopy = {
   'setup.title': 'Want a nudge?',
   'setup.sub': 'Both are off unless you turn them on. Neither one nags or counts streaks.',
   'channel.name': 'Reminders',
+  // Water (owner request): no amounts or health values in the notification
+  'water.title': 'Water reminder',
+  // "Around": Android sends it inexactly (to save battery), so it can come up to an hour late (QA 2)
+  'water.row': 'Around every 2 hours, {from} to {to} · skipped if you just had some',
+  'water.backwards': 'End must be after start.',
+  'water.preview': 'Time for some water?',
+  'water.from': 'From',
+  'water.to': 'To',
 } as const;
 
 export const rfmt = (key: keyof typeof reminderCopy, vars: Record<string, string>): string =>

@@ -82,6 +82,9 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // NOKARU_PUBLIC_URL, else CLOUD_APP_URL, else PUBLIC_URL (src/lib/public-url.ts)
       publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
       allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
+      // M7b: the write scope; the consent screen offers write levels when Claude asks for it, and it
+      // is granted only when the user picks one
+      writeScope: 'nokaru.write',
       // Linked from the consent screen (https only)
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
     },

@@ -13,7 +13,10 @@ import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
+import { reminderCopy } from '@/features/reminders/copy';
+import { resetReminderPrefs, setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { logWater, totalMl, waterOn } from '../data';
@@ -27,6 +30,10 @@ jest.mock('expo-network', () => ({
 }));
 
 const TZ = 'UTC';
+// The goal goes out at once after Save when online (QA 2 on #296); offline, sync sends it
+const mockFlush = jest.fn(async () => ({ result: 'sent' }));
+jest.mock('@/features/checkin/profileSync', () => ({ ...jest.requireActual('@/features/checkin/profileSync'), flushProfileNow: () => mockFlush() }));
+
 const DAY = '2026-12-01';
 let db: Db;
 let units: 'imperial' | 'metric' = 'imperial';
@@ -136,8 +143,48 @@ it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
   expect(total()).toBe(500);
 });
 
+// QA 2 on #252: a window that ends before it starts was refused with no word
+it('Settings › Water reminder: an end before the start is refused and says so; a good end clears it', async () => {
+  resetReminderPrefs();
+  setWaterReminderPref({ on: true, from: '20:45', to: '21:00' });
+  await renderRouter(routes(), { initialUrl: '/settings/water' });
+  expect(screen.getByText(/^Around every 2 hours/)).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('water-reminder-to'));
+  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('20:30') }));
+  expect(await screen.findByTestId('water-reminder-backwards')).toHaveTextContent(reminderCopy['water.backwards']);
+  expect(useReminderPrefs.getState().prefs.water).toMatchObject({ from: '20:45', to: '21:00' });
+  await fireEvent.press(screen.getByTestId('water-reminder-to'));
+  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('22:00') }));
+  expect(screen.queryByTestId('water-reminder-backwards')).toBeNull();
+  expect(useReminderPrefs.getState().prefs.water.to).toBe('22:00');
+  resetReminderPrefs();
+});
+
+it('Settings › Water: a saved goal is sent at once when online, and left to sync when offline', async () => {
+  mockFlush.mockClear();
+  useNetwork.setState({ online: true });
+  await renderRouter(routes(), { initialUrl: '/settings/water' });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '80');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  useNetwork.setState({ online: false });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '70');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  // A refused goal sends nothing
+  useNetwork.setState({ online: true });
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '5');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  useNetwork.setState({ online: null });
+});
+
 it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
   await renderRouter(routes(), { initialUrl: '/settings/water' });
+  // The profile's bounds, in his unit (500–6,000 ml)
+  await fireEvent.changeText(screen.getByTestId('water-goal-input'), '250');
+  await fireEvent.press(screen.getByTestId('water-goal-save'));
+  expect(screen.getByTestId('water-goal-note')).toHaveTextContent('Enter 17 to 202 oz.');
   await fireEvent.changeText(screen.getByTestId('water-goal-input'), '80');
   await fireEvent.press(screen.getByTestId('water-goal-save'));
   expect(screen.getByTestId('water-goal-note')).toHaveTextContent('Goal saved');

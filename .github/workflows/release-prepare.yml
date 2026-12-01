@@ -105,7 +105,7 @@ jobs:
             echo "2. **Fixes** land on main first, then come here by a cherry-pick PR into \`$branch\`; put the main PR on milestone \`v$VERSION\` too. Nothing else is committed here."
             echo "3. **QA** posts \`QA: APPROVED <sha>\` on this PR, naming its current head; every new head needs a new approval."
             echo "4. **PM:** \`gh workflow run release-publish.yml -f version=$VERSION\`. It builds, signs and tags this branch's exact head (after the owner approves the \`release\` environment) and publishes the Release."
-            echo "5. **Then merge this PR with a merge commit (not squash)**, so the tag is reachable from main, and delete the branch."
+            echo "5. **Then merge this PR with a merge commit (not squash)**, so the tag is reachable from main, and delete the branch. Once main has a merge queue (squash only), merge it **outside the queue** with the admin bypass: \`gh pr merge <N> --merge --admin\` (docs/ops/merge-queue.md); never for any other PR."
             echo
             echo "The required checks were started on this branch by release-prepare; any later push runs them again."
             echo
@@ -143,7 +143,7 @@ jobs:
           echo "Milestone $title (#$number): ${#prs[@]} merged PRs and the release PR #$RELEASE_PR"
 
       # A PR opened with GITHUB_TOKEN starts no pull_request runs: start the required checks
-      # (app-checks, server-checks) on the release branch's head commit
+      # (app-checks, server-checks, repo-hygiene) on the release branch's head commit
       - name: Start the required checks
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,3 +151,4 @@ jobs:
         run: |
           gh workflow run android-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
           gh workflow run server-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run repo-hygiene.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

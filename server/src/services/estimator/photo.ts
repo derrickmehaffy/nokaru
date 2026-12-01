@@ -5,6 +5,7 @@ import { LabelValues, PhotoEstimate, type PhotoMode } from '../../shared/schemas
 import { lbToKg } from '../../shared/units';
 import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, unbilledUsage, usageOf, type Effort, type EstimateResult } from './index';
 import { PHOTO_SYSTEM_PROMPT, photoUserPrompt } from './photo-prompt';
+import { decodeUserText } from './prompt';
 import { totalsOf } from '../../middlewares/validate-input';
 
 /**
@@ -52,6 +53,11 @@ export interface PhotoEstimateInput {
   mode: PhotoMode;
   note?: string;
   unitHint?: 'lb' | 'kg';
+  /**
+   * What an `auto` photo shows, for the fake estimator only (`X-Fake-Kind`, camera contract S3). The
+   * controller passes it only while AI_FAKE is on; the real estimator never reads it.
+   */
+  fakeKind?: 'meal' | 'label' | 'scale' | 'unknown';
 }
 
 type Usage = NonNullable<EstimateResult['usage']>;
@@ -70,7 +76,8 @@ const MAX_REASON = 500;
 /** The answer as a PhotoEstimate, or null when it breaks a cap. */
 const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode): PhotoEstimate | null => {
   if (output.notes.length > OUTPUT_CAPS.notesChars) return null;
-  const notes = output.notes.trim() || null;
+  // The model may echo the encoded note ("Mac &amp; cheese"): stored as the user wrote it (#226)
+  const notes = decodeUserText(output.notes).trim() || null;
   const unknown = (reason: string | null): PhotoEstimate => ({
     kind: 'unknown',
     reason: (reason ?? 'No food, nutrition label or scale display in the photo.').slice(0, MAX_REASON),
@@ -84,13 +91,13 @@ const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode): PhotoEstimate 
   switch (output.kind) {
     case 'meal': {
       if (output.items.length === 0 || !itemsWithinCaps(output.items)) return null;
-      const items = output.items.map((i) => ({ ...i, name: i.name.trim(), calories: Math.round(i.calories), proteinG: Math.round(i.proteinG * 10) / 10 }));
+      const items = output.items.map((i) => ({ ...i, name: decodeUserText(i.name).trim(), portion: decodeUserText(i.portion), calories: Math.round(i.calories), proteinG: Math.round(i.proteinG * 10) / 10 }));
       candidate = { kind: 'meal', items, ...totalsOf(items), confidence: output.confidence, notes };
       break;
     }
     case 'label': {
       if (!output.label) return null;
-      const read = LabelValues.omit({ servingsEaten: true }).safeParse(output.label);
+      const read = LabelValues.omit({ servingsEaten: true }).safeParse({ ...output.label, servingSize: typeof output.label.servingSize === 'string' ? decodeUserText(output.label.servingSize) : output.label.servingSize });
       if (!read.success) return null;
       candidate = { kind: 'label', ...read.data, confidence: output.confidence, notes };
       break;

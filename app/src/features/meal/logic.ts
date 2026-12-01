@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
-import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion } from '@nokaru/shared';
+import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -32,6 +32,10 @@ export interface ItemDraft {
   unit?: FoodUnit | null;
   /** Set to `hand` when the user changes this row's numbers (meal-finetune.md §B). */
   fixed?: 'hand' | 'label' | null;
+  /** My foods (my-foods.md §3): carried through an edit; only a `label` row keeps nutrients. */
+  food?: string | null;
+  nutrients?: MealItem['nutrients'];
+  perServing?: MealItem['perServing'];
 }
 
 export interface MealDraft {
@@ -40,6 +44,8 @@ export interface MealDraft {
   /** Totals typed by hand: used only when there are no items. */
   calories: string;
   proteinG: string;
+  /** The user removed every item row: Save sends `items: []` with the typed totals. */
+  itemsCleared?: boolean;
 }
 
 export { MAX_ITEMS };
@@ -61,6 +67,9 @@ export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'prot
       quantity: it.quantity ?? null,
       unit: it.unit ?? null,
       fixed: it.fixed ?? null,
+      food: it.food ?? null,
+      nutrients: it.nutrients ?? null,
+      perServing: it.perServing ?? null,
     })),
     calories: m.calories == null ? '' : String(m.calories),
     proteinG: proteinText(m.proteinG),
@@ -92,6 +101,50 @@ const gramsOf = (s: string): number | null => {
 export const blankItem = (it: ItemDraft) =>
   it.name.trim() === '' && it.portion.trim() === '' && it.calories.trim() === '' && it.proteinG.trim() === '';
 
+/**
+ * The row's My foods fields on save (my-foods.md §3): the food reference stays; nutrients and the
+ * per-serving values stay only on a row that is still a label row. A hand edit (the row became
+ * `hand`) drops them, as the server does (§E).
+ */
+function myFoodsFields(it: ItemDraft): Pick<MealItem, 'food' | 'nutrients' | 'perServing'> {
+  const label = it.fixed === 'label';
+  return {
+    ...(it.food ? { food: it.food } : {}),
+    ...(label && it.nutrients ? { nutrients: it.nutrients } : {}),
+    ...(label && it.perServing ? { perServing: it.perServing } : {}),
+  };
+}
+
+/** A row's servings (my-foods.md §3): its quantity when its unit is `serving` (else 1) × the meal's servings. */
+export function rowServings(item: Pick<MealItem, 'quantity' | 'unit'>, mealServings: number): number {
+  const own = item.unit === 'serving' && typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1;
+  const m = Number.isFinite(mealServings) && mealServings > 0 ? mealServings : 1;
+  return own * m;
+}
+
+/**
+ * Label rows after a change, as the server judges them (my-foods.md §3; server lib/item-merge.ts
+ * labelRows): a `fixed: 'label'` row with per-serving values whose calories and protein still match
+ * them at its servings (±1 kcal, ±0.1 g) is a rescale: it stays a label row and its nutrients are the
+ * per-serving ones scaled (shared scaleNutrients). Otherwise it's a hand edit: `fixed: 'hand'`, no
+ * nutrients, no per-serving values. So the app shows offline what the server will store.
+ */
+export function relabelRows(items: MealItem[], mealServings: number): MealItem[] {
+  return items.map((row) => {
+    const ps = row.perServing;
+    if (row.fixed !== 'label' || !ps) return row;
+    const n = rowServings(row, mealServings);
+    const kcal = Math.round(ps.kcal * n + Number.EPSILON);
+    const protein = Math.round((ps.proteinG * n + Number.EPSILON) * 10) / 10;
+    const { nutrients: _n, perServing: _p, ...rest } = row;
+    if (Math.abs(row.calories - kcal) <= 1 && Math.abs(row.proteinG - protein) <= 0.1 + 1e-9) {
+      const scaled = scaleNutrients(ps.nutrients ?? undefined, n);
+      return { ...rest, fixed: 'label', perServing: ps, ...(scaled ? { nutrients: scaled } : {}) };
+    }
+    return { ...rest, fixed: 'hand' };
+  });
+}
+
 export type ParsedDraft =
   | { ok: true; items: MealItem[] | null; calories: number | null; proteinG: number | null }
   | { ok: false; message: string };
@@ -120,6 +173,7 @@ export function parseDraft(d: MealDraft): ParsedDraft {
         // Only what is set: a row without an amount leaves it to the server's merge (§E).
         ...(it.quantity != null && it.unit != null ? { quantity: it.quantity, unit: it.unit } : {}),
         ...(it.fixed ? { fixed: it.fixed } : {}),
+        ...myFoodsFields(it),
       });
     }
     const calories = items.reduce((a, it) => a + it.calories, 0);
@@ -128,7 +182,7 @@ export function parseDraft(d: MealDraft): ParsedDraft {
   }
   // Every item row cleared on a meal that had items: save items [] and keep the totals
   // as hand totals (zero when those are empty too), never a silent no-op.
-  const clearedItems = d.items.length > 0;
+  const clearedItems = d.items.length > 0 || d.itemsCleared === true;
   if (d.calories.trim() === '' && d.proteinG.trim() === '') {
     return clearedItems
       ? { ok: true, items: [], calories: 0, proteinG: 0 }
@@ -159,10 +213,12 @@ const sameItems = (a: MealItem[] | null | undefined, b: MealItem[] | null | unde
  * Returns {} when nothing changed.
  */
 export function buildUpdate(
-  m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'>,
+  m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'proteinG'> & { servings?: number },
   d: MealDraft,
-  parsed: Extract<ParsedDraft, { ok: true }>,
+  parsedIn: Extract<ParsedDraft, { ok: true }>,
 ): Record<string, unknown> {
+  // Label rows as the server will judge them (a rescale keeps the label and scales its nutrients)
+  const parsed = parsedIn.items ? { ...parsedIn, items: relabelRows(parsedIn.items, m.servings ?? 1) } : parsedIn;
   const out: Record<string, unknown> = {};
   if (d.slot !== m.slot) out.slot = d.slot;
   if (parsed.items && parsed.items.length === 0) {
@@ -297,6 +353,8 @@ export interface LabelDraft {
   kcal: string;
   protein: string;
   servings: string;
+  /** The serving the numbers are for, as read from a label photo ("1 bar (40 g)"). */
+  servingSize?: string;
 }
 
 export function labelDraftFrom(label: MealLabel | null | undefined): LabelDraft {
@@ -305,7 +363,16 @@ export function labelDraftFrom(label: MealLabel | null | undefined): LabelDraft 
     kcal: String(label.kcalPerServing),
     protein: proteinText(label.proteinPerServing),
     servings: servingsText(label.servingsEaten),
+    servingSize: label.servingSize,
   };
+}
+
+/** The sheet after a label photo is read: its per-serving numbers, the servings eaten kept. */
+export function labelDraftFromRead(
+  d: LabelDraft,
+  read: { servingSize: string; kcalPerServing: number; proteinPerServing: number },
+): LabelDraft {
+  return { ...d, kcal: String(read.kcalPerServing), protein: proteinText(read.proteinPerServing), servingSize: read.servingSize };
 }
 
 /** Servings as typed: digits and one decimal point, two decimal places ("1.5", "0.25"). */
@@ -320,7 +387,7 @@ const servingsText = (n: number) => String(Math.round(n * 100) / 100);
 export type ParsedLabel = { ok: true; label: LabelValues } | { ok: false; message: string };
 
 /** The sheet as a label: calories and protein per serving (or the totals), and servings eaten. */
-export function parseLabelDraft(d: LabelDraft, servingSize: string = LABEL_SERVING): ParsedLabel {
+export function parseLabelDraft(d: LabelDraft, servingSize: string = d.servingSize ?? LABEL_SERVING): ParsedLabel {
   const kcal = d.kcal.trim() === '' ? null : Number.parseInt(d.kcal, 10);
   const protein = d.protein.trim() === '' || d.protein === '.' ? null : Number.parseFloat(d.protein);
   const servings = d.servings.trim() === '' || d.servings === '.' ? null : Number.parseFloat(d.servings);
@@ -531,7 +598,8 @@ export async function setEaten(db: Db, meal: MealRow, fraction: number): Promise
     const t = labelTotals(label, meal.description);
     local = { items: t.items, calories: t.calories, proteinG: t.proteinG };
   } else if (full.items && full.items.length > 0) {
-    const items = scaleItems(full.items, f);
+    // Label rows' nutrients follow the amount eaten, as the server's rescale does (my-foods.md §3)
+    const items = relabelRows(scaleItems(full.items, f), f);
     Object.assign(payload, { items, ...totalsOf(items) });
   } else if (full.calories != null) {
     Object.assign(payload, { calories: roundKcal(full.calories * f), proteinG: round1((full.proteinG ?? 0) * f) });
@@ -568,4 +636,23 @@ export function multiplierInput(s: string): string {
   const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
   const [whole, ...rest] = clean.split('.');
   return rest.length === 0 ? whole.slice(0, 2) : `${whole.slice(0, 2)}.${rest.join('').slice(0, 2)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Remove an item (owner bug: "I can't remove an ingredient"). The row leaves the draft at once
+// (the totals follow), Undo puts it back where it was, and Save sends the items without it, a hand
+// edit like any other (a label-exact meal becomes inexact; a removed fixed row can't come back, as
+// the server restores fixed rows only from the stored items). Removing the last row leaves the totals
+// to type, empty, and Save sends `items: []`.
+
+export function withoutItem(d: MealDraft, i: number): MealDraft {
+  const items = d.items.filter((_, j) => j !== i);
+  return items.length > 0 ? { ...d, items } : { ...d, items, itemsCleared: true, calories: '', proteinG: '' };
+}
+
+/** Undo of a removal: the row back at its place (or at the end, if rows changed since). */
+export function withItemBack(d: MealDraft, item: ItemDraft, i: number): MealDraft {
+  const items = [...d.items];
+  items.splice(Math.min(i, items.length), 0, item);
+  return { ...d, items, itemsCleared: false };
 }

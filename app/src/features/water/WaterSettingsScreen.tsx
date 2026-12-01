@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SwitchRow } from '@/features/gyms/ui';
+import { reminderCopy, rfmt } from '@/features/reminders/copy';
+import { askReminderPermission } from '@/features/reminders/notify';
+import { setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
+import { TimeSheet } from '@/features/reminders/RemindersRows';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { useDb } from '@/data/DbProvider';
+import { flushProfileNow } from '@/features/checkin/profileSync';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -11,7 +19,9 @@ import {
   addContainer,
   editContainer,
   MAX_CONTAINERS,
+  MAX_GOAL_ML,
   MAX_NAME,
+  MIN_GOAL_ML,
   moveContainer,
   QUICK_ADD_COUNT,
   removeContainer,
@@ -20,7 +30,7 @@ import {
   type Container,
   type ContainerError,
 } from './settings';
-import { amountNumber, formatAmount, spokenAmount, unitFor, type WaterUnit } from './units';
+import { amountNumber, formatAmount, fromMl, spokenAmount, unitFor, type WaterUnit } from './units';
 
 export const waterSettingsCopy = {
   title: 'Water',
@@ -28,7 +38,8 @@ export const waterSettingsCopy = {
   goalLabel: 'Goal ({unit} a day)',
   goalNote: 'A starting point: change it to whatever suits you.',
   goalSaved: 'Goal saved',
-  goalBad: 'Enter an amount above 0.',
+  // The profile's bounds (500–6,000 ml), in the user's unit
+  goalBad: 'Enter {min} to {max} {unit}.',
   save: 'Save',
   containers: 'My containers',
   containersNote: 'The first {n} are the buttons on Today, in this order. Long-press one there to add half.',
@@ -53,13 +64,33 @@ const ERR: Record<ContainerError, string> = {
 };
 const parse = (text: string) => Number(text.replace(',', '.'));
 
-/** Settings › Water: the daily goal and "My containers" (device settings, settings.ts). */
+/** The goal's bounds in `unit`, whole numbers inside 500–6,000 ml: "17 to 202 oz", "500 to 6,000 ml". */
+export function goalBounds(unit: WaterUnit): { min: string; max: string; unit: WaterUnit } {
+  const min = Math.ceil(fromMl(MIN_GOAL_ML, unit));
+  const max = Math.floor(fromMl(MAX_GOAL_ML, unit));
+  return { min: min.toLocaleString('en-US'), max: max.toLocaleString('en-US'), unit };
+}
+
+/** Settings › Water: the daily goal (on the profile too, so it follows the owner) and "My containers" (device settings, settings.ts). */
 export function WaterSettingsScreen() {
   const { t } = useTheme();
   const unit = unitFor(useProfile((s) => s.profile?.units));
   const s = useWaterSettings(unit);
   const [goalText, setGoalText] = useState(amountNumber(s.goalMl, unit).replace(/,/g, ''));
   const [goalNote, setGoalNote] = useState<string | null>(null);
+  const db = useDb();
+  const online = useNetwork((n) => n.online !== false);
+  // Saved on the device and queued on the profile; sent at once when online, as Targets does (QA 2 on #296)
+  const saveGoal = (amount: number) => {
+    if (!setGoal(unit, amount)) {
+      setGoalNote(sfmt(waterSettingsCopy.goalBad, goalBounds(unit)));
+      return;
+    }
+    setGoalNote(waterSettingsCopy.goalSaved);
+    if (online && useProfile.getState().profile) {
+      flushProfileNow(db).catch((e: unknown) => console.warn('water: could not send the goal now; sync will', e));
+    }
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -83,7 +114,7 @@ export function WaterSettingsScreen() {
             <SmallButton
               testID="water-goal-save"
               text={waterSettingsCopy.save}
-              onPress={() => setGoalNote(setGoal(unit, parse(goalText)) ? waterSettingsCopy.goalSaved : waterSettingsCopy.goalBad)}
+              onPress={() => saveGoal(parse(goalText))}
             />
           </View>
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
@@ -91,6 +122,8 @@ export function WaterSettingsScreen() {
           </Text>
         </View>
       </Section>
+
+      <WaterReminderSection />
 
       <Section title={waterSettingsCopy.containers}>
         <View style={styles.pad}>
@@ -152,6 +185,74 @@ export function WaterSettingsScreen() {
         </View>
       </Section>
     </SettingsScreen>
+  );
+}
+
+/**
+ * The water reminder (off by default): every 2 h within his window, skipped right after a drink.
+ * Turning it on asks for the notification permission (the reminders' own ask); ReminderSync
+ * schedules it locally. The notification says only "Time for some water?".
+ */
+function WaterReminderSection() {
+  const { t } = useTheme();
+  const water = useReminderPrefs((s) => s.prefs.water);
+  const [denied, setDenied] = useState(false);
+  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
+  // A window that would end before it starts is refused: say so instead of doing nothing (QA 2)
+  const [backwards, setBackwards] = useState(false);
+  const toggle = async (on: boolean) => {
+    if (!on) {
+      setWaterReminderPref({ on: false });
+      return;
+    }
+    const ok = await askReminderPermission();
+    setDenied(!ok);
+    if (ok) setWaterReminderPref({ on: true });
+  };
+  return (
+    <Section title={reminderCopy['water.title']}>
+      <View style={styles.pad}>
+        <SwitchRow
+          testID="water-reminder"
+          title={reminderCopy['water.title']}
+          sub={rfmt('water.row', { from: timeLabel(water.from), to: timeLabel(water.to) })}
+          on={water.on}
+          onChange={(on) => void toggle(on)}
+        />
+        {denied ? (
+          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {reminderCopy.denied}
+          </Text>
+        ) : null}
+        {water.on ? (
+          <View style={styles.inline}>
+            <SmallButton testID="water-reminder-from" text={`${reminderCopy['water.from']} ${timeLabel(water.from)}`} onPress={() => setPicking('from')} />
+            <SmallButton testID="water-reminder-to" text={`${reminderCopy['water.to']} ${timeLabel(water.to)}`} onPress={() => setPicking('to')} />
+          </View>
+        ) : null}
+        {backwards && water.on ? (
+          <Text testID="water-reminder-backwards" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {reminderCopy['water.backwards']}
+          </Text>
+        ) : null}
+        <Text style={[caption, { color: t.muted }]}>{reminderCopy.tz}</Text>
+      </View>
+      <TimeSheet
+        visible={picking !== null}
+        value={picking === 'to' ? water.to : water.from}
+        title={picking === 'to' ? reminderCopy['water.to'] : reminderCopy['water.from']}
+        onPick={(time) => {
+          if (picking) {
+            const next = { ...water, [picking]: time };
+            const bad = next.from >= next.to;
+            setBackwards(bad);
+            if (!bad) setWaterReminderPref({ [picking]: time });
+          }
+          setPicking(null);
+        }}
+        onClose={() => setPicking(null)}
+      />
+    </Section>
   );
 }
 

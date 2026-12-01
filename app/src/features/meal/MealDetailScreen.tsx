@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -10,7 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
 import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
-import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { dateLabel, groupThousands, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { deviceTimeZone } from '@/setup/profile';
@@ -22,7 +22,18 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { adjustmentText } from '@/features/photo/mealPhoto';
+import { MealThumbnail } from '@/features/photo/MealThumbnail';
+import type { LabelPhotoSource } from '@/features/meal/labelPhoto';
+import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { AddFromFoods, FoodPicker } from '@/features/foods/FoodPicker';
+import { itemDraftOf } from '@/features/foods/use';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
+import { now } from '@/data/clock';
 import {
   amountOf,
   applyLabel,
@@ -32,13 +43,14 @@ import {
   clearLabel,
   isLabelExact,
   labelDraftFrom,
+  labelDraftFromRead,
   labelPreview,
   EATEN_CHOICES,
+  EatenTooMuch,
   MAX_CORRECTION,
   MAX_SERVINGS,
-  needsRescaleConfirm,
-  EatenTooMuch,
   multiplierInput,
+  needsRescaleConfirm,
   parseEatenMultiplier,
   parseLabelDraft,
   ratioText,
@@ -63,6 +75,8 @@ import {
   stashNumbers,
   type ItemDraft,
   type MealDraft,
+  withItemBack,
+  withoutItem,
 } from './logic';
 
 /** Number cells: 64 dp wide (task D2), 48 dp tall. */
@@ -223,7 +237,12 @@ function MealEditor({
   const [confirmRestaurant, setConfirmRestaurant] = useState(false);
   // "Use the label numbers": the sheet's draft while it is open (null = closed).
   const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
+  // A label photo being read (busy), and the line the sheet shows about it.
+  const labelPhoto = useLabelPhotoRead();
   const labelExact = isLabelExact(meal);
+  // "Add from My foods": the picker open under the items
+  const [foodPicker, setFoodPicker] = useState(false);
+  const myFoodsOn = useAppConfig((st) => st.myFoods);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
   // A ref, not state: Enter and the blur that follows both end the edit, and only the first may act.
@@ -232,6 +251,9 @@ function MealEditor({
   const [pendingRescale, setPendingRescale] = useState<(RescaleTo & { ratio: number }) | null>(null);
   // "Fix this": the correction being typed while the sheet is open (null = closed).
   const [fixText, setFixText] = useState<string | null>(null);
+  // "Save the rest for later": the note once it's saved (this session, or earlier on this device).
+  const [restNote, setRestNote] = useState<string | null>(null);
+  const restSavedUntil = restNote ?? (restSaved(meal.clientId) ? 'The rest is saved for later · on Today' : null);
   // "Amount eaten": a choice waiting for a yes (it replaces unsaved edits).
   const [pendingEaten, setPendingEaten] = useState<number | null>(null);
   // A re-estimate that came back failed: offer the numbers the user had before it.
@@ -253,6 +275,21 @@ function MealEditor({
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
     change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
 
+  // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
+  const { toast, show: showToast, undo } = useUndoToast();
+  const removeItem = (i: number) => {
+    const item = draft.items[i];
+    if (!item) return;
+    const name = item.name.trim() || `Item ${i + 1}`;
+    setError(null);
+    setRowNotes({});
+    setPendingRescale(null);
+    setEdit(withoutItem(draft, i));
+    showToast(`Removed ${name}`, () => {
+      setEdit((d) => withItemBack(d ?? draftFrom(base), item, i));
+    });
+  };
+
   const note = (i: number, text: string | null) =>
     setRowNotes((n) => {
       const next = { ...n };
@@ -261,7 +298,9 @@ function MealEditor({
       return next;
     });
   const applyRescale = (r: RescaleTo) => {
-    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: 'hand' });
+    // A label row stays a label row on a rescale: saving checks it against its per-serving values,
+    // as the server does (relabelRows), so its nutrients scale instead of being dropped
+    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: draft.items[r.i]?.fixed === 'label' ? 'label' : 'hand' });
     note(r.i, `Numbers follow the amount (was ${r.from})`);
   };
   /** The numbers stay; they now belong to the new portion's amount (or to none). */
@@ -295,6 +334,12 @@ function MealEditor({
   // Item rows are shown while any exist; totals are the sum only while one has content.
   const hasRows = draft.items.length > 0;
   const hasItems = draft.items.some((it) => !blankItem(it));
+  // "From label" only while the numbers on screen are still the label's (QA 1 on #268: a removed
+  // row or a changed number makes it a hand edit at once, not only after Save)
+  const exactShown =
+    labelExact &&
+    (edit === null ||
+      (edit.items.length === (base.items?.length ?? 0) && total.calories === base.calories && total.proteinG === base.proteinG));
   const atCap = draft.items.length >= MAX_ITEMS;
   const hasNumbers = meal.calories != null;
 
@@ -332,11 +377,28 @@ function MealEditor({
     }
     setError(null);
     setEdit(null);
-    setLabelSheet(null);
+    closeLabelSheet();
     applyLabel(db, meal, parsed.label).catch((e: unknown) => {
       console.warn('meal: could not use the label numbers', e);
       setError("Couldn't save that. Try again.");
     });
+  };
+  const closeLabelSheet = () => {
+    labelPhoto.stop();
+    setLabelSheet(null);
+  };
+  // Photograph the label (or pick a photo of it): the numbers read fill the sheet, and the owner
+  // saves them with "Use these numbers". Nothing is stored by the read itself.
+  const photographLabel = (source: LabelPhotoSource) => {
+    setError(null);
+    return labelPhoto.take(
+      source,
+      (read) => setLabelSheet((d) => (d ? labelDraftFromRead(d, read) : d)),
+      (read) =>
+        read.low
+          ? `Hard to read · check these against the label (per ${read.servingSize})`
+          : `Read from the photo, per ${read.servingSize} · check them, then use them`,
+    );
   };
   const dropLabel = () => {
     setError(null);
@@ -383,6 +445,15 @@ function MealEditor({
       setError("Couldn't save that. Try again.");
     });
   };
+  const saveTheRest = () => {
+    setError(null);
+    saveRest(db, meal, now())
+      .then(({ expiresAt }) => setRestNote(`The rest is saved for later · on Today until ${expiryLabel(expiresAt)}`))
+      .catch((e: unknown) => {
+        console.warn('meal: could not save the rest', e);
+        setError("Couldn't save the rest. Try again.");
+      });
+  };
   const chooseEaten = (fraction: number) => {
     if (Math.abs(fraction - meal.servings) < 0.005) return;
     if (edit !== null) setPendingEaten(fraction);
@@ -423,6 +494,8 @@ function MealEditor({
 
   return (
     <View style={{ flex: 1 }}>
+      {/* The content area: the toast sits at its bottom, above the Save bar */}
+      <View style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
         testID="meal-scroll"
@@ -431,6 +504,7 @@ function MealEditor({
         scrollEventThrottle={32}
         contentContainerStyle={[styles.content, keyboardPadding(24)]}
       >
+        {meal.hasPhoto && meal.documentId ? <MealThumbnail documentId={meal.documentId} /> : null}
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
           What you ate
         </Text>
@@ -470,9 +544,9 @@ function MealEditor({
             <Icon name="auto_awesome" size={18} color={t.accent} />
             {/* Its natural width, never squeezed: a long badge wraps to the next line instead (it broke "ESTIMA/TE" on the cover) */}
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
-              {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
+              {meal.source === 'ai' || meal.source === 'photo' ? 'Estimate' : 'Numbers'}
             </Text>
-            {labelExact ? (
+            {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>From label</Text>
               </View>
@@ -483,6 +557,13 @@ function MealEditor({
             ) : null}
           </View>
 
+          {/* Camera contract S2: the server raised a photo's calories; shown while the numbers are its own */}
+          {meal.estimateAdjustment != null && meal.estimateAdjustment > 1 && edit === null ? (
+            <Text testID="meal-adjustment" style={[caption, { color: t.text }]}>
+              {adjustmentText(meal.estimateAdjustment)}
+            </Text>
+          ) : null}
+
           <View style={styles.itemRow}>
             <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
             {/* Column heads scale like the cells (to 1.3) and wrap: "protein / g" fits 64 dp on two lines */}
@@ -492,6 +573,8 @@ function MealEditor({
             <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               protein g
             </Text>
+            {/* Lines the heads up with the cells when rows have a remove button */}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {hasRows ? (
             <>
@@ -533,6 +616,14 @@ function MealEditor({
                     </View>
                     <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v), fixed: 'hand' })} integer />
                     <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v), fixed: 'hand' })} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${name}`}
+                      onPress={() => removeItem(i)}
+                      style={styles.removeItem}
+                    >
+                      <Icon name="close" size={20} color={t.muted} />
+                    </Pressable>
                   </View>
                   {pendingRescale?.i === i ? (
                     // Right under the row it asks about, so it's on screen where the edit was made.
@@ -561,16 +652,29 @@ function MealEditor({
 
           {atCap ? (
             <Text style={[caption, { color: t.muted }]}>{`That's the most one meal can hold (${MAX_ITEMS} items).`}</Text>
+          ) : foodPicker ? (
+            <FoodPicker
+              onCancel={() => setFoodPicker(false)}
+              onAdd={(item) => {
+                setFoodPicker(false);
+                change({ items: [...draft.items, itemDraftOf(item)] });
+                AccessibilityInfo.announceForAccessibility(`Added ${item.name}. Save to keep it.`);
+              }}
+            />
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add item"
-              onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
-              style={styles.addItem}
-            >
-              <Icon name="add" size={20} color={t.accent} />
-              <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
-            </Pressable>
+            <View style={styles.addRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add item"
+                onPress={() => change({ items: [...draft.items, { name: '', portion: '', calories: '', proteinG: '' }] })}
+                style={styles.addItem}
+              >
+                <Icon name="add" size={20} color={t.accent} />
+                <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
+              </Pressable>
+              {/* My foods (my-foods.md §3): only once the server announces it */}
+              {myFoodsOn ? <AddFromFoods onPress={() => setFoodPicker(true)} /> : null}
+            </View>
           )}
 
           <View
@@ -582,19 +686,20 @@ function MealEditor({
                 ? `Total ${total.calories != null ? `${groupThousands(total.calories)} kcal` : 'kcal not set'}, ${
                     total.proteinG != null ? `${total.proteinG} g protein` : 'protein not set'
                   }`
-                : undefined
+                : // Empty, not undefined: Android keeps the last label otherwise (QA 1 on #268)
+                  ''
             }
             style={[styles.totalRow, { borderTopColor: t.border }]}
           >
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
+                <TotalNumber testID="total-kcal" color={t.text}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
-                </Text>
-                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
+                </TotalNumber>
+                <TotalNumber testID="total-protein" color={t.protein}>
                   {total.proteinG != null ? String(total.proteinG) : '—'}
-                </Text>
+                </TotalNumber>
               </>
             ) : (
               <>
@@ -602,6 +707,7 @@ function MealEditor({
                 <NumberCell label="Protein in grams" value={draft.proteinG} onChange={(v) => change({ proteinG: gramsInput(v) })} />
               </>
             )}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {restored && edit === null ? (
             <View style={styles.error} accessibilityLiveRegion="polite">
@@ -610,11 +716,28 @@ function MealEditor({
             </View>
           ) : null}
           <Text style={[caption, { color: t.muted }]}>
-            {labelExact ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
+            {exactShown ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
           </Text>
         </View>
 
         <EatenCard servings={meal.servings} onChoose={chooseEaten} />
+        {meal.servings < 1 ? (
+          restSavedUntil ? (
+            <View testID="rest-saved" accessibilityLiveRegion="polite" style={styles.error}>
+              <Icon name="check_circle" size={16} color={t.text} />
+              <Text style={[caption, { color: t.text, flex: 1 }]}>{restSavedUntil}</Text>
+            </View>
+          ) : (
+            <Button
+              variant="secondary"
+              icon="takeout_dining"
+              title="Save the rest for later"
+              detail={`· ${restText(1 - meal.servings)} left`}
+              accessibilityLabel={`Save the rest for later, ${restText(1 - meal.servings)} of the meal. It shows on Today for 3 days.`}
+              onPress={saveTheRest}
+            />
+          )
+        ) : null}
         {pendingEaten != null ? (
           <Confirm
             message="Changing how much you ate replaces the changes you haven't saved."
@@ -652,7 +775,7 @@ function MealEditor({
         ) : null}
 
         <LabelCard
-          exact={labelExact}
+          exact={exactShown}
           servings={meal.label?.servingsEaten ?? 1}
           sheet={labelSheet}
           description={meal.description}
@@ -662,7 +785,11 @@ function MealEditor({
             setLabelSheet(labelDraftFrom(labelExact ? meal.label : null));
           }}
           onChange={setLabelSheet}
-          onCancel={() => setLabelSheet(null)}
+          onCancel={closeLabelSheet}
+          reading={labelPhoto.busy}
+          photoNote={labelPhoto.note}
+          offline={offline}
+          onPhoto={(source) => void photographLabel(source)}
           onUse={() => takeLabel()}
           onServings={(n) => takeLabel(n)}
           onClear={dropLabel}
@@ -715,6 +842,8 @@ function MealEditor({
           </View>
         ) : null}
       </ScrollView>
+      <UndoToast toast={toast} onUndo={undo} />
+      </View>
 
       <View testID="meal-footer" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Delete meal" onPress={onDelete} style={styles.delete}>
@@ -898,6 +1027,10 @@ function LabelCard({
   onUse,
   onServings,
   onClear,
+  reading,
+  photoNote,
+  offline,
+  onPhoto,
 }: {
   exact: boolean;
   servings: number;
@@ -910,6 +1043,10 @@ function LabelCard({
   onUse: () => void;
   onServings: (n: number) => void;
   onClear: () => void;
+  reading: boolean;
+  photoNote: string | null;
+  offline: boolean;
+  onPhoto: (source: LabelPhotoSource) => void;
 }) {
   const { t } = useTheme();
   const pair = usePairStyle();
@@ -922,6 +1059,22 @@ function LabelCard({
           Label numbers
         </Text>
         <Text style={[caption, { color: t.muted }]}>Per serving, from the package. Only have the totals? Type them and keep 1 serving.</Text>
+        <View style={styles.confirmButtons}>
+          <PhotoAction icon="photo_camera" title="Photograph the label" disabled={reading || offline} onPress={() => onPhoto('camera')} />
+          <PhotoAction icon="photo_library" title="Choose a photo" disabled={reading || offline} onPress={() => onPhoto('library')} />
+        </View>
+        {reading ? (
+          <View testID="label-reading" style={styles.reading}>
+            <ActivityIndicator color={t.accent} />
+            <Text style={[body, { color: t.text }]}>Reading the label…</Text>
+          </View>
+        ) : null}
+        {offline && !reading ? <Text style={[caption, { color: t.muted }]}>Reading a photo needs a connection. You can still type the numbers.</Text> : null}
+        {photoNote ? (
+          <Text testID="label-photo-note" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {photoNote}
+          </Text>
+        ) : null}
         <SheetField label="Calories per serving" value={sheet.kcal} onChange={(v) => onChange({ ...sheet, kcal: kcalInput(v) })} integer />
         <SheetField label="Protein per serving, g" value={sheet.protein} onChange={(v) => onChange({ ...sheet, protein: gramsInput(v) })} />
         <SheetField label="Servings eaten" value={sheet.servings} onChange={(v) => onChange({ ...sheet, servings: servingsInput(v) })} />
@@ -990,16 +1143,27 @@ function LabelCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Use the label numbers. Type the calories and protein from a package label."
+      accessibilityLabel="Use the label numbers. Type or photograph the calories and protein from a package label."
       onPress={onOpen}
       style={[styles.card, styles.labelButton, { backgroundColor: t.surface }]}
     >
       <Icon name="receipt_long" color={t.accent} />
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[body, { color: t.text }]}>Use the label numbers</Text>
-        <Text style={[caption, { color: t.muted }]}>Type the calories and protein from a package label</Text>
+        <Text style={[caption, { color: t.muted }]}>Type or photograph them from a package label</Text>
       </View>
       <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
+  );
+}
+
+function PhotoAction({ icon, title, disabled, onPress }: { icon: string; title: string; disabled: boolean; onPress: () => void }) {
+  const { t } = useTheme();
+  const color = disabled ? t.muted : t.accent;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.addItem}>
+      <Icon name={icon} size={20} color={color} />
+      <Text style={[label, { color, fontFamily: fonts.body600 }]}>{title}</Text>
     </Pressable>
   );
 }
@@ -1046,6 +1210,10 @@ function NumberCell({
 const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
 
 /** A button's place in a pair: side by side, or stacked from 1.3× text. */
+/** "Thu 7:30 PM": when a leftover leaves Today. */
+const expiryLabel = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
 function usePairStyle() {
   return useWindowDimensions().fontScale >= PAIR_STACK_SCALE ? styles.pairStacked : styles.pairButton;
 }
@@ -1161,6 +1329,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
+  // 48 dp target for an item's remove button, and the same space in the head and total rows
+  removeItem: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  removeItemSpace: { width: 48 },
+  addRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
   addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
@@ -1168,6 +1340,7 @@ const styles = StyleSheet.create({
   error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   confirm: { borderRadius: radii.md, borderWidth: 1, padding: 14, gap: 12, margin: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  reading: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   // Side by side at normal text; from 1.3× text the pair stacks full width, so no label breaks
   // mid-word ("Re-esti/mate" at 200% on the cover)
   pairButton: { flexGrow: 1, flexBasis: 140 },

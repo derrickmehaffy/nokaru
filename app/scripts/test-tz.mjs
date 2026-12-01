@@ -13,7 +13,8 @@
  *    still the day before. The same date suites run there; CI also runs the whole suite there
  *    (android-ci.yml, app-tests-owner-tz).
  *  - America/Los_Angeles and Pacific/Auckland: the gym's dates follow a UTC profile, not the phone
- *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days), and so do
+ *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days; and
+ *    todaySessionRow.test.tsx: Today's saved-session row), and so do
  *    the check-in's week, due check and weekOf, while its steps keep the phone's days
  *    (checkin/profileDay.test.tsx).
  */
@@ -40,6 +41,8 @@ const RUNS = [
   ['America/Los_Angeles', 'src/features/checkin/__tests__/targets.test.tsx'],
   ['America/Los_Angeles', 'src/features/gym/__tests__/profileDate.test.tsx'],
   ['Pacific/Auckland', 'src/features/gym/__tests__/profileDate.test.tsx'],
+  ['America/Los_Angeles', 'src/features/gym/__tests__/todaySessionRow.test.tsx'],
+  ['Pacific/Auckland', 'src/features/gym/__tests__/todaySessionRow.test.tsx'],
   ['America/Los_Angeles', 'src/features/checkin/__tests__/profileDay.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/profileDay.test.tsx'],
 ];
