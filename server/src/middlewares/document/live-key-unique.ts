@@ -12,6 +12,8 @@ export const LIVE_KEYS = {
   'api::day-off.day-off': 'localDate',
   'api::weight-entry.weight-entry': 'externalId',
   'api::check-in.check-in': 'weekOf',
+  // activity.md §1: one live import per Health Connect record (per owner; another user may hold it)
+  'api::activity-session.activity-session': 'hcRecordId',
 } as const;
 
 type KeyedUid = keyof typeof LIVE_KEYS;

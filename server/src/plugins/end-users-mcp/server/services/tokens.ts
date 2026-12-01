@@ -26,6 +26,8 @@ export interface AccessGrant {
    * defines the areas and enforces them in its readers. Null on a grant from before areas.
    */
   areas: Record<string, string> | null;
+  /** The consent wording version stored on the grant (memo 23), or null on one from before it was logged. */
+  consentVersion?: string | null;
 }
 
 /**
@@ -49,7 +51,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; clientHost: string | null; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; user: null | { id: number; documentId: string } };
+      grant: null | { id: number; clientHost: string | null; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; consentVersion?: string | null; user: null | { id: number; documentId: string } };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
@@ -77,6 +79,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,
       // an array) is malformed and reads as no areas at all: fail closed, never open (security)
       areas: grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {},
+      consentVersion: typeof grant.consentVersion === 'string' ? grant.consentVersion : null,
     };
   },
 });

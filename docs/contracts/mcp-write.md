@@ -26,7 +26,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `meals` | meal entries, saved meals, recipes | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
 | `weights` | weight entries | `get_weights` | `log_weight` (insert-only) | write |
 | `days_off` | days off | the day-off flags in `get_today` and `get_days` | `mark_day_off` (insert-only) | write |
-| `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
+| `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session; activity sessions only for grants on the v1.4.0 wording ([`activity.md`](activity.md) §6) | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
 | `checkins` | check-ins and if-then plans | (later) | none in v1 | read |
 | `steps` | daily steps entered in the app | the steps in `get_today` and `get_days` | none | read |
 | `water` | water entries | (later) | none in v1 | read |

@@ -65,6 +65,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `unit` | `lb` or `kg` | the unit the weight was entered in. The server doesn't convert it |
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
+| `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
 
 ### `CardioBlock`
 
@@ -74,13 +75,18 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `minutes` | number 0–90 | |
 | `inclinePct` | number 0–8, or null/absent | as the treadmill shows it |
 | `speed` | number 0–25, or null/absent | as the treadmill shows it (mph or km/h) |
+| `startedAt` | ISO datetime with offset, or null/absent | v1.4.0: when the block started ([`activity.md`](activity.md) §2) |
+| `enrichment` | `ActivityEnrichment`, or null/absent | v1.4.0: Health Connect numbers for the block's window ([`activity.md`](activity.md) §2) |
 
 ### Writes
 
 - **Create:** `POST /api/workout-sessions` with `{ "data": WorkoutSessionInput }` answers **201**.
 - **Update:** `PUT /api/workout-sessions/:documentId` answers **200**. It takes any subset of the
   fields, and **a `sets` or `cardio` it sends replaces the stored array as a whole**. The app
-  sends the full array on every change, and fields it leaves out are unchanged.
+  sends the full array on every change, and fields it leaves out are unchanged. **Except for the
+  v1.4.0 fields:** a set's `doneAt` and a block's `startedAt` and `enrichment`, when a sent set or
+  block **omits** them (a 1.3.0 app), keep the stored values (matching rules in
+  [`activity.md`](activity.md) §2). `null` clears them.
 - **Over a cap** (61 sets, 5 cardio blocks, reps 51, a negative weight, and so on): **400**
   `ValidationError` with `error.details.issues[]`, on create and on update. Nothing is stored.
 - **Indexes** (roadmap §3.6): `(updated_at, document_id)` for the pull, `local_date`, the unique
