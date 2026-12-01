@@ -11,6 +11,7 @@ import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { dayOffCopy } from '@/features/dayoff/copy';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { ActivityRows } from '@/features/activity/ActivityRows';
 import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { logWeight, parseWeight, unitWord, weightInput } from '@/features/progress/logic';
@@ -177,6 +178,7 @@ export function HistoryDayScreen({
         </View>
 
         <SessionRows db={db} date={date} />
+        <ActivityRows db={db} date={date} tz={tz} />
 
         <PastLogBox day={day} onSend={send} />
 
