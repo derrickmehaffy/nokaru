@@ -35,6 +35,12 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      # `strapi develop` writes types/generated (gitignored), which narrows Strapi's types: the code
+      # must compile with them too, or a local `strapi develop` fails where CI passes
+      - name: Typecheck with Strapi's generated types
+        run: npx strapi ts:generate-types && npm run typecheck
+        env:
+          DATABASE_CLIENT: sqlite
       - run: npm run lint
       - run: npm test
       # The shared library runs on the phone's timezone: check it under three
