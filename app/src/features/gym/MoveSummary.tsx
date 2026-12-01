@@ -25,6 +25,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { weekOf } from '@nokaru/shared';
 import { AppState, Modal, Pressable, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -371,8 +372,12 @@ export function MoveSummary({
           </View>
         ))
       )}
+      {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
+          check's title clears the status bar (the outer provider's insets read 0 in here). */}
       <Modal visible={recheckOpen} animationType="slide" onRequestClose={() => setRecheckOpen(false)}>
-        <ReadinessFlow onDone={recheckDone} onExit={() => setRecheckOpen(false)} />
+        <SafeAreaProvider>
+          <ReadinessFlow onDone={recheckDone} onExit={() => setRecheckOpen(false)} />
+        </SafeAreaProvider>
       </Modal>
       <GymPicker
         open={picker.open || returned !== null}
