@@ -256,7 +256,8 @@ export function TodayScreen() {
   for (const r of favoriteRecipes) {
     quickChips.push({
       key: `recipe-${r.documentId}`,
-      title: `★ ${r.title}`,
+      // A no-break space keeps the star with the first word: alone, it took the first of the two lines
+      title: `★\u00A0${r.title}`,
       a11y: `Favorite recipe, ${r.title}. Log one serving`,
       onPress: () => quickLog(recipeMeal(r, 1)),
     });
