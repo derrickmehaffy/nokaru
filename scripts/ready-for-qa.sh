@@ -41,6 +41,7 @@ cd "$root"
 timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
 summary=()
 note() { summary+=("$1"); }
+joined() { local out="" item; for item in "${summary[@]}"; do out+="${out:+ · }$item"; done; printf '%s' "$out"; }
 
 finish() {
   local status=$1 msg=$2
@@ -48,10 +49,12 @@ finish() {
   sha=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
   echo
   if [ "$status" = ok ]; then
-    echo "ready-for-qa: PASS $(git branch --show-current)@$sha · ${summary[*]}"
+    echo "ready-for-qa: PASS $(git branch --show-current)@$sha · $(joined)"
     exit 0
   fi
-  echo "ready-for-qa: FAIL $(git branch --show-current)@$sha · ${summary[*]:+${summary[*]} · }$msg" >&2
+  local done_so_far
+  done_so_far=$(joined)
+  echo "ready-for-qa: FAIL $(git branch --show-current)@$sha · ${done_so_far:+$done_so_far · }$msg" >&2
   exit 1
 }
 
@@ -146,6 +149,10 @@ if command -v gh >/dev/null 2>&1; then
 fi
 note "mergeable: $mergeable"
 
-ahead=$(git rev-list --count "@{upstream}..HEAD" 2>/dev/null || echo '?')
-[ "$ahead" != 0 ] && [ "$ahead" != '?' ] && note "push: $ahead commit(s) to push"
+if git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+  ahead=$(git rev-list --count "origin/$branch..HEAD")
+  [ "$ahead" = 0 ] && note "pushed" || note "push: $ahead commit(s) not pushed yet"
+else
+  note "push: branch not on origin yet"
+fi
 finish ok ""
