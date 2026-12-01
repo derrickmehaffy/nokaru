@@ -207,6 +207,8 @@ describe('the walk screen', () => {
     strength(12);
     await openWalk();
     expect(screen.getByTestId('walk-title')).toHaveTextContent('Rolling incline walk');
+    // What it looks like: the incline walk's image search (PM on #225)
+    expect(screen.getByRole('link', { name: 'Search images of Rolling incline walk, opens browser' })).toHaveTextContent('What it looks like ↗');
     expect(screen.getByTestId('walk-plan')).toHaveTextContent('25 min · up to 4 %');
     expect(screen.queryByTestId('walk-pain')).toBeNull();
     expect(screen.queryByTestId('walk-capped')).toBeNull();

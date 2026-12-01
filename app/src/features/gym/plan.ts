@@ -4,6 +4,7 @@
  */
 import { PLAN_WEEKS, weekOf, type WeightUnit } from '@nokaru/shared';
 
+import { copy } from './copy';
 import type { ExerciseInfo } from './library';
 
 export const REST_SECONDS = 90;
@@ -20,6 +21,9 @@ export function weekLabel(sequenceNo: number): string {
 export function defaultReps(exercise: Pick<ExerciseInfo, 'repRange'>): number {
   return exercise.repRange[0];
 }
+
+/** The contract's cap on a weight (0-2000). */
+export const MAX_WEIGHT = 2000;
 
 /** Stepper increment per unit. */
 export function weightStep(unit: WeightUnit): number {
@@ -63,6 +67,18 @@ export function shortDate(localDate: string): string {
   if (!y || !m || !d) return localDate;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${months[m - 1]} ${d}`;
+}
+
+/** The unit as a screen reader should say it ("pounds", "kilograms"), never "lb" or "kg". */
+export function spokenUnit(unit: WeightUnit, weight?: number): string {
+  const one = weight === 1;
+  if (unit === 'kg') return one ? copy['unit.kg.spoken.one'] : copy['unit.kg.spoken'];
+  return one ? copy['unit.lb.spoken.one'] : copy['unit.lb.spoken'];
+}
+
+/** A weight as a screen reader should say it: "92.5 pounds". */
+export function spokenWeight(weight: number, unit: WeightUnit): string {
+  return `${formatWeight(weight)} ${spokenUnit(unit, weight)}`;
 }
 
 /** A weight as entered: no trailing zeros, never converted. */

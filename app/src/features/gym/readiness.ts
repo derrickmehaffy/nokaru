@@ -114,6 +114,19 @@ export function isCleared(r: Readiness | null): boolean {
   return r.tier === 'start' || r.tier === 'caution' || r.cleared;
 }
 
+/**
+ * The readiness result says start light, so a new gym session never pre-fills an increase
+ * (PM: "a pain or stop-sign day never prefills an increase"). This is the only pain signal the
+ * app stores: the caution tier (a sore joint or an injury), the joint note on a refer result, and
+ * a hold result someone went on with after checking with a doctor (its symptoms question asks
+ * about chest discomfort and the like). The stop signs are information only (just
+ * `gym.stopSignsSeen` is kept), and no set, session or check-in records pain or soreness.
+ */
+export function holdsIncrease(r: Readiness | null): boolean {
+  if (!r) return false;
+  return r.tier === 'caution' || r.tier === 'hold' || r.notes?.joint === true;
+}
+
 /** A year (12 months) since the check: offer `ready.recheck`. */
 export function needsRecheck(r: Readiness | null, today: string): boolean {
   if (!r) return false;

@@ -371,6 +371,70 @@ export const CardioBlock = z.object({
 });
 export type CardioBlock = z.infer<typeof CardioBlock>;
 
+/** At most this many slot outcomes in one session (docs/contracts/gym.md, "Slot outcomes"). */
+export const MAX_SLOTS = 20;
+
+export const SlotOutcomeKind = z.enum(['done', 'skipped', 'done_later', 'swapped']);
+export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'other']);
+export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'preference', 'other']);
+
+/**
+ * How one planned slot went. `reason` is required for `skipped` (a {@link SkipReason}) and
+ * `swapped` (a {@link SwapReason}), and refused for `done` and `done_later`. `order` is required for
+ * every slot that was done (`done`, `done_later`, `swapped`) and must be null for `skipped`. A slot
+ * swapped and done later is `swapped`: its `order` shows the move. Unknown keys are stripped.
+ * Messages name the field, never the value.
+ */
+export const SlotOutcome = z
+  .object({
+    exerciseId: ExerciseId,
+    order: z.int().min(1).max(MAX_SLOTS).nullable().optional(),
+    outcome: SlotOutcomeKind,
+    reason: z.string().nullable().optional(),
+  })
+  .superRefine((slot, ctx) => {
+    const reasons = slot.outcome === 'skipped' ? SkipReason : slot.outcome === 'swapped' ? SwapReason : null;
+    if (reasons && !reasons.safeParse(slot.reason).success) {
+      ctx.addIssue({ code: 'custom', path: ['reason'], message: `A ${slot.outcome} slot needs a reason: ${reasons.options.join(', ')}` });
+    }
+    if (!reasons && slot.reason != null) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Only a skipped or swapped slot has a reason' });
+    if (slot.outcome === 'skipped' && slot.order != null) ctx.addIssue({ code: 'custom', path: ['order'], message: 'A skipped slot has no order' });
+    if (slot.outcome !== 'skipped' && slot.order == null) ctx.addIssue({ code: 'custom', path: ['order'], message: `A ${slot.outcome} slot needs its order` });
+  });
+export type SlotOutcome = z.infer<typeof SlotOutcome>;
+
+/** The slots of one session: unique `exerciseId`, and unique `order` where set. */
+export const SlotOutcomes = z
+  .array(SlotOutcome)
+  .max(MAX_SLOTS)
+  .superRefine((slots, ctx) => {
+    slots.forEach((slot, i) => {
+      if (slots.findIndex((s) => s.exerciseId === slot.exerciseId) !== i) ctx.addIssue({ code: 'custom', path: [i, 'exerciseId'], message: 'Each exerciseId once' });
+      if (slot.order != null && slots.findIndex((s) => s.order === slot.order) !== i) ctx.addIssue({ code: 'custom', path: [i, 'order'], message: 'Each order once' });
+    });
+  });
+
+export const HurtArea = z.enum(['knee', 'back', 'shoulder', 'other']);
+
+/**
+ * "Did something hurt?" Health data: owner-only, in export and deletion, never logged or sent to
+ * analytics, not on the connector. `area` and `note` only with `yes`; the note is the only free
+ * text (never logged: at most its length).
+ */
+export const SomethingHurt = z
+  .object({
+    answer: z.enum(['none', 'yes']),
+    area: HurtArea.nullable().optional(),
+    note: z.string().trim().min(1).max(100).nullable().optional(),
+  })
+  .superRefine((hurt, ctx) => {
+    if (hurt.answer === 'none') {
+      if (hurt.area != null) ctx.addIssue({ code: 'custom', path: ['area'], message: 'Only with answer yes' });
+      if (hurt.note != null) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Only with answer yes' });
+    }
+  });
+export type SomethingHurt = z.infer<typeof SomethingHurt>;
+
 /**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
@@ -388,6 +452,10 @@ export const WorkoutSessionInput = z.object({
   sets: z.array(WorkoutSet).max(MAX_SETS).default([]),
   cardio: z.array(CardioBlock).max(MAX_CARDIO).default([]),
   notes: Nullable(z.string().trim().max(500)),
+  /** v1.3.0, additive: how each planned slot went. A PUT replaces it whole; null clears it. */
+  slots: Nullable(SlotOutcomes),
+  /** v1.3.0, additive: health data (see {@link SomethingHurt}). */
+  somethingHurt: Nullable(SomethingHurt),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 

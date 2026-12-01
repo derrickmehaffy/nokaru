@@ -12,7 +12,7 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { imageSearchUrl } from '@/features/exercises/imageSearch';
+import { imageSearchUrl, machineSearchUrl } from '@/features/exercises/imageSearch';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
@@ -546,6 +546,40 @@ describe('swap sheet', () => {
     }
   });
 
+  it('a swap changes the link: it searches for what is done now (PM on #225)', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      await expand('leg-press');
+      expect(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeTruthy();
+      await openSwapMenu('leg-press');
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      await expand('leg-press');
+      expect(screen.queryByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeNull();
+      await fireEvent.press(screen.getByRole('link', { name: /^Search images of Goblet squat/ }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("the warm-up and finisher cards link to their machine's image search when opened", async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      // Collapsed: no link (the cover stays short); opened: the machine's search
+      expect(screen.queryByTestId('warmup-card-look')).toBeNull();
+      await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
+      expect(screen.getByTestId('warmup-card-look')).toHaveTextContent('What it looks like ↗');
+      await fireEvent.press(screen.getByTestId('warmup-card-look'));
+      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('bike'));
+      await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
+      expect(screen.getByTestId('finisher-card-look')).toBeTruthy();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('lists the swaps this gym can do', async () => {
     // No gym: the big-box plan, which has no resistance bands.
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
@@ -597,7 +631,7 @@ describe('weight input and notifications', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('92.5');
     expect(screen.queryByTestId('weight-cap-chest-press')).toBeNull();
     // +5 from an off-grid 92.5 snaps up to the next plate (95), not 97.5 (owner's 1.2.1 feedback)
-    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 lb'));
+    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 pounds'));
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('95');
   });
