@@ -173,8 +173,13 @@ describe('on by default', () => {
   });
 });
 
-describe('on, at 360 dp (the cover)', () => {
-  beforeEach(() => setOnePage(true));
+// These run with the real default, as users get it: nothing stored, so the setting is on. This
+// file's beforeEach removes the key after jest.after-env.js pins it off for every other suite.
+describe('on by default, at 360 dp (the cover)', () => {
+  beforeEach(() => {
+    expect(Storage.getItemSync(ONE_PAGE_KEY)).toBeNull();
+    expect(onePageOn()).toBe(true);
+  });
 
   it.each([1, 2])('at %s×: only the warm-up, the open card and the Up next line (then Finish and Discard)', async (fs) => {
     setDims({ fontScale: fs });
