@@ -1,6 +1,6 @@
 # My foods and label nutrients: contract
 
-**Status: draft, for the PM.** Owner: the Server session; the app side is an app session's, and
+**Status: agreed (the PM, 2026-12-01).** Owner: the Server session; the app side is an app session's, and
 the label photo read is the photo session's (§5). Additive: a 1.3.0 app that knows none of this
 keeps working (§6).
 
@@ -26,7 +26,10 @@ label, and for **the whole row** on a meal item.
 
 - **Each value is a number ≥ 0, or absent.** An unknown value is left out, never sent as 0 and
   never null. An empty object is the same as none, and is stored as none.
-- **Only from labels.** Nutrients are accepted only where the numbers come from a label:
+- **Only from labels.** A label's printed numbers, typed by the user or **transcribed** from a photo
+  of the label by the model and **confirmed by the user** before saving, are "from a label". A
+  model **estimate** of nutrients (from a meal's description or a photo of food) never is, and is
+  never accepted (the PM). Nutrients are accepted only where the numbers come from a label:
   - on a food whose `source` is `label` (§2);
   - in a meal entry's `label` (`LabelValues`, §3);
   - on a meal item with `fixed: "label"` (§3).
@@ -37,9 +40,9 @@ label, and for **the whole row** on a meal item.
 - **Scaling:** values × servings, rounded as in the table (0.1 g half up; sodium to the whole mg).
   `scaleNutrients()` in `@nokaru/shared` does it on the device and on the server, the same way.
 
-## 2. My foods: the `foods` type
+## 2. My foods: the `my-foods` type
 
-A per-user collection type, `GET/POST/PUT /api/foods` (Bearer, role **Member**). It follows every
+A per-user collection type, `GET/POST/PUT /api/my-foods` (Bearer, role **Member**). It follows every
 rule in [`sync.md`](sync.md): owner-scoped, idempotent by `clientId`, tombstoned by `deletedAt`,
 keyset pulls by `updatedAt`.
 
@@ -56,7 +59,7 @@ keyset pulls by `updatedAt`.
 | `lastUsedAt`, `useCount` | **server** | as saved meals (§3) |
 | `deletedAt` | client | the tombstone |
 
-- **Cap:** 300 live foods per user (409 `cap_reached`, like the saved-meal cap). A tombstone frees
+- **Cap:** 300 live foods per user (the PM) (409 `cap_reached`, like the saved-meal cap). A tombstone frees
   its place.
 - **Changing a food changes no meal.** A meal item copies the food's numbers when it is added;
   editing or deleting the food later never touches meals already logged.
@@ -142,11 +145,9 @@ food is an ordinary meal-entry create or update.
 - **§E merge:** a 1.3.0-style `PUT` without the fields keeps them.
 - **Reads:** `nutrients` and `food` come down on reads and pulls.
 
-## Open questions for the PM
+## Decisions (the PM, 2026-12-01)
 
-1. **Is a photo read of a printed label "from labels"?** I've assumed yes (§5), since the user
-   confirms the numbers. If not, nutrients come only from typed labels.
-2. **The cap:** 300 foods per user. Is that right?
-3. **The type's name:** `foods` (`/api/foods`) for "My foods". Should a later shared database ever
-   need `/api/foods`, this one would be `/api/my-foods`. I'd take `my-foods` now to keep that name
-   free.
+1. A photo read of a printed label, confirmed by the user, is a transcription: it counts as "from
+   labels". A model estimate of nutrients never does.
+2. The cap is 300 foods per user.
+3. The route is `/api/my-foods`, which keeps `/api/foods` free for a shared database later.
