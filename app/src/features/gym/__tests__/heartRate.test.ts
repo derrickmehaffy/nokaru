@@ -180,6 +180,26 @@ describe('re-reads', () => {
     await expect(rereadGymNumbers(db, NOW + GYM_HR_EVERY_MS - 1)).resolves.toBe(0);
   });
 
+  it('a session still waiting is read at most every 10 minutes on foreground (QA mutant on #352)', async () => {
+    const db = createMemoryDb();
+    db.insert(workoutSessions).values([row('recent', NOW - 3_600_000)] as never).run();
+    const samples = jest.fn(async () => [] as HrSample[]);
+    setHcForTests({
+      grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']),
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] }),
+      heartRateSamples: samples,
+    });
+    await rereadGymNumbers(db, NOW);
+    expect(samples).toHaveBeenCalledTimes(1);
+    // Foregrounds within 10 minutes read nothing
+    await rereadGymNumbers(db, NOW + M);
+    await rereadGymNumbers(db, NOW + GYM_HR_EVERY_MS - 1);
+    expect(samples).toHaveBeenCalledTimes(1);
+    // Then it reads again
+    await rereadGymNumbers(db, NOW + GYM_HR_EVERY_MS);
+    expect(samples).toHaveBeenCalledTimes(2);
+  });
+
   it('nothing there yet writes nothing', async () => {
     const db = createMemoryDb();
     db.insert(workoutSessions).values([row('recent', NOW - 3_600_000)] as never).run();
