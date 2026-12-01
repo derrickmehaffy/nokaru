@@ -53,6 +53,13 @@ export interface PromptInput {
  */
 export const encodeUserText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/**
+ * The reverse, for text the model sends back: it may echo the encoded form ("Mac &amp; cheese"),
+ * which must be stored as the user wrote it. `&amp;` is decoded **last**, so each entity is decoded
+ * exactly once ("&amp;lt;" becomes "&lt;", never "<"). Any other entity is left as it is.
+ */
+export const decodeUserText = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
 const itemLine = (i: ContextItem) =>
   `- ${encodeUserText(i.name)} | ${encodeUserText(i.portion)} | ${i.calories} kcal | ${i.proteinG} g protein${i.fixed ? ' | fixed' : ''}`;
 
