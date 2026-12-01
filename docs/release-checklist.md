@@ -41,9 +41,8 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
   - `RECEIVE_BOOT_COMPLETED`
   - `SCHEDULE_EXACT_ALARM` (on-time rest alerts; user-granted)
   - the app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-  - the Health Connect reads (see section 5): `health.READ_STEPS`, and from 1.4.0 `health.READ_EXERCISE`,
-    `health.READ_HEART_RATE`, `health.READ_ACTIVE_CALORIES_BURNED`, `health.READ_DISTANCE` and
-    `health.READ_HEALTH_DATA_HISTORY`. These six are exactly `HEALTH_READS` in
+  - the Health Connect reads (see section 5): `health.READ_STEPS`, and from 1.4.0 `health.READ_HEART_RATE`,
+    `health.READ_ACTIVE_CALORIES_BURNED` and `health.READ_DISTANCE`. These are exactly `HEALTH_READS` in
     `app/plugins/withHealthPrivacyRationale.js`, and the privacy page names each. No health write permission.
 
   Never `USE_EXACT_ALARM`, `SYSTEM_ALERT_WINDOW`, storage, biometrics, FCM or launcher-badge permissions.

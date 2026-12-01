@@ -14,8 +14,9 @@
 // library's output. plugins/__tests__/withHealthPrivacyRationale.test.js pins the order.
 //
 // Permissions: exactly HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
-// §4: exercise, heart rate, active calories, distance, and history for imports past 30 days). Each is
-// asked for only where it's used. Nothing is written in v1. WRITE_STEPS (for the dev-options sample
+// §4: heart rate, active calories, distance). Each is declared only by the change that uses it (Play's
+// Health Connect review expects every declared permission to be used) and asked for only where it's
+// used. Nothing is written in v1. WRITE_STEPS (for the dev-options sample
 // writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in the debug source set's
 // manifest (app/src/debug), so a release build can never ask for it.
 const fs = require('fs');
@@ -38,11 +39,9 @@ const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
 /** Every Health Connect permission the app declares (all reads). The privacy page names these. */
 const HEALTH_READS = [
   READ_STEPS,
-  'android.permission.health.READ_EXERCISE',
   'android.permission.health.READ_HEART_RATE',
   'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
   'android.permission.health.READ_DISTANCE',
-  'android.permission.health.READ_HEALTH_DATA_HISTORY',
 ];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
