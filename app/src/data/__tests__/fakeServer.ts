@@ -368,6 +368,25 @@ export function createFakeServer() {
       }
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
+      // activity.md §2: the heart-rate patch, applied onto the stored sets and blocks (write-only)
+      if (type === 'workout-sessions' && ('setHeartRates' in data || 'cardioEnrichment' in data)) {
+        if ('sets' in data || 'cardio' in data) {
+          throw new ApiError('invalid', { status: 400, message: 'heart_rate_patch_with_arrays', issues: [{ path: ['setHeartRates'], message: 'heart_rate_patch_with_arrays' }] });
+        }
+        const sets = ((row.sets as Record<string, unknown>[] | undefined) ?? []).map((x) => ({ ...x }));
+        for (const p of (data.setHeartRates as { exerciseId: string; setIndex: number; hr: unknown }[] | undefined) ?? []) {
+          const target = sets.find((x) => x.exerciseId === p.exerciseId && x.setIndex === p.setIndex && x.done);
+          if (target) target.hr = p.hr;
+        }
+        const cardio = ((row.cardio as Record<string, unknown>[] | undefined) ?? []).map((x) => ({ ...x }));
+        for (const p of (data.cardioEnrichment as { index: number; kind: string; enrichment: unknown }[] | undefined) ?? []) {
+          if (cardio[p.index]?.kind === p.kind) cardio[p.index].enrichment = p.enrichment;
+        }
+        delete data.setHeartRates;
+        delete data.cardioEnrichment;
+        data.sets = sets;
+        data.cardio = cardio;
+      }
       // activity.md §1: a PUT that would make a second live row hold an hcRecordId is 409 too
       if (server.enforceNaturalKeys && type === 'activity-sessions') {
         const next = { ...row, ...data };

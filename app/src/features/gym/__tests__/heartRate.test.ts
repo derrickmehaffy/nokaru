@@ -162,8 +162,12 @@ describe('re-reads', () => {
     await expect(rereadGymNumbers(db, NOW)).resolves.toBe(1);
     const ops = db.select().from(outbox).all();
     expect(ops.map((o) => [o.clientId, o.op])).toEqual([['recent', 'update']]);
-    expect(Object.keys(ops[0].payload).sort()).toEqual(['cardio', 'enrichment', 'sets']);
-    expect((ops[0].payload.sets as WorkoutSet[])[0].hr).toMatchObject({ avg: 120 });
+    // Only the numbers go out, never sets or cardio (they'd overwrite another phone's edit)
+    expect(Object.keys(ops[0].payload).sort()).toEqual(['enrichment', 'setHeartRates']);
+    expect(ops[0].payload.setHeartRates).toEqual([{ exerciseId: 'squat', setIndex: 0, hr: expect.objectContaining({ avg: 120 }) }]);
+    // The local copy shows it at once
+    const local = db.select().from(workoutSessions).all().find((x) => x.clientId === 'recent')!;
+    expect(local.sets[0].hr).toMatchObject({ avg: 120 });
   });
 
   it('at most every 10 minutes; a review opening reads its own session at once, up to 30 days back', async () => {
