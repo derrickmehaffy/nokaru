@@ -24,7 +24,11 @@ exact label entry ([`photo.md`](photo.md#label-entries)):
 How the app uses it:
 - **only the totals are known:** the app sends `servingSize: "serving"`, the total as
   `kcalPerServing`, and `servingsEaten: 1`;
-- **"Clear label":** sends `label: null`. The entry becomes non-exact and keeps its items.
+- **"Clear label":** sends `label: null`. The entry becomes non-exact and keeps its items and
+  totals. On a label entry it also becomes **`source: "manual"`**: the numbers are the user's now,
+  and a row with `source: "label"` but no label is one a client could never write. Sending
+  `source: "label"` together with `label: null` is **400**. Re-sending a label makes it
+  `source: "label"` and exact again.
 
 **One item:** the app computes the item's numbers from the label (per serving × servings, using
 the rounding in §B) and sends the row with `fixed: "label"`.
