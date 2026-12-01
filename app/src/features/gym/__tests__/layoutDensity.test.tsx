@@ -271,7 +271,7 @@ describe('C. one compact row per set, and the weight in one row', () => {
     expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }))).toBeOnTheScreen();
     await expand('chest-press');
     expect(within(row).getByTestId('weight-chest-press')).toBeOnTheScreen();
-    for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir} 5 lb`));
+    for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir} 5 pounds`));
     await expand('chest-press');
     const input = within(row).getByTestId('weight-chest-press');
     expect(input.props.maxFontSizeMultiplier).toBe(1.6);
