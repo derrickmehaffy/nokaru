@@ -9,6 +9,7 @@ import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import type { Slot } from '@/data/schema';
 import { gramsInput, kcalInput } from '@/features/meal/logic';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { pickLabelPhoto, prepareLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
 import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
@@ -23,6 +24,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { adjustmentText, MAX_PHOTO_NOTE, queueMealPhoto, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
+import { readReceiptPhoto, RECEIPT_COPY, receiptDescription, saveReceiptMeal, type PhotoKind } from './receipt';
 
 interface RowDraft {
   name: string;
@@ -30,12 +32,20 @@ interface RowDraft {
   kcal: string;
   protein: string;
 }
+/**
+ * A food photo's review keeps the photo (it is saved with the meal as a thumbnail). A receipt's
+ * keeps nothing of it: `jpeg` and `preview` are absent and `place` is the restaurant, if read.
+ */
+type Reviewed = { read: MealRead; jpeg: Uint8Array; preview: string; receipt?: undefined } | { read: MealRead; jpeg?: undefined; preview?: undefined; receipt: { place: string | null } };
 type Stage =
-  /** `later`: a photo the preview couldn't reach the server for, kept to queue if the user wants. */
-  | { kind: 'start'; message: string | null; later?: Uint8Array }
+  /**
+   * `later`: a photo the preview couldn't reach the server for, kept to queue if the user wants.
+   * `asFood`: a photo read as a receipt that wasn't one, kept (in memory) to read as food instead.
+   */
+  | { kind: 'start'; message: string | null; later?: Uint8Array; asFood?: Uint8Array }
   | { kind: 'reading' }
-  | { kind: 'review'; read: MealRead; jpeg: Uint8Array; preview: string }
-  | { kind: 'saving'; read: MealRead; jpeg: Uint8Array; preview: string };
+  | ({ kind: 'review' } & Reviewed)
+  | ({ kind: 'saving' } & Reviewed);
 
 const rowsOf = (items: MealItem[]): RowDraft[] =>
   items.map((it) => ({ name: it.name, portion: it.portion, kcal: String(it.calories), protein: String(Math.round(it.proteinG * 10) / 10) }));
@@ -73,6 +83,10 @@ export function MealPhotoScreen() {
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   const [stage, setStage] = useState<Stage>({ kind: 'start', message: null });
   const [note, setNote] = useState('');
+  // Food | Receipt, offered only when the server reads receipts (app-config `receiptPhoto`)
+  const receiptOn = useAppConfig((s) => s.receiptPhoto);
+  const [choice, setChoice] = useState<PhotoKind>('food');
+  const photoKind: PhotoKind = receiptOn ? choice : 'food';
   const [rows, setRows] = useState<RowDraft[]>([]);
   const [slot, setSlot] = useState<Slot>(() => useLogDraft.getState().slot ?? defaultSlot(new Date(now()), tz));
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +120,11 @@ export function MealPhotoScreen() {
       else if (picked.reason === 'failed') say("Couldn't open that · type the meal instead");
       return;
     }
+    // A receipt is read online only: offline there'd be nothing to review, and its photo isn't kept
+    if (photoKind === 'receipt' && offline) {
+      say(RECEIPT_COPY.offline);
+      return;
+    }
     const controller = new AbortController();
     inFlight.current = controller;
     setStage({ kind: 'reading' });
@@ -117,6 +136,29 @@ export function MealPhotoScreen() {
       say("Couldn't use that photo · try another");
       return;
     }
+    if (photoKind === 'receipt') {
+      await readReceipt(jpeg, controller);
+      return;
+    }
+    await readFood(jpeg, controller);
+  };
+
+  const readReceipt = async (jpeg: Uint8Array, controller: AbortController) => {
+    const result = await readReceiptPhoto(jpeg, note, controller.signal);
+    if (controller.signal.aborted || inFlight.current !== controller) return;
+    inFlight.current = null;
+    if (!result.ok) {
+      // Not a receipt: offer to read the same photo as food. Nothing is queued for a receipt
+      setStage({ kind: 'start', message: result.message, ...(result.notReceipt ? { asFood: jpeg } : {}) });
+      AccessibilityInfo.announceForAccessibility(result.message);
+      return;
+    }
+    setRows(rowsOf(result.read.items));
+    setStage({ kind: 'review', read: result.read, receipt: { place: result.read.place } });
+    AccessibilityInfo.announceForAccessibility(RECEIPT_COPY.estimated(groupThousands(result.read.calories)));
+  };
+
+  const readFood = async (jpeg: Uint8Array, controller: AbortController) => {
     if (offline) {
       inFlight.current = null;
       await queueLater(jpeg);
@@ -150,6 +192,17 @@ export function MealPhotoScreen() {
     setError(null);
     setStage({ ...stage, kind: 'saving' });
     const at = new Date(now());
+    if (stage.receipt) {
+      try {
+        await saveReceiptMeal(db, { description: receiptDescription(note, stage.receipt.place, parsed.items), items: parsed.items, slot, tz, at: at.getTime() });
+        leave();
+      } catch (e) {
+        console.warn('receipt photo: could not save', e instanceof Error ? e.message : e);
+        setStage({ ...stage, kind: 'review' });
+        setError("Couldn't save that · try again");
+      }
+      return;
+    }
     const description = (note.trim() || parsed.items.map((it) => it.name).join(', ')).slice(0, 500);
     const result = await saveMealPhoto(db, stage.jpeg, {
       eatenAt: at.toISOString(),
@@ -192,7 +245,7 @@ export function MealPhotoScreen() {
 
   return (
     <View testID="meal-photo" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title="Meal from a photo" back />
+      <ScreenHeader title={photoKind === 'receipt' ? RECEIPT_COPY.title : 'Meal from a photo'} back />
       <ScrollView
         ref={scrollRef}
         keyboardShouldPersistTaps="handled"
@@ -202,20 +255,47 @@ export function MealPhotoScreen() {
       >
         {stage.kind === 'start' ? (
           <View style={[styles.card, { backgroundColor: t.surface }]}>
-            <Text style={[label, { color: t.muted }]}>Anything the photo can&apos;t show? Optional</Text>
+            {receiptOn ? (
+              <View accessibilityRole="radiogroup" accessibilityLabel={RECEIPT_COPY.choiceLabel} style={styles.kinds}>
+                {(['food', 'receipt'] as const).map((k) => {
+                  const on = choice === k;
+                  return (
+                    <Pressable
+                      key={k}
+                      accessibilityRole="radio"
+                      accessibilityLabel={k === 'food' ? RECEIPT_COPY.choiceFood : RECEIPT_COPY.choiceReceipt}
+                      accessibilityState={{ checked: on }}
+                      onPress={() => {
+                        setChoice(k);
+                        setStage({ kind: 'start', message: null });
+                      }}
+                      style={[styles.kind, { backgroundColor: on ? t.accent : t.surface2 }]}
+                    >
+                      <Icon name={k === 'food' ? 'restaurant' : 'receipt_long'} size={20} color={on ? t.onAccent : t.text} />
+                      <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>
+                        {k === 'food' ? RECEIPT_COPY.choiceFood : RECEIPT_COPY.choiceReceipt}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <Text style={[label, { color: t.muted }]}>{photoKind === 'receipt' ? RECEIPT_COPY.noteLabel : "Anything the photo can't show? Optional"}</Text>
             <TextInput
-              accessibilityLabel="Note for the photo, optional"
+              accessibilityLabel={photoKind === 'receipt' ? RECEIPT_COPY.noteA11y : 'Note for the photo, optional'}
               value={note}
               onChangeText={setNote}
               maxLength={MAX_PHOTO_NOTE}
-              placeholder={'Like "half of it" or "cooked in butter"'}
+              placeholder={photoKind === 'receipt' ? RECEIPT_COPY.notePlaceholder : 'Like "half of it" or "cooked in butter"'}
               placeholderTextColor={t.muted}
               multiline
               style={[styles.textInput, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
             />
             <Button title="Take a photo" onPress={() => void take('camera')} />
             <Button variant="secondary" title="Choose a photo" onPress={() => void take('library')} />
-            {offline ? (
+            {photoKind === 'receipt' ? (
+              <Text style={[caption, { color: t.muted }]}>{offline ? RECEIPT_COPY.offline : RECEIPT_COPY.hint}</Text>
+            ) : offline ? (
               <Text style={[caption, { color: t.muted }]}>
                 You&apos;re offline. The photo is saved now and estimated when you&apos;re back online, with no review.
               </Text>
@@ -229,6 +309,21 @@ export function MealPhotoScreen() {
                   {stage.message}
                 </Text>
               </View>
+            ) : null}
+            {stage.asFood ? (
+              <Button
+                variant="secondary"
+                title={RECEIPT_COPY.tryAsFood}
+                onPress={() => {
+                  const jpeg = stage.asFood;
+                  if (!jpeg) return;
+                  const controller = new AbortController();
+                  inFlight.current = controller;
+                  setChoice('food');
+                  setStage({ kind: 'reading' });
+                  void readFood(jpeg, controller);
+                }}
+              />
             ) : null}
             {stage.later ? (
               <Button
@@ -246,14 +341,16 @@ export function MealPhotoScreen() {
         {stage.kind === 'reading' ? (
           <View testID="meal-photo-reading" style={[styles.card, styles.reading, { backgroundColor: t.surface }]}>
             <ActivityIndicator color={t.accent} />
-            <Text style={[body, { color: t.text, flex: 1 }]}>Estimating the meal…</Text>
+            <Text style={[body, { color: t.text, flex: 1 }]}>{photoKind === 'receipt' ? RECEIPT_COPY.reading : 'Estimating the meal…'}</Text>
             <Button variant="secondary" title="Cancel" onPress={cancelRead} />
           </View>
         ) : null}
 
         {reviewing ? (
           <>
-            <Image accessibilityIgnoresInvertColors accessible={false} source={{ uri: stage.preview }} resizeMode="cover" style={[styles.photo, { backgroundColor: t.surface2 }]} />
+            {stage.preview ? (
+              <Image testID="meal-photo-preview" accessibilityIgnoresInvertColors accessible={false} source={{ uri: stage.preview }} resizeMode="cover" style={[styles.photo, { backgroundColor: t.surface2 }]} />
+            ) : null}
             <View style={[styles.card, { backgroundColor: t.surface }]}>
               <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
                 Estimate
@@ -412,6 +509,8 @@ const styles = StyleSheet.create({
   },
   addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  kinds: { flexDirection: 'row', gap: 8 },
+  kind: { flex: 1, minHeight: 48, borderRadius: radii.full, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12 },
   slot: { minHeight: 48, paddingHorizontal: 14, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center' },
   message: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   footerMessage: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },

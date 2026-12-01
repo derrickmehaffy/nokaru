@@ -154,3 +154,11 @@ it('authorizedImage: no token, no source', async () => {
   await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
   await expect(authorizedImage('/api/meal-entries/x/photo')).resolves.toBeNull();
 });
+
+// PROVISIONAL (receipt photos, photo.md pending): the mark is either `source: receipt` or a
+// `photoKind`; this covers the source variant, which needs no local column.
+it('a meal from a receipt says so, as an estimate, with no photo', async () => {
+  await photoMeal({ source: 'receipt', hasPhoto: false, estimateAdjustment: null });
+  expect(await screen.findByText('From a receipt')).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Estimate' })).toBeOnTheScreen();
+});

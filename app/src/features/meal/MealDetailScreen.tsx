@@ -21,6 +21,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
@@ -544,7 +545,7 @@ function MealEditor({
             <Icon name="auto_awesome" size={18} color={t.accent} />
             {/* Its natural width, never squeezed: a long badge wraps to the next line instead (it broke "ESTIMA/TE" on the cover) */}
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
-              {meal.source === 'ai' || meal.source === 'photo' ? 'Estimate' : 'Numbers'}
+              {meal.source === 'ai' || meal.source === 'photo' || isFromReceipt(meal) ? 'Estimate' : 'Numbers'}
             </Text>
             {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
@@ -553,6 +554,10 @@ function MealEditor({
             ) : status ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
+              </View>
+            ) : isFromReceipt(meal) ? (
+              <View style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
+                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{RECEIPT_COPY.fromReceipt}</Text>
               </View>
             ) : null}
           </View>
