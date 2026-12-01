@@ -486,3 +486,16 @@ describe('receipt photos (photo.md "Receipt photos")', () => {
     expect(cleared.body.data).toMatchObject({ source: 'manual', photoKind: null });
   });
 });
+
+describe('a receipt meal moved to its label (App 3: "Use the label numbers")', () => {
+  it('PUT { label } on a receipt meal: 200, source label, photoKind cleared', async () => {
+    const saved = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, photoKind: 'receipt' }) });
+    expect(saved.body.data.photoKind).toBe('receipt');
+    const res = await request()
+      .put(`/api/meal-entries/${saved.body.data.documentId}`)
+      .set(as(A.token))
+      .send({ data: { label: { servingSize: '1 sandwich', kcalPerServing: 620, proteinPerServing: 30, servingsEaten: 1 } } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: 'label', photoKind: null, calories: 620, estimateExact: true });
+  });
+});
