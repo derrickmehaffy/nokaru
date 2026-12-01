@@ -5,6 +5,62 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-01
+
+A big one: easier gym days on the folded screen, much finer control over food, water tracking, and Claude can now log for you if you allow it. Install it over 1.2.x; your data is kept.
+
+### Gym
+- **One exercise at a time** on the folded screen: just the current lift and an "Up next" line, which opens the full list. It's on by default; turn it off in Settings (#325, #326)
+- **Start any exercise now**, or mark one busy and do it later (#217)
+- **Preview the plan** before you start (#266)
+- **A session review** after you finish, also reachable from History, with a "next time" line and personal best badges (#216, #235, #232)
+- **A lift chart** on Progress (#231)
+- Take 15 s off the rest timer, as well as adding 30 s (#305)
+- Weights move in the plate step you use (e.g. 5 lb) and start at the suggested weight (#210, #221)
+- Every exercise links to a web image search, in place of pictures (#225, #243)
+- Your next session, and today's session, show on Today (#282, #297)
+- If your readiness answers held back increases, Move offers a quick recheck after 14 days (#302)
+- Many layout fixes for the folded screen and large text (#253, #288, #320)
+
+### Food
+- **Log a meal from a photo**, reviewed before you save. The estimate shows a range (#300, #291)
+- **Photograph a nutrition label** to fill in its numbers, or use a label's numbers for a meal (#277, #219)
+- **My foods:** save foods with their label nutrients (carbs, fat, sugar, fibre, sodium) and add them to a meal by servings (#278, #289, #294, #327)
+- **Fix a meal** with a short correction, change an item's amount, or remove an item (#233, #254, #268)
+- **Amount eaten:** say you ate less or more than the meal (#261)
+- **Leftovers:** save the rest of a meal for later (#263)
+- **My usuals** on the Recipes tab (#239)
+- **Nutrition details** by day, week and month (#281)
+- A photo meal shows its photo on its detail page (#316)
+- Queue a meal photo while offline; it's estimated when you're back online (#312)
+
+### Water
+- Log water on Today with your own containers, set a daily goal, and get an optional reminder every 2 hours (#240, #296, #252)
+- Water shows on Progress, the weekly check-in, and each History day (#274, #276, #280)
+
+### Claude
+- **Claude can log for you, if you allow it.** Choose none, read or write for each area, or use a quick preset. Raising access asks for your password or two-step code. Every change Claude makes is listed in the app with an undo (#256, #262, #265)
+- Claude now sees your protein goal and your steps (#248)
+
+### Account and other
+- Set up two-step sign-in in the app, and change your password (#173)
+- Steps on Progress against your step target (#275)
+- Opt-in notification for important notices (#140)
+- Links from emails open in the app (#175, #178, #180)
+
+### Fixed
+- Removed foods stay removed when a meal is re-estimated (#269)
+- The keyboard no longer covers the field you're typing in (#166, #186, #260)
+- Gym and check-in dates follow your profile's time zone (#259, #264)
+- Better TalkBack support for sheets, check-ins and the Back button (#183, #187, #189, #190)
+- Upgrading from 1.2.x re-syncs your data once, so leftovers and photos show correctly (#306)
+
+### Security
+- Security hardening across the app and server (#156, #177, #179, #270, #301, #324)
+
+**Install:** download `nokaru-1.3.0.apk`, check it against `nokaru-1.3.0.apk.sha256`, and install it over 1.2.x.
+**Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
+
 ## [1.2.1] - 2026-11-30
 
 Fixes 1.2.0 closing straight away when you open it. Install it over 1.2.0; your data is kept.
@@ -52,5 +108,6 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.1.0...v1.2.0
