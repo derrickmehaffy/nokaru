@@ -1,0 +1,220 @@
+/**
+ * M7a slice 1a: per-area levels on the grant, enforced in the readers on every call
+ * (docs/contracts/mcp-write.md §1–§3). Read-only: no write tool exists yet.
+ */
+import { randomBytes } from 'node:crypto';
+
+import { AREAS, HEALTH_AREAS, UID_AREA, effectiveAreas, legacyAreas, unmappedUids } from '../../src/lib/mcp-areas';
+import { AreaDenied, listOwned } from '../../src/lib/owned';
+import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
+import { nokaruTools } from '../../src/mcp-tools';
+import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
+import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { as, createUser, shareWithApps } from '../helpers/users';
+
+const HOST = 'localhost:1337';
+const MCP = '/api/fitness/mcp';
+const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+const CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+const GRANT = 'plugin::end-users-mcp.mcp-grant';
+const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
+
+const q = (uid: string) => getStrapi().db.query(uid);
+const cid = () => randomBytes(16).toString('hex');
+const today = () => new Date().toISOString().slice(0, 10);
+
+type User = { id: number; documentId: string; token: string };
+let user: User;
+
+async function seed(name: string): Promise<User> {
+  const made = await createUser({ role: 'Member', name });
+  const row = await q('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
+  await shareWithApps(made.documentId);
+  expect((await request().put('/api/me/profile').set(as(made.token)).send({ data: PROFILE })).status).toBe(200);
+  const owner = row.id as number;
+  await q('api::meal-entry.meal-entry').create({ data: { owner, clientId: cid(), localDate: today(), eatenAt: new Date(), slot: 'lunch', description: 'Salad', calories: 500, proteinG: 40, source: 'manual', estimateStatus: 'done', items: [] } });
+  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(), weightKg: 80, source: 'manual' } });
+  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 60_000), weightKg: 80.4, source: 'health_connect' } });
+  return { id: owner, documentId: made.documentId, token: made.token };
+}
+
+/** A live grant with `areas` (or null: the legacy grant) and an access token for it. */
+async function issue(u: User, areas: Record<string, string> | null, includeHealthConnect = false) {
+  const grant = await q(GRANT).create({ data: { user: u.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect, areas, ceiling: areas } });
+  const raw = randomBytes(32).toString('base64url');
+  await q('plugin::end-users-mcp.mcp-token').create({
+    data: { tokenHash: hashToken(raw), kind: 'access', family: cid(), grant: grant.id, clientId: CLIENT, resource: `http://${HOST}${MCP}`, scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
+  });
+  return { raw, grantId: grant.id as number };
+}
+
+const rpc = async (token: string, method: string, params: Record<string, unknown> = {}, name?: string) => {
+  const req = request()
+    .post(MCP)
+    .set('Host', HOST)
+    .set('Authorization', `Bearer ${token}`)
+    .set('Accept', 'application/json, text/event-stream')
+    .set('Content-Type', 'application/json')
+    .set('MCP-Protocol-Version', '2026-07-28')
+    .set('Mcp-Method', method);
+  if (name) req.set('Mcp-Name', name);
+  const res = await req.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: META } }));
+  expect(res.status).toBe(200);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- read loosely
+  return JSON.parse(res.text) as { result?: any; error?: { message: string } };
+};
+const listTools = async (token: string) => ((await rpc(token, 'tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name).sort();
+const callTool = (token: string, name: string, args: Record<string, unknown> = {}) => rpc(token, 'tools/call', { name, arguments: args }, name);
+
+beforeAll(async () => {
+  await setupStrapi();
+  getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  user = await seed('Area Sample');
+});
+afterAll(async () => {
+  await teardownStrapi();
+});
+
+describe('the area table', () => {
+  it('every per-user type is mapped to an area (req. 5)', () => {
+    expect(unmappedUids()).toEqual([]);
+    for (const area of Object.values(UID_AREA)) expect(Object.keys(AREAS)).toContain(area);
+  });
+
+  it('every Nokaru tool declares its areas, and only known ones', () => {
+    for (const tool of nokaruTools()) {
+      const needs = TOOL_AREAS[tool.name];
+      expect(needs).toBeDefined();
+      for (const area of [...(needs.all ?? []), ...(needs.any ?? [])]) expect(Object.keys(AREAS)).toContain(area);
+    }
+  });
+
+  it('effective levels: unknown areas and values are none; nothing exceeds its area’s highest; null is the legacy grant', () => {
+    expect(effectiveAreas({ meals: 'write', gym: 'write', made_up: 'read', weights: 'admin' }, false)).toEqual({ meals: 'write', gym: 'read' });
+    expect(effectiveAreas(null, false)).toEqual(legacyAreas(false));
+    expect(effectiveAreas('nope', false)).toEqual({});
+    const legacy = legacyAreas(false);
+    expect(Object.values(legacy)).not.toContain('write');
+    for (const area of HEALTH_AREAS) expect(legacy[area]).toBeUndefined();
+    expect(legacyAreas(true).health_connect).toBe('read');
+    // Areas the read-only consent wording never named (water, check-ins) are never in the legacy set
+    for (const area of ['water', 'checkins'] as const) {
+      expect(legacy[area]).toBeUndefined();
+      expect(legacyAreas(true)[area]).toBeUndefined();
+      expect(effectiveAreas(null, true)[area]).toBeUndefined();
+    }
+    // The ones it named stay: food, weight, gym, steps, targets, and days off (shown on that screen's tools)
+    expect(legacy).toMatchObject({ meals: 'read', weights: 'read', gym: 'read', steps: 'read', targets: 'read', days_off: 'read' });
+  });
+
+  it('an area at none (or a type with no area) is refused in the reader itself, so no tool can skip it (req. 6)', async () => {
+    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: user.id, areas: { meals: 'read' } }, { fields: ['localDate'], limit: 5 })).rejects.toBeInstanceOf(AreaDenied);
+    await expect(listOwned(getStrapi(), 'api::meal-entry.meal-entry', { userId: user.id, areas: { meals: 'read' } }, { fields: ['localDate'], limit: 5 })).resolves.toBeDefined();
+  });
+});
+
+describe('tools follow the levels (req. 1 and 4)', () => {
+  it('a legacy grant (null areas) sees every tool, as before', async () => {
+    const { raw } = await issue(user, null);
+    expect(await listTools(raw)).toEqual(Object.keys(TOOL_AREAS).sort());
+  });
+
+  it('meals only: the meal tools, and get_today without the other areas’ parts (absent, never empty)', async () => {
+    const { raw } = await issue(user, { meals: 'read' });
+    expect(await listTools(raw)).toEqual(['get_days', 'get_today', 'list_meals']);
+    const out = (await callTool(raw, 'get_today')).result.structuredContent;
+    expect(Object.keys(out).sort()).toEqual(['date', 'eaten', 'meals']);
+    const days = (await callTool(raw, 'get_days', { from: today(), to: today() })).result.structuredContent;
+    expect(Object.keys(days).sort()).toEqual(['days']);
+    expect(Object.keys(days.days[0]).sort()).toEqual(['calories', 'date', 'mealsLogged', 'proteinG']);
+  });
+
+  it('steps only: get_today has the actual steps and no target (the target is the targets area’s)', async () => {
+    await q('api::daily-step.daily-step').create({ data: { owner: user.id, clientId: cid(), localDate: today(), steps: 3210, source: 'manual' } });
+    const { raw } = await issue(user, { steps: 'read' });
+    expect(await listTools(raw)).toEqual(['get_days', 'get_today']);
+    const out = (await callTool(raw, 'get_today')).result.structuredContent;
+    expect(out).toEqual({ date: today(), steps: { actual: 3210 } });
+    const withTargets = (await callTool((await issue(user, { steps: 'read', targets: 'read' })).raw, 'get_today')).result.structuredContent;
+    expect(withTargets.steps).toEqual({ actual: 3210, target: 9000 });
+  });
+
+  it('the shape depends only on the grant, never on whether data exists', async () => {
+    const empty = await seed('Empty Sample');
+    await q('api::meal-entry.meal-entry').deleteMany({ where: { owner: empty.id } });
+    await q('api::weight-entry.weight-entry').deleteMany({ where: { owner: empty.id } });
+    const areas = { meals: 'read', weights: 'read', targets: 'read' };
+    const a = (await callTool((await issue(user, areas)).raw, 'get_today')).result.structuredContent;
+    const b = (await callTool((await issue(empty, areas)).raw, 'get_today')).result.structuredContent;
+    expect(Object.keys(b).sort()).toEqual(Object.keys(a).sort());
+    expect(b.weight).toBeNull();
+  });
+
+  it('a hidden tool called by name runs nothing and returns no data', async () => {
+    const { raw } = await issue(user, { meals: 'read' });
+    const res = await callTool(raw, 'get_weights', { from: today(), to: today() });
+    const text = JSON.stringify(res);
+    expect(res.result?.structuredContent).toBeUndefined();
+    expect(text).not.toMatch(/80\.4|weightKg/);
+  });
+
+  it('targets none: get_targets hidden; tools still work out dates from the time zone', async () => {
+    const { raw } = await issue(user, { meals: 'read', gym: 'read' });
+    expect(await listTools(raw)).not.toContain('get_targets');
+    expect((await callTool(raw, 'list_meals', { from: today(), to: today() })).result.isError).toBeFalsy();
+    expect((await callTool(raw, 'get_next_session')).result.isError).toBeFalsy();
+  });
+});
+
+describe('Health Connect composes with the type’s own area (req. 7)', () => {
+  it('weights without health_connect: HC rows stay out; with it they come back', async () => {
+    const weights = async (areas: Record<string, string>) =>
+      ((await callTool((await issue(user, areas)).raw, 'get_weights', { from: today(), to: today() })).result.structuredContent.entries as Array<{ source: string }>).map((e) => e.source).sort();
+    expect(await weights({ weights: 'read' })).toEqual(['manual']);
+    expect(await weights({ weights: 'read', health_connect: 'read' })).toEqual(['health_connect', 'manual']);
+    // health_connect alone grants no weights
+    expect(await listTools((await issue(user, { health_connect: 'read' })).raw)).not.toContain('get_weights');
+  });
+});
+
+describe('levels are read on every call (req. 1)', () => {
+  it('a downgrade in the database reaches a live token on its next call', async () => {
+    const { raw, grantId } = await issue(user, { meals: 'read', weights: 'read' });
+    expect(await listTools(raw)).toContain('get_weights');
+    await q(GRANT).update({ where: { id: grantId }, data: { areas: { meals: 'read' } } });
+    expect(await listTools(raw)).not.toContain('get_weights');
+    const res = await callTool(raw, 'get_weights', { from: today(), to: today() });
+    expect(res.result?.structuredContent).toBeUndefined();
+  });
+
+  it('a malformed stored areas value (a string, an array) reads as none, never as the legacy set', async () => {
+    // Written JSON-encoded straight to the column: valid JSON that isn't an object, on SQLite and
+    // Postgres alike (Postgres refuses a bare string in a json column)
+    const { tableName } = getStrapi().db.metadata.get(GRANT);
+    for (const bad of ['meals', ['meals'], 42]) {
+      const { raw, grantId } = await issue(user, null);
+      await getStrapi().db.connection(tableName).where('id', grantId).update({ areas: JSON.stringify(bad) });
+      expect(await listTools(raw)).toEqual([]);
+    }
+    // A stored null is still the legacy grant
+    expect(await listTools((await issue(user, null)).raw)).toEqual(Object.keys(TOOL_AREAS).sort());
+  });
+
+  it('a revoked grant keeps no areas or ceiling, and its token is dead (SEC-054)', async () => {
+    const { raw, grantId } = await issue(user, { meals: 'read' });
+    await getStrapi().plugin('end-users-mcp').service('oauth').revokeGrant(grantId);
+    const row = await q(GRANT).findOne({ where: { id: grantId } });
+    expect(row).toMatchObject({ areas: {}, ceiling: {} });
+    expect(row.revokedAt).not.toBeNull();
+    const res = await request().post(MCP).set('Host', HOST).set('Authorization', `Bearer ${raw}`).set('Accept', 'application/json, text/event-stream').set('Content-Type', 'application/json').send('{}');
+    expect(res.status).toBe(401);
+  });
+
+  it('a consent resets the levels to what that screen grants (here: the legacy read-only set)', async () => {
+    const fresh = await seed('Consent Sample');
+    const { grantId } = await issue(fresh, { meals: 'write', weights: 'write' });
+    await getStrapi().plugin('end-users-mcp').service('grants').upsert({ userId: fresh.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false });
+    const row = await q(GRANT).findOne({ where: { id: grantId } });
+    expect(row).toMatchObject({ areas: null, ceiling: null });
+  });
+});

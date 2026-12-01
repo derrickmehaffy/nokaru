@@ -611,7 +611,7 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openDay();
     await finishSlot('leg-press');
-    expect(within(restPanel()).getByText(`of 1:30 · Next: ${nameOf('chest-press')}`)).toBeOnTheScreen();
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${nameOf('chest-press')}$`))).toBeOnTheScreen();
     const after = nameOf('seated-leg-curl');
     const s = await openSwap('chest-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));

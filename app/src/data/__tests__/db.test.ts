@@ -44,6 +44,7 @@ describe('local database', () => {
         'rekey_map',
         'saved_meals',
         'sync_state',
+        'water_entries',
         'weight_entries',
         'workout_sessions',
       ].sort(),
