@@ -28,6 +28,10 @@ Postgres). Owner: Server session; changes go through the PM. Schemas are in `@no
     The app hides them from the recipe library and restores them from Settings; the server only
     stores the list. **A `PUT` that leaves it out keeps it** (unlike `favoriteRecipes`), so an older
     app can't wipe it. The profile always answers it, `[]` by default.
+  - **`waterGoalMl`** (the daily water goal, 500–6000 ml, or `null` for the app's default) syncs
+    the goal across devices. Like `hiddenRecipes`, **a `PUT` that leaves it out keeps it**, so a
+    1.3.0 app never clears it. The profile always answers it, `null` until set. The app adopts it
+    later; a 1.3.0 app ignores it.
   - `{}` changes nothing and answers the profile.
   - A profile that isn't set up yet → **409** `profile_not_set_up`: use `PUT` first.
 

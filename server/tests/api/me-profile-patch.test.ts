@@ -135,3 +135,25 @@ describe('hiddenRecipes ("Not for me", REC-04)', () => {
     expect((await profileOf(b.token)).hiddenRecipes).toEqual([]);
   });
 });
+
+describe('waterGoalMl (the daily water goal, synced across devices)', () => {
+  it('is null by default, set and cleared by PATCH, bounded to 500–6000', async () => {
+    const { token } = await member();
+    expect((await profileOf(token)).waterGoalMl).toBeNull();
+    expect((await patch(token, { waterGoalMl: 2500 })).status).toBe(200);
+    expect((await profileOf(token)).waterGoalMl).toBe(2500);
+    for (const bad of [499, 6001, 1500.5, '2000']) expect((await patch(token, { waterGoalMl: bad })).status).toBe(400);
+    expect((await profileOf(token)).waterGoalMl).toBe(2500);
+    expect((await patch(token, { waterGoalMl: null })).status).toBe(200);
+    expect((await profileOf(token)).waterGoalMl).toBeNull();
+  });
+
+  it('a PUT that leaves it out keeps it (a 1.3.0 app never clears it); a PUT that sends it sets it', async () => {
+    const { token } = await member();
+    await patch(token, { waterGoalMl: 3000 });
+    expect((await request().put('/api/me/profile').set(as(token)).send(profileInput)).status).toBe(200);
+    expect((await profileOf(token)).waterGoalMl).toBe(3000);
+    expect((await request().put('/api/me/profile').set(as(token)).send({ ...profileInput, waterGoalMl: 1800 })).status).toBe(200);
+    expect((await profileOf(token)).waterGoalMl).toBe(1800);
+  });
+});
