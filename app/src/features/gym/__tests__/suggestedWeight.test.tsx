@@ -316,6 +316,10 @@ describe('spoken units: never "lb" or "kg" in what the screen reader says', () =
     setDims({ ...dims, fontScale: 1 });
     await midSession(unit);
     await act(async () => undefined);
+    // On the cover the finished lifts are folded into one row (task QW): show them, so their rows'
+    // labels are checked too (the fold row's own label is in what's said either way).
+    const fold = screen.queryByTestId('fold-done');
+    if (fold) await fireEvent.press(fold);
     expect(screen.getByTestId('weight-cap-chest-press')).toBeOnTheScreen();
     expect(screen.getByTestId('hint-chest-press')).toBeOnTheScreen();
     const said = spokenWords();

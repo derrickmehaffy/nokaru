@@ -14,6 +14,7 @@ import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
 import { CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
+import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
@@ -41,6 +42,8 @@ export default {
     // Production refuses to start without a real email provider (the config itself tolerates it,
     // so that `strapi build` needs no runtime variables)
     assertEmailConfig();
+    // AI_FAKE (camera contract S3): refused at startup in production and on Strapi Cloud
+    assertAiFakeAllowed();
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
@@ -94,7 +97,10 @@ export default {
     if (appLinks) strapi.log.warn(appLinks);
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (apiKey) {
+    if (aiFakeOn()) {
+      // Local runs and e2e: canned answers, no model client at all
+      installAiFake(strapi);
+    } else if (apiKey) {
       strapi
         .service('api::estimator.estimator')
         .use(

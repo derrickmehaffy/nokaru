@@ -1,8 +1,9 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, display, fonts, label } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
 import { groupThousands, HERO_MAX_SCALE, type HeroState } from './logic';
 import { ProteinBar } from './ProteinBar';
 import { SegmentBar } from './SegmentBar';
@@ -19,6 +20,7 @@ export function Hero({
   segments,
   proteinG,
   proteinTarget,
+  onOpen,
 }: {
   state: HeroState | null;
   eaten: number;
@@ -26,6 +28,8 @@ export function Hero({
   segments: number[];
   proteinG: number;
   proteinTarget: number | null;
+  /** Tapping the total opens the nutrition details (owner request). */
+  onOpen?: () => void;
 }) {
   const { t } = useTheme();
   let big: string;
@@ -44,33 +48,51 @@ export function Hero({
     unit = 'Right around your target';
   }
   const a11y = big ? `${big} ${unit}` : unit;
+  const ratioA11y = target != null ? `${groupThousands(eaten)} of ${groupThousands(target)} kcal` : null;
+  const topInner = (
+    <>
+      <View accessible accessibilityLabel={a11y} style={styles.headline}>
+        {big ? (
+          <Text testID="hero-number" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.number, { color: t.text }]}>
+            {big}
+          </Text>
+        ) : null}
+        <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[big ? styles.unit : styles.atText, { color: big ? t.muted : t.text }]}>
+          {unit}
+        </Text>
+      </View>
+      {target != null ? (
+        <Text
+          maxFontSizeMultiplier={HERO_MAX_SCALE}
+          accessibilityLabel={ratioA11y ?? undefined}
+          style={[styles.ratio, { color: t.muted }]}
+        >
+          {groupThousands(eaten)} / {groupThousands(target)}
+        </Text>
+      ) : null}
+    </>
+  );
 
   return (
     <View
       testID="hero"
       style={[styles.card, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}
     >
-      <View style={styles.top}>
-        <View accessible accessibilityLabel={a11y} style={styles.headline}>
-          {big ? (
-            <Text testID="hero-number" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.number, { color: t.text }]}>
-              {big}
-            </Text>
-          ) : null}
-          <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[big ? styles.unit : styles.atText, { color: big ? t.muted : t.text }]}>
-            {unit}
-          </Text>
-        </View>
-        {target != null ? (
-          <Text
-            maxFontSizeMultiplier={HERO_MAX_SCALE}
-            accessibilityLabel={`${groupThousands(eaten)} of ${groupThousands(target)} kcal`}
-            style={[styles.ratio, { color: t.muted }]}
-          >
-            {groupThousands(eaten)} / {groupThousands(target)}
-          </Text>
-        ) : null}
-      </View>
+      {onOpen ? (
+        <Pressable
+          testID="hero-open"
+          accessibilityRole="button"
+          accessibilityLabel={[a11y, ratioA11y].filter(Boolean).join(', ')}
+          accessibilityHint="Opens nutrition details"
+          onPress={onOpen}
+          style={styles.top}
+        >
+          {topInner}
+          <Icon name="chevron_right" size={20} color={t.muted} />
+        </Pressable>
+      ) : (
+        <View style={styles.top}>{topInner}</View>
+      )}
       <SegmentBar segments={segments} target={target} />
       {state?.kind === 'over' ? (
         <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[caption, { color: t.muted }]}>

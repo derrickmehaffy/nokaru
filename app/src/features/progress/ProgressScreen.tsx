@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { emaTrend } from '@nokaru/shared';
-import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -25,6 +25,7 @@ import { goalDateRange } from './goalDate';
 import { HistoryPreview } from './HistoryPreview';
 import { Staircase } from './Staircase';
 import { staircase } from './staircase';
+import { StepsProgress } from './StepsProgress';
 import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
@@ -54,6 +55,7 @@ export function ProgressScreen() {
   const unit = unitWord(units);
   const today = useLocalDate(tz);
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
+  const router = useRouter();
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
@@ -211,7 +213,25 @@ export function ProgressScreen() {
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
   const liftsEl = <LiftChart db={db} units={units} />;
+  // Nutrition details (owner request): calories and protein by day, week and month
+  const nutritionEl = (
+    <Pressable
+      testID="progress-nutrition"
+      accessibilityRole="link"
+      accessibilityLabel="Nutrition: calories and protein by day, week and month"
+      onPress={() => router.push('/nutrition?period=week' as Href)}
+      style={[styles.card, styles.linkCard, { backgroundColor: t.surface }]}
+    >
+      <Icon name="restaurant" size={22} color={t.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>Nutrition</Text>
+        <Text style={[caption, { color: t.muted }]}>Calories and protein by day, week and month</Text>
+      </View>
+      <Icon name="chevron_right" size={22} color={t.muted} />
+    </Pressable>
+  );
   const waterEl = <WaterProgress db={db} today={today} start={start} unit={unitFor(units)} />;
+  const stepsEl = <StepsProgress db={db} today={today} start={start} target={profile?.stepsTarget ?? null} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -259,7 +279,9 @@ export function ProgressScreen() {
             </View>
             <View style={styles.column}>
               {chart}
+              {nutritionEl}
               {waterEl}
+              {stepsEl}
               {liftsEl}
               {historyEl}
             </View>
@@ -269,7 +291,9 @@ export function ProgressScreen() {
             {hero}
             {chart}
             {stairsEl}
+            {nutritionEl}
             {waterEl}
+            {stepsEl}
             {liftsEl}
             {historyEl}
             {list}
@@ -319,6 +343,7 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontFamily: fonts.numeral700, fontSize: 18, fontVariant: ['tabular-nums'], paddingVertical: 8 },
   card: { borderRadius: radii.lg, padding: 16, gap: 4 },
+  linkCard: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 6, gap: 12 },
   rowValue: { fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
 });
