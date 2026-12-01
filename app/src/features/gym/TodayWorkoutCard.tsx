@@ -18,7 +18,7 @@
  *
  * Dates: the profile's day (useProfileToday), like the gym day and the preview.
  */
-import { exerciseLoad, weekOf } from '@nokaru/shared';
+import { exerciseLoad } from '@nokaru/shared';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
@@ -46,13 +46,15 @@ export const NAMED_LIFTS = 2;
 export const NAMES_MAX_FONT_SCALE = 1.3;
 
 export interface NextLine {
-  /** "Session 4 · Week 2" (week 1: "Session 1 · Week 1 · Easy start", as the preview says it). */
+  /** "Session 4 · Week 2", "Session 1 · Week 1" (the gym day's header words, without week 1's "Easy start"). */
   title: string;
   /** "6 lifts · ~50 min" */
   summary: string;
-  /** "Leg press 95", "Chest press 60", then "+4"; a lift with no starting weight is its name. */
+  /** "Leg press 95", "Chest press 60" (at most NAMED_LIFTS); a lift with no starting weight is its name. */
   names: string[];
-  /** The whole of line 3, as shown at normal text. */
+  /** The lifts possible at this gym (the "6" of "6 lifts"). */
+  lifts: number;
+  /** The whole of line 3 with every name in `names`: "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4". */
   line: string;
   /** Line 3 as a screen reader says it ("6 lifts, about 50 minutes. Leg press 95 pounds, …"). */
   said: string;
@@ -65,7 +67,8 @@ export interface NextLine {
  */
 export function nextLine({ draft }: Preview): NextLine {
   const n = draft.sequenceNo;
-  const title = weekOf(n).planWeek === 1 ? fmt('gym.header.week1', { n }) : fmt('gym.header', { n, w: weekLabel(n) });
+  // Always "Session N · Week W" (PM): week 1's "· Easy start" would be the first words cut at large text.
+  const title = fmt('gym.header', { n, w: weekLabel(n) });
   const slots = possibleSlots(draft);
   const min = estimateMinutes(draft);
   const summary = fmt('today.next.line', { n: slots.length, liftWord: liftWord(slots.length), min });
@@ -79,11 +82,34 @@ export function nextLine({ draft }: Preview): NextLine {
     return { shown: `${info} ${formatWeight(w)}`, said: `${info} ${spokenWeight(w, x.unit)}` };
   });
   const rest = slots.length - named.length;
-  const names = [...named.map((x) => x.shown), ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])];
-  const line = [summary, ...names].join(' · ');
+  const names = named.map((x) => x.shown);
+  const line = lineWith({ summary, names, lifts: slots.length }, names.length);
   const saidNames = named.map((x) => x.said).join(', ') + (rest > 0 ? `, ${fmt('today.next.more.a11y', { n: rest })}` : '');
   const said = [fmt('today.next.line.a11y', { n: slots.length, liftWord: liftWord(slots.length), min }), saidNames].filter(Boolean).join('. ');
-  return { title, summary, names, line, said };
+  return { title, summary, names, lifts: slots.length, line, said };
+}
+
+/** Line 3 naming the first `k` lifts, the rest as "+N". */
+export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'lifts'>, k: number): string {
+  const shown = n.names.slice(0, k);
+  const rest = n.lifts - shown.length;
+  return [n.summary, ...shown, ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])].join(' · ');
+}
+
+/** About how wide a Label character is, in dp at 1× text (Inter 13; COVER's estimate). */
+export const LABEL_CHAR_DP = 6.2;
+
+/**
+ * Line 3 for the room it has (dp, measured): as many names as fit on the one line, so "+N" is
+ * never cut off (the cover fits "6 lifts · ~50 min · Leg press 95 · +5"). Unmeasured: all of them.
+ */
+export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1): string {
+  if (roomDp === null) return n.line;
+  for (let k = n.names.length; k > 0; k--) {
+    const line = lineWith(n, k);
+    if (line.length * LABEL_CHAR_DP * fontScale <= roomDp) return line;
+  }
+  return n.summary;
 }
 
 export function TodayWorkoutCard({
@@ -120,6 +146,8 @@ export function TodayWorkoutCard({
   );
 
   const [picker, setPicker] = useState(false);
+  // Line 3's width, so it names only the lifts that fit (and "+N" is never cut).
+  const [room, setRoom] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const gymRef = useRef<ComponentRef<typeof View>>(null);
   const measure = () =>
@@ -167,8 +195,9 @@ export function TodayWorkoutCard({
             <Text testID="today-next-title" numberOfLines={1} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
               {n.title}
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 }}>
-              <Text style={[label, { color: t.muted }]}>{`${copy['today.next.kind']} ·`}</Text>
+            {/* One line at normal text, the gym's name cut first; at large text the gym takes its own line. */}
+            <View style={{ flexDirection: 'row', flexWrap: names ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 4 }}>
+              <Text style={[label, { color: t.muted, flexShrink: 0 }]}>{`${copy['today.next.kind']} ·`}</Text>
               <Pressable
                 ref={gymRef}
                 testID="today-gym"
@@ -189,8 +218,13 @@ export function TodayWorkoutCard({
                 <Icon name="expand_more" size={18} color={t.muted} />
               </Pressable>
             </View>
-            <Text testID="today-next-line" numberOfLines={1} style={[label, { color: t.text }]}>
-              {names ? n.line : n.summary}
+            <Text
+              testID="today-next-line"
+              numberOfLines={1}
+              onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
+              style={[label, { color: t.text, alignSelf: 'stretch' }]}
+            >
+              {names ? fitLine(n, room, fontScale) : n.summary}
             </Text>
             {walkLine}
           </View>

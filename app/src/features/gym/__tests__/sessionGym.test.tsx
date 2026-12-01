@@ -36,6 +36,7 @@ import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { estimateMinutes } from '../preview';
 import { TRIP_COPY } from '../MoveSummary';
+import { fitLine, lineWith } from '../TodayWorkoutCard';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { workoutSessions } from '../schema';
@@ -694,10 +695,23 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(StyleSheet.flatten(card().props.style)).toMatchObject({ padding: 16, alignItems: 'center' });
   });
 
-  it('uses the same estimate as the gym day, and week 1 says so', async () => {
+  it('line 3 names only the lifts that fit its width, so "+N" is never cut', () => {
+    const n = { title: '', summary: '6 lifts · ~50 min', names: ['Leg press 95', 'Chest press 60'], lifts: 6, line: '', said: '' };
+    n.line = lineWith(n, 2);
+    expect(n.line).toBe('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
+    // Unmeasured, or room for all: both names. The cover's ~260 dp: one, then "+5".
+    expect(fitLine(n, null)).toBe(n.line);
+    expect(fitLine(n, 400)).toBe(n.line);
+    expect(fitLine(n, 260)).toBe('6 lifts · ~50 min · Leg press 95 · +5');
+    // Not even one name: the lifts and minutes alone. Larger text needs more room.
+    expect(fitLine(n, 120)).toBe('6 lifts · ~50 min');
+    expect(fitLine(n, 260, 1.3)).toBe('6 lifts · ~50 min');
+  });
+
+  it('uses the same estimate as the gym day; week 1 is "Session 1 · Week 1" (one line)', async () => {
     addGym('Downtown', { isDefault: true });
     await openToday();
-    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Session 1 · Week 1 · Easy start');
+    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent(/^Session 1 · Week 1$/);
     // A first time has no starting weight: the lifts are named without one.
     expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~40 min · Leg press · Chest press · +4');
   });
