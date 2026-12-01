@@ -188,9 +188,12 @@ describe('levels are read on every call (req. 1)', () => {
   });
 
   it('a malformed stored areas value (a string, an array) reads as none, never as the legacy set', async () => {
+    // Written JSON-encoded straight to the column: valid JSON that isn't an object, on SQLite and
+    // Postgres alike (Postgres refuses a bare string in a json column)
+    const { tableName } = getStrapi().db.metadata.get(GRANT);
     for (const bad of ['meals', ['meals'], 42]) {
       const { raw, grantId } = await issue(user, null);
-      await q(GRANT).update({ where: { id: grantId }, data: { areas: bad } });
+      await getStrapi().db.connection(tableName).where('id', grantId).update({ areas: JSON.stringify(bad) });
       expect(await listTools(raw)).toEqual([]);
     }
     // A stored null is still the legacy grant
