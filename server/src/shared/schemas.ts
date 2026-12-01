@@ -773,11 +773,6 @@ export type WeeklyHours = z.infer<typeof WeeklyHours>;
 /** How the member gets in. The method only: never a code, barcode or membership number. */
 export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
 
-/**
- * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
- * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
- * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
- */
 /** The plate-loaded machine families (gym.md "Plates"): the `EquipmentProfile` keys a sled or carriage can carry plates on. */
 export const PLATE_FAMILIES = ['leg-press', 'chest-press', 'seated-row', 'shoulder-press', 'lat-pulldown', 'leg-curl'] as const;
 export type PlateFamily = (typeof PLATE_FAMILIES)[number];
@@ -818,6 +813,11 @@ export type GymPlates = z.infer<typeof GymPlates>;
 /** `available`, as the server stores it: high to low. */
 export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
 
+/**
+ * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
+ * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
+ * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
+ */
 export const GymInput = z.object({
   clientId: ClientId,
   name: z.string().trim().min(1).max(80),
