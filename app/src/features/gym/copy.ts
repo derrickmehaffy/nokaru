@@ -65,6 +65,11 @@ export const copy = {
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
+  // App copy, PM-approved: the plan preview's first time, by the exercise's load (firstTimeLine).
+  'lift.firstTime.loaded': 'Pick a weight you could lift about 15 times',
+  'lift.firstTime.bodyweight': 'Bodyweight · aim for {lo}–{hi}',
+  'lift.firstTime.assisted': 'Pick enough help to do about 12',
+  'lift.firstTime.band': 'Pick a band you could pull about 15 times',
   'lift.warmup': 'Light warm-up set first, about half weight',
   // A bodyweight, band or assisted pick: "half weight" doesn't apply (shared load).
   'lift.warmup.easy': 'One easy practice set first',
@@ -380,6 +385,26 @@ export const copy = {
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume session {n}',
+  // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
+  // (not while a session is open, nor before the readiness check is cleared).
+  'move.seePlan': 'See the plan',
+  // App copy, PM-approved: the preview's pinned button (opens the gym day, as Start does).
+  'plan.start': 'Start session',
+  // App copy, PM-approved: a lift's row ({sets}: plan.sets, "2 × 10–12").
+  'plan.row': '{machine} · {sets}',
+  'plan.sets': '{sets} × {lo}–{hi}',
+  // App copy, PM-approved: the row as a screen reader says it, before the weight and
+  // the why line ("Leg press, 2 sets of 10 to 12").
+  'plan.row.a11y': '{machine}, {sets} {setsWord} of {lo} to {hi}',
+  // App copy, PM-approved: the inner screen's detail pane, today's starting weight.
+  'plan.detail.start': 'Start at {weight}',
+  // App copy, PM-approved: the preview is about today, so a lift that isn't changing says so
+  // ({weight}: "100 lb"; {help}: "40 lb").
+  'plan.today.same': 'Same as last time: {weight}',
+  'plan.today.same.assist': 'Same as last time: {help} of help',
+  // App copy, pending PM confirmation: the same at no help, and for a band (no weight to name).
+  'plan.today.same.noHelp': 'Same as last time: no help',
+  'plan.today.same.band': 'Same band as last time',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
