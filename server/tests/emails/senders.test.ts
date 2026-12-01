@@ -152,6 +152,9 @@ describe('"You’re in", once, when an account is approved', () => {
   it('nothing to an unverified address (the email greets by name)', async () => {
     const email = newAddress();
     await request().post('/api/auth/sign-up/email').send({ name: 'Sam Sample', email, password: TEST_PASSWORD });
+    // Sign-up's own "Confirm your email" is sent after the response: wait for it before counting, or
+    // on a slow run it lands after `before` and reads as the approval's email (#358's Postgres run)
+    expect((await latestEmail(email)).subject).toBe('Confirm your email for Nokaru');
     const row = await getStrapi().db.query('plugin::end-users.user').findOne({ where: { email } });
     const member = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name: 'Member' } });
     const before = emailCount(email);

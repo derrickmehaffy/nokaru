@@ -212,7 +212,9 @@ describe('step-up with two-factor on (the code, through spendCode)', () => {
     expect(byPassword.body).toEqual(byWrongCode.body);
     const code = await totpCode(u.totpURI, 1);
     expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code } })).status).toBe(200);
-    resetStepUps();
+    // Async since step-ups moved to the shared table (#341): not awaited, the replay could still find
+    // the session fresh on Postgres (#358's run)
+    await resetStepUps();
     const replay = await patch(u, g.documentId, { areas: { weights: 'read' }, stepUp: { code } });
     expect(replay.status).toBe(401);
     expect(replay.body.error.details.code).toBe('step_up_failed');
