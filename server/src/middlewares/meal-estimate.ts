@@ -105,7 +105,7 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const own = typeof user === 'string' && (await strapi.db.query(MEAL).count({ where: { documentId: ctx.params.id, owner: { documentId: user } } })) > 0;
     if (!own) return estimateThenWrite(ctx, next);
     // Once per meal at a time, on every instance (SEC-064): the model call and the write it leads to
-    return withSharedLock(strapi, `${MEAL}:re-estimate:${ctx.params.id}`, () => estimateThenWrite(ctx, next));
+    return withSharedLock(strapi, `${MEAL}:re-estimate:${ctx.params.id}`, () => estimateThenWrite(ctx, next), 'model');
   };
 };
 

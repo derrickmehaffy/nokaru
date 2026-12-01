@@ -62,13 +62,14 @@ export async function sharedLockInTransaction(strapi: Core.Strapi, trx: unknown,
  * that commits its own writes before it returns and isn't one transaction (a model call, Better
  * Auth's adapter). If the process dies the connection drops, and Postgres frees the lock.
  */
-export async function withSharedLock<T>(strapi: Core.Strapi, key: string, body: () => Promise<T>): Promise<T> {
+export async function withSharedLock<T>(strapi: Core.Strapi, key: string, body: () => Promise<T>, pool: SessionPool = 'auth'): Promise<T> {
   const release = await queue(key);
   try {
     if (!isPostgres(strapi)) return await body();
-    // At most MAX_SESSION_LOCKS connections held for these locks on an instance (others wait here,
-    // holding none), so held locks can never take the pool their bodies need (security review)
-    const done = await sessionSlot();
+    // At most MAX_SESSION_LOCKS connections held per pool on an instance (others wait here, holding
+    // none), so held locks never take the connections their bodies need; and a pool per purpose, so
+    // slow model calls never hold the slots a quick approval tap waits for (security review)
+    const done = await sessionSlot(pool);
     try {
       return await holdSessionLock(strapi, key, body);
     } finally {
@@ -79,21 +80,26 @@ export async function withSharedLock<T>(strapi: Core.Strapi, key: string, body: 
   }
 }
 
-/** Connections an instance may hold for session advisory locks at once (the pool has 10 by default). */
+/**
+ * What a session lock is held around: `auth` for quick database work (an approval link), `model` for
+ * work that waits on a model call (a meal re-estimate). Each has its own slots.
+ */
+export type SessionPool = 'auth' | 'model';
+/** Connections an instance may hold for session advisory locks at once, per pool (the database pool has 10). */
 export const MAX_SESSION_LOCKS = 2;
-let held = 0;
-const waiting: Array<() => void> = [];
-/** A slot: taken now if one is free, else handed over by the holder that frees it (never raced for). */
-const sessionSlot = async (): Promise<() => void> => {
-  if (held < MAX_SESSION_LOCKS) held += 1;
-  else await new Promise<void>((resolve) => waiting.push(resolve));
+const slots: Record<SessionPool, { held: number; waiting: Array<() => void> }> = { auth: { held: 0, waiting: [] }, model: { held: 0, waiting: [] } };
+/** A slot in `pool`: taken now if one is free, else handed over by the holder that frees it (never raced for). */
+const sessionSlot = async (pool: SessionPool): Promise<() => void> => {
+  const p = slots[pool];
+  if (p.held < MAX_SESSION_LOCKS) p.held += 1;
+  else await new Promise<void>((resolve) => p.waiting.push(resolve));
   let freed = false;
   return () => {
     if (freed) return;
     freed = true;
-    const next = waiting.shift();
+    const next = p.waiting.shift();
     if (next) next();
-    else held -= 1;
+    else p.held -= 1;
   };
 };
 

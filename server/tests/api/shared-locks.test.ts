@@ -179,3 +179,21 @@ describe('limits every instance shares (lib/shared-attempts.ts)', () => {
     expect(await isFresh(session, now)).toBe(false);
   });
 });
+
+onPostgres('Postgres: slow model work never takes the slots an approval tap needs (a pool per purpose)', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Fill the model pool with holders that wait on the gate
+  const slow = Array.from({ length: MAX_SESSION_LOCKS }, () => withSharedLock(getStrapi(), `test:${uuid()}`, () => gate, 'model'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // An auth holder still runs at once
+  let ran = false;
+  await withSharedLock(getStrapi(), `test:${uuid()}`, async () => {
+    ran = true;
+  });
+  expect(ran).toBe(true);
+  release();
+  await Promise.all(slow);
+});
