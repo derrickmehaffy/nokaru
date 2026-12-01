@@ -41,7 +41,9 @@
         "community: steps written as a single 00:00-23:59 interval per day, which defeats Health Connect's per-interval priority de-duplication and removes hourly detail",
         "community: frequent reports that steps stop being written, or Samsung Health stops reading from Health Connect, until the sync toggle is turned off and on",
         "community (Health Sync developer): since 2020 Samsung does not let partner apps write steps into Samsung Health, so steps from other sources never reach it",
-        "Samsung Health is the de-facto hub on Galaxy phones: it re-publishes data from Galaxy Watch, Galaxy Ring and anything it imported, so it is often a second writer of the same steps, sleep and heart rate"
+        "Samsung Health is the de-facto hub on Galaxy phones: it re-publishes data from Galaxy Watch, Galaxy Ring and anything it imported, so it is often a second writer of the same steps, sleep and heart rate",
+        "vendor-doc: Galaxy Watch auto workout detection needs 10 minutes and does not auto-detect cycling on Watch4/Watch5; indoor bike sessions usually come from a workout started by hand (community: Outdoor cycling mode pauses indoors)",
+        "Health Connect on-device phone tracking writes steps, distance and active calories, never an ExerciseSessionRecord"
       ],
       "refs": [
         {
@@ -63,6 +65,11 @@
           "url": "https://forum.developer.samsung.com/t/samsung-health-not-writing-steps-to-health-connect/23284",
           "checked": "2026-11-30",
           "kind": "community"
+        },
+        {
+          "url": "https://www.samsung.com/us/support/answer/ANS10003306/",
+          "checked": "2026-12-01",
+          "kind": "vendor-doc"
         }
       ],
       "confidence": "vendor-doc",
@@ -885,32 +892,79 @@
       "name": "Zepp (Amazfit)",
       "vendor": "Zepp Health",
       "devices": [
-        "Amazfit watches, bands and Helio Ring"
+        "Amazfit watches and bands (including Helio Strap, Helio Ring) via the Zepp app"
       ],
       "writes": [
-        "Unverified list; described as activity data"
+        "StepsRecord (community)",
+        "HeartRateRecord (community)",
+        "SleepSessionRecord (community)",
+        "ActiveCaloriesBurnedRecord / TotalCaloriesBurnedRecord (community; which one unverified)",
+        "WeightRecord (press)",
+        "ExerciseSessionRecord (community: third-party readers list workouts; unverified)",
+        "DistanceRecord (inference: GPS/step workouts only)",
+        "BloodPressureRecord (press, unverified)"
       ],
       "reads": [],
-      "granularity": "Unknown.",
-      "latency": "Writes after the watch syncs to the Zepp app (automatic over Bluetooth, or on pull-down).",
+      "granularity": "Unverified. Heart-rate sample rate depends on the device and its continuous-HR setting (community); no source gives it.",
+      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours.",
       "quirks": [
-        "community (Jan 2025 report): write-only to Health Connect",
-        "community: Samsung Health users report it does not pick up Zepp's Health Connect data"
+        "press (Jan 2025): up to 26 data types, all or per-type, under Profile > 3rd-party account linking > Health Connect",
+        "press/community: write-only; Zepp reads nothing from Health Connect",
+        "unverified: exercise-type mapping (strength, indoor cycling) and HR sample rate; confirm with the checklist in sources.md",
+        "reviews: Helio Strap automatic workout detection is unreliable; start workouts manually",
+        "inference: Helio Strap has no GPS, so no route and little or no distance indoors",
+        "PAI and readiness scores stay in Zepp (not Health Connect types)",
+        "community: Samsung Health does not pick up Zepp data from Health Connect"
       ],
       "refs": [
         {
+          "url": "https://gadgetsandwearables.com/2025/01/24/zepp-health-connect/",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
           "url": "https://www.notebookcheck.net/Amazfit-smartwatches-get-new-Health-Connect-data-sync-feature.951489.0.html",
-          "checked": "2026-11-30",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.fitmesh.fit/en/blog/xiaomi-amazfit-health-connect-data-dashboard",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://haid.app/en/docs/integrations/amazfit",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://wellnessproject.ai/guides/zepp-sync",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.wareable.com/fitness-trackers/amazfit-helio-strap-review",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.androidauthority.com/amazfit-helio-strap-review-3570632",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.tomsguide.com/wellness/fitness-trackers/amazfit-helio-strap-review",
+          "checked": "2026-12-01",
           "kind": "community"
         },
         {
           "url": "https://support.amazfit.com/en/amazfit_bip_5/docs/MRugdoNZdoPr9ux1NV6cNxhPnLf",
-          "checked": "2026-11-30",
+          "checked": "2026-12-01",
           "kind": "vendor-doc"
         }
       ],
       "confidence": "community",
-      "notes": "The Amazfit FAQ covers watch-to-app sync only, not Health Connect."
+      "notes": "No vendor list of Health Connect record types; every type is community-reported or inferred. Use the device checklist in sources.md."
     },
     {
       "name": "COROS",
