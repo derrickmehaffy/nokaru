@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
@@ -7,7 +7,8 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 /**
  * Counted attempts that every instance sees (SEC-064): rows in `attempts`, so a limit survives a
  * restart and holds when Strapi Cloud runs more than one instance (autoscaling, a rolling deploy).
- * - Keys are stored as their SHA-256, never as sent (an address, an IP, a user id): `keyHash`.
+ * - Keys are stored as an HMAC-SHA-256 with the server's app keys, never as sent (an address, an
+ *   IP, a user id): `keyHash`. Keyed, so the IPv4 space can't be hashed to find one (security, #341).
  * - A check and its count run in one transaction under the key's lock (lib/owner-lock.ts), so
  *   concurrent attempts can't all pass the check before any is counted, on any instance.
  * - Rows carry `expiresAt`; the daily purge (config/cron-tasks.ts) deletes the expired ones, and
@@ -15,7 +16,16 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  */
 export const ATTEMPT = 'api::attempt.attempt';
 
-const hash = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
+let secret: string | undefined;
+/** The HMAC key: the server's app keys (config/server.ts), read once. Rotating them starts the counts afresh. */
+const hmacKey = (): string => {
+  if (secret === undefined) {
+    const keys = (globalThis as { strapi?: Core.Strapi }).strapi?.config?.get('server.app.keys') as string[] | undefined;
+    secret = `nokaru attempts|${Array.isArray(keys) ? keys.join(',') : ''}`;
+  }
+  return secret;
+};
+const hash = (key: string) => createHmac('sha256', hmacKey()).update(key, 'utf8').digest('hex');
 const db = (): Core.Strapi | undefined => (globalThis as { strapi?: Core.Strapi }).strapi;
 const query = (strapi: Core.Strapi) => strapi.db.query(ATTEMPT as never);
 

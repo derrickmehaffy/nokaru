@@ -4,6 +4,8 @@
  * these races prove them; on SQLite (one connection) they pass by construction. The pg_locks checks
  * run on Postgres only.
  */
+import { createHash } from 'node:crypto';
+
 import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
 import { MAX_SESSION_LOCKS, setInProcessLocks, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
 import { consumeRate, createSharedLimiter, purgeAttempts } from '../../src/lib/shared-attempts';
@@ -149,7 +151,7 @@ describe('limits every instance shares (lib/shared-attempts.ts)', () => {
     expect(await getStrapi().db.query('api::attempt.attempt').count({ where: { scope } })).toBe(0);
   });
 
-  it('keys are stored hashed, never as sent', async () => {
+  it('keys are stored as a keyed hash, never as sent (and not as their plain SHA-256)', async () => {
     const scope = `test-${uuid()}`;
     const limiter = createSharedLimiter({ scope, max: 2, windowMs: 60_000 }, createAttemptLimiter({ max: 2, windowMs: 60_000 }));
     await limiter.fail('203.0.113.9');
@@ -157,6 +159,7 @@ describe('limits every instance shares (lib/shared-attempts.ts)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].keyHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(rows)).not.toContain('203.0.113.9');
+    expect(rows[0].keyHash).not.toBe(createHash('sha256').update('203.0.113.9', 'utf8').digest('hex'));
   });
 
   it('the connector’s rate store: max per window, then a Retry-After in seconds', async () => {

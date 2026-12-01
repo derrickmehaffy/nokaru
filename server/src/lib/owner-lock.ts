@@ -111,11 +111,20 @@ async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => 
   const conn = await knex.client.acquireConnection();
   try {
     await knex.raw(`select pg_advisory_lock(${LOCK_ID})`, [key]).connection(conn);
+    const outcome = await body().then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error })
+    );
     try {
-      return await body();
-    } finally {
       await knex.raw(`select pg_advisory_unlock(${LOCK_ID})`, [key]).connection(conn);
+    } catch (error) {
+      // The lock may still be held on this connection: mark it disposed, so the pool destroys it on
+      // release instead of handing it out again; closing it frees the lock (security on #341)
+      (conn as { __knex__disposed?: unknown }).__knex__disposed = error;
+      if (outcome.ok) throw error;
     }
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
   } finally {
     await knex.client.releaseConnection(conn);
   }

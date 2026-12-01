@@ -49,12 +49,15 @@ export const setRateStore = (store: RateStore | undefined): void => {
 
 /** One call against `scope`'s limit of `max` per `windowMs`, shared by every instance when a store is set. */
 export async function consumeShared(scope: string, key: string, max: number, windowMs: number): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
-  if (shared.store) return shared.store(scope, key, max, windowMs);
   const name = `${scope}:${max}:${windowMs}`;
   let limiter = shared.memory.get(name);
   if (!limiter) {
     limiter = createRateLimiter({ max, windowMs });
     shared.memory.set(name, limiter);
   }
-  return limiter.consume(key);
+  // This instance's own count first: a cheap gate, so a flood is refused without a database
+  // transaction for every request (security on #341). The shared count then decides
+  const local = limiter.consume(key);
+  if (!local.ok || !shared.store) return local;
+  return shared.store(scope, key, max, windowMs);
 }
