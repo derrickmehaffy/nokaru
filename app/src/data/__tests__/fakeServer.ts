@@ -365,8 +365,15 @@ export function createFakeServer() {
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
       if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
+      const wasLive = !row.deletedAt;
       Object.assign(row, data, { updatedAt: stamp() });
       if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
+      // meal-finetune §G: deleting a meal logged from a leftover restores it, unless it expired
+      if (type === 'meal-entries' && wasLive && row.deletedAt && row.source === 'saved' && typeof row.savedMeal === 'string') {
+        const now = stamp();
+        const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === server.user && r.deletedAt && r.kind === 'leftover');
+        if (l && typeof l.expiresAt === 'string' && Date.parse(l.expiresAt) > Date.parse(now)) Object.assign(l, { deletedAt: null, updatedAt: now });
+      }
       applyGymDefault(type, row);
       return respond(row);
     }

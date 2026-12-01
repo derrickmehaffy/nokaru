@@ -4,21 +4,22 @@
  *  - "Save the rest for later" on a meal eaten in part creates one from the rest, scaled from the
  *    whole meal (as "Amount eaten" scales), named "{meal} (½)".
  *  - Logging one is a meal entry with `source: 'saved'` naming it: the server uses it up (tombstones
- *    it in the same transaction, no use counted). The device hides it at once, locally only, so an
- *    Undo before the meal syncs (the create is cancelled) lets the next pull bring it back.
+ *    it in the same transaction, no use counted). The device hides it at once, locally only.
+ *  - Undo deletes the meal and shows the leftover again at once (undoLeftover), offline too. The
+ *    server restores a leftover when the meal logged from it is deleted, unless it has expired.
  *  - The device hides one once `expiresAt` passes, even offline; the server tombstones it.
  */
 import { defaultSlot, LEFTOVER_HOURS } from '@nokaru/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import type { LeftoverRow, MealRow } from '@/data/queries';
-import { savedMeals, type MealItem, type Slot } from '@/data/schema';
+import { outbox, savedMeals, type MealItem, type Slot } from '@/data/schema';
 import { fullAmountsOf, scaleItems } from '@/features/meal/logic';
-import { logExactMeal } from '@/features/today/logic';
+import { deleteMeal, logExactMeal } from '@/features/today/logic';
 
 const MAX_NAME = 120;
 const round1 = (n: number) => Math.round((n + Number.EPSILON) * 10) / 10;
@@ -117,6 +118,40 @@ export async function logLeftover(db: Db, l: LeftoverRow, p: { tz: string; at: n
     await enqueue(db, { entity: 'saved_meals', clientId: l.clientId, op: 'delete' });
   }
   return { clientId, slot };
+}
+
+/**
+ * Undo of a logged leftover: the meal is deleted, and the leftover shows again at once unless it
+ * has expired meanwhile.
+ * - Synced: the hide was local only, so it is cleared; the server restores its own row when the
+ *   meal's delete reaches it (or never used it up, when the meal's create was cancelled).
+ * - Never synced: its create was cancelled, so the local row goes and is created again, as it was.
+ */
+export async function undoLeftover(db: Db, mealClientId: string, l: LeftoverRow, at: number): Promise<void> {
+  await deleteMeal(db, mealClientId);
+  if (l.expiresAt && Date.parse(l.expiresAt) <= at) return;
+  if (l.documentId) {
+    db.update(savedMeals).set({ deletedAt: null }).where(eq(savedMeals.clientId, l.clientId)).run();
+    return;
+  }
+  // A create already sent (and its delete queued) is the server's to settle: left as it is
+  const queued = db.select({ id: outbox.id }).from(outbox).where(and(eq(outbox.entity, 'saved_meals'), eq(outbox.clientId, l.clientId))).get();
+  if (queued) return;
+  db.delete(savedMeals).where(and(eq(savedMeals.clientId, l.clientId), isNull(savedMeals.documentId))).run();
+  await enqueue(db, {
+    entity: 'saved_meals',
+    clientId: l.clientId,
+    op: 'create',
+    payload: {
+      name: l.name,
+      description: l.description,
+      items: l.items,
+      calories: l.calories,
+      proteinG: l.proteinG,
+      kind: 'leftover',
+      expiresAt: l.expiresAt,
+    },
+  });
 }
 
 /** "Leftover: Burrito bowl (½)". */

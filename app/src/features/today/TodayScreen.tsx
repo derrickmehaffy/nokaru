@@ -33,7 +33,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
-import { leftoverChipTitle, logLeftover } from '@/features/leftovers/logic';
+import { leftoverChipTitle, logLeftover, undoLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
@@ -219,7 +219,7 @@ export function TodayScreen() {
         logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
           .then(({ clientId }) =>
             showToast(`Added ${l.name}`, () => {
-              deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', e));
             }),
           )
           .catch((e: unknown) => console.warn('today: could not log the leftover', e)),
