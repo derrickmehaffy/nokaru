@@ -9,7 +9,6 @@ import {
   gymPlatesOf,
   loadLine,
   loadLineSpoken,
-  PLATE_LOADABLE_FAMILIES,
   plateFamilyOf,
   platesPerSide,
   plateSetupFor,
@@ -17,6 +16,7 @@ import {
   platesText,
   type GymPlates,
 } from '../plates';
+import { GymPlates as SharedGymPlates, PLATE_FAMILIES } from '@nokaru/shared';
 
 const LB = DEFAULT_PLATES.lb;
 const KG = DEFAULT_PLATES.kg;
@@ -173,7 +173,7 @@ describe('words', () => {
 
 describe('which machines', () => {
   it('six plate-loadable families', () => {
-    expect([...PLATE_LOADABLE_FAMILIES].sort()).toEqual(['chest-press', 'lat-pulldown', 'leg-curl', 'leg-press', 'seated-row', 'shoulder-press']);
+    expect([...PLATE_FAMILIES].sort()).toEqual(['chest-press', 'lat-pulldown', 'leg-curl', 'leg-press', 'seated-row', 'shoulder-press']);
   });
 
   it('maps the exercise shown to its family through the shared equipment data', () => {
@@ -208,7 +208,7 @@ describe('gymPlatesOf', () => {
     expect(gymPlatesOf({ plates: { unit: 'kg', available: [1.25] } })).toEqual({ unit: 'kg', available: [1.25], machines: {} });
   });
 
-  it('null when absent or null (today\'s rows: the local schema has no column yet)', () => {
+  it('null when absent or null', () => {
     expect(gymPlatesOf({ name: 'Gym', equipment: {} })).toBeNull();
     expect(gymPlatesOf({ plates: null })).toBeNull();
     expect(gymPlatesOf({ plates: undefined })).toBeNull();
@@ -236,7 +236,13 @@ describe('gymPlatesOf', () => {
     expect(gymPlatesOf({ plates })).toBeNull();
   });
 
-  describe('edge cases (QA 1)', () => {
+  it('reads through the shared schema (#377): the same answer as GymPlates.safeParse', () => {
+    for (const plates of [good, { ...good, available: [2.3] }, JSON.parse('{"unit":"lb","available":[45],"machines":{"__proto__":{"base":0}}}')]) {
+      expect(gymPlatesOf({ plates }) !== null).toBe(SharedGymPlates.safeParse(plates).success);
+    }
+  });
+
+  describe('edge cases (QA 1), against the shared schema', () => {
     const withSizes = (available: unknown[]) => gymPlatesOf({ plates: { ...good, available } });
     const withBase = (base: unknown) => gymPlatesOf({ plates: { ...good, machines: { 'leg-press': { base } } } });
     const withMachines = (json: string) => gymPlatesOf({ plates: { ...good, machines: JSON.parse(json) } });

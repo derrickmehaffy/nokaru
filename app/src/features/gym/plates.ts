@@ -9,20 +9,17 @@
  *    load", at or below it, and is never snapped silently.
  *  - Barbells are out of scope.
  *
- * `GymPlates` mirrors the contract until the shared schema lands (Build: Server); then this local
- * schema gives way to `@nokaru/shared`. Every number is worked in hundredths, so 2.5 + 1.25 never
- * drifts (0.1 + 0.2 style).
+ * `GymPlates` and `PLATE_FAMILIES` come from `@nokaru/shared` (#377); the gym row stores `plates`
+ * (migration 0018), synced only behind app-config `gymPlates`. Every number is worked in
+ * hundredths, so 2.5 + 1.25 never drifts (0.1 + 0.2 style).
  */
-import type { WeightUnit } from '@nokaru/shared';
-import { z } from 'zod';
+import { GymPlates, PLATE_FAMILIES, type PlateFamily, type WeightUnit } from '@nokaru/shared';
 
 import { familiesNeededBy } from '@/features/gyms/equipment';
 import { copy, fmt } from './copy';
 import { formatWeight } from './plan';
 
-/** The machine families that can be loaded with plates (contract: `plates.machines` keys). */
-export const PLATE_LOADABLE_FAMILIES = ['leg-press', 'chest-press', 'seated-row', 'shoulder-press', 'lat-pulldown', 'leg-curl'] as const;
-export type PlateLoadableFamily = (typeof PLATE_LOADABLE_FAMILIES)[number];
+export type { GymPlates, PlateFamily };
 
 /** The plate sizes the app offers by default (the server never invents them). High → low. */
 export const DEFAULT_PLATES: Readonly<Record<WeightUnit, readonly number[]>> = {
@@ -30,61 +27,32 @@ export const DEFAULT_PLATES: Readonly<Record<WeightUnit, readonly number[]>> = {
   kg: [25, 20, 15, 10, 5, 2.5, 1.25],
 };
 
-/** The gym's plate data, exactly as the contract has it (gym.md, "Plates"). */
-export interface GymPlates {
-  /** The unit of every number below. */
-  unit: WeightUnit;
-  /** Plate sizes on hand, one entry per size (pairs are assumed). */
-  available: number[];
-  /** The plate-loaded machines and their empty (sled) weight in `unit`; 0 = unknown or none. */
-  machines: Partial<Record<PlateLoadableFamily, { base: number }>>;
-}
-
-const isPlateLoadable = (f: string): f is PlateLoadableFamily => (PLATE_LOADABLE_FAMILIES as readonly string[]).includes(f);
-
-/** The contract's rules, strict and bounded, until `@nokaru/shared` has `GymPlates`. */
-export const GymPlatesSchema = z
-  .object({
-    unit: z.enum(['lb', 'kg']),
-    available: z
-      .array(z.number().positive().max(100).multipleOf(0.25))
-      .max(12)
-      .refine((a) => new Set(a).size === a.length, { message: 'plate sizes must be unique' }),
-    // Own keys are checked first: zod's record lets an own `__proto__` key through (QA 1), and the
-    // contract allows only the six families.
-    machines: z
-      .custom<unknown>((v) => v === null || typeof v !== 'object' || Object.keys(v).every((k) => isPlateLoadable(k)))
-      .pipe(z.partialRecord(z.enum(PLATE_LOADABLE_FAMILIES), z.object({ base: z.number().min(0).max(500).multipleOf(0.5) }).strict()))
-      .default({}),
-  })
-  .strict();
+const isPlateFamily = (f: string): f is PlateFamily => (PLATE_FAMILIES as readonly string[]).includes(f);
 
 /**
- * The gym row's `plates`, checked: null when absent, null, or not what the contract allows.
- * Until the shared schema lands the local gym row never stores it, so this is null in practice
- * and the gym day shows no plate math.
+ * The gym row's stored `plates`, checked with the shared schema: null when absent, null, or not
+ * what the contract allows (a row written by something else is never trusted as is).
  */
 export function gymPlatesOf(gym: unknown): GymPlates | null {
   if (gym === null || typeof gym !== 'object' || !('plates' in gym)) return null;
   const raw = (gym as { plates?: unknown }).plates;
   if (raw == null) return null;
-  const parsed = GymPlatesSchema.safeParse(raw);
-  return parsed.success ? (parsed.data as GymPlates) : null;
+  const parsed = GymPlates.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
-
 
 /**
  * The plate-loadable family an exercise is done on, from the shared equipment data's requirements
  * (`EQUIPMENT_DATA.requirements`): `leg-press` → leg-press, `seated-leg-curl` → leg-curl. Null for
  * dumbbells, cables, bands, bodyweight and unknown ids. Pass the exercise actually shown (a swap).
  */
-export function plateFamilyOf(exerciseId: string): PlateLoadableFamily | null {
-  return familiesNeededBy(exerciseId).find(isPlateLoadable) ?? null;
+export function plateFamilyOf(exerciseId: string): PlateFamily | null {
+  return familiesNeededBy(exerciseId).find(isPlateFamily) ?? null;
 }
 
 /** What the gym day needs for one lift's plates, or null when plate math doesn't apply. */
 export interface PlateSetup {
-  family: PlateLoadableFamily;
+  family: PlateFamily;
   base: number;
   available: number[];
   /** The plates' unit (the gym's). */

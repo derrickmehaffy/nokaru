@@ -2,9 +2,9 @@
  * Plate math on the gym day (plates spec §5, PM rulings 2026-12-01), through the real tap path:
  * "Plates" beside the weight label → the sheet → "Use 95" sets the lift's weight.
  *
- * The local gym row can't store `plates` until the shared schema lands, so the row is given its
- * `plates` at the data boundary (findGym), as a synced row will carry it. Shown only with app-config
- * `gymPlates: true`, plate data on the gym, and a plate-loaded machine listed in it.
+ * The gym row's stored `plates` column (migration 0018) is written directly, as a pull stores it.
+ * Shown only with app-config `gymPlates: true`, valid plate data on the gym, and a plate-loaded
+ * machine listed in it.
  *
  * Jest has no layout engine: "no height above Set 1" is checked through styles and the tree, as in
  * coverLayout.test.tsx.
@@ -12,12 +12,14 @@
 import { AppState, PixelRatio, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
+import { eq } from 'drizzle-orm';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { createGym } from '@/features/gyms/data';
+import { gyms } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
@@ -26,18 +28,8 @@ import { TRIP_KEY } from '../gymToday';
 import type { GymPlates } from '../plates';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
+/** What the gym row's `plates` column holds when the day opens (undefined: nothing, as today's rows). */
 const mockPlates: { value: unknown } = { value: undefined };
-jest.mock('@/features/gyms/data', () => {
-  const actual = jest.requireActual<typeof import('@/features/gyms/data')>('@/features/gyms/data');
-  return {
-    ...actual,
-    // The synced row as the server will send it once `plates` is stored (gym.md, "Plates").
-    findGym: (db: Db, ref: string | null) => {
-      const row = actual.findGym(db, ref);
-      return row && mockPlates.value !== undefined ? { ...row, plates: mockPlates.value } : row;
-    },
-  };
-});
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
   deactivateKeepAwake: jest.fn(async () => undefined),
@@ -74,6 +66,7 @@ const T0 = new Date(2026, 10, 29, 12).getTime();
 const SLED_90: GymPlates = { unit: 'lb', available: [45, 25], machines: { 'leg-press': { base: 90 } } };
 
 let db: Db;
+let gymId: string;
 
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 });
@@ -93,7 +86,7 @@ beforeEach(() => {
   resetAppConfig();
   useAppConfig.setState({ gymPlates: true });
   mockPlates.value = SLED_90;
-  createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+  gymId = createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true }).clientId;
 });
 
 afterEach(() => {
@@ -105,6 +98,8 @@ afterEach(() => {
 });
 
 async function openGymDay() {
+  // Stored as a pull stores it: straight into the column, never checked on the way in.
+  db.update(gyms).set({ plates: (mockPlates.value ?? null) as never }).where(eq(gyms.clientId, gymId)).run();
   const m = mockDims.value;
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: m.width, height: m.height }, insets: { top: 24, left: 0, right: 0, bottom: 48 } }}>
