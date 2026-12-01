@@ -179,8 +179,9 @@ The server can't see Health Connect, so these rules are the app's. The server en
   join the session as a record: the session's own `enrichment` (§2) is read for that window. So a
   band's "strength training" record for a gym day never shows as a second workout of type `other`.
 - **One record per workout.** A Nokaru workout takes at most one record: the one that overlaps it
-  most. Any others that meet the overlap rule for it are imported as their own rows, unless they
-  match another entry.
+  most. Its `hcRecordId` and `hcOrigin` are the ones stored. Any other record that meets the
+  overlap rule for the same workout also gets **no row**: it's the same activity from another app,
+  and a row would count it twice (a design anti-goal).
 - **A deleted import stays deleted.** An import whose row the user deleted is never imported again.
   The app tells by the tombstone, which keeps its `hcRecordId`, and tombstones are kept 90 days
   ([`sync.md`](sync.md)). That's well past the 30 days Health Connect lets the app read back
