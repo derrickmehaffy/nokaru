@@ -21,6 +21,8 @@ export const applyLabel = (data: Data, label: LabelValues, name: string) => {
     estimateError: null,
     estimateExact: true,
     notes: null,
+    // The label replaces the items, so nothing is "removed" from them any more
+    removedItems: [],
   });
 };
 
