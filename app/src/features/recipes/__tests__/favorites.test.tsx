@@ -155,8 +155,9 @@ describe('favorites and hiding on screen', () => {
 
     await renderRouter(routes, { initialUrl: '/' });
     const chip = await screen.findByRole('button', { name: 'Favorite recipe, Chicken tacos. Log one serving' });
-    // The star stays with the title (a no-break space), in the two lines saved-meal chips get
-    expect(within(chip).getByText('★\u00A0Chicken tacos')).toHaveProp('numberOfLines', 2);
+    // The star is its own glyph beside the title, which keeps the two lines saved-meal chips get
+    expect(within(chip).getByText('Chicken tacos')).toHaveProp('numberOfLines', 2);
+    expect(within(chip).getByText('star', { includeHiddenElements: true })).toBeOnTheScreen();
     await fireEvent.press(chip);
     await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
     expect(db.select().from(outbox).get()!.payload).toMatchObject({
