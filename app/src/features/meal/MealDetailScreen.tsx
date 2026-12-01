@@ -10,7 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
 import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
-import { dateLabel, groupThousands, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { deviceTimeZone } from '@/setup/profile';
@@ -603,11 +603,10 @@ function MealEditor({
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                {/* Like the cells (1.3×), on one line and shrinking to fit: four digits broke "1,26/4" at 200% */}
-                <Text testID="total-kcal" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.text }]}>
+                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
                 </Text>
-                <Text testID="total-protein" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.protein }]}>
+                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
                   {total.proteinG != null ? String(total.proteinG) : '—'}
                 </Text>
               </>
