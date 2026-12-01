@@ -21,6 +21,7 @@ import { buildReview, clockLabel, reviewCopy, rfmt, totalsLine, type ReviewItem 
 import { PbBadge } from './PbBadge';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
+import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
 import { GymButton } from './ui';
 
 /**
@@ -36,6 +37,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const gym = useLive(() => (row ? gymRefLabel(db, row.gymId, row.gymClientId) : null), [db, row], ['gyms']);
   // The exercises this session set a personal best on (against every earlier session)
   const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
+  // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
+  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
   if (!row) {
@@ -83,6 +86,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
             item={item}
             n={item.kind === 'cardio' ? 0 : ++n}
             pb={item.kind === 'exercise' && pbs.has(item.exerciseId)}
+            next={item.kind === 'exercise' ? (next.get(item.exerciseId) ?? null) : null}
           />
         ))}
 
@@ -97,7 +101,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   );
 }
 
-function Item({ item, n, pb }: { item: ReviewItem; n: number; pb: boolean }) {
+function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean; next: NextTimeLine | null }) {
   const { t } = useTheme();
   if (item.kind === 'cardio') {
     return (
@@ -156,6 +160,12 @@ function Item({ item, n, pb }: { item: ReviewItem; n: number; pb: boolean }) {
           <Text style={[body, { color: s.done ? t.text : t.muted, fontFamily: s.done ? fonts.numeral600 : undefined }]}>{s.text}</Text>
         </View>
       ))}
+      {next ? (
+        <View testID={`review-next-${item.slot}`} accessible accessibilityLabel={next.spoken} style={[styles.row, { paddingLeft: 22, paddingTop: 4 }]}>
+          <Icon name="trending_up" size={18} color={t.accent} />
+          <Text style={[label, { color: t.text, flex: 1 }]}>{next.text}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
