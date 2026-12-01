@@ -8,6 +8,7 @@ const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const SESSION = 'api::workout-session.workout-session';
+const STEPS = 'api::daily-step.daily-step';
 const MEAL_FIELDS = ['localDate', 'eatenAt', 'slot', 'description', 'calories', 'proteinG', 'source', 'estimateStatus'];
 
 const Meal = z.object({
@@ -20,7 +21,46 @@ const Meal = z.object({
   source: z.string().nullable(),
   estimateStatus: z.string().nullable(),
 });
-const Targets = z.object({ calories: z.number(), proteinG: z.number(), proteinDayG: z.number(), stepsTarget: z.number().nullable() });
+/**
+ * The user's targets. `proteinGoalG` and `proteinFloorG` name the two protein numbers (Claude Duet's
+ * feedback: they were unlabelled). `proteinG` and `proteinDayG` are the same values under their old
+ * names, kept until the next release so nothing that reads them breaks.
+ */
+const Targets = z.object({
+  calories: z.number().describe('The daily calorie target (kcal).'),
+  proteinGoalG: z.number().describe('The daily protein goal in grams: what to aim for each day. `remaining.proteinG` counts down from this.'),
+  proteinFloorG: z.number().describe('The protein-day minimum in grams: a day at or above it counts as a "protein day". Lower than the goal.'),
+  proteinG: z.number().describe('Deprecated: the same as `proteinGoalG`. Removed in the next release.'),
+  proteinDayG: z.number().describe('Deprecated: the same as `proteinFloorG`. Removed in the next release.'),
+  stepsTarget: z.number().nullable().describe('The daily step target, or null when none is set.'),
+});
+
+const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null }) => ({
+  calories: t.calories,
+  proteinGoalG: t.proteinG,
+  proteinFloorG: t.proteinDayG,
+  proteinG: t.proteinG,
+  proteinDayG: t.proteinDayG,
+  stepsTarget: t.stepsTarget,
+});
+
+/**
+ * The actual steps per day. Steps synced from Health Connect are hidden unless the user shared
+ * Health Connect data with this connection (owned.ts applies it to every read), so a hidden day reads
+ * as null, the same as a day with nothing logged. One live row per day; the newest wins if there are more
+ * (read newest first, so a `max` cut drops the oldest).
+ */
+const STEPS_NOTE = 'Null when no steps are recorded for the day, or when they came from Health Connect and the user didn’t share Health Connect data with this connection.';
+const stepsByDay = async (ctx: Ctx, where: Record<string, unknown>, max: number): Promise<Map<string, number>> => {
+  // Newest first, and the first row per day wins: if the max ever cuts, it cuts the oldest
+  const rows = await ctx.read.listAll(STEPS, { fields: ['localDate', 'steps', 'updatedAt'], where, orderBy: 'updatedAt', direction: 'desc', max });
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const steps = num(r.steps);
+    if (steps !== null && !out.has(r.localDate as string)) out.set(r.localDate as string, steps);
+  }
+  return out;
+};
 
 const mealOut = (r: Record<string, unknown>, tz: string) => ({
   date: r.localDate as string,
@@ -42,7 +82,7 @@ export const nutritionTools = () => [
   {
     name: 'get_today',
     title: 'Today so far',
-    description: `Today in the user’s time zone: calories and protein eaten against their targets, the meals logged, today’s weigh-in if any, today’s gym session if done, and whether today is a day off. A part the user hasn’t shared with this connection is left out. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Today in the user’s time zone: calories and protein eaten against their targets (protein against the daily goal, \`proteinGoalG\`), the meals logged, today’s actual steps against the step target, today’s weigh-in if any, today’s gym session if done, and whether today is a day off. A part the user hasn’t shared with this connection is left out. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     // Each part is its area's (mcp-write.md §2.4): absent when the grant lacks it, never empty
@@ -50,7 +90,11 @@ export const nutritionTools = () => [
       date: z.string(),
       targets: Targets.optional(),
       eaten: z.object({ calories: z.number(), proteinG: z.number() }).optional(),
-      remaining: z.object({ calories: z.number(), proteinG: z.number() }).optional(),
+      remaining: z
+        .object({ calories: z.number(), proteinG: z.number() })
+        .describe('What is left of the calorie target and of the protein goal (`proteinGoalG`) today; negative when over.')
+        .optional(),
+      steps: z.object({ actual: z.number().nullable().describe(STEPS_NOTE), target: z.number().nullable().optional() }).optional(),
       meals: z.array(Meal).optional(),
       weight: z.object({ weightKg: z.number(), source: z.string() }).nullable().optional(),
       gymSession: SessionSummary.nullable().optional(),
@@ -66,14 +110,17 @@ export const nutritionTools = () => [
       const weights = await granted(() => ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 }));
       const sessions = await granted(() => ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 }));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
+      const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
       const out: Record<string, unknown> = { date: today };
-      if (setup) out.targets = setup.targets;
+      if (setup) out.targets = targetsOut(setup.targets);
       if (meals) {
         const eaten = totals(meals);
         out.eaten = eaten;
         if (setup) out.remaining = { calories: setup.targets.calories - eaten.calories, proteinG: round1(setup.targets.proteinG - eaten.proteinG) };
-        out.meals = meals;
       }
+      // The step target is the targets area's; the actual count is the steps area's
+      if (steps) out.steps = setup ? { actual: steps.get(today) ?? null, target: setup.targets.stepsTarget } : { actual: steps.get(today) ?? null };
+      if (meals) out.meals = meals;
       if (weights) {
         const w = weights.rows[0];
         out.weight = w ? { weightKg: round1(Number(w.weightKg)), source: w.source as string } : null;
@@ -86,7 +133,7 @@ export const nutritionTools = () => [
   {
     name: 'get_days',
     title: 'Daily summaries',
-    description: `One summary per day from \`from\` to \`to\` (at most 31 days, user-local dates): calories and protein eaten, meals logged, whether the protein-day threshold was reached, and day-off flags. ${NO_DIAGNOSIS}`,
+    description: `One summary per day from \`from\` to \`to\` (at most 31 days, user-local dates): calories and protein eaten, meals logged, whether the protein-day minimum (\`proteinFloorG\`) was reached, the actual steps (against \`stepsTarget\`), and day-off flags. ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg }),
@@ -99,7 +146,8 @@ export const nutritionTools = () => [
           calories: z.number().optional(),
           proteinG: z.number().optional(),
           mealsLogged: z.number().optional(),
-          proteinDay: z.boolean().optional(),
+          proteinDay: z.boolean().describe('Protein eaten reached the protein-day minimum (`proteinFloorG`).').optional(),
+          steps: z.number().nullable().describe(STEPS_NOTE).optional(),
           dayOff: z.boolean().optional(),
         })
       ),
@@ -111,6 +159,7 @@ export const nutritionTools = () => [
       const meals = await granted(() => ctx.read.listAll(MEAL, { fields: ['localDate', 'calories', 'proteinG'], where, max: 31 * 60 }));
       const offRows = await granted(() => ctx.read.listAll(DAY_OFF, { fields: ['localDate'], where, max: 31 }));
       const offs = offRows ? new Set(offRows.map((r) => r.localDate as string)) : undefined;
+      const steps = await granted(() => stepsByDay(ctx, where, 31 * 3));
       const days = dates.map((date) => {
         const day: Record<string, unknown> = { date };
         if (meals) {
@@ -119,10 +168,11 @@ export const nutritionTools = () => [
           Object.assign(day, { calories: t.calories, proteinG: t.proteinG, mealsLogged: mine.length });
           if (setup) day.proteinDay = t.proteinG >= setup.targets.proteinDayG;
         }
+        if (steps) day.steps = steps.get(date) ?? null;
         if (offs) day.dayOff = offs.has(date);
         return day;
       });
-      return setup ? { targets: setup.targets, days } : { days };
+      return setup ? { targets: targetsOut(setup.targets), days } : { days };
     },
   },
   {
@@ -144,13 +194,13 @@ export const nutritionTools = () => [
   {
     name: 'get_targets',
     title: 'Daily targets',
-    description: 'The user’s daily targets: calories, protein, the protein-day threshold, and steps, plus their units and time zone.',
+    description: 'The user’s daily targets: calories, the daily protein goal (`proteinGoalG`), the protein-day minimum (`proteinFloorG`), and steps, plus their units and time zone.',
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), timezone: z.string() }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userSetup(ctx);
-      return { targets: setup.targets, units: setup.units, timezone: setup.timezone };
+      return { targets: targetsOut(setup.targets), units: setup.units, timezone: setup.timezone };
     },
   },
 ];

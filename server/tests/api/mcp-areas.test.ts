@@ -121,6 +121,16 @@ describe('tools follow the levels (req. 1 and 4)', () => {
     expect(Object.keys(days.days[0]).sort()).toEqual(['calories', 'date', 'mealsLogged', 'proteinG']);
   });
 
+  it('steps only: get_today has the actual steps and no target (the target is the targets area’s)', async () => {
+    await q('api::daily-step.daily-step').create({ data: { owner: user.id, clientId: cid(), localDate: today(), steps: 3210, source: 'manual' } });
+    const { raw } = await issue(user, { steps: 'read' });
+    expect(await listTools(raw)).toEqual(['get_days', 'get_today']);
+    const out = (await callTool(raw, 'get_today')).result.structuredContent;
+    expect(out).toEqual({ date: today(), steps: { actual: 3210 } });
+    const withTargets = (await callTool((await issue(user, { steps: 'read', targets: 'read' })).raw, 'get_today')).result.structuredContent;
+    expect(withTargets.steps).toEqual({ actual: 3210, target: 9000 });
+  });
+
   it('the shape depends only on the grant, never on whether data exists', async () => {
     const empty = await seed('Empty Sample');
     await q('api::meal-entry.meal-entry').deleteMany({ where: { owner: empty.id } });

@@ -9,8 +9,8 @@ import { allows, effectiveAreas, type Area } from './mcp-areas';
  * A tool missing here is never listed.
  */
 export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[] }> = {
-  get_today: { any: ['meals', 'targets', 'weights', 'gym', 'days_off'] },
-  get_days: { any: ['meals', 'targets', 'days_off'] },
+  get_today: { any: ['meals', 'targets', 'weights', 'gym', 'days_off', 'steps'] },
+  get_days: { any: ['meals', 'targets', 'days_off', 'steps'] },
   list_meals: { all: ['meals'] },
   get_targets: { all: ['targets'] },
   get_weights: { all: ['weights'] },
