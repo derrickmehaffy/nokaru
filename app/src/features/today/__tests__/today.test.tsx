@@ -534,6 +534,8 @@ describe('Today', () => {
       const rest = await saveRest(db, meal as MealRow, clockMs);
       await pull(server);
       expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.clientId)).toEqual([rest.clientId]);
+      // Half of the (½) leftover: named as a quarter of the original meal, never "(½)" again
+      expect(server.rows('saved-meals').find((r) => r.clientId === rest.clientId)?.name).toBe('Burrito bowl (¼)');
 
       await act(async () => {
         await deleteMeal(db, mealId);
