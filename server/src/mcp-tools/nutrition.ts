@@ -47,15 +47,17 @@ const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number
 /**
  * The actual steps per day. Steps synced from Health Connect are hidden unless the user shared
  * Health Connect data with this connection (owned.ts applies it to every read), so a hidden day reads
- * as null, the same as a day with nothing logged. One live row per day; the newest wins if there are more.
+ * as null, the same as a day with nothing logged. One live row per day; the newest wins if there are more
+ * (read newest first, so a `max` cut drops the oldest).
  */
 const STEPS_NOTE = 'Null when no steps are recorded for the day, or when they came from Health Connect and the user didn’t share Health Connect data with this connection.';
 const stepsByDay = async (ctx: Ctx, where: Record<string, unknown>, max: number): Promise<Map<string, number>> => {
-  const rows = await ctx.read.listAll(STEPS, { fields: ['localDate', 'steps', 'updatedAt'], where, orderBy: 'updatedAt', max });
+  // Newest first, and the first row per day wins: if the max ever cuts, it cuts the oldest
+  const rows = await ctx.read.listAll(STEPS, { fields: ['localDate', 'steps', 'updatedAt'], where, orderBy: 'updatedAt', direction: 'desc', max });
   const out = new Map<string, number>();
   for (const r of rows) {
     const steps = num(r.steps);
-    if (steps !== null) out.set(r.localDate as string, steps);
+    if (steps !== null && !out.has(r.localDate as string)) out.set(r.localDate as string, steps);
   }
   return out;
 };

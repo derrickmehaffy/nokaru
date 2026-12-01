@@ -268,6 +268,15 @@ describe('Claude Duet feedback: labelled protein targets and actual steps', () =
     expect(days2.days.map((d) => d.steps)).toEqual([null, 8800, 4321]);
   });
 
+  it('two rows on one day: the newest wins', async () => {
+    const erin = await seedUser('Erin Sample', 'ERINMARK', 75);
+    await steps(erin.id, today, 1000, 'manual');
+    await new Promise((r) => setTimeout(r, 20));
+    await steps(erin.id, today, 2500, 'manual');
+    const out = (await call(await issue(erin), 'get_today')).structuredContent as { steps: { actual: number | null } };
+    expect(out.steps.actual).toBe(2500);
+  });
+
   it('no steps at all: null, never 0; a tombstoned row is not counted', async () => {
     const dave = await seedUser('Dave Sample', 'DAVEMARK', 80);
     const gone = await steps(dave.id, today, 5000, 'manual');
