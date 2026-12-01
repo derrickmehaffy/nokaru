@@ -13,6 +13,7 @@ import { enqueue } from '@/data/outbox';
 import { mealEntries, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
+import { UNDO_MS } from '@/features/today/UndoToast';
 import { UsualsScreen } from '@/features/usuals/UsualsScreen';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -210,12 +211,44 @@ describe('My usuals', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  it('Delete removes it from the list; meals logged from it stay', async () => {
+  it('Delete goes back to My usuals with Undo (QA #239): Undo keeps it', async () => {
     const id = await seedUsual('Turkey wrap');
     await sync();
-    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: /^Turkey wrap,/ }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Delete usual' }));
-    await waitFor(() => expect(usual(id).deletedAt).not.toBeNull());
+    // Back on the list: hidden at once, nothing tombstoned yet
+    expect(await screen.findByText('Usual deleted')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Log Turkey wrap' })).toBeNull();
+    expect(usual(id).deletedAt).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: /^Undo/ }));
+    expect(await screen.findByRole('button', { name: 'Log Turkey wrap' })).toBeOnTheScreen();
+    expect(usual(id).deletedAt).toBeNull();
+  });
+
+  it('Delete without Undo tombstones it when the toast goes', async () => {
+    jest.useFakeTimers();
+    try {
+      const id = await seedUsual('Turkey wrap');
+      await renderRouter(routes, { initialUrl: '/' });
+      await fireEvent.press(await screen.findByRole('button', { name: /^Turkey wrap,/ }));
+      await fireEvent.press(await screen.findByRole('button', { name: 'Delete usual' }));
+      await screen.findByText('Usual deleted');
+      await act(async () => {
+        jest.advanceTimersByTime(UNDO_MS + 100);
+      });
+      await waitFor(() => expect(usual(id).deletedAt).not.toBeNull());
+      expect(screen.queryByRole('button', { name: 'Log Turkey wrap' })).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the column heads scale like the cells (to 1.3), so "protein g" never breaks mid-word (QA #239)', async () => {
+    const id = await seedUsual('Oat bowl');
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    expect(await screen.findByText('protein g')).toHaveProp('maxFontSizeMultiplier', 1.3);
+    expect(screen.getByText('kcal')).toHaveProp('maxFontSizeMultiplier', 1.3);
   });
 
   it('a name is needed to save', async () => {

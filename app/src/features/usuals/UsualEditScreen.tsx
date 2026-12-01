@@ -32,7 +32,8 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
-import { deleteUsual, logUsual, MAX_NAME, saveUsual } from './logic';
+import { logUsual, MAX_NAME, saveUsual } from './logic';
+import { usePendingUsualDelete } from './pendingDelete';
 
 /** Route `/usual/[clientId]`: one usual's name and amounts (meal-finetune.md §D). */
 export function UsualEditScreen({ clientId }: { clientId: string }) {
@@ -124,13 +125,11 @@ function Editor({ usual }: { usual: UsualRow }) {
         console.warn('usuals: could not log', e);
         setMessage("Couldn't log that. Try again.");
       });
-  const remove = () =>
-    deleteUsual(db, usual.clientId)
-      .then(leave)
-      .catch((e: unknown) => {
-        console.warn('usuals: could not delete', e);
-        setMessage("Couldn't delete that. Try again.");
-      });
+  // Deferred, with Undo, on My usuals (as a meal's Delete is on its day)
+  const remove = () => {
+    usePendingUsualDelete.getState().request(usual.clientId);
+    leave();
+  };
 
   return (
     <View testID="usual-edit" style={{ flex: 1, backgroundColor: t.bg }}>
@@ -154,8 +153,13 @@ function Editor({ usual }: { usual: UsualRow }) {
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
               Amounts
             </Text>
-            <Text style={[caption, styles.colHead, { color: t.muted }]}>kcal</Text>
-            <Text style={[caption, styles.colHead, { color: t.muted }]}>protein g</Text>
+            {/* Scale like the cells (to 1.3) so "protein g" wraps between words, never mid-word */}
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
+              kcal
+            </Text>
+            <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
+              protein g
+            </Text>
           </View>
           {draft.items.map((it, i) => {
             const label_ = it.name.trim() || `Item ${i + 1}`;
@@ -237,7 +241,7 @@ function Editor({ usual }: { usual: UsualRow }) {
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Delete usual" onPress={() => void remove()} style={styles.delete}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete usual" onPress={remove} style={styles.delete}>
           <Icon name="delete" size={20} color={t.muted} />
           <Text style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>Delete</Text>
         </Pressable>
@@ -282,13 +286,15 @@ function Cell({ label: a11y, value, onChange, integer }: { label: string; value:
       placeholder="0"
       placeholderTextColor={t.muted}
       selectTextOnFocus
-      maxFontSizeMultiplier={1.3}
+      maxFontSizeMultiplier={CELL_MAX_SCALE}
       style={[styles.cell, { backgroundColor: t.surface2, borderColor: t.inputBorder, color: t.text }]}
     />
   );
 }
 
 const CELL = 64;
+/** Number cells and their heads scale less than body text so 4 digits still fit at 200% (as on a meal). */
+const CELL_MAX_SCALE = 1.3;
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 24 },
   card: { borderRadius: radii.lg, padding: 16, gap: 8 },
