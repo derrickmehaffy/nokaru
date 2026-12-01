@@ -1,0 +1,153 @@
+/**
+ * My recipes, the data side (docs/contracts/user-recipes.md): the form's rules, the outbox writes,
+ * the cap, and how a recipe of yours looks to the library code (numbers or not, synced or not).
+ */
+import type { Profile } from '@nokaru/shared';
+
+import { createMemoryDb } from '@/data/db.memory';
+import { outbox } from '@/data/schema';
+import { validateInput } from '@/data/inputValidators';
+import { clearProfile, setProfile, useProfile } from '@/state/profile';
+import { clearProfilePatch } from '@/state/profilePatch';
+import { MAX_USER_RECIPES } from '../mine/contract';
+import { createMyRecipe, deleteMyRecipe, myRecipeById, myRecipes, reestimateMyRecipe, toRecipe, TooManyRecipesError, updateMyRecipe } from '../mine/data';
+import { EMPTY_FIELDS, recipeDraft, RECIPE_FORM_COPY, type RecipeFields } from '../mine/form';
+import { userRecipes } from '../mine/schema';
+import { shownRecipes } from '../logic';
+
+const fields = (f: Partial<RecipeFields> = {}): RecipeFields => ({
+  ...EMPTY_FIELDS,
+  title: 'Chicken chili',
+  servings: '4',
+  prepMinutes: '40',
+  ingredients: [
+    { qty: '1 lb', name: 'Chicken thighs' },
+    { qty: '', name: 'Salt' },
+    { qty: '2 cups', name: '' },
+  ],
+  steps: ['Brown the chicken.', '  ', 'Simmer.'],
+  tags: ['dinner', 'meal-prep'],
+  ...f,
+});
+
+describe('the form’s rules', () => {
+  it('a recipe from the fields: blank rows dropped, numbers left for the estimator', () => {
+    const r = recipeDraft(fields());
+    expect(r).toEqual({
+      draft: {
+        title: 'Chicken chili',
+        summary: null,
+        ingredients: [
+          { qty: '1 lb', name: 'Chicken thighs' },
+          { qty: '', name: 'Salt' },
+        ],
+        steps: ['Brown the chicken.', 'Simmer.'],
+        servings: 4,
+        prepMinutes: 40,
+        tags: ['dinner', 'meal-prep'],
+        caloriesPerServing: null,
+        proteinPerServing: null,
+      },
+    });
+    // And what it makes passes the outbox (the server's) rules
+    expect(validateInput('user_recipes', { clientId: '7f0b6c1e-3a2d-4c5e-8f9a-0b1c2d3e4f50', ...('draft' in r ? r.draft : {}) }, 'create')).toBeNull();
+  });
+
+  it('typed numbers are kept only when both are typed (one alone is estimated with the other)', () => {
+    expect(recipeDraft(fields({ calories: '520', protein: '41.26' }))).toMatchObject({ draft: { caloriesPerServing: 520, proteinPerServing: 41.3 } });
+    expect(recipeDraft(fields({ calories: '520', protein: '' }))).toMatchObject({ draft: { caloriesPerServing: null, proteinPerServing: null } });
+  });
+
+  it('says what’s wrong, field by field', () => {
+    const r = recipeDraft(fields({ title: ' ', servings: '0', prepMinutes: '2.5', ingredients: [{ qty: '1', name: ' ' }], calories: '9000', protein: '-1' }));
+    expect(r).toEqual({
+      errors: {
+        title: RECIPE_FORM_COPY.title,
+        servings: RECIPE_FORM_COPY.servings,
+        prepMinutes: RECIPE_FORM_COPY.prepMinutes,
+        ingredients: RECIPE_FORM_COPY.ingredients,
+        calories: RECIPE_FORM_COPY.calories,
+        protein: RECIPE_FORM_COPY.protein,
+      },
+    });
+  });
+});
+
+describe('writes', () => {
+  const base = { updatedAt: '2026-12-01T18:00:00.000Z', summary: null, steps: [], servings: 2, prepMinutes: 10, tags: [], ingredients: [{ qty: '', name: 'Eggs' }] };
+
+  it('create, edit, estimate again and delete go through the outbox', async () => {
+    const db = createMemoryDb();
+    const d = recipeDraft(fields());
+    if (!('draft' in d)) throw new Error('draft');
+    const clientId = await createMyRecipe(db, d.draft);
+    await updateMyRecipe(db, clientId, { title: 'Chili' });
+    const ops = db.select().from(outbox).all();
+    expect(ops.map((o) => [o.entity, o.op])).toEqual([['user_recipes', 'create']]); // the edit folds into the create
+    expect(ops[0].payload).toMatchObject({ title: 'Chili', caloriesPerServing: null });
+    expect(myRecipes(db).map((r) => [r.title, r.mine.synced, r.mine.numbers])).toEqual([['Chili', false, false]]);
+    // "Estimate again" is update-only: never folded into a create
+    await reestimateMyRecipe(db, clientId);
+    expect(db.select().from(outbox).all().map((o) => o.op)).toEqual(['create', 'update']);
+  });
+
+  it('the 201st recipe is refused before anything is queued', async () => {
+    const db = createMemoryDb();
+    db.insert(userRecipes)
+      .values(Array.from({ length: MAX_USER_RECIPES }, (_, i) => ({ ...base, clientId: `c${i}`, title: `R${i}` })))
+      .run();
+    await expect(createMyRecipe(db, { ...base, title: 'One more', caloriesPerServing: null, proteinPerServing: null })).rejects.toBeInstanceOf(TooManyRecipesError);
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+
+  it('deleting one takes it out of the favorites in the same action', async () => {
+    const db = createMemoryDb();
+    db.insert(userRecipes).values({ ...base, clientId: 'c1', documentId: 'ur1', title: 'Eggs', caloriesPerServing: 300, proteinPerServing: 20 }).run();
+    clearProfilePatch();
+    clearProfile();
+    setProfile({
+      documentId: 'prof1',
+      updatedAt: '2026-11-28T12:00:00.000Z',
+      heightCm: 178,
+      birthDate: '1990-03-10',
+      formulaBasis: 'male',
+      activityLevel: 'sedentary',
+      startWeightKg: 100,
+      goalWeightKg: 82,
+      startDate: '2026-11-28',
+      calorieTarget: 2000,
+      proteinTargetG: 150,
+      stepsTarget: null,
+      units: 'imperial',
+      timezone: 'America/Los_Angeles',
+      theme: 'dark',
+      favoriteRecipes: ['ur1', 'rec-oats'],
+    } as Profile);
+    await deleteMyRecipe(db, myRecipeById(db, 'ur1')!);
+    expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['rec-oats']);
+    expect(myRecipes(db)).toEqual([]);
+    clearProfilePatch();
+    clearProfile();
+  });
+});
+
+describe('how a recipe of yours looks to the library code', () => {
+  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null };
+
+  it('before it syncs it has a local id; without numbers it never shows under Fits today', () => {
+    const r = toRecipe(row);
+    expect(r.documentId).toBe('local:c1');
+    expect(r.mine).toMatchObject({ synced: false, numbers: false });
+    // The screen leaves it out of Fits today itself; with numbers it's a recipe like any other
+    const known = toRecipe({ ...row, documentId: 'ur1', caloriesPerServing: 300, proteinPerServing: 20 });
+    expect(shownRecipes([known], { tags: new Set(), fitsToday: true, left: { calories: 500, proteinG: 50 } }).map((x) => x.documentId)).toEqual(['ur1']);
+  });
+
+  it('found by its documentId, or by its local id before it syncs', () => {
+    const db = createMemoryDb();
+    db.insert(userRecipes).values([{ ...row, clientId: 'c1' }, { ...row, clientId: 'c2', documentId: 'ur2', title: 'Toast' }]).run();
+    expect(myRecipeById(db, 'local:c1')?.title).toBe('Eggs');
+    expect(myRecipeById(db, 'ur2')?.title).toBe('Toast');
+    expect(myRecipeById(db, 'rec-oats')).toBeNull();
+  });
+});
