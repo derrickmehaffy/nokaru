@@ -23,7 +23,14 @@ export async function loadThumbnail(documentId: string, signal?: AbortSignal): P
   const source = await authorizedImage(`/api/meal-entries/${encodeURIComponent(documentId)}/photo`);
   if (!source) return null;
   try {
-    const res = await fetch(source.uri, { headers: source.headers, signal, credentials: 'omit' });
+    // Not kept by the HTTP layer either: the route says `private, max-age=86400`, which would
+    // otherwise let a response cache hold the photo past a sign-out
+    const res = await fetch(source.uri, {
+      headers: { ...source.headers, 'Cache-Control': 'no-store' },
+      cache: 'no-store',
+      signal,
+      credentials: 'omit',
+    });
     // Never an answer from anywhere else: the route doesn't redirect, so a moved URL is refused
     if (res.url && res.url !== source.uri) return null;
     if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/jpeg')) return null;

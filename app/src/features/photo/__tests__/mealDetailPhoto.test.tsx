@@ -101,7 +101,7 @@ it('shows its photo, fetched into memory from the owner-only endpoint with the B
   expect(photo.props.source).toEqual({ uri: 'data:image/jpeg;base64,/9j/2Q==' });
   const [url, init] = fetchMock.mock.calls[0];
   expect(String(url)).toMatch(new RegExp(`/api/meal-entries/${documentId}/photo$`));
-  expect(init).toMatchObject({ headers: { Authorization: 'Bearer tok-1' }, credentials: 'omit' });
+  expect(init).toMatchObject({ headers: { Authorization: 'Bearer tok-1', 'Cache-Control': 'no-store' }, cache: 'no-store', credentials: 'omit' });
   fetchMock.mockRestore();
 });
 
