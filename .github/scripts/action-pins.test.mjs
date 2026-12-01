@@ -1,0 +1,160 @@
+// Run with: node --test .github/scripts/*.test.mjs
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { isPinned, unpinned, scan } from './action-pins.mjs';
+
+const SHA = '11d5960a326750d5838078e36cf38b85af677262';
+const script = fileURLToPath(new URL('./action-pins.mjs', import.meta.url));
+
+describe('isPinned', () => {
+  it('accepts a full commit sha, with or without a path inside the repo', () => {
+    assert.ok(isPinned(`actions/checkout@${SHA}`));
+    assert.ok(isPinned(`gradle/actions/wrapper-validation@${SHA}`));
+    assert.ok(isPinned(`owner/repo/.github/workflows/x.yml@${SHA}`));
+  });
+
+  it('accepts local actions and reusable workflows', () => {
+    assert.ok(isPinned('./.github/workflows/release-apk.yml'));
+    assert.ok(isPinned('./.github/actions/setup'));
+  });
+
+  it('accepts a docker image only by digest', () => {
+    assert.ok(isPinned(`docker://alpine@sha256:${'a'.repeat(64)}`));
+    assert.ok(!isPinned('docker://alpine:3.20'));
+    assert.ok(!isPinned('docker://alpine'));
+    assert.ok(!isPinned('docker://alpine@sha256:'));
+    assert.ok(!isPinned(`docker://alpine@sha256:${'a'.repeat(63)}`));
+    assert.ok(!isPinned(`docker://alpine@sha256:${'A'.repeat(64)}`));
+  });
+
+  it('refuses tags, branches, short and uppercase shas', () => {
+    for (const ref of [
+      'actions/checkout@v4',
+      'actions/checkout@v4.4.0',
+      'actions/checkout@main',
+      'actions/checkout',
+      `actions/checkout@${SHA.slice(0, 39)}`,
+      `actions/checkout@${SHA.slice(0, 7)}`,
+      `actions/checkout@${SHA.toUpperCase()}`,
+      `actions/checkout@${SHA}0`,
+      `@${SHA}`,
+      './local@v1',
+      '',
+    ]) assert.ok(!isPinned(ref), ref);
+  });
+});
+
+describe('unpinned', () => {
+  it('passes pinned steps with version comments, quoted or not', () => {
+    const yml = [
+      'steps:',
+      `  - uses: actions/checkout@${SHA} # v4.4.0`,
+      `  - uses: 'actions/setup-node@${SHA}'`,
+      `  - uses: "actions/cache@${SHA}"   # v6`,
+      'jobs:',
+      '  build:',
+      '    uses: ./.github/workflows/release-apk.yml',
+      `      uses: actions/checkout@${SHA}`,
+    ].join('\n');
+    assert.deepEqual(unpinned(yml), []);
+  });
+
+  it('reports each tag-pinned line with its line number', () => {
+    const yml = ['steps:', '  - uses: actions/checkout@v4', `  - uses: actions/setup-node@${SHA}`, '  - uses: actions/setup-node@v5 # v5.0.0'].join('\n');
+    assert.deepEqual(unpinned(yml), [
+      { line: 2, ref: 'actions/checkout@v4' },
+      { line: 4, ref: 'actions/setup-node@v5' },
+    ]);
+  });
+
+  it('ignores comment lines and keys that only contain the word', () => {
+    const yml = ['# - uses: actions/checkout@v4', '    # uses: x@main', '  reuses: something', `  - uses: actions/checkout@${SHA}`].join('\n');
+    assert.deepEqual(unpinned(yml), []);
+  });
+
+  it('fails closed on a uses it cannot read (flow style, expressions, empty)', () => {
+    assert.equal(unpinned('  - { uses: actions/checkout@v4 }').length, 1);
+    assert.equal(unpinned('  - uses: ${{ matrix.action }}').length, 1);
+    assert.equal(unpinned('  - uses:').length, 1);
+    assert.equal(unpinned(`  - uses: actions/checkout@${SHA} trailing`).length, 1);
+  });
+
+  it('handles CRLF line endings', () => {
+    assert.deepEqual(unpinned(`steps:\r\n  - uses: actions/checkout@v4\r\n  - uses: actions/checkout@${SHA}\r\n`), [{ line: 2, ref: 'actions/checkout@v4' }]);
+  });
+});
+
+describe('scan and the CLI', () => {
+  const repo = () => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    mkdirSync(join(root, '.github/workflows'), { recursive: true });
+    return root;
+  };
+  const run = (cwd) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [script], { cwd, encoding: 'utf8', stdio: 'pipe' }) };
+    } catch (e) {
+      return { code: e.status, out: `${e.stdout}${e.stderr}` };
+    }
+  };
+
+  it('finds unpinned refs in workflows and in local composite actions, nested', () => {
+    const root = repo();
+    try {
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: actions/checkout@${SHA}\n`);
+      writeFileSync(join(root, '.github/workflows/b.yaml'), 'steps:\n  - uses: actions/checkout@v4\n');
+      mkdirSync(join(root, '.github/actions/setup'), { recursive: true });
+      writeFileSync(join(root, '.github/actions/setup/action.yml'), 'runs:\n  steps:\n    - uses: actions/setup-node@main\n');
+      writeFileSync(join(root, '.github/workflows/notes.md'), 'uses: actions/checkout@v4\n');
+      assert.deepEqual(scan(root), [
+        { file: '.github/workflows/b.yaml', line: 2, ref: 'actions/checkout@v4' },
+        { file: '.github/actions/setup/action.yml', line: 3, ref: 'actions/setup-node@main' },
+      ]);
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /\.github\/workflows\/b\.yaml:2 "actions\/checkout@v4" is not pinned/);
+      assert.match(r.out, /2 action reference\(s\) must be pinned/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('passes a clean repo and says how many files it read', () => {
+    const root = repo();
+    try {
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: actions/checkout@${SHA} # v4.4.0\n`);
+      const r = run(root);
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /in 1 file\(s\) are pinned/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when there are no workflows to read (wrong directory, sparse checkout)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    try {
+      const r = run(root);
+      assert.equal(r.code, 1);
+      assert.match(r.out, /No workflow files found/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a ref with a newline-free :: payload is printed JSON-quoted, never as a workflow command', () => {
+    const root = repo();
+    try {
+      writeFileSync(join(root, '.github/workflows/a.yml'), 'steps:\n  - uses: ::error::x@v1\n');
+      const r = run(root);
+      for (const line of r.out.split('\n')) assert.ok(!line.trimStart().startsWith('::'), line);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

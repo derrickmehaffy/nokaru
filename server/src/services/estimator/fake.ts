@@ -18,9 +18,13 @@ export const FAKE_MEAL_ITEMS = [
   { name: 'Rice', portion: '1 cup', calories: 210, proteinG: 4.3 },
 ];
 
-/** The text estimator: one fixed answer for any description. */
+/** In a description, makes the fake text estimate fail (QA seeds: a "Couldn't estimate" meal on demand). */
+export const FAKE_FAIL_MARKER = '[fake:fail]';
+
+/** The text estimator: one fixed answer for any description, or a failure for {@link FAKE_FAIL_MARKER}. */
 export const fakeEstimator = (): Estimator => ({
-  async estimate() {
+  async estimate(input) {
+    if (input.description.includes(FAKE_FAIL_MARKER)) return { status: 'failed', items: [], error: 'model', usage: { ...ZERO } };
     return { status: 'done', items: FAKE_MEAL_ITEMS.map((i) => ({ ...i })), notes: NOTE, usage: { ...ZERO } };
   },
 });

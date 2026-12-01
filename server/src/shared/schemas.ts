@@ -773,11 +773,6 @@ export type WeeklyHours = z.infer<typeof WeeklyHours>;
 /** How the member gets in. The method only: never a code, barcode or membership number. */
 export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
 
-/**
- * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
- * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
- * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
- */
 /** The plate-loaded machine families (gym.md "Plates"): the `EquipmentProfile` keys a sled or carriage can carry plates on. */
 export const PLATE_FAMILIES = ['leg-press', 'chest-press', 'seated-row', 'shoulder-press', 'lat-pulldown', 'leg-curl'] as const;
 export type PlateFamily = (typeof PLATE_FAMILIES)[number];
@@ -818,6 +813,11 @@ export type GymPlates = z.infer<typeof GymPlates>;
 /** `available`, as the server stores it: high to low. */
 export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
 
+/**
+ * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
+ * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
+ * `.partial()` on update). At most one gym per owner is the default (the server keeps it so).
+ */
 export const GymInput = z.object({
   clientId: ClientId,
   name: z.string().trim().min(1).max(80),
@@ -842,6 +842,67 @@ export const Gym = GymInput.extend(Synced);
 export type Gym = z.infer<typeof Gym>;
 
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
+
+/** At most this many live user recipes per owner (user-recipes.md §2: 400 `too_many_user_recipes`). */
+export const MAX_USER_RECIPES = 200;
+/** The caps of a user recipe (user-recipes.md §2). */
+export const USER_RECIPE_LIMITS = {
+  title: 120,
+  summary: 500,
+  ingredients: 60,
+  ingredientQty: 40,
+  ingredientName: 120,
+  steps: 40,
+  step: 1_000,
+  servings: 50,
+  prepMinutes: 1_440,
+  tags: 7,
+  caloriesPerServing: 5_000,
+  proteinPerServing: 500,
+} as const;
+const L = USER_RECIPE_LIMITS;
+const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
+
+/** One ingredient line: an amount (may be empty, "to taste") and a name. */
+export const UserRecipeIngredient = z.object({
+  qty: z.string().trim().max(L.ingredientQty),
+  name: z.string().trim().min(1).max(L.ingredientName),
+});
+
+/**
+ * A user's own private recipe (user-recipes.md §2), what the app sends. Unknown keys are dropped, as
+ * on every per-user input; the values are strict. `estimate` is the server's and isn't sent;
+ * `reestimate` is a write-only flag on a `PUT`, handled by the server.
+ */
+export const UserRecipeInput = z.object({
+  clientId: ClientId,
+  title: z.string().trim().min(1).max(L.title),
+  summary: Nullable(z.string().trim().max(L.summary)),
+  ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
+  steps: z.array(z.string().trim().min(1).max(L.step)).max(L.steps).default([]),
+  servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals'),
+  prepMinutes: z.int().min(0).max(L.prepMinutes),
+  tags: z
+    .array(RecipeTag)
+    .max(L.tags)
+    .refine((t) => new Set(t).size === t.length, 'Each tag once')
+    .default([]),
+  caloriesPerServing: Nullable(z.int().min(1).max(L.caloriesPerServing)),
+  proteinPerServing: Nullable(
+    z
+      .number()
+      .min(0)
+      .max(L.proteinPerServing)
+      .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
+  ),
+});
+export type UserRecipeInput = z.input<typeof UserRecipeInput>;
+
+/** The last estimate of a user recipe's numbers (server-owned). */
+export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'failed']), at: IsoDateTime });
+
+export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
+export type UserRecipe = z.infer<typeof UserRecipe>;
 
 export const Recipe = z.object({
   documentId: DocumentId,

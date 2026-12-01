@@ -25,6 +25,8 @@ it.each([
   ['a family that isn’t plate-loaded', { ...plates, machines: { cable: { base: 0 } } }],
   ['__proto__ as a family', JSON.parse('{"unit":"lb","available":[45],"machines":{"__proto__":{"base":1}}}')],
   ['constructor as a family', { ...plates, machines: { constructor: { base: 1 } } }],
+  ['__proto__ and constructor as own keys of a JSON.parse’d body', JSON.parse('{"unit":"lb","available":[45],"machines":{"__proto__":{"base":0},"constructor":{"base":0}}}')],
+  ['constructor as an own key of a JSON.parse’d body', JSON.parse('{"unit":"lb","available":[45],"machines":{"constructor":{"base":0}}}')],
   ['an extra key in a machine', { ...plates, machines: { 'leg-press': { base: 90, brand: 'x' } } }],
   ['an extra top-level key', { ...plates, counts: {} }],
 ])('%s is refused', (_n, value) => {
