@@ -46,7 +46,7 @@ Details may follow on the next lines; only the first line is read.
 These are **judged like any other PR**: QA and security post their verdicts on the head, and `qa-gate` turns green when both name it. But a PR can add or change workflows, and a workflow running on that PR can post statuses. So a PR touching `.github/` could post its own `qa-gate: success`, and **auto-merge would trust it.**
 
 **The rules:**
-- **Never enable auto-merge on them, not even briefly.** The PM's local auto-merge helper (`pm-automerge.sh`) refuses any PR that touches `.github/`. **That rule and the workflow review (check 2 below) are the real controls.**
+- **Never enable auto-merge on them, not even briefly.** The PM's auto-merge helper, [`scripts/pm-automerge.sh`](../../scripts/pm-automerge.sh), refuses any PR that touches `.github/` (tested in `scripts/pm-automerge.test.mjs`). **That rule and the workflow review (check 2 below) are the real controls.**
   - **What the tripwire catches:** while auto-merge is enabled on a PR that touches `.github/` (`pull.auto_merge != null`), the gate is **failure** ("`.github` PRs are merged by hand"), and turning auto-merge on or off re-runs it. So it fails a `.github/` PR whose auto-merge was turned on **before** its verdicts landed.
   - **What it can't catch:** if the gate is **already green**, `gh pr merge --auto` merges at once. Either gh sees a clean PR and merges directly, or GitHub merges as soon as auto-merge is enabled, in both cases before the `auto_merge_enabled` run can post failure.
   - **So the tripwire is a best-effort speed bump, not a lock.**
@@ -98,7 +98,7 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 - **Minimal permissions:** `contents: read`, `pull-requests: read`, `statuses: write`.
 - **Forks and strangers:** fork PRs are skipped, and comments from other accounts don't even start the job.
 - **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session. Read-only default workflow permissions **don't** stop it: an explicit `permissions:` block in the PR's workflow overrides the default. **The controls:**
-  - the process rule that `.github/` PRs are never auto-merged (the PM's `pm-automerge.sh` refuses them);
+  - the process rule that `.github/` PRs are never auto-merged ([`scripts/pm-automerge.sh`](../../scripts/pm-automerge.sh) refuses them);
   - a hand merge only after the workflow review (check 2) and the `target_url` check (above).
 
   The tripwire is a best-effort speed bump: it can't stop an auto-merge enabled on an already-green PR.
@@ -126,7 +126,7 @@ Whether that second exception also covers `pull_request_target`, which `qa-gate`
 
 **Merging:**
 - Classic protection on `main` has **`enforce_admins: true`** (read 2026-12-01), so `qa-gate` and the other checks are required **for admins too**, and `gh pr merge --admin` doesn't skip them.
-- A release PR merges with `gh pr merge <N> --merge` once `qa-gate` is green. It never uses `--auto --squash`.
+- A release PR merges with `gh pr merge <N> --merge` once `qa-gate` is green. It never uses `--auto --squash`. Never run `scripts/pm-automerge.sh` on a release PR either: it always squashes.
 - After the move to `nokaru-app`, the ruleset's admin bypass changes this; see [merge-queue.md](merge-queue.md#release-prs).
 
 ## Turning on auto-merge (PM, after this merges)
