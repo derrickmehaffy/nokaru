@@ -269,7 +269,7 @@ describe('H. two panes at 752', () => {
     await finishSlot('leg-press');
     // At large text the warm-up and finisher words take their whole line, so in the list their
     // buttons go under them instead of breaking "Warm-up" mid-word (seen on the emulator).
-    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).flexBasis).toBe('100%');
+    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).width).toBe('100%');
     const panes = screen.getByTestId('gym-panes');
     expectNoClipping(panes);
     const list = screen.getByTestId('gym-day-list');

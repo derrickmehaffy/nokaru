@@ -305,8 +305,12 @@ function GymDay({
   // layout keeps its own measure, so a fold doesn't carry the footer's room into the one column.
   const [dockMeasured, setDockMeasured] = useState({ column: 0, pane: 0 });
   const dockKey = wide ? 'pane' : 'column';
+  // Two panes narrower than their full width (a larger Display size): the list's rows take the
+  // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
+  // pane's rest bar is the one-row bar.
+  const narrowPanes = wide && listWidth < LIST_PANE_DP;
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, insets.bottom) : restDockEstimate(fontScale, insets.bottom),
+    wide ? paneFooterEstimate(fontScale, insets.bottom, width) : restDockEstimate(fontScale, insets.bottom),
     dockMeasured[dockKey],
   );
 
@@ -910,7 +914,9 @@ function GymDay({
   // the left, the stop-signs link on the right (the full list one tap away, unchanged).
   const gymSection = (
     <View testID="gym-strip" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: largeText ? '100%' : 0, minWidth: 0 }}>
+      {/* At large text it takes the whole line (a width, not a basis: on the device a 100% basis
+          shrank beside the link instead of wrapping) and the link goes under it. */}
+      <View style={largeText || narrowPanes ? { width: '100%' } : { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
         {locked && !chipInList && !largeText ? (
           gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
         ) : (
@@ -940,6 +946,7 @@ function GymDay({
 
   const warmupRow = (
     <CardioRow
+      stacked={narrowPanes}
       testID="warmup-card"
       text={cardioRow('warmup', cardio.warmup, PLANNED_MINUTES.warmup, draft.warmup.doneMinutes)}
       lines={warmupLines}
@@ -952,6 +959,7 @@ function GymDay({
   );
   const finisherRow = (
     <CardioRow
+      stacked={narrowPanes}
       testID="finisher-card"
       text={cardioRow('finisher', cardio.finisher, PLANNED_MINUTES.finisher, draft.finisher.doneMinutes)}
       lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
@@ -995,7 +1003,11 @@ function GymDay({
   // The right pane's footer (600 dp and up): the rest bar while resting, over Finish and save.
   const paneFooter = (
     <View testID="gym-pane-footer" onLayout={onDockLayout} style={[dockStyle, { gap: 8 }]}>
-      {draft.rest ? <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane /> : null}
+      {!draft.rest ? null : narrowPanes ? (
+        <CompactRestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane />
+      ) : (
+        <RestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane />
+      )}
       {finishButton}
     </View>
   );
@@ -1042,7 +1054,7 @@ function GymDay({
         later={movedLater(order, e.slot)}
         selected={selected}
         startable={startable}
-        largeText={largeText}
+        largeText={largeText || narrowPanes}
         onOpen={() => (startable ? startNowAt(e.slot) : setPick(e.slot))}
       />
     );
@@ -1388,8 +1400,11 @@ const KEYBOARD_SETTLE_IDLE_MS = 120;
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
 /** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
-export function paneFooterEstimate(fontScale: number, bottomInset: number): number {
-  return restBarEstimate(fontScale, bottomInset) + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
+export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity): number {
+  // Narrower than full width, the pane's rest bar is the one-row bar.
+  const compact = paneLayout(width).listWidth < LIST_PANE_DP;
+  const bar = compact ? restDockEstimate(fontScale, bottomInset) : restBarEstimate(fontScale, bottomInset);
+  return bar + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
 }
 
 /** The full rest bar (the inner pane's footer, or the cover's bar opened): the 88 time, the words and buttons. */
@@ -1507,7 +1522,21 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
  * At large text the words take their own line over the buttons; the name is still one line.
  * Its countdown is the live region and says the whole line ("Rest, 0:59 left of 1:30. Next: …").
  */
-function CompactRestBar({ rest, onAdd, onSkip, onExpand }: { rest: RestState; onAdd: () => void; onSkip: () => void; onExpand: () => void }) {
+function CompactRestBar({
+  rest,
+  onAdd,
+  onSkip,
+  onExpand,
+  inPane = false,
+}: {
+  rest: RestState;
+  onAdd: () => void;
+  onSkip: () => void;
+  /** A tap on the words opens the full bar (the cover); none in the narrow right pane. */
+  onExpand?: () => void;
+  /** In the right pane's footer: it lines up with the card above it. */
+  inPane?: boolean;
+}) {
   const { t } = useTheme();
   const large = PixelRatio.getFontScale() > 1.3;
   const total = formatClock(rest.durationMs);
@@ -1525,7 +1554,7 @@ function CompactRestBar({ rest, onAdd, onSkip, onExpand }: { rest: RestState; on
         borderColor: t.accentSoft,
         borderWidth: 1,
         borderRadius: radii.lg,
-        marginHorizontal: 16,
+        marginHorizontal: inPane ? 0 : 16,
         paddingVertical: 4,
         paddingLeft: 12,
         paddingRight: 4,
@@ -1536,11 +1565,9 @@ function CompactRestBar({ rest, onAdd, onSkip, onExpand }: { rest: RestState; on
         testID="rest-expand"
         accessible={false}
         onPress={onExpand}
+        disabled={!onExpand}
         style={{
-          flexGrow: 1,
-          flexShrink: 1,
-          flexBasis: large ? '100%' : 0,
-          minWidth: 0,
+          ...(large ? { width: '100%' as const } : { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }),
           minHeight: MIN_TARGET,
           flexDirection: 'row',
           alignItems: 'center',
@@ -1602,6 +1629,7 @@ function CardioRow({
   onStart,
   onStop,
   onDone,
+  stacked = false,
 }: {
   testID: string;
   text: string;
@@ -1611,6 +1639,8 @@ function CardioRow({
   onStart: () => void;
   onStop: () => void;
   onDone: () => void;
+  /** The large-text layout at any size (a narrow list pane): the words over the buttons. */
+  stacked?: boolean;
 }) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
@@ -1619,7 +1649,7 @@ function CardioRow({
   // Task COVER: one line at normal text sizes ("Warm-up · 5 min easy bike", cut with an ellipsis
   // when it can't fit beside the buttons; the explanation under it says it whole). At large text the
   // words take the whole first line and wrap at words, and the buttons go under them.
-  const large = PixelRatio.getFontScale() > 1.3;
+  const large = PixelRatio.getFontScale() > 1.3 || stacked;
   return (
     <View
       testID={testID}
@@ -1644,10 +1674,7 @@ function CardioRow({
           // in the list pane); the countdown, Stop and Mark done go under them. PixelRatio, not the
           // window hook, as in the rest bar.
           style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexBasis: large ? '100%' : 0,
-            minWidth: 0,
+            ...(large ? { width: '100%' as const } : { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }),
             minHeight: GYM_TARGET,
             flexDirection: 'row',
             alignItems: 'center',

@@ -364,7 +364,7 @@ describe('F. warm-up and finisher as rows', () => {
     // One line at normal text (task COVER): the words share it with the countdown and the buttons,
     // cut with an ellipsis rather than broken.
     const large = PixelRatio.getFontScale() > 1.3;
-    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject({ flexBasis: large ? '100%' : 0, minWidth: 0 });
+    expect(flat(screen.getByTestId('warmup-card-toggle'))).toMatchObject(large ? { width: '100%' } : { flexBasis: 0, minWidth: 0 });
     expect(screen.getByTestId('warmup-card-text').props.numberOfLines).toBe(large ? undefined : 1);
     await advance(5 * 60_000 + 500);
     const warm = screen.getByTestId('warmup-card');

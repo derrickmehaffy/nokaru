@@ -132,7 +132,7 @@ describe('two panes whenever both fit (the root cause)', () => {
     ['752 dp, 2×', INNER, 2],
     ['564 dp (Display size Larger), 1×', INNER_LARGER, 1],
     ['564 dp (Display size Larger), 2×', INNER_LARGER, 2],
-  ] as const)('%s: two panes, the card pane at least %s dp', async (_n, size, fontScale) => {
+  ] as const)('%s: two panes, the card pane at least 320 dp', async (_n, size, fontScale) => {
     setDims({ ...size, fontScale });
     await openDay();
     expect(screen.getByTestId('gym-panes')).toBeOnTheScreen();
@@ -141,6 +141,14 @@ describe('two panes whenever both fit (the root cause)', () => {
     expect(list.width).toBe(paneLayout(size.width).listWidth);
     expect(size.width - 36 - (list.width as number)).toBeGreaterThanOrEqual(CARD_PANE_MIN_DP);
     expect(screen.getByTestId('pane-machine-leg-press')).toBeOnTheScreen();
+    // Narrower than full width: the one-row rest bar in the pane's footer, and the list's rows in
+    // their large-text layout (the Start now cue an icon, the warm-up words over its buttons).
+    const narrow = size.width < INNER.width;
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(isInside(screen.getByTestId('rest-panel'), screen.getByTestId('gym-pane-footer'))).toBe(true);
+    expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(narrow ? 18 : 88);
+    expect(screen.queryAllByText(copy['lift.row.start']).length > 0).toBe(!narrow && fontScale <= 1.3);
+    if (narrow) expect(flat(screen.getByTestId('warmup-card-toggle')).width).toBe('100%');
   });
 });
 
@@ -181,7 +189,7 @@ describe.each([
     if (fontScale === 1) expect(words.props.numberOfLines).toBe(1);
     else {
       expect(words.props.numberOfLines).toBeUndefined();
-      expect(flat(screen.getByTestId('warmup-card-toggle')).flexBasis).toBe('100%');
+      expect(flat(screen.getByTestId('warmup-card-toggle')).width).toBe('100%');
     }
   });
 
@@ -214,7 +222,8 @@ describe.each([
     expect(listPadding()).toBe(pad);
     const expand = screen.getByTestId('rest-expand');
     // One row at 1×: the words share the line with the buttons; at large text they take their own.
-    expect(flat(expand).flexBasis).toBe(fontScale === 1 ? 0 : '100%');
+    if (fontScale === 1) expect(flat(expand).flexBasis).toBe(0);
+    else expect(flat(expand).width).toBe('100%');
     expect(screen.getByTestId('rest-next').props.numberOfLines).toBe(1);
     for (const id of ['rest-add', 'rest-skip']) {
       const s = flat(screen.getByTestId(id));
