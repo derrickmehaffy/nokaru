@@ -209,6 +209,53 @@ Shared schemas: `GymInput`, `Gym`, `WeeklyHours`, `EquipmentProfile`.
 - **Indexes (§3.6):** `gyms_sync_cursor_idx (updated_at, document_id)`, the unique `client_id`, and
   the owner link.
 
+### Plates: plate-loaded machines (proposed for 1.5, additive)
+
+Status: **proposed**. Build: Server owns it and builds it after the receipt-photo work. The app side
+waits for `gymPlates: true` (below).
+
+**What it's for:** plate math on the gym day, e.g. "Sled 90 + 2×25 per side". The plate data lives
+in a **new top-level gym field**, not in `equipment`. Every family in `EquipmentProfile` is
+`.strict()`, so a new key there would be 400 on today's servers and dropped by today's apps.
+`GymInput` itself isn't strict, so older apps and servers strip a new top-level key without error.
+
+| Field | Type | Rules |
+|---|---|---|
+| `plates` | `GymPlates` or null, optional | `null` or absent: no plate data, and the app shows no plate math |
+
+`GymPlates` (shared schema, strict):
+
+| Key | Type | Rules |
+|---|---|---|
+| `unit` | `lb` \| `kg` | the unit of every number below |
+| `available` | number[] | plate sizes on hand, one entry per size (pairs are assumed); each > 0, ≤ 100, a multiple of 0.25; at most 12; unique. The server stores them sorted high → low |
+| `machines` | `{ [family]: { base } }`, default `{}` | the plate-loaded machines. `family` is one of `leg-press`, `chest-press`, `seated-row`, `shoulder-press`, `lat-pulldown`, `leg-curl`. `base` is the empty sled or carriage weight in `unit`, 0–500, a multiple of 0.5. `0` means unknown or none, and the app says "Plates only" |
+
+- **Families must exist:** each key in `plates.machines` must also be in `equipment`. Otherwise
+  400 `plates_without_equipment`. When an update removes a family from `equipment`, the server drops
+  its `plates.machines` entry in the same write.
+- **Omit keeps (required for older apps):** an update **without** the `plates` key keeps the stored
+  value. Only an explicit `null` clears it. An app ≤ 1.4 strips `plates` on pull and PUTs the gym
+  without it (e.g. after editing hours), and that must not erase the owner's plate data. It's the
+  same rule as set `doneAt` (activity.md §2).
+- **The logged weight is the total**, including the sled (PM, 2026-12-01). Per side =
+  `(total − base) / 2`. Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable,
+  the app shows "Closest you can load" at or below it, and never snaps silently.
+- **Not in v1:** barbells (the library has no barbell lifts), and plate counts per size.
+
+**Design review.**
+1. **What the server can't tell apart:** "never set" and "set to nothing" both mean no plate math.
+2. **Older apps:** they don't send or read `plates`, and their updates keep it (omit keeps).
+   Older **servers** strip it, so the app sends it only when `gymPlates: true`.
+3. **Offline:** it's part of the gym row: the gym outbox, last write wins on the row.
+4. **Abuse:** numbers only, small bounded arrays, no free text.
+5. **Privacy:** gym equipment detail only, nothing personal. The privacy page already covers gym
+   equipment.
+
+**Announced:** `GET /api/app-config` answers **`gymPlates: true`** on a server that stores `plates`
+with the rules above. Without it, the app hides every plate control and never sends the key
+(notices.md, app-config).
+
 ## Shared gym rules (`@nokaru/shared`)
 
 These are pure functions, so the app, the server and (later) the MCP use one implementation. Every
