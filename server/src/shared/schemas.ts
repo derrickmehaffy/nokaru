@@ -128,6 +128,12 @@ export const MealItems = z.array(MealItem).max(MAX_ITEMS);
 
 /** Where a meal's numbers came from. `photo`: estimated from a meal photo; `label`: a nutrition label. */
 export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual', 'photo', 'label']);
+/**
+ * What a `source: "photo"` meal was read from, when it wasn't the plate (v1.5). A new value goes here,
+ * never in `MealSource`: shipped apps parse `MealSource` strictly (photo.md, "Receipt photos").
+ */
+export const PhotoKind = z.enum(['receipt']);
+export type PhotoKind = z.infer<typeof PhotoKind>;
 
 /**
  * A nutrition label as read (or corrected by the user), and how many servings were eaten. The
@@ -158,6 +164,8 @@ export const MealEntryInput = z.object({
   servings: z.number().positive().default(1),
   restaurantPortion: z.boolean().optional(),
   label: Nullable(LabelValues),
+  /** v1.5, additive: a photo meal read from the order receipt (photo.md); only with `source: "photo"`. */
+  photoKind: Nullable(PhotoKind),
 });
 export type MealEntryInput = z.input<typeof MealEntryInput>;
 
@@ -194,11 +202,29 @@ export const MealEntry = MealEntryInput.extend({
 });
 export type MealEntry = z.infer<typeof MealEntry>;
 
-/** What the photo endpoints are asked to read. `auto`: the model decides. */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale']);
+/**
+ * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
+ * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
+ */
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
+
+/**
+ * Removes identifiers a receipt prints (photo.md, "Receipt photos"): any run of 4 or more digits,
+ * where single spaces or dashes inside count (a card, phone, loyalty, order or transaction number),
+ * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
+ * `8 in`, `2 ×`) stay. Applied by the server to every text a receipt answer carries.
+ */
+export function stripIdentifiers(text: string): string {
+  return text
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ -]?\d){3,}/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.;:)])/g, '$1')
+    .replace(/\(\s*\)/g, '')
+    .trim();
+}
 
 /** Bounds a scale reading must meet: a weight the weight log can store. */
 const WEIGHT_KG_MIN = 20;
@@ -254,7 +280,24 @@ export const PhotoEstimate = z.discriminatedUnion('kind', [
     confidence: Confidence,
     notes: PhotoNotes,
   }),
-  z.object({ kind: z.literal('unknown'), reason: z.string().max(500) }),
+  z.object({
+    kind: z.literal('receipt'),
+    /** The restaurant's name as printed, or null (≤ 80, identifiers stripped). */
+    place: z.string().max(80).nullable(),
+    items: MealItems.min(1),
+    calories: z.int().min(0),
+    proteinG: z.number().min(0),
+    confidence: Confidence,
+    notes: PhotoNotes,
+    /** For display only: the likely range of the total (no calibration factor on a receipt). */
+    range: z.object({ low: z.int().min(0), high: z.int().min(0) }).optional(),
+  }),
+  z.object({
+    kind: z.literal('unknown'),
+    reason: z.string().max(500),
+    /** v1.5: what the request asked for (`receipt`), so the app can say "That doesn't look like a receipt". */
+    wanted: z.literal('receipt').optional(),
+  }),
 ]);
 export type PhotoEstimate = z.infer<typeof PhotoEstimate>;
 

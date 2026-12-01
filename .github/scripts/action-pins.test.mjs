@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isPinned, unpinned, scan } from './action-pins.mjs';
+import { isPinned, unpinned, scan, checkoutProblems, scanCheckouts } from './action-pins.mjs';
 
 const SHA = '11d5960a326750d5838078e36cf38b85af677262';
 const script = fileURLToPath(new URL('./action-pins.mjs', import.meta.url));
@@ -127,9 +127,10 @@ describe('scan and the CLI', () => {
   it('passes a clean repo and says how many files it read', () => {
     const root = repo();
     try {
-      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: actions/checkout@${SHA} # v4.4.0\n`);
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: actions/checkout@${SHA} # v4.4.0\n    with:\n      persist-credentials: false\n`);
       const r = run(root);
       assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /every checkout sets persist-credentials/);
       assert.match(r.out, /in 1 file\(s\) are pinned/);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -153,6 +154,105 @@ describe('scan and the CLI', () => {
       writeFileSync(join(root, '.github/workflows/a.yml'), 'steps:\n  - uses: ::error::x@v1\n');
       const r = run(root);
       for (const line of r.out.split('\n')) assert.ok(!line.trimStart().startsWith('::'), line);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('checkoutProblems (persist-credentials, OA-002)', () => {
+  const co = `actions/checkout@${SHA} # v5.1.0`;
+  const steps = (...lines) => ['    steps:', ...lines].join('\n');
+
+  it('passes a checkout with persist-credentials: false, with or without a comment', () => {
+    assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          persist-credentials: false')), []);
+    assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          fetch-depth: 0', '          persist-credentials: false # no token in .git')), []);
+  });
+
+  it('passes true only with a same-line "# persist: <reason>"', () => {
+    assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          persist-credentials: true # persist: the push step needs it')), []);
+    for (const v of ['true', 'true # needed', 'true # persist:', 'true # persist:   ', "'true' # persist: x"]) {
+      const found = checkoutProblems(steps(`      - uses: ${co}`, '        with:', `          persist-credentials: ${v}`));
+      assert.equal(found.length, 1, v);
+      assert.match(found[0].problem, /use false, or true with/);
+    }
+  });
+
+  it('fails a checkout with no persist-credentials, with or without other inputs', () => {
+    assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '      - run: npm ci')), [{ line: 2, problem: 'sets no persist-credentials (use false)' }]);
+    assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          fetch-depth: 0')), [{ line: 2, problem: 'sets no persist-credentials (use false)' }]);
+    assert.equal(checkoutProblems(steps(`      - uses: ${co}`)).length, 1, 'last step in the file');
+  });
+
+  it("doesn't credit the next step's persist-credentials, or a commented-out one", () => {
+    assert.equal(checkoutProblems(steps(`      - uses: ${co}`, `      - uses: actions/setup-node@${SHA}`, '        with:', '          persist-credentials: false')).length, 1);
+    assert.equal(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          # persist-credentials: false')).length, 1);
+    assert.equal(checkoutProblems(['jobs:', '  a:', '    steps:', `      - uses: ${co}`, '  b:', '    steps:', '      - with:', '          persist-credentials: false', '        run: x'].join('\n')).length, 1);
+  });
+
+  it('fails an expression, any other value, or a value set twice', () => {
+    for (const v of ['${{ inputs.persist }}', 'False', 'no', '']) {
+      assert.equal(checkoutProblems(steps(`      - uses: ${co}`, '        with:', `          persist-credentials: ${v}`)).length, 1, v);
+    }
+    const twice = checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          persist-credentials: false', '          persist-credentials: true # persist: x'));
+    assert.deepEqual(twice, [{ line: 2, problem: 'sets persist-credentials more than once' }]);
+  });
+
+  it('reads named steps, with: before uses:, blank and comment lines inside the step', () => {
+    assert.deepEqual(checkoutProblems(steps('      - name: Check out', `        uses: ${co}`, '', '        # history for the version', '        with:', '          persist-credentials: false')), []);
+    assert.deepEqual(checkoutProblems(steps('      - name: Check out', '        with:', '          persist-credentials: false', `        uses: ${co}`)), []);
+    assert.deepEqual(checkoutProblems(steps('      - name: Check out', `        uses: ${co}`, '      - run: x', '        with:')), [{ line: 3, problem: 'sets no persist-credentials (use false)' }]);
+  });
+
+  it('fails closed on a dashless checkout whose step start cannot be found, even with persist set', () => {
+    // `uses:` without a `- ` of its own, under a shallower key that is not a list item at its level
+    const yml = ['    steps:', `        uses: ${co}`, '        with:', '          persist-credentials: false'].join('\n');
+    assert.deepEqual(checkoutProblems(yml), [{ line: 2, problem: 'cannot find the start of this checkout step' }]);
+  });
+
+  it('fails closed on a checkout outside a steps list, instead of throwing', () => {
+    assert.deepEqual(checkoutProblems(`uses: ${co}`), [{ line: 1, problem: 'is not inside a steps list' }]);
+  });
+
+  it('ignores other actions and commented-out checkouts', () => {
+    assert.deepEqual(checkoutProblems(steps(`      - uses: actions/setup-node@${SHA}`, `      # - uses: ${co}`)), []);
+  });
+
+  it('handles CRLF', () => {
+    assert.deepEqual(checkoutProblems(`steps:\r\n  - uses: ${co}\r\n    with:\r\n      persist-credentials: false\r\n`), []);
+    assert.equal(checkoutProblems(`steps:\r\n  - uses: ${co}\r\n  - run: x\r\n`).length, 1);
+  });
+
+  it('scanCheckouts reads local composite actions under .github/actions too', () => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    try {
+      mkdirSync(join(root, '.github/workflows'), { recursive: true });
+      mkdirSync(join(root, '.github/actions/setup'), { recursive: true });
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: ${co}\n    with:\n      persist-credentials: false\n`);
+      writeFileSync(join(root, '.github/actions/setup/action.yml'), `runs:\n  using: composite\n  steps:\n    - uses: ${co}\n`);
+      assert.deepEqual(scanCheckouts(root), [{ file: '.github/actions/setup/action.yml', line: 4, problem: 'sets no persist-credentials (use false)' }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('scanCheckouts and the CLI report a bare checkout with its file and line', () => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    try {
+      mkdirSync(join(root, '.github/workflows'), { recursive: true });
+      writeFileSync(join(root, '.github/workflows/a.yml'), `steps:\n  - uses: ${co}\n`);
+      assert.deepEqual(scanCheckouts(root), [{ file: '.github/workflows/a.yml', line: 2, problem: 'sets no persist-credentials (use false)' }]);
+      let out = '';
+      let code = 0;
+      try {
+        execFileSync(process.execPath, [script], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
+      } catch (e) {
+        code = e.status;
+        out = `${e.stdout}${e.stderr}`;
+      }
+      assert.equal(code, 1);
+      assert.match(out, /a\.yml:2 actions\/checkout sets no persist-credentials/);
+      assert.match(out, /1 checkout step\(s\) must set persist-credentials/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
