@@ -60,6 +60,8 @@ import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
 import { WaterCard } from '@/features/water/WaterCard';
+import { recipeMeal } from '@/features/recipes/logic';
+import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
 
@@ -83,6 +85,7 @@ export function TodayScreen() {
 
   const localDate = useLocalDate(tz);
   const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
   const { toast, show: showToast, undo } = useUndoToast();
@@ -248,6 +251,10 @@ export function TodayScreen() {
           savedMeal: s.documentId,
         }),
     });
+  }
+  // Favorite recipes (REC-03): one tap logs a serving, exact
+  for (const r of favoriteRecipes) {
+    quickChips.push({ key: `recipe-${r.documentId}`, title: `★ ${r.title}`, onPress: () => quickLog(recipeMeal(r, 1)) });
   }
 
   // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
