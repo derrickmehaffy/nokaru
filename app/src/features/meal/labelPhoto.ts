@@ -122,6 +122,8 @@ export function labelReadMessage(e: unknown): string {
     if (e.kind === 'offline') return "Couldn't reach the server · try again or type the numbers";
     if (e.code === 'daily_limit') return "Today's estimates are used up · type the numbers instead";
     if (e.code === 'budget') return 'Photo reading is paused this month · type the numbers instead';
+    // The user's own monthly cap (server #287): "try again" wouldn't help until next month
+    if (e.code === 'user_budget') return "You've used this month's photo allowance · type the numbers instead";
     if (e.status === 413 || e.status === 415 || e.code?.startsWith('image_')) return "Couldn't use that photo · try another";
     if (e.code === 'in_flight') return 'Still reading the last photo · try again in a moment';
   }
