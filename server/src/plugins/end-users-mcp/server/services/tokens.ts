@@ -16,6 +16,8 @@ export interface AccessGrant {
   userDocumentId: string;
   grantId: number;
   clientId: string;
+  /** The host the user saw on the consent screen: an MCP write marks its entries with it (`byClient`). */
+  clientHost: string;
   scope: string[];
   includeHealthConnect: boolean;
   /**
@@ -47,7 +49,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; user: null | { id: number; documentId: string } };
+      grant: null | { id: number; clientHost: string | null; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; user: null | { id: number; documentId: string } };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
@@ -69,6 +71,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       userDocumentId: grant.user.documentId,
       grantId: grant.id,
       clientId: row.clientId,
+      clientHost: String(grant.clientHost ?? '').slice(0, 255),
       scope: (row.scope ?? '').split(' ').filter(Boolean),
       includeHealthConnect: Boolean(grant.includeHealthConnect),
       // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,

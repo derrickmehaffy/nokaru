@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WORDING_VERSION } from '../lib/copy';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../lib/copy';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -119,7 +119,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         areas,
         ceiling: areas,
         lastUsedAt: now,
-        consentVersion: areas ? CONSENT_AREAS_WORDING_VERSION : CONSENT_WORDING_VERSION,
+        consentVersion: !areas ? CONSENT_WORDING_VERSION : Object.values(areas).includes('write') ? CONSENT_WRITE_WORDING_VERSION : CONSENT_AREAS_WORDING_VERSION,
         consentedAt: now,
       };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };

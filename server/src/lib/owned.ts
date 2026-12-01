@@ -148,6 +148,40 @@ export interface OwnedReaders {
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
 }
 
+/** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
+export interface WriteAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing';
+}
+
+/**
+ * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
+ * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
+ * is no update or delete for them (mcp-write.md requirement 11).
+ */
+export interface OwnedWriters {
+  logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
+  markDayOff?(input: { clientId: string; localDate: string }): Promise<WriteAnswer>;
+  logMeal?(input: { clientId: string; text: string; localDate?: string; slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack' }): Promise<MealAnswer>;
+  /** A hand edit of the allowlisted fields only (mcp-write.md req. 12); never re-estimated. */
+  updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
+  /** A tombstone, as the app's delete (req. 10). */
+  deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+}
+
+/** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
+export interface MealAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing' | 'updated' | 'deleted';
+  calories?: number | null;
+  proteinG?: number | null;
+  estimateStatus?: string | null;
+}
+
 export const ownedReaders =
   (strapi: Core.Strapi) =>
   (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown }): OwnedReaders => {

@@ -194,6 +194,81 @@ describe('per-area consent (M7a slice 1b): the grant stores exactly what was pic
   });
 });
 
+describe('write consent (M7b): offered only when asked for, granted only when picked', () => {
+  const WRITABLE = ['days_off', 'meals', 'weights'];
+  const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
+  const consentWith = async (scope: string, fields: Record<string, string>) => {
+    const p = params(pkce().challenge, { scope });
+    const { jar, consent } = await toConsent(p);
+    const res = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), ...fields });
+    expect(res.status).toBe(302);
+    const code = new URL(res.headers.location).searchParams.get('code');
+    return { res, consent, code };
+  };
+  const codeScope = async () => (await getStrapi().db.query('plugin::end-users-mcp.mcp-code').findOne({ where: {}, orderBy: { id: 'desc' } })).scope as string;
+
+  it('without the write scope asked for: no write level, no "Read & write" button', async () => {
+    const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read offline_access' }));
+    expect(consent.text).not.toMatch(/value="write"/);
+    expect(consent.text).not.toMatch(/value="allow_all"/);
+    expect(consent.text).not.toContain('With write,');
+  });
+
+  it('with it asked for: write only on the writable areas, the second preset, and the write wording', async () => {
+    const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
+    for (const area of WRITABLE) expect(consent.text).toMatch(new RegExp(`name="area_${area}" value="write"`));
+    for (const area of ['gym', 'steps', 'targets', 'checkins', 'water']) expect(consent.text).not.toMatch(new RegExp(`name="area_${area}" value="write"`));
+    expect(consent.text).toMatch(/value="allow_all">Allow \(read &amp; write\)<\/button>/);
+    expect(consent.text).toContain('can’t change your weights, days off or targets');
+  });
+
+  it('"Read & write all": the writable areas at write, the rest at read, health none; the write scope is granted and logged', async () => {
+    await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_all', include_health_connect: '' });
+    const g = await grantNow();
+    for (const area of WRITABLE) expect(g.areas[area]).toBe('write');
+    for (const area of ['gym', 'steps', 'targets', 'checkins', 'water']) expect(g.areas[area]).toBe('read');
+    expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
+    expect(g.ceiling).toEqual(g.areas);
+    expect(g.scope).toBe('nokaru.read nokaru.write');
+    expect(g.consentVersion).toBe('draft-A-areas-write-2026-12-01');
+    expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
+  });
+
+  it('"Read only", even when write was asked for: no write level and no write scope', async () => {
+    await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow', area_meals: 'write' });
+    const g = await grantNow();
+    expect(JSON.stringify(g.areas)).not.toContain('write');
+    expect(g.scope).toBe('nokaru.read');
+    expect(g.consentVersion).toBe('draft-A-areas-2026-12-01');
+    expect(await codeScope()).toBe('nokaru.read offline_access');
+  });
+
+  it('Advanced: write where picked and allowed; never above an area’s highest, never on a health area', async () => {
+    await consentWith('nokaru.read nokaru.write', { decision: 'allow_custom', area_weights: 'write', area_meals: 'read', area_gym: 'write', area_hurt_reports: 'write', include_health_connect: '1' });
+    const g = await grantNow();
+    expect(g.areas).toMatchObject({ weights: 'write', meals: 'read', gym: 'none', hurt_reports: 'none', health_connect: 'read' });
+    expect(g.scope).toBe('nokaru.read nokaru.write');
+  });
+
+  it('write asked for by a form without the scope in the request is never granted', async () => {
+    await consentWith('nokaru.read', { decision: 'allow_all', area_weights: 'write' });
+    const g = await grantNow();
+    expect(JSON.stringify(g.areas)).not.toContain('write');
+    expect(g.scope).toBe('nokaru.read');
+  });
+
+  it('a token granted read only can’t refresh into the write scope (invalid_scope)', async () => {
+    // Asked for write, picked "Read only": the token is read-only
+    const { code, verifier, p } = await codeFor({ scope: 'nokaru.read nokaru.write offline_access' });
+    const token = await exchange(code, verifier, p);
+    expect(token.status).toBe(200);
+    expect(token.body.scope).toBe('nokaru.read offline_access');
+    const wider = await post(`${BASE}/token`).type('form').send({ grant_type: 'refresh_token', refresh_token: token.body.refresh_token, client_id: CLIENT_ID, resource: RESOURCE, scope: 'nokaru.read nokaru.write' });
+    expect(wider.status).toBe(400);
+    expect(wider.body.error).toBe('invalid_scope');
+  });
+});
+
 describe('Settings › Connected apps', () => {
   it('lists the client host and last use, and never a token', async () => {
     await connect();

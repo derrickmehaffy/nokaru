@@ -1,0 +1,53 @@
+import { errors } from '@strapi/utils';
+import type { Core } from '@strapi/strapi';
+import createError from 'http-errors';
+
+import { UndoRefused, listChanges, undoChange } from '../../../lib/mcp-changes';
+
+type Ctx = {
+  state: { user?: { documentId?: string } };
+  params: { id?: string };
+  query: Record<string, unknown>;
+  body: unknown;
+};
+
+/**
+ * Claude's changes in the app (M7b, mcp-write.md requirements 20 and 22): the history list and Undo.
+ * An app session only (an MCP access token is unknown to end-users, so 401), owner-scoped. There is
+ * no MCP tool for either.
+ */
+export default ({ strapi }: { strapi: Core.Strapi }) => {
+  const signedIn = async (ctx: Ctx) => {
+    const documentId = ctx.state.user?.documentId;
+    if (!documentId) throw new errors.UnauthorizedError('Sign in first');
+    const row = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId }, select: ['id'] })) as { id: number } | null;
+    if (!row) throw new errors.UnauthorizedError('Sign in first');
+    return row.id;
+  };
+
+  return {
+    /** GET /api/me/claude-changes?before=&limit= → `{ changes, nextBefore }`. */
+    async list(ctx: Ctx) {
+      const userId = await signedIn(ctx);
+      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit });
+    },
+
+    /**
+     * POST /api/me/claude-changes/:id/undo → 200 `{ change }`; 409 `changed_since` or
+     * `already_undone` (in `error.details.code`); 404 for anything that isn't the caller's live change.
+     */
+    async undo(ctx: Ctx) {
+      const userId = await signedIn(ctx);
+      try {
+        ctx.body = { change: await undoChange(strapi, userId, ctx.params.id) };
+      } catch (error) {
+        if (!(error instanceof UndoRefused)) throw error;
+        if (error.code === 'not_found') throw new errors.NotFoundError('Not found');
+        const message = error.code === 'changed_since' ? 'The entry was changed after this' : 'This change was already undone';
+        const conflict = createError(409, message, { details: { code: error.code } });
+        conflict.name = 'ConflictError';
+        throw conflict;
+      }
+    },
+  };
+};
