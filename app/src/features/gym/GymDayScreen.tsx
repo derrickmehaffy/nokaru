@@ -27,7 +27,7 @@ import {
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -1357,8 +1357,12 @@ function GymDay({
         onPick={pickGym}
         onAdd={addGym}
       />
+      {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
+          check's title clears the status bar (the outer provider's insets read 0 in here; QA 1, as #302). */}
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
-        <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+        <SafeAreaProvider testID="readiness-modal-safe-area">
+          <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+        </SafeAreaProvider>
       </Modal>
     </View>
   );
@@ -2035,7 +2039,11 @@ function ExerciseRow({
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })}
+        accessibilityLabel={
+          startable && swap
+            ? fmt('lift.row.start.swap.a11y', { machine: name, planned: e.name, status: spokenStatus })
+            : fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })
+        }
         accessibilityState={twoPane ? { selected } : { expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({
@@ -2079,6 +2087,11 @@ function ExerciseRow({
 export { hintFor } from './progress';
 
 export { hintCopyKey, lastLine } from './progress';
+
+/** The hint line's icon: `pause_circle` (hold) for start light, which keeps last time's weight; else the arrow. */
+export function hintIcon(hint: string): string {
+  return hint === copy['hint.startLight'] || hint === copy['hint.startLight.assist'] ? 'pause_circle' : 'trending_up';
+}
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
@@ -2277,7 +2290,8 @@ function MachineCard({
       ) : null}
       {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <Icon name="trending_up" color={t.accent} />
+          {/* Start light holds the weight: a neutral "hold" glyph, not an upward arrow (QA nit after #221). */}
+          <Icon testID={`hint-icon-${e.id}`} name={hintIcon(hintShown)} color={t.accent} />
           <Text testID={`hint-${e.id}`} accessibilityLabel={hintSaid ?? undefined} style={[label, { color: t.text, flex: 1 }]}>
             {hintShown}
           </Text>

@@ -232,6 +232,8 @@ describe('the weight field starts at the suggestion', () => {
     await openDay();
     expect(weightOf('leg-press')).toBe('100');
     expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(copy['hint.startLight']);
+    // A neutral "hold" glyph, never the upward arrow (QA nit after #221).
+    expect(screen.getByTestId('hint-icon-leg-press', { includeHiddenElements: true })).toHaveTextContent('pause_circle');
     expect(screen.queryByText(/try 105/)).toBeNull();
     expect(loadDraft()!.holdIncrease).toBe(true);
   });
@@ -257,6 +259,8 @@ describe('the weight field starts at the suggestion', () => {
     expect(weightOf('leg-press')).toBe('100');
     // It didn't start at the suggestion, so the card keeps the "Next time" hint.
     expect(line('leg-press').shown).toBe('Next time: try 105 lb');
+    // An increase keeps its upward arrow; only start light holds.
+    expect(screen.getByTestId('hint-icon-leg-press', { includeHiddenElements: true })).toHaveTextContent('trending_up');
   });
 });
 
