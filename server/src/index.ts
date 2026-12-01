@@ -11,6 +11,8 @@ import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { nokaruTools } from './mcp-tools';
+import { toolVisible } from './lib/mcp-tool-areas';
+import { CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
@@ -21,6 +23,7 @@ import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
+import { waterCapMiddleware } from './middlewares/document/water-cap';
 import { effortFrom } from './services/estimator';
 import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
@@ -48,6 +51,7 @@ export default {
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    strapi.documents.use(waterCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
     strapi.documents.use(approvedEmailMiddleware(strapi) as never);
@@ -67,6 +71,10 @@ export default {
     // The Claude connector's read-only tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
+    // M7: a tool is listed and callable only when the grant has the areas it reads
+    registry.setVisibility(toolVisible);
+    // M7a: the consent screen offers a level per area
+    registry.setConsentAreas(CONSENT_AREAS);
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({

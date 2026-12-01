@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { purgeTombstones } from '../src/lib/account-data';
+import { sweepExpiredLeftovers } from '../src/lib/leftovers';
 import { purgeExpiredSessions } from '../src/lib/session-purge';
 
 /**
@@ -9,6 +10,8 @@ import { purgeExpiredSessions } from '../src/lib/session-purge';
  *   docs/contracts/sync.md, "Tombstones are kept 90 days").
  * - purgeExpiredSessions: expired sign-in sessions are deleted (SEC-046). Better Auth deletes one
  *   only when it is presented again, so an abandoned one would stay for good.
+ * - sweepExpiredLeftovers: every owner's expired leftovers are tombstoned (meal-finetune.md §G);
+ *   each owner's reads sweep their own as well.
  */
 export default {
   purgeTombstones: {
@@ -25,5 +28,12 @@ export default {
       strapi.log.info(`[cron] purged ${count} expired sessions`);
     },
     options: { rule: '27 3 * * *', tz: 'UTC' },
+  },
+  sweepExpiredLeftovers: {
+    task: async ({ strapi }: { strapi: Core.Strapi }) => {
+      const count = await sweepExpiredLeftovers(strapi);
+      strapi.log.info(`[cron] tombstoned ${count} expired leftovers`);
+    },
+    options: { rule: '37 3 * * *', tz: 'UTC' },
   },
 };

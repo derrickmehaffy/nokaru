@@ -17,15 +17,9 @@ import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { formatWeight, spokenWeight } from './plan';
+import { profileToday } from './profileDate';
 import { hintLine } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
-
-/** The device's local calendar date (the gym day's deviceLocalDate). */
-export function deviceLocalDate(now: number): string {
-  const d = new Date(now);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
 export interface StartInputs {
@@ -41,7 +35,8 @@ export interface StartInputs {
 }
 
 export function startInputs(db: Db, now: number = clockNow()): StartInputs {
-  const localDate = deviceLocalDate(now);
+  // The profile's day, like History and the review (profileDate.ts), not the device's.
+  const localDate = profileToday(now);
   const gym = gymForSession(db, localDate);
   const lastAt = lastWeights(db, { gym });
   return {

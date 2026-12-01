@@ -9,6 +9,7 @@
  *  - strict: an unknown key is an error locally. The server drops unknown keys
  *    silently, so without this a typo would be stored on the device and lost upstream.
  *  - meal `label` is the shared LabelValues, sent like any field (meal-finetune.md §A).
+ *  - meal `correction` (meal-finetune.md §C): on an update only, 1–200 characters or null.
  *  - meal `notes` is NOT accepted: the contract lists it as server-owned and ignored
  *    on writes, like estimateStatus / estimateError, so a local edit would be lost.
  *  - updates: the create schema without clientId, `.partial()` (the contract's update
@@ -25,6 +26,7 @@
  */
 import {
   CheckInInput,
+  Correction,
   DailyStepsInput,
   DayOffInput,
   EquipmentProfile,
@@ -73,7 +75,7 @@ const GymCreate = GymFields.superRefine(costNeedsCurrency);
 const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
-  meal_entries: { create: MealCreate, update: updateOf(MealCreate) },
+  meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
   saved_meals: { create: SavedMealCreate, update: updateOf(SavedMealCreate) },
   day_offs: { create: DayOffCreate, update: updateOf(DayOffCreate) },

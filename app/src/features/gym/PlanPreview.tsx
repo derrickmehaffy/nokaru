@@ -34,8 +34,9 @@ import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
 import { otherGymWords } from './GymDayScreen';
 import { exerciseInfo, rirFor } from './library';
-import { useDeviceToday, useNextSessionGym } from './MoveSummary';
+import { useNextSessionGym } from './MoveSummary';
 import { weekLabel } from './plan';
+import { useProfileToday } from './profileDate';
 import { draftOpen, estimateMinutes, previewPlan, previewRows, type PreviewRow } from './preview';
 import { lastLine } from './progress';
 import { isCleared, useReadiness } from './readiness';
@@ -63,7 +64,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
   const wide = width >= WIDE;
   const largeText = fontScale > 1.3;
   const readiness = useReadiness();
-  const today = useDeviceToday();
+  const today = useProfileToday();
   const { gyms, gym, chipText, version, bumpGym, resuming } = useNextSessionGym(db, today);
   const available = !resuming && readiness !== null && isCleared(readiness);
 

@@ -33,6 +33,7 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
+import { estimateMinutes } from '../preview';
 import { TRIP_COPY } from '../MoveSummary';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -546,13 +547,14 @@ describe('the logger', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openMove();
     await startSession();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): it counts the lifts possible here.
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 3 lifts`)).toBeOnTheScreen();
   });
 
   it('a big-box session still shows 6 lifts', async () => {
     await openMove();
     await startSession();
-    expect(screen.getByText('Full body · ~50 min · 6 lifts')).toBeOnTheScreen();
+    expect(screen.getByText('Full body · ~40 min · 6 lifts')).toBeOnTheScreen();
   });
 
   it('finish confirm counts sets in non-skipped slots only', async () => {
@@ -623,14 +625,19 @@ describe('the logger', () => {
     await openMove();
     await startSession();
     const day = screen.getByTestId('gym-day');
-    for (const t of within(day).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+    // Nothing is cut, except the lines kept to one on purpose (task COVER): the top bar's title, the
+    // one-line header and the card's name, each said whole elsewhere or to the screen reader.
+    const oneLine = /^(gym-header|gym-now|name-.+)$/;
+    for (const t of within(day).getAllByText(/./)) if (!oneLine.test(String(t.props.testID ?? ''))) expect(t.props.numberOfLines).toBeUndefined();
     expect(chipText()).toHaveTextContent('At The community recreation centre on the far side of town');
     const row = screen.getByTestId('skipped-seated-row');
     expect(StyleSheet.flatten(row.props.style).height).toBeUndefined();
-    for (const b of [chip(), within(row).getByRole('button', { name: 'Change equipment' })]) {
+    // The gym is small inline text in the strip now, a 48 dp target (task COVER, PM); the skipped
+    // row's button keeps 56.
+    for (const [b, min] of [[chip(), 48], [within(row).getByRole('button', { name: 'Change equipment' }), 56]] as const) {
       const s = StyleSheet.flatten(b.props.style);
       expect(s.height).toBeUndefined();
-      expect(s.minHeight as number).toBeGreaterThanOrEqual(56);
+      expect(s.minHeight as number).toBeGreaterThanOrEqual(min);
     }
   });
 });

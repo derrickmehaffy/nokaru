@@ -143,11 +143,12 @@ function placement(testID: string) {
 }
 /**
  * Words that take room (a sibling's height depends on them). Icons are left out: each is a glyph of
- * a fixed size (a check filling in, a chevron) whatever its name. The countdown is in the dock,
- * never here.
+ * a fixed size (a check filling in, a chevron) whatever its name. So is one-line text (the header's
+ * "Leg press · Set 1 of 1", task COVER): it is one line tall whatever it says. The countdown is in
+ * the dock, never here.
  */
 const textOf = (el: El): string =>
-  String(flat(el).fontFamily ?? '').startsWith(ICON_FAMILY)
+  String(flat(el).fontFamily ?? '').startsWith(ICON_FAMILY) || el.props.numberOfLines === 1
     ? ''
     : ((el.children ?? []) as (El | string)[]).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
@@ -281,11 +282,13 @@ describe.each([
         height: undefined,
         maxHeight: undefined,
         overflow: undefined,
-        lines: undefined,
+        // The cover's one-row bar cuts the next exercise's name with an ellipsis (task COVER).
+        lines: v.props.testID === 'rest-next' ? 1 : undefined,
       });
     }
     expect(screen.getByTestId('rest-remaining').props.maxFontSizeMultiplier).toBe(1.6);
-    expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(88);
+    // The cover's one-row bar shows the time at Title size; the inner pane keeps the 88 (task COVER).
+    expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(wide ? 88 : 18);
   });
 });
 

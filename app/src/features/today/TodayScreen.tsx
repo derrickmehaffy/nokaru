@@ -32,6 +32,7 @@ import { useSession } from '@/state/session';
 import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
@@ -61,6 +62,8 @@ export function TodayScreen() {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
+  // The focused composer stays above the keyboard (edge to edge: the window no longer resizes)
+  const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
@@ -313,7 +316,14 @@ export function TodayScreen() {
           />
         }
       />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scrollRef}
+        testID="today-scroll"
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, keyboardPadding(CONTENT_BOTTOM)]}
+      >
         {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
         {wide ? (
           <View testID="today-wide" style={styles.columns}>
@@ -347,8 +357,11 @@ export function TodayScreen() {
   );
 }
 
+/** Room under Today's last card (plus the keyboard's height while it is up). */
+const CONTENT_BOTTOM = 96;
+
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
+  content: { paddingHorizontal: 16, paddingBottom: CONTENT_BOTTOM, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   left: { flex: 1, gap: 12 },
   right: { flex: 1.25, gap: 12 },

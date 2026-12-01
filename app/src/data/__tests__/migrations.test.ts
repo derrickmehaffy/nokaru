@@ -84,7 +84,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0009 in order, 0009_meal_estimate_exact last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0010 in order, 0010_meal_correction last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -97,8 +97,9 @@ describe('migrations (append-only)', () => {
       '0007_daily_steps',
       '0008_daily_steps_time_zone',
       '0009_meal_estimate_exact',
+      '0010_meal_correction',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -107,7 +108,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -160,6 +161,19 @@ describe('migrations (append-only)', () => {
     expect(statements('0009_meal_estimate_exact.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `estimateExact` integer DEFAULT false NOT NULL;']);
   });
 
+  it('0010 only adds the nullable correction column to meal_entries', () => {
+    expect(statements('0010_meal_correction.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `correction` text;']);
+  });
+
+  it('upgrading a 0009 database to 0010 keeps every meal with a null correction', () => {
+    const h = memoryDbUpTo('0009_meal_estimate_exact');
+    h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source, estimateExact)
+      values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[]', 420, 24, 'text', 1)`);
+    const before = h.db.all(sql`select * from meal_entries`) as Record<string, unknown>[];
+    h.upgrade();
+    expect(h.db.all(sql`select * from meal_entries`)).toEqual(before.map((r) => ({ ...r, correction: null })));
+  });
+
   it('upgrading a 0008 database (the 1.2.x APK) to 0009 keeps every meal, its label, op and cursor, with estimateExact false', () => {
     const h = memoryDbUpTo('0008_daily_steps_time_zone');
     h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, label, calories, proteinG, source)
@@ -169,7 +183,7 @@ describe('migrations (append-only)', () => {
     h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
       values ('meal_entries', 'a2000000-0000-4000-8000-000000000001', 'update', '{"restaurantPortion":true}', 0, 'pending', ${T})`);
     const before = ['meal_entries', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
-    h.upgrade();
+    h.upgradeTo('0009_meal_estimate_exact');
     const after = ['meal_entries', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
     expect(after[0]).toEqual((before[0] as Record<string, unknown>[]).map((r) => ({ ...r, estimateExact: 0 })));
     expect(after.slice(1)).toEqual(before.slice(1));
