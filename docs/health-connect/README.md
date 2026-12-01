@@ -10,10 +10,10 @@ It's general knowledge, not about any person, and every claim links to a primary
 |---|---|---|
 | [api.md](api.md) | How to set up the client, check availability, request permissions, read, aggregate, sync changes, write, use metadata, handle limits and errors, run background work, and meet Play policy | Batch 1 |
 | [record-types.md](record-types.md) + [record-types.json](record-types.json) | Every record type: fields and units, kind (instant, interval or series), aggregate metrics, permissions, minimum version or feature flag, status and pitfalls | Batch 1 |
-| sources.md | Which apps and devices write which types, at what detail and delay, and their quirks | Planned |
-| devices-live.md | Live BLE data (heart rate, cycling speed, cadence and power, FTMS bikes and treadmills, SpO₂, blood pressure) and ANT+, and how it gets written to Health Connect | Planned |
-| best-practices.md | Deduplicating across sources, timezones, reconciling steps with distance and calories, merging sleep, sync cadence, battery, consent UX, privacy, testing, and Nokaru's current steps code | Planned |
-| nokaru-opportunities.md | A ranked list of the data that would help a weight-loss and gym app most, with the effort for each | Planned |
+| [sources.md](sources.md) + [sources.json](sources.json) | Which apps and devices write which types, at what detail and delay, and their quirks | Batch 2 |
+| [devices-live.md](devices-live.md) | Live BLE data (heart rate, cycling speed, cadence and power, FTMS bikes and treadmills, SpO₂, blood pressure) and ANT+, and how it gets written to Health Connect | Batch 2 |
+| [best-practices.md](best-practices.md) | Deduplicating across sources, timezones, reconciling steps with distance and calories, merging sleep, sync cadence, battery, consent UX, privacy, testing, and Nokaru's current steps code | Batch 3 |
+| [nokaru-opportunities.md](nokaru-opportunities.md) | A ranked list of the data that would help a weight-loss and gym app most, with the effort for each | Batch 3 |
 
 ## How to use it
 
