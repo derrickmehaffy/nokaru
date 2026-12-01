@@ -147,6 +147,25 @@ the same on an activity session and on a gym session's cardio block.
     an index whose stored block has the same `kind`, the shifted block inherits that block's
     numbers. Sessions have at most 4 blocks, mostly of different kinds, so it's rare. The next
     1.4.0 read replaces them.
+- **Heart-rate patches** (QA 2 on #352: saving heart rate mustn't overwrite another phone's edit
+  of the same session). A workout-session `PUT` may carry two **write-only** fields instead of
+  `sets` and `cardio`. They're applied to the **stored** arrays and never stored as fields:
+
+  | Field | Each item | Applies to |
+  |---|---|---|
+  | `setHeartRates` | `{ exerciseId, setIndex, hr }`, where `hr` is a `SetHeartRate` or `null` (clears it). At most 60 items | the stored set with that `exerciseId` and `setIndex`, **only while it's done** |
+  | `cardioEnrichment` | `{ index, kind, enrichment }`, where `enrichment` is an `ActivityEnrichment` or `null` (clears it). At most 4 items | the stored block at `index`, **only while its `kind` matches** |
+
+  - **Skipped, not refused:** an item with no match (a set gone or no longer done, a block whose
+    kind changed) is skipped, and the rest applies. If one key appears twice, the last one wins.
+  - **Not with the arrays:** sending them together with `sets` or `cardio` is **400**
+    `heart_rate_patch_with_arrays`.
+  - **The answer** is the full stored session, so the app refreshes its copy from it.
+  - **One update at a time:** every update that touches a session's `sets` or `cardio` (whole
+    arrays or patches) runs under that session's lock, in one transaction with the write. That's
+    the per-process lock plus a Postgres advisory lock (`lib/owner-lock.ts`). So a patch's read of
+    the stored arrays and its write can't straddle another phone's update, and neither is lost.
+    The session's own `enrichment` is a top-level field and needs no patch.
 - The phone reads Health Connect itself. A block's window is its `startedAt` plus its minutes,
   or, when that's absent (older rows), it's derived from the session's times.
 

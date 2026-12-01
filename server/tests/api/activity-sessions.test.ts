@@ -250,3 +250,92 @@ describe('cardio enrichment on gym sessions (activity.md §2)', () => {
     expect((await cardioOf(s.documentId))[0].enrichment).toEqual(ENRICHMENT);
   });
 });
+
+describe('heart-rate patches (activity.md §2, after #352)', () => {
+  const set = (exerciseId: string, setIndex: number, extra: Record<string, unknown> = {}) => ({ exerciseId, warmup: false, setIndex, weight: 35, unit: 'lb', reps: 10, done: true, ...extra });
+  const block = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, minutes: 10, inclinePct: null, speed: null, ...extra });
+  const stored = async (id: string) => getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: id } });
+  const newSession = async (user = A) => {
+    const res = await request()
+      .post(session.path)
+      .set(as(user.token))
+      .send({ data: { ...session.input(), sets: [set('goblet-squat', 0, { hr: { avg: 110 } }), set('goblet-squat', 1), set('goblet-squat', 2, { done: false })], cardio: [block('warmup'), block('finisher', { enrichment: ENRICHMENT })] } });
+    expect(res.status).toBe(201);
+    return res.body.data.documentId as string;
+  };
+  const patch = (id: string, data: Record<string, unknown>, user = A) => request().put(`${session.path}/${id}`).set(as(user.token)).send({ data });
+
+  it('sets hr on the stored done sets and enrichment on matching blocks; the rest of the session is untouched; the answer is the full session', async () => {
+    const id = await newSession();
+    const res = await patch(id, {
+      setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 1, hr: { avg: 131, max: 150, recoveryDrop: 20 } }, { exerciseId: 'goblet-squat', setIndex: 0, hr: null }],
+      cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: { avgHr: 99, readAt: '2026-11-29T18:00:00.000Z' } }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.sets).toHaveLength(3);
+    const row = await stored(id);
+    const sets = row.sets as Array<Record<string, unknown>>;
+    expect(sets[0].hr ?? null).toBeNull();
+    expect(sets[1].hr).toEqual({ avg: 131, max: 150, recoveryDrop: 20 });
+    expect(sets.map((x) => x.reps)).toEqual([10, 10, 10]);
+    const cardio = row.cardio as Array<Record<string, unknown>>;
+    expect(cardio[0].enrichment).toEqual({ avgHr: 99, from: [], readAt: '2026-11-29T18:00:00.000Z' });
+    expect(cardio[1].enrichment).toEqual(ENRICHMENT);
+  });
+
+  it('skips what doesn’t match: a set not done, an unknown set, a block whose kind changed, an index past the end', async () => {
+    const id = await newSession();
+    const res = await patch(id, {
+      setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 2, hr: { avg: 140 } }, { exerciseId: 'bench-press', setIndex: 0, hr: { avg: 140 } }],
+      cardioEnrichment: [{ index: 1, kind: 'warmup', enrichment: null }, { index: 3, kind: 'finisher', enrichment: null }],
+    });
+    expect(res.status).toBe(200);
+    const row = await stored(id);
+    expect((row.sets as Array<Record<string, unknown>>)[2].hr ?? null).toBeNull();
+    expect((row.cardio as Array<Record<string, unknown>>)[1].enrichment).toEqual(ENRICHMENT);
+  });
+
+  it.each([
+    ['with sets', { sets: [set('goblet-squat', 0)], setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 0, hr: null }] }],
+    ['with cardio', { cardio: [block('warmup')], cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: null }] }],
+  ])('sent %s: 400 heart_rate_patch_with_arrays, nothing changed', async (_n, data) => {
+    const id = await newSession();
+    const before = await stored(id);
+    const res = await patch(id, data);
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.code).toBe('heart_rate_patch_with_arrays');
+    expect((await stored(id)).sets).toEqual(before.sets);
+  });
+
+  it.each([
+    ['61 set patches', { setHeartRates: Array.from({ length: 61 }, (_, i) => ({ exerciseId: 'goblet-squat', setIndex: i % 60, hr: null })) }],
+    ['a heart rate over 250', { setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 0, hr: { max: 251 } }] }],
+    ['an index past 3', { cardioEnrichment: [{ index: 4, kind: 'warmup', enrichment: null }] }],
+    ['an unknown kind', { cardioEnrichment: [{ index: 0, kind: 'sprint', enrichment: null }] }],
+  ])('%s is 400', async (_n, data) => {
+    const id = await newSession();
+    expect((await patch(id, data)).status).toBe(400);
+  });
+
+  it('another user’s session: 404, and nothing is applied', async () => {
+    const id = await newSession();
+    const B = await createUser({ role: 'Member' });
+    expect((await patch(id, { setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 1, hr: { avg: 99 } }] }, B)).status).toBe(404);
+    expect((await stored(id)).sets[1].hr ?? null).toBeNull();
+  });
+
+  it('a patch and another phone’s full PUT at once: both survive, whichever lands first', async () => {
+    for (let round = 0; round < 5; round++) {
+      const id = await newSession();
+      // The other phone (an old app) raises set 1's reps and sends sets without hr; this phone patches set 1's hr
+      const full = patch(id, { sets: [set('goblet-squat', 0), set('goblet-squat', 1, { reps: 12 }), set('goblet-squat', 2, { done: false })] });
+      const hr = patch(id, { setHeartRates: [{ exerciseId: 'goblet-squat', setIndex: 1, hr: { avg: 133 } }] });
+      const [a, b] = await Promise.all([full, hr]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      const sets = (await stored(id)).sets as Array<Record<string, unknown>>;
+      expect(sets[1]).toMatchObject({ reps: 12, hr: { avg: 133 } });
+      // set 0's hr from the create, omitted by the old app, is kept too
+      expect(sets[0].hr).toEqual({ avg: 110 });
+    }
+  });
+});

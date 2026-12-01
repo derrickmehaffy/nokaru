@@ -621,6 +621,35 @@ export const CardioBlock = z.object({
 });
 export type CardioBlock = z.infer<typeof CardioBlock>;
 
+/**
+ * Heart-rate patches on a workout-session `PUT` (activity.md §2, after #352): write-only fields that
+ * set one set's `hr` or one cardio block's `enrichment` on the **stored** arrays, so a phone saving
+ * heart rate never sends (and never overwrites) the whole `sets` or `cardio`. Never stored as
+ * fields themselves; a `PUT` sends them without `sets` and `cardio`.
+ */
+export const SetHeartRatePatch = z.object({
+  exerciseId: ExerciseId,
+  setIndex: z.int().min(0).max(MAX_SETS - 1),
+  /** The new summary, or null to clear it. */
+  hr: SetHeartRate.nullable(),
+});
+export type SetHeartRatePatch = z.infer<typeof SetHeartRatePatch>;
+
+export const CardioEnrichmentPatch = z.object({
+  index: z.int().min(0).max(MAX_CARDIO - 1),
+  /** Applied only while the stored block at `index` still has this kind. */
+  kind: CardioBlock.shape.kind,
+  /** The new numbers, or null to clear them. */
+  enrichment: ActivityEnrichment.nullable(),
+});
+export type CardioEnrichmentPatch = z.infer<typeof CardioEnrichmentPatch>;
+
+/** The patch fields a workout-session `PUT` may carry (with no `sets` or `cardio`). */
+export const WorkoutSessionPatches = {
+  setHeartRates: z.array(SetHeartRatePatch).max(MAX_SETS).optional(),
+  cardioEnrichment: z.array(CardioEnrichmentPatch).max(MAX_CARDIO).optional(),
+};
+
 /** At most this many slot outcomes in one session (docs/contracts/gym.md, "Slot outcomes"). */
 export const MAX_SLOTS = 20;
 
