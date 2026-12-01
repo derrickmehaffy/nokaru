@@ -32,8 +32,9 @@ export const RECEIPT_COPY = {
   title: 'Meal from a receipt',
   hint: 'One receipt counts as one estimate. The photo is never kept; you check the numbers before anything is saved.',
   offline: "Needs a connection: receipts aren't stored on your phone",
-  notReceipt: "That doesn't look like a receipt · try it as food, or type the meal",
+  notReceipt: "That doesn't look like a receipt",
   tryAsFood: 'Try it as food',
+  typeInstead: 'Type the meal instead',
   fromReceipt: 'From a receipt',
   placeLabel: 'Place',
   placeA11y: 'Place, optional',
@@ -134,7 +135,7 @@ export async function saveReceiptMeal(db: Db, meal: { description: string; items
   return clientId;
 }
 
-/** Whether a stored meal came from a receipt (the mark photo.md settles; both candidates read). */
-export function isFromReceipt(meal: { source?: string | null; photoKind?: string | null }): boolean {
-  return meal.photoKind === 'receipt' || meal.source === 'receipt';
+/** Whether a stored meal came from a receipt: `photoKind: receipt` (photo.md; never a `receipt` source). */
+export function isFromReceipt(meal: { photoKind?: string | null }): boolean {
+  return meal.photoKind === 'receipt';
 }

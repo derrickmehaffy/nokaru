@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { defaultSlot, localDateOf, type MealItem } from '@nokaru/shared';
 
@@ -327,6 +327,10 @@ export function MealPhotoScreen() {
                   void readFood(jpeg, controller);
                 }}
               />
+            ) : null}
+            {photoKind === 'receipt' && stage.message ? (
+              // Typed entry always works (photo.md: offline, or not a receipt): Today, its box focused
+              <Button variant="secondary" title={RECEIPT_COPY.typeInstead} onPress={() => router.replace('/?focus=log' as Href)} />
             ) : null}
             {stage.later ? (
               <Button

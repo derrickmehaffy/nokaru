@@ -133,6 +133,10 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  *  - meal `photoKind`: receipt photos (photo.md, `receiptPhoto`).
  * When the flag turns on, the changed `fields[]` resets the pull cursor (resetCursorIfFieldsChanged),
  * so rows pulled before come again with the column.
+ *
+ * Accepted (QA 1 on receipt photos): a receipt meal saved while the flag was on but sent after it
+ * went off (the server was switched or downgraded in between) is created without `photoKind`. The
+ * meal and its numbers are kept, as a photo meal; only the "From a receipt" mark is lost on the server.
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, readonly { field: string; on: () => boolean }[]>> = {
   meal_entries: [{ field: 'photoKind', on: serverHasReceiptPhoto }],

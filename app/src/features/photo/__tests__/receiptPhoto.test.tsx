@@ -3,7 +3,8 @@
  * review, a save with the numbers only (no image), and "not a receipt". The API is mocked against
  * the PROVISIONAL answer shape in receipt.ts: no model call.
  */
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { Text } from 'react-native';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
@@ -55,7 +56,8 @@ function Root() {
   );
 }
 function Home() {
-  return null;
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  return <Text testID="home">{`focus=${focus ?? ''}`}</Text>;
 }
 const routes = { _layout: Root, index: Home, photo: MealPhotoRoute };
 
@@ -155,6 +157,7 @@ it('says when the photo is not a receipt, and reads the same photo as food on re
   api.mockResolvedValueOnce({ data: { kind: 'unknown', reason: 'A plate of food', wanted: 'receipt' } });
   await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
   expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.notReceipt);
+  expect(screen.getByRole('button', { name: RECEIPT_COPY.typeInstead })).toBeOnTheScreen();
 
   api.mockResolvedValueOnce({ data: { kind: 'meal', items: RECEIPT.items, calories: 740, proteinG: 36, confidence: 'medium', notes: null } });
   await fireEvent.press(screen.getByRole('button', { name: RECEIPT_COPY.tryAsFood }));
@@ -172,6 +175,8 @@ it('offline, a receipt is not read or queued: nothing of it is kept', async () =
   await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
   expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.offline);
   expect(api).not.toHaveBeenCalled();
+  // Typed entry instead (photo.md): Today, with the log box focused
+  expect(screen.getByRole('button', { name: RECEIPT_COPY.typeInstead })).toBeOnTheScreen();
   expect(db.select().from(outbox).all()).toHaveLength(0);
 });
 
@@ -183,9 +188,9 @@ describe('receipt helpers', () => {
     expect(receiptDescription(null, items)).toBe('Turkey sub, no onions, no mayo, Chips');
   });
 
-  it('knows a receipt meal by either candidate mark', () => {
-    expect(isFromReceipt({ source: 'photo', photoKind: 'receipt' })).toBe(true);
-    expect(isFromReceipt({ source: 'receipt' })).toBe(true);
-    expect(isFromReceipt({ source: 'photo' })).toBe(false);
+  it('knows a receipt meal by photoKind only', () => {
+    expect(isFromReceipt({ photoKind: 'receipt' })).toBe(true);
+    expect(isFromReceipt({ photoKind: null })).toBe(false);
+    expect(isFromReceipt({})).toBe(false);
   });
 });
