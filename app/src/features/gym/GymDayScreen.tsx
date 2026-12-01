@@ -1549,6 +1549,8 @@ function RestBar({
   buttonsFirst?: boolean;
 }) {
   const { t } = useTheme();
+  // PixelRatio, not the window hook, as for the words below: the tick doesn't subscribe the bar.
+  const large = PixelRatio.getFontScale() > 1.3;
   const total = formatClock(rest.durationMs);
   const next = fmt('rest.bar.next', { exercise: rest.nextLabel });
   const buttons = (
@@ -1558,7 +1560,12 @@ function RestBar({
           content they took the whole width and always wrapped. Their words wrap inside them. */}
       <View
         testID="rest-buttons"
-        style={buttonsFirst ? { flexDirection: 'row', gap: 8, width: '100%' } : { flexDirection: 'row', gap: 8, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}
+        style={[
+          buttonsFirst ? { width: '100%' } : { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
+          // They wrap rather than run past the bar's edge (QA on #305: at 200% on the cover the three
+          // overflowed and Skip was cut off). At large text Skip (hold) takes its own full row.
+          { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+        ]}
       >
         <GymButton
           testID="rest-sub"
@@ -1579,7 +1586,7 @@ function RestBar({
           label={copy['rest.bar.skip']}
           accessibilityLabel={copy['rest.bar.skip.a11y']}
           onLongPress={onSkip}
-          style={{ flexGrow: 1 }}
+          style={large ? { flexGrow: 1, flexBasis: '100%' } : { flexGrow: 1 }}
         />
       </View>
     </>

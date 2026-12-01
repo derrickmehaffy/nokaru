@@ -156,6 +156,33 @@ const textOf = (el: El): string =>
   ((el.children ?? []) as (El | string)[]).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 const left = () => screen.getByTestId('rest-remaining').props.children as string;
 
+/**
+ * The full bar's button rows, read from their styles the way flex wraps them: a button whose basis
+ * is 100% has its own row, the rest share one. Each button's width is estimated high from its words:
+ * Title type (Inter 600, 18 sp) is about 9 dp a character at 1× on the emulator ("Skip (hold)" is
+ * about 93 dp), times the font scale, plus GymButton's 16 dp sides.
+ */
+const TITLE_CHAR_DP = 9;
+function buttonRows(fontScale: number) {
+  const row = screen.getByTestId('rest-buttons');
+  const gap = flat(row).gap as number;
+  const rows: { ids: string[]; width: number }[] = [];
+  let cur: { ids: string[]; width: number } | null = null;
+  for (const b of row.children as El[]) {
+    const own = flat(b).flexBasis === '100%';
+    const w = textOf(b).length * TITLE_CHAR_DP * fontScale + 32;
+    if (own || !cur) {
+      cur = { ids: [b.props.testID], width: w };
+      rows.push(cur);
+      if (own) cur = null;
+    } else {
+      cur.ids.push(b.props.testID);
+      cur.width += gap + w;
+    }
+  }
+  return rows;
+}
+
 /** −15 s as a user reaches it on the cover: open the bar from its one row first (PM). */
 async function pressSub() {
   if (!screen.queryByTestId('rest-sub')) await fireEvent.press(screen.getByTestId('rest-expand'));
@@ -399,6 +426,43 @@ describe.each([
     // Skip keeps its own.
     expect(screen.getByTestId('rest-skip').props.accessibilityLabel).toBe('Skip rest. Press and hold.');
   });
+
+  it("the opened bar's buttons stay inside the card: one row at 1×, Skip (hold) on its own row at large text (QA)", async () => {
+    await startRest();
+    await fireEvent.press(screen.getByTestId('rest-expand'));
+    const row = screen.getByTestId('rest-buttons');
+    expect(flat(row).flexWrap).toBe('wrap');
+    expect(flat(row).width).toBe('100%');
+    // The card's inner width on the 360 dp cover: its 16 dp margins, 1 dp border and 12 dp sides.
+    const inner = 360 - 2 * 16 - 2 - 2 * 12;
+    const rows = buttonRows(fontScale);
+    if (fontScale === 1) expect(rows.map((r) => r.ids)).toEqual([['rest-sub', 'rest-add', 'rest-skip']]);
+    else expect(rows.map((r) => r.ids)).toEqual([['rest-sub', 'rest-add'], ['rest-skip']]);
+    for (const r of rows) expect(r.width).toBeLessThanOrEqual(inner);
+    for (const id of ['rest-sub', 'rest-add', 'rest-skip']) {
+      const b = flat(screen.getByTestId(id));
+      expect(b.minHeight).toBeGreaterThanOrEqual(48);
+      expect(b.minWidth).toBeGreaterThanOrEqual(48);
+    }
+    // Skip still needs the hold, on its own row too.
+    expect(screen.getByTestId('rest-skip').props.onPress).toBeUndefined();
+    await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    expect(screen.queryByTestId('rest-panel')).toBeNull();
+  });
+
+  it('the opened bar keeps its buttons above the time and words, at any size: a second tap never lands on one', async () => {
+    await startRest();
+    await fireEvent.press(screen.getByTestId('rest-expand'));
+    const panel = screen.getByTestId('rest-panel');
+    const kids = (panel.children as El[]).filter((c) => typeof c === 'object');
+    // Every button row is inside the first child; the time and the words come after it, at the bottom.
+    expect(kids[0].props.testID).toBe('rest-buttons');
+    expect(isInside(screen.getByTestId('rest-remaining'), kids[0])).toBe(false);
+    expect(isInside(screen.getByTestId('rest-meta'), kids[kids.length - 1])).toBe(true);
+    await fireEvent.press(screen.getByTestId('rest-remaining'));
+    expect(screen.getByTestId('rest-expand')).toBeOnTheScreen();
+    expect(left()).toBe('1:30');
+  });
 });
 
 describe.each([
@@ -427,5 +491,16 @@ describe.each([
     expect(add.props.accessibilityLabel).toBe('Add 30 seconds to the rest');
     await fireEvent.press(sub);
     expect(left()).toBe('1:15');
+  });
+  it("the dock's buttons wrap too, within the card pane; Skip (hold) on its own row at large text", async () => {
+    await startRest();
+    const row = within(screen.getByTestId('gym-pane-footer')).getByTestId('rest-buttons');
+    expect(flat(row).flexWrap).toBe('wrap');
+    // The card pane at 752 dp (752 − 36 − the 300 dp list), less the bar's border and sides.
+    const inner = 752 - 36 - 300 - 2 - 2 * 12;
+    const rows = buttonRows(fontScale);
+    if (fontScale === 1) expect(rows).toHaveLength(1);
+    else expect(rows.map((r) => r.ids)).toEqual([['rest-sub', 'rest-add'], ['rest-skip']]);
+    for (const r of rows) expect(r.width).toBeLessThanOrEqual(inner);
   });
 });
