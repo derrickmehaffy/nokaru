@@ -7,7 +7,7 @@ import type { EstimateInput, EstimateResult, Estimator } from '../services/estim
 import type { MealItem } from '../shared/schemas';
 import { acquireOwnerLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { reserve, settle } from '../services/ledger';
+import { isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
 
 export { DAILY_LIMIT, monthSpentUsd } from '../services/ledger';
@@ -196,8 +196,10 @@ const estimating = (strapi: Core.Strapi) => {
       conflict.name = 'ConflictError';
       throw conflict;
     }
-    if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation }, isCreate);
+    if (isRefusal(reservation)) {
+      // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added
+      // later, is stored as `budget`: 1.2.x parses estimateError strictly (S1)
+      apply(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
       return next();
     }
 
