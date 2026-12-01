@@ -434,6 +434,14 @@ export const copy = {
   'move.walk.resume.paused': 'Resume walk · paused · {min} min left',
   'move.walk.rate': 'Rate your walk · {min} min',
   'move.walk.stale': 'Unfinished walk from {date} · Finish or discard',
+  // App copy, pending PM confirmation: (4c) the row under Today's gym card once a session is
+  // saved today. {row} is History's row (historyRowText) after "Today's": "Today's gym session ·
+  // 52 min · 15 sets", "Today's incline walk · 25 min". Spoken with the units in words:
+  // "Today's gym session, 52 minutes, 15 sets".
+  'today.done.row': "Today's {row}",
+  'today.done.a11y': "Today's {title}, {detail}",
+  'today.done.minutes.a11y': '{n} {minuteWord}',
+  'today.done.sets.a11y': '{n} {setsWord}',
 
   // Quick wins (task QW): on the cover, the finished lifts fold into one row above the open card.
   // App copy, pending PM confirmation: the row ({names}: "Leg press, Chest press, Seated row").
