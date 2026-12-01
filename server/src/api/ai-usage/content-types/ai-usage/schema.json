@@ -59,6 +59,12 @@
     "model": {
       "type": "string",
       "required": true
+    },
+    "channel": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
     }
   },
   "indexes": [

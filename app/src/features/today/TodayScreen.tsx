@@ -22,6 +22,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
 import { deviceTimeZone } from '@/setup/profile';
@@ -305,8 +306,17 @@ export function TodayScreen() {
   );
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
-  // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
-  const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
+  // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
+  // its gym button the gym picker; Resume and the readiness check open Move.
+  const workoutEl = (
+    <TodayWorkoutCard
+      db={db}
+      refreshKey={focused}
+      onOpen={() => router.push('/move')}
+      onPlan={() => router.push('/gym/plan')}
+      onAddGym={() => router.push('/settings/gyms/add')}
+    />
+  );
   const listEl = (
     <MealList
       meals={meals}
@@ -357,6 +367,7 @@ export function TodayScreen() {
               {bannerEl}
               {checkInEl}
               {workoutEl}
+              <TodaySessionRow db={db} refreshKey={focused} />
               {logEl}
               {listEl}
             </View>
@@ -369,6 +380,7 @@ export function TodayScreen() {
             <StatChips chips={chips} notes={stepsNotes} />
             {waterEl}
             {workoutEl}
+            <TodaySessionRow db={db} refreshKey={focused} />
             {logEl}
             {listEl}
           </>

@@ -1,6 +1,8 @@
 /**
- * The water goal and "My containers": device settings (kv-store), not synced (the contract stores
- * each drink's amount only). Amounts are kept in ml; the screens show them in the profile's unit.
+ * The water goal and "My containers": device settings (kv-store). The goal also lives on the
+ * profile (`waterGoalMl`, server #286) so it follows the owner across devices: the profile's wins
+ * when set; without it (an older server, or never set) the device value is used. Containers stay
+ * on the device. Amounts are kept in ml; the screens show them in the profile's unit.
  * Seeded on first use for the profile's unit: Glass 8 oz and Bottle 16.9 oz (250 and 500 ml), and a
  * goal of 64 fl oz (about 1.9 L). Everything is editable; there's no medical advice in it.
  */
@@ -8,6 +10,8 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 import { newClientId } from '@/data/ids';
+import { useProfile } from '@/state/profile';
+import { queueProfilePatch } from '@/state/profilePatch';
 import { roundMl, toMl, type WaterUnit } from './units';
 
 export const WATER_SETTINGS_KEY = 'water.settings';
@@ -15,7 +19,9 @@ export const MAX_CONTAINERS = 6;
 /** Quick-add buttons on Today: the first ones, in the user's order. */
 export const QUICK_ADD_COUNT = 3;
 export const MAX_NAME = 24;
-export const MAX_GOAL_ML = 10_000;
+/** The profile's bounds for `waterGoalMl` (shared ProfileInput): a goal outside them is refused. */
+export const MIN_GOAL_ML = 500;
+export const MAX_GOAL_ML = 6000;
 
 export interface Container {
   id: string;
@@ -80,22 +86,43 @@ function save(next: WaterSettings): void {
   useStore.setState({ saved: next });
 }
 
-/** The settings, or the defaults for `unit` until the user changes anything. */
+/** The profile's goal when the server has one (a number in range), else null. */
+const profileGoal = (g: unknown): number | null =>
+  typeof g === 'number' && Number.isFinite(g) && g >= MIN_GOAL_ML && g <= MAX_GOAL_ML ? g : null;
+
+const withGoal = (s: WaterSettings, goal: number | null): WaterSettings => (goal == null || goal === s.goalMl ? s : { ...s, goalMl: goal });
+
+/** The settings (or the defaults for `unit`), with the profile's goal when it has one. */
 export function useWaterSettings(unit: WaterUnit): WaterSettings {
-  return useStore((s) => s.saved) ?? defaults(unit);
+  const saved = useStore((s) => s.saved) ?? defaults(unit);
+  const goal = profileGoal(useProfile((s) => (s.profile as { waterGoalMl?: unknown } | null)?.waterGoalMl));
+  return withGoal(saved, goal);
 }
 
 export function getWaterSettings(unit: WaterUnit): WaterSettings {
-  return useStore.getState().saved ?? defaults(unit);
+  const goal = profileGoal((useProfile.getState().profile as { waterGoalMl?: unknown } | null)?.waterGoalMl);
+  return withGoal(useStore.getState().saved ?? defaults(unit), goal);
 }
 
 const cleanName = (name: string) => name.trim().slice(0, MAX_NAME);
 
-/** The goal, in ml (from what was typed in `unit`). Refused (false) when not a positive amount under the cap. */
+/**
+ * The goal, in ml (from what was typed in `unit`). Refused (false) outside 500–6,000 ml (the
+ * profile's bounds). Saved on the device and queued on the profile (whole ml), which syncs it to
+ * the owner's other devices; an older server ignores the field and the device value stands.
+ */
 export function setGoal(unit: WaterUnit, amount: number): boolean {
   const ml = toMl(amount, unit);
-  if (!Number.isFinite(ml) || ml <= 0 || ml > MAX_GOAL_ML) return false;
+  if (!Number.isFinite(ml) || ml < MIN_GOAL_ML || ml > MAX_GOAL_ML) return false;
   save({ ...getWaterSettings(unit), goalMl: ml });
+  if (useProfile.getState().profile) {
+    try {
+      queueProfilePatch({ waterGoalMl: Math.round(ml) });
+    } catch (e) {
+      // Couldn't persist the patch: the device keeps the goal; another device won't see it yet
+      console.warn('water: could not queue the goal on the profile', e);
+    }
+  }
   return true;
 }
 

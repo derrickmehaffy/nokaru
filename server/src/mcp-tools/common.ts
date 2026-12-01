@@ -1,15 +1,23 @@
 import { z } from 'zod';
 
-import { AreaDenied, type OwnedReaders } from '../lib/owned';
+import { AreaDenied, type OwnedReaders, type OwnedWriters } from '../lib/owned';
 import { CALORIE_FLOOR, computeTargets, proteinDayFor, type FormulaBasis } from '../shared/targets';
 import { ToolError, type ToolContext } from '../plugins/end-users-mcp/server/services/registry';
 
 export { ToolError };
-/** What a tool handler gets: the grant, the grant-bound owned readers, and cursors. No `strapi`. */
-export type Ctx = ToolContext<OwnedReaders>;
+/**
+ * What a tool handler gets: the grant, the grant-bound owned readers, cursors, and for a write tool
+ * its own writer. No `strapi`.
+ */
+export type Ctx = ToolContext<OwnedReaders, OwnedWriters>;
 
-/** The scope every Nokaru tool needs today: they're all read-only (a write scope would be its own). */
+/** The scope of every read tool. */
 export const READ_SCOPE = 'nokaru.read';
+/** The scope of every write tool (M7b): granted only when the user consented to a `write` level. */
+export const WRITE_SCOPE = 'nokaru.write';
+
+/** A write tool's id for an entry it creates: a v4 UUID the caller makes up once and resends on a retry. */
+export const ClientIdArg = z.uuid({ version: 'v4' }).describe('A new random UUID (v4) for this entry. Resend the same one when retrying, so it is saved once.');
 
 /** At most this many days per call. */
 export const MAX_RANGE_DAYS = 31;
