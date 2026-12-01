@@ -205,3 +205,12 @@ describe('the review line', () => {
     expect(reviewCopy['hr.drop']).toContain('−');
   });
 });
+
+it('the read throttle goes with the account (security on #352)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { clearGymAccountState } = require('../accountState') as typeof import('../accountState');
+  Storage.setItemSync(GYM_HR_AT_KEY, '123');
+  clearGymAccountState();
+  expect(Storage.getItemSync(GYM_HR_AT_KEY)).toBeNull();
+});
+
