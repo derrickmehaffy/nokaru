@@ -1,5 +1,5 @@
 /** levelsFromForm (M7a slice 1b): what a consent form grants, failing closed. */
-import { levelsFromForm, type ConsentArea } from '../../src/plugins/end-users-mcp/server/lib/consent-areas';
+import { WRITE_OFFER, levelsFromForm, type ConsentArea } from '../../src/plugins/end-users-mcp/server/lib/consent-areas';
 import { CONSENT_AREAS, HEALTH_AREAS } from '../../src/lib/mcp-areas';
 
 const areas = CONSENT_AREAS as ConsentArea[];
@@ -23,5 +23,17 @@ describe('levelsFromForm', () => {
 
   it('every registered area is in the result, and nothing else', () => {
     expect(Object.keys(levelsFromForm({ area_made_up: 'read' }, areas, 'allow_custom')).sort()).toEqual(areas.map((a) => a.key).sort());
+  });
+
+  it('M7b: without the write offer, write is none everywhere, even from "Read & write all"', () => {
+    expect(JSON.stringify(levelsFromForm({ area_meals: 'write' }, areas, 'allow_all'))).not.toContain('write');
+    expect(levelsFromForm({ area_meals: 'write' }, areas, 'allow_custom').meals).toBe('none');
+  });
+
+  it('M7b: with it, "Read & write all" gives each non-health area its highest, health areas none unless ticked (and then only read)', () => {
+    const out = levelsFromForm({ area_hurt_reports: 'write', include_health_connect: '1' }, areas, 'allow_all', WRITE_OFFER);
+    for (const a of areas.filter((x) => !x.health)) expect(out[a.key]).toBe(a.highest);
+    expect(out).toMatchObject({ hurt_reports: 'none', health_connect: 'read' });
+    expect(levelsFromForm({ area_weights: 'write', area_gym: 'write' }, areas, 'allow_custom', WRITE_OFFER)).toMatchObject({ weights: 'write', gym: 'none' });
   });
 });

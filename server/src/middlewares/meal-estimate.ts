@@ -23,6 +23,9 @@ type Ctx = {
 
 const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
 
+/** A meal's stored removed names, as a clean list. */
+const removedOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []);
+
 /** A description the meal-entry schema accepts (1–500 characters), or null. */
 const description = (v: unknown): string | null =>
   typeof v === 'string' && v.trim().length >= 1 && v.length <= 500 ? v : null;
@@ -44,7 +47,7 @@ const servings = (v: unknown): number | null => {
  * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
  *   else its own calories and protein (null when it sent none).
  */
-const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
+export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
   if (result.status === 'failed') {
     if (!isCreate) {
       Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
@@ -131,7 +134,7 @@ const estimating = (strapi: Core.Strapi) => {
     } else if (ctx.params.id && (data.restaurantPortion === true || typeof data.correction === 'string')) {
       const current = (await strapi.db.query(MEAL).findOne({
         where: { documentId: ctx.params.id, owner: { documentId: userDocumentId } },
-        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus'],
+        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus', 'removedItems'],
       })) as {
         description: string;
         servings: number;
@@ -141,6 +144,7 @@ const estimating = (strapi: Core.Strapi) => {
         items: MealItem[] | null;
         correction: string | null;
         estimateStatus: string | null;
+        removedItems: unknown;
       } | null;
       // Not the caller's entry: leave it to the controller, which answers 404
       if (!current) return next();
@@ -171,6 +175,8 @@ const estimating = (strapi: Core.Strapi) => {
         ...(correction ? { correction } : {}),
         // With a correction the model sees every item; otherwise only the fixed rows it must keep
         ...(correction ? { items } : items.some((i) => i.fixed) ? { items: items.filter((i) => i.fixed) } : {}),
+        // Foods the user removed: never brought back (meal-finetune.md §C addendum)
+        ...(removedOf(current.removedItems).length > 0 ? { removed: removedOf(current.removedItems) } : {}),
       };
     }
 
@@ -199,7 +205,7 @@ const estimating = (strapi: Core.Strapi) => {
     if (isRefusal(reservation)) {
       // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added
       // later, is stored as `budget`: 1.2.x parses estimateError strictly (S1)
-      apply(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
+      applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
       return next();
     }
 
@@ -207,7 +213,7 @@ const estimating = (strapi: Core.Strapi) => {
 
     await settle(strapi, reservation, model, result.usage);
 
-    apply(data, result, isCreate);
+    applyEstimate(data, result, isCreate);
     // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
     if (fromLabel && result.status !== 'failed') data.source = 'ai';
     // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)

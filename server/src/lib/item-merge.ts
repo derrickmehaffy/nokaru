@@ -56,3 +56,33 @@ export const tidyItem = (item: Item): Item => {
   if (item.fixed != null) out.fixed = item.fixed;
   return out;
 };
+
+/** At most this many removed names are kept on a meal, each at most this long. */
+export const MAX_REMOVED = 50;
+const MAX_REMOVED_NAME = 200;
+const nameKey = (name: string) => name.trim().toLowerCase();
+
+/**
+ * The foods the user removed from a meal (meal-finetune.md §C addendum), after a `PUT` that sends
+ * `items`: the names stored before and absent now join the list; a name sent again leaves it.
+ * Names are compared trimmed and case-insensitively; the newest are kept, up to MAX_REMOVED.
+ */
+export function removedAfter(stored: Item[] | null | undefined, sent: Item[], previous: unknown): string[] {
+  const now = new Set(sent.map((i) => nameKey(i.name)));
+  const kept = (Array.isArray(previous) ? previous : []).filter((n): n is string => typeof n === 'string');
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (name: string) => {
+    const clean = name.trim().slice(0, MAX_REMOVED_NAME);
+    const key = nameKey(clean);
+    if (!clean || seen.has(key) || now.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  for (const name of kept) add(name);
+  for (const item of Array.isArray(stored) ? stored : []) add(item.name);
+  return out.slice(-MAX_REMOVED);
+}
+
+/** Whether `name` is one the user removed (trimmed, case-insensitive). */
+export const isRemoved = (name: string, removed: readonly string[] | undefined): boolean => !!removed && removed.some((r) => nameKey(r) === nameKey(name));

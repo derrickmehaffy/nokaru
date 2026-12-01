@@ -118,7 +118,7 @@ describe('B. setup behind "How to set up"', () => {
     expect(toggle.props.accessibilityHint).toBe(fmt('lift.howTo.a11y.hint', { machine: 'Leg press' }));
     expect(screen.queryByTestId('setup-leg-press')).toBeNull();
     // How to pick a weight the first time stays in view, under the plan line.
-    expect(screen.getByTestId('first-time-leg-press')).toHaveTextContent(copy['lift.firstTime']);
+    expect(screen.getByTestId('first-time-leg-press')).toHaveTextContent(copy['lift.firstTime.loaded']);
     // It opens and closes again on a tap.
     await fireEvent.press(toggle);
     await expand('leg-press');
