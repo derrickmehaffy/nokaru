@@ -102,7 +102,7 @@ if [ -n "$app_files" ]; then
   step "App: typecheck"; (cd app && npm run --silent typecheck) || finish fail "app typecheck"
   step "App: lint"; (cd app && npm run --silent lint) || finish fail "app lint"
   step "App: Jest"
-  mapfile -t rel < <(printf '%s\n' "$app_files" | grep -E '\.(ts|tsx|js|jsx)$' | sed "s|^|$root/|" || true)
+  mapfile -t rel < <(printf '%s\n' "$app_files" | grep -E '\.(ts|tsx|js|jsx)$' | while IFS= read -r f; do printf '%s/%s\n' "$root" "$f"; done || true)
   if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
     jest app "${rel[@]}" || finish fail "app Jest"
     note "app: ok"
@@ -119,7 +119,7 @@ if [ -n "$server_files" ]; then
   step "Server: typecheck"; (cd server && npm run --silent typecheck) || finish fail "server typecheck"
   step "Server: lint"; (cd server && npm run --silent lint) || finish fail "server lint"
   step "Server: Jest"
-  mapfile -t rel < <(printf '%s\n' "$server_files" | grep -E '\.(ts|tsx|js|mjs)$' | sed "s|^|$root/|" || true)
+  mapfile -t rel < <(printf '%s\n' "$server_files" | grep -E '\.(ts|tsx|js|mjs)$' | while IFS= read -r f; do printf '%s/%s\n' "$root" "$f"; done || true)
   if [ "$full" = 1 ] || [ "${#rel[@]}" -gt 0 ]; then
     jest server "${rel[@]}" || finish fail "server Jest"
     note "server: ok"
