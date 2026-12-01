@@ -85,13 +85,12 @@ export function LogBox({
         accessibilityRole="button"
         accessibilityLabel={`${SLOT_LABEL[slot]} · tap to change`}
         onPress={() => useLogDraft.getState().setSlot(nextSlot(slot))}
-        hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
         style={styles.slot}
       >
         <Text maxFontSizeMultiplier={1.6} style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>
           {SLOT_LABEL[slot]}
         </Text>
-        <Icon name="expand_more" size={18} color={t.muted} />
+        <Icon name="expand_more" size={20} color={t.muted} />
       </Pressable>
       <View style={[styles.field, { backgroundColor: t.surface2, borderColor: t.inputBorder }]}>
         <TextInput
@@ -143,7 +142,8 @@ export const LOG_BOX_PADDING = 16;
 
 const styles = StyleSheet.create({
   box: { borderRadius: radii.lg, padding: LOG_BOX_PADDING, gap: 8 },
-  slot: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 24 },
+  // A 48 dp target; the negative margins keep the label visually tight above the field
+  slot: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 48, minWidth: 48, marginVertical: -12 },
   field: {
     flexDirection: 'row',
     // Centred: the send icon sits with the text at any font scale (bottom-aligned it sat low)
@@ -157,7 +157,8 @@ const styles = StyleSheet.create({
   },
   input: { ...body, flex: 1, maxHeight: 160, paddingHorizontal: 0, paddingVertical: 12 },
   // 48 dp touch target inside the field
-  icon: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
+  // 48 dp touch targets inside the field
+  icon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   sendDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 4 },
 });

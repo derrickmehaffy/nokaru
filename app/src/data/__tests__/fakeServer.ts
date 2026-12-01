@@ -37,6 +37,12 @@
  * write with a `label` sets the one exact item and totals, `source: 'label'` and
  * `estimateExact: true`; `label: null`, or a hand edit of the totals or items, sets
  * `estimateExact: false` and keeps the label. A label entry is never estimated.
+ * Meal corrections (meal-finetune.md §C, server #222): `correction` on a PUT is stored and
+ * re-estimates the meal: fixed rows stay first, the rest becomes one estimated row (420 kcal,
+ * 28 g), `source: 'ai'`. `correction: null` clears it with no estimate; the same text again is not
+ * re-estimated unless the last estimate failed. 400 `correction_with_numbers` with items, calories
+ * or protein in the same PUT, and `label_exact` on a label-exact meal; never echoing the text.
+ * `failNextEstimate()` makes the next correction's estimate fail (`model`), keeping the numbers.
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
  * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
@@ -194,6 +200,40 @@ export function createFakeServer() {
     return row;
   }
 
+  /** meal-estimate.ts with a correction (#222): see the header. */
+  function applyCorrection(row: ServerRow, data: Record<string, unknown>): ServerRow {
+    const correction = data.correction as string | null;
+    if (['items', 'calories', 'proteinG'].some((k) => k in data)) {
+      throw validationError('A correction comes on its own', 'correction_with_numbers', 'correction');
+    }
+    if (correction != null && row.estimateExact === true) throw validationError('This meal is exact from its label', 'label_exact', 'correction');
+    const { correction: _c, ...rest } = data;
+    Object.assign(row, rest, { updatedAt: stamp() });
+    const same = correction != null && correction === row.correction && row.estimateStatus !== 'failed';
+    row.correction = correction;
+    if (correction == null || same) return row;
+    correctionsEstimated++;
+    if (estimateFails > 0) {
+      estimateFails--;
+      Object.assign(row, { estimateStatus: 'failed', estimateError: 'model' });
+      return row;
+    }
+    const fixed = ((row.items as Record<string, unknown>[] | null) ?? []).filter((it) => it.fixed);
+    // The model's estimate is for one serving: × servings (the amount eaten), fixed rows unscaled (#222)
+    const servings = typeof row.servings === 'number' ? row.servings : 1;
+    const estimate = { calories: Math.round(420 * servings), proteinG: Math.round(28 * servings * 10) / 10 };
+    const items = [...fixed, { name: String(row.description), portion: '1 serving', ...estimate }];
+    Object.assign(row, {
+      items,
+      calories: items.reduce((a, it) => a + Number(it.calories), 0),
+      proteinG: Math.round(items.reduce((a, it) => a + Number(it.proteinG), 0) * 10) / 10,
+      source: 'ai',
+      estimateStatus: 'done',
+      estimateError: null,
+    });
+    return row;
+  }
+
   /** meal-label.ts: a label sets exact numbers; removing it or editing the numbers makes it inexact. */
   function applyMealLabel(row: ServerRow, data: Record<string, unknown>, name: string): void {
     row.estimateExact ??= false;
@@ -319,6 +359,7 @@ export function createFakeServer() {
       }
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
+      if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
       Object.assign(row, data, { updatedAt: stamp() });
       if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
       applyGymDefault(type, row);
@@ -356,7 +397,17 @@ export function createFakeServer() {
     return clone(result) as T;
   };
 
+  let estimateFails = 0;
+  let correctionsEstimated = 0;
   const server = {
+    /** The next correction's estimate fails (`model`): the meal keeps its numbers. */
+    failNextEstimate() {
+      estimateFails++;
+    },
+    /** How many corrections reached the (fake) model. */
+    get correctionsEstimated() {
+      return correctionsEstimated;
+    },
     /** Emulate server #84: a second live row per owner and natural key is 409 already_exists. */
     enforceNaturalKeys: false,
     api,

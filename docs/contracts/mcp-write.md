@@ -233,8 +233,11 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - no Content API routes and hidden from the admin content manager and the connector. The same
       holds for `mcp-audit`, and a test checks `GET /api/mcp-changes` and `/api/mcp-audits` give
       403 or 404 (security E);
-    - **included in the account export** as the user's own data, and deleted with the entry and
-      with the account;
+    - **not in an account export** (the server has none; security and the PM, on #265): a snapshot
+      holds only the prior values of the user's own fields, is owner-only, is reachable only
+      through undo, is purged after 30 days, and is deleted with the entry and with the account.
+      If an account export is added later, the snapshots go in it. The privacy policy's M7
+      wording (Site session) says "Claude's changes are kept for 30 days so you can undo them";
     - kept 30 days, purged by **a real daily cron task**, with a test.
 20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`). Its answers, which
     the app maps (App B):
@@ -378,7 +381,8 @@ while a change is `undoable`.
   - the list answers `{ changes, nextBefore }`, and the undo answers 200 `{ change }`, 409
     `changed_since`, 409 `already_undone` or 404, as specified;
   - an undone delete comes back with `hasPhoto: false`;
-  - the snapshot is in the account export and purged after 30 days by the cron task;
+  - the snapshot is purged after 30 days by the cron task, and deleted with the entry and the
+    account;
   - `GET /api/mcp-changes` and `/api/mcp-audits` are 403 or 404;
   - there's no MCP undo tool;
   - **(21)** the marker fields are present on the meal, weight and day-off pulls, and a create,

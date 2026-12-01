@@ -58,7 +58,7 @@ export interface PastCheckIn {
   weekOf: string;
   weekNo: number;
   /**
-   * The device-local date it was completed (`completedAt` in the device's zone), or null when it
+   * The local date it was completed (`completedAt` in the profile's zone), or null when it
    * was opened but not completed. An accepted change dates from here, or from `weekOf` if null;
    * a decline always dates from `weekOf` (the 14-day cooldown counts from the check-in's Monday).
    */
@@ -92,7 +92,11 @@ export interface CheckInHistory {
   lastCompletedWeekOf(): string | null;
 }
 
-/** Days with step data in a date range (`daily_steps` from PR 13). A missing day has no data. */
+/**
+ * Days with step data in a date range (`daily_steps` from PR 13). A missing day has no data. The
+ * rows keep the phone's days (PM ruling) and are matched by their stored `localDate` as-is; the
+ * range comes from the check-in's weeks, never from the device clock.
+ */
 export interface StepsSource {
   daysBetween(from: string, to: string): readonly { localDate: string; steps: number }[];
 }
@@ -139,7 +143,7 @@ export interface CheckInInputs {
 }
 
 export interface AssembleArgs {
-  /** Device-local today. */
+  /** The profile's today (profileToday). */
   today: string;
   profile: Profile;
   /** `calories`: the current daily target (the profile's override, else computed); `tdee`, `proteinG` as computed. */

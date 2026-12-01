@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -280,7 +280,8 @@ describe('meal detail', () => {
     expect(ops).toHaveLength(1);
     expect(ops[0].payload).toEqual({
       slot: 'dinner',
-      items: [SANDWICH[0], { ...SANDWICH[1], proteinG: 3 }],
+      // The row changed by hand is marked so a re-estimate keeps it (meal-finetune §B).
+      items: [SANDWICH[0], { ...SANDWICH[1], proteinG: 3, fixed: 'hand' }],
       calories: 620,
       proteinG: 33,
     });
@@ -598,6 +599,19 @@ describe('Use the label numbers (meal-finetune §A)', () => {
   });
 });
 
+describe('the keyboard (edge to edge)', () => {
+  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(24);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(344);
+  });
+});
+
 describe("Change an item's amount (meal-finetune §B)", () => {
   async function mealWith(item: { name: string; portion: string; calories: number; proteinG: number }) {
     const id = await seedMeal({ items: [item], calories: item.calories, proteinG: item.proteinG, description: item.name });
@@ -621,7 +635,9 @@ describe("Change an item's amount (meal-finetune §B)", () => {
     expect(screen.getByTestId('total-kcal')).toHaveTextContent('225');
     expect(server.requests).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(row(id).items).toEqual([{ name: 'Milk', portion: '12 fl oz', calories: 225, proteinG: 12 }]));
+    await waitFor(() =>
+      expect(row(id).items).toEqual([{ name: 'Milk', portion: '12 fl oz', calories: 225, proteinG: 12, quantity: 12, unit: 'fl_oz', fixed: 'hand' }]),
+    );
   });
 
   it('oz to oz is a plain ratio; oz to g converts (vector numbers)', async () => {
@@ -710,6 +726,296 @@ describe("Change an item's amount (meal-finetune §B)", () => {
     await mealWith({ name: 'Rice, cooked', portion: '2 cups', calories: 410, proteinG: 8.4 });
     await setPortion('Rice, cooked', '1 tbsp');
     expect(screen.getByText("That's 0.03× the amount it was. Change the numbers to match?")).toBeOnTheScreen();
+  });
+});
+
+describe('Fix this (meal-finetune §C)', () => {
+  async function estimatedMeal(description = 'Coffee with creamer') {
+    const id = await seedMeal({ calories: null, description });
+    await sync(); // the fake estimates it: 480 kcal, 32 g
+    await openMeal(id);
+    return id;
+  }
+  async function fix(text: string) {
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), text);
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+  }
+
+  it('sends only the correction, shows Re-estimating, then the new numbers and "Fixed: …"', async () => {
+    const id = await estimatedMeal();
+    await fix('2 tbsp creamer, not 1');
+    expect(await screen.findByText('Re-estimating…')).toBeOnTheScreen();
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all().map((o) => o.payload)).toEqual([{ correction: '2 tbsp creamer, not 1' }]);
+    // Busy: no second fix while this one is on its way.
+    expect(screen.getByRole('button', { name: /^Fix this/ })).toBeDisabled();
+
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: '2 tbsp creamer, not 1' }]);
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 420, proteinG: 28, correction: '2 tbsp creamer, not 1' }));
+    expect(await screen.findByText('Fixed: 2 tbsp creamer, not 1')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.queryByText('Re-estimating…')).toBeNull());
+  });
+
+  it('removing the note sends correction: null and estimates nothing', async () => {
+    const id = await estimatedMeal();
+    await fix('large mug');
+    await sync();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove the fix note' }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: null }]);
+    await waitFor(() => expect(screen.queryByTestId('meal-correction')).toBeNull());
+    expect(row(id)).toMatchObject({ calories: 420, correction: null });
+    expect(server.correctionsEstimated).toBe(1);
+  });
+
+  it('a row changed by hand stays as it is through the fix', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await sync();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '200');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await openMeal(id);
+    await fix('the sandwich had no mayo');
+    await sync();
+    await waitFor(() =>
+      expect(row(id).items).toEqual([
+        { ...SANDWICH[1], calories: 200, fixed: 'hand' },
+        { name: 'Turkey sandwich and chips', portion: '1 serving', calories: 420, proteinG: 28 },
+      ]),
+    );
+  });
+
+  it('a failed re-estimate keeps the numbers and offers Try again', async () => {
+    const id = await estimatedMeal();
+    server.failNextEstimate();
+    await fix('with whole milk');
+    await sync();
+    expect(await screen.findByText("Couldn't re-estimate with your fix · your numbers are kept")).toBeOnTheScreen();
+    expect(row(id)).toMatchObject({ calories: 480, estimateStatus: 'failed' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ correction: 'with whole milk' }]);
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 420, estimateStatus: 'done' }));
+    await waitFor(() => expect(screen.queryByTestId('fix-failed')).toBeNull());
+  });
+
+  it('at large text the button pair wraps whole, never mid-word (QA: "Re-esti/mate" at 200%)', async () => {
+    await estimatedMeal();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    const holder = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    // The button's own container in the pair: grows, wraps past 140 dp, never squeezed to half
+    const styleOf = (n: typeof holder | null): Record<string, unknown> => (n ? StyleSheet.flatten(n.props.style) ?? {} : {});
+    let n: typeof holder | null = holder;
+    while (n && styleOf(n).flexBasis !== 140) n = n.parent;
+    expect(styleOf(n)).toMatchObject({ flexGrow: 1, flexBasis: 140 });
+
+    // At 200% text the pair stacks full width
+    await act(async () => setDims({ fontScale: 2 }));
+    let m: typeof holder | null = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    while (m && styleOf(m).flexBasis !== '100%') m = m.parent;
+    expect(styleOf(m)).toMatchObject({ flexBasis: '100%' });
+  });
+
+  it('needs some words; Cancel sends nothing', async () => {
+    const id = await estimatedMeal();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    expect(screen.getByText('Say what to fix, in a few words.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('fix-sheet')).toBeNull();
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+
+  it('is not offered on a label-exact meal', async () => {
+    await estimatedMeal('Granola bar');
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    expect(screen.queryByRole('button', { name: /^Fix this/ })).toBeNull();
+  });
+
+  it('never prints the correction, through a send and a failure (security)', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => jest.spyOn(console, m));
+    try {
+      await estimatedMeal();
+      server.failNextWrite('server', 503);
+      await fix('zebra-oatmilk, a splash');
+      await sync();
+      server.failNextEstimate();
+      await sync();
+      const printed = spies.flatMap((s) => s.mock.calls.flat()).map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === 'string' ? a : JSON.stringify(a)));
+      expect(printed.join('\n')).not.toContain('zebra');
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+});
+
+describe('the keyboard (edge to edge)', () => {
+  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(24);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(344);
+  });
+});
+
+describe('Amount eaten (meal-finetune §H)', () => {
+  const half = [
+    { ...SANDWICH[0], calories: 230, proteinG: 15 },
+    { ...SANDWICH[1], calories: 80, proteinG: 1 },
+  ];
+  async function sandwich() {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await sync();
+    await openMeal(id);
+    return id;
+  }
+
+  it('½ scales every item and the totals locally, in one update, and the row says "½ eaten"', async () => {
+    const id = await sandwich();
+    server.clearRequests();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 310, proteinG: 16 }));
+    expect(row(id).items).toEqual(half);
+    expect(server.requests).toEqual([]); // no network until sync
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await sync();
+    expect(mealPuts()).toEqual([{ servings: 0.5, items: half, calories: 310, proteinG: 16 }]);
+
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByRole('button', { name: /^Turkey sandwich and chips, .*· ½ eaten$/ })).toBeOnTheScreen();
+  });
+
+  it('a new choice scales from the whole meal, never compounding; All restores it exactly', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'A quarter' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.25, calories: 155, proteinG: 8 }));
+    expect(row(id).items).toEqual([
+      { ...SANDWICH[0], calories: 115, proteinG: 7.5 },
+      { ...SANDWICH[1], calories: 40, proteinG: 0.5 },
+    ]);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'A quarter' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 620, proteinG: 32 }));
+    expect(row(id).items).toEqual(SANDWICH);
+  });
+
+  it('Other takes a multiplier, 0.1 to 10', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Other amount, times the meal' }));
+    await fireEvent.changeText(screen.getByLabelText('Times the meal'), '12');
+    expect(screen.getByText('From 0.1 to 10 times the meal.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Times the meal'), '0.6');
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.6, calories: 372, proteinG: 19.2 }));
+  });
+
+  it('more than the meal: 2× doubles every item, the row says "2×", and All brings it back exactly', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Twice the meal' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 2, calories: 1240, proteinG: 64 }));
+    expect(row(id).items).toEqual([
+      { ...SANDWICH[0], calories: 920, proteinG: 60 },
+      { ...SANDWICH[1], calories: 320, proteinG: 4 },
+    ]);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Twice the meal' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'One and a half times' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1.5, calories: 930, proteinG: 48 }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'One and a half times' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 620, proteinG: 32 }));
+    expect(row(id).items).toEqual(SANDWICH);
+  });
+
+  it('a label-exact meal scales its label and stays exact', async () => {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.changeText(screen.getByLabelText('Servings eaten'), '1.5');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    await sync();
+    server.clearRequests();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 150, proteinG: 7.5, estimateExact: true }));
+    await sync();
+    expect(mealPuts()).toEqual([{ servings: 0.5, label: { servingSize: 'serving', kcalPerServing: 200, proteinPerServing: 10, servingsEaten: 0.75 } }]);
+    expect(server.rows('meal-entries')[0]).toMatchObject({ calories: 150, estimateExact: true });
+    expect(screen.getByText('From label')).toBeOnTheScreen();
+  });
+
+  it('a label meal that would go past 20 servings says so and changes nothing', async () => {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '10');
+    await fireEvent.changeText(screen.getByLabelText('Servings eaten'), '12');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByText('From label');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Twice the meal' }));
+    expect(await screen.findByText('A label meal holds up to 20 servings. Pick a smaller amount.')).toBeOnTheScreen();
+    expect(row(id)).toMatchObject({ servings: 1, calories: 2400 });
+  });
+
+  it('with Fix this (QA #261): ½ eaten then a fix gives half the new estimate and stays "½ eaten"; All then gives the whole', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 310 }));
+    await sync();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), 'no mayo on the sandwich');
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    await sync();
+    // The server estimates one serving (420 kcal / 28 g) × servings 0.5
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 210, proteinG: 14, correction: 'no mayo on the sandwich' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    // From the new estimate, not the old sandwich: 210 ÷ 0.5
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 420, proteinG: 28 }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([
+      { servings: 1, items: [{ name: 'Turkey sandwich and chips', portion: '1 serving', calories: 420, proteinG: 28 }], calories: 420, proteinG: 28 },
+    ]);
+  });
+
+  it('a meal still being estimated sends servings only (the server scales its estimate)', async () => {
+    const id = await seedMeal({ calories: null, description: 'Burrito bowl' });
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id).servings).toBe(0.5));
+    const ops = db.select().from(outbox).where(eq(outbox.clientId, id)).all();
+    expect(ops.map((o) => o.payload?.servings)).toEqual([0.5]);
+    expect(ops[0].payload).not.toHaveProperty('items');
+  });
+
+  it('with unsaved edits it asks first', async () => {
+    const id = await sandwich();
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '200');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    expect(screen.getByText("Changing how much you ate replaces the changes you haven't saved.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(row(id).servings).toBe(1);
+    expect(screen.getByLabelText('Potato chips, calories')).toHaveDisplayValue('200');
   });
 });
 

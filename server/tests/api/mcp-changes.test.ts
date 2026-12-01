@@ -106,7 +106,7 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
     expect((await undo(u, row.id)).status).toBe(404);
     expect(await purgeChanges(getStrapi())).toBeGreaterThanOrEqual(1);
     expect(await q(CHANGE).count({ where: { id: row.id } })).toBe(0);
-    expect((cronTasks as Record<string, { options: { rule: string; tz: string } }>).purgeClaudeChanges.options).toEqual({ rule: '37 3 * * *', tz: 'UTC' });
+    expect((cronTasks as Record<string, { options: { rule: string; tz: string } }>).purgeClaudeChanges.options).toEqual({ rule: '47 3 * * *', tz: 'UTC' });
   });
 });
 

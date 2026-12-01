@@ -136,6 +136,10 @@ export function needsRecheck(r: Readiness | null, today: string): boolean {
   return today >= due;
 }
 
+/**
+ * The device's calendar date. Daily steps and the dev seeds only (steps use the phone's days, PM
+ * ruling); the gym's dates use the profile's zone (profileToday in profileDate.ts).
+ */
 export function localToday(now = Date.now()): string {
   const d = new Date(now);
   const pad = (n: number) => String(n).padStart(2, '0');
