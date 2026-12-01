@@ -123,6 +123,17 @@ the same on an activity session and on a gym session's cardio block.
   | `max` | integer 20–250, or null | highest bpm over the set; at least `avg` when both are set |
   | `recoveryDrop` | integer 0–200, or null | how far the rate fell in the minute after the set, in bpm |
 
+  - **The app sends only what the server accepts** (App B, #342), so one bad reading never blocks
+    a session's sync:
+    - a rate that **rose** in the minute after the set is sent as `recoveryDrop: 0`, never a
+      negative number;
+    - `avg` is rounded to a whole number;
+    - any value outside its range (a strap artifact) is sent as `null`.
+
+    A set's window runs from the previous set's `doneAt` (or the session's start) to its own
+    `doneAt`, and its recovery is the 60 s after `doneAt`. The session's `enrichment` uses the
+    session's window.
+
   These are **health data**, like every `enrichment`:
   - On the connector they need `health_connect` at read. Without it they're null, and the field
     is filtered, not the row (§6, `lib/owned.ts`).
