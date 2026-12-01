@@ -56,7 +56,7 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 - **Only the status is called `qa-gate`.** The workflow's job is `qa-gate-evaluate`. A check run named `qa-gate` would go green whenever the job ran, even when it set the status to pending, and could satisfy the required check by itself.
 - **Big PRs fail closed:** the files API lists at most 3,000 files, so a PR with more changed files than the gate could read is failure (merge by hand).
 - **The judge comes from `main`:** the triggers are `pull_request_target` and `issue_comment`, so the workflow YAML always comes from the base branch, and a PR can't edit the gate that judges it.
-- **No PR code:** the job checks out only `.github/scripts` from the **base** commit (or the default branch, for comments) and never builds or runs anything from the PR. That keeps `pull_request_target` safe here.
+- **No PR code:** the job checks out only `.github/scripts` from the **default branch** (`main`), on every trigger and never builds or runs anything from the PR. That keeps `pull_request_target` safe here.
 - **No comment text in shell or statuses:**
   - the script fetches comments as JSON through the API and calls `gh` with an argument array;
   - only the PR number (digits) passes through the environment;
