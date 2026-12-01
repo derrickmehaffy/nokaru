@@ -23,6 +23,7 @@ import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import {
   amountOf,
   applyLabel,
@@ -63,6 +64,8 @@ import {
   stashNumbers,
   type ItemDraft,
   type MealDraft,
+  withItemBack,
+  withoutItem,
 } from './logic';
 
 /** Number cells: 64 dp wide (task D2), 48 dp tall. */
@@ -253,6 +256,21 @@ function MealEditor({
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
     change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
 
+  // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
+  const { toast, show: showToast, undo } = useUndoToast();
+  const removeItem = (i: number) => {
+    const item = draft.items[i];
+    if (!item) return;
+    const name = item.name.trim() || `Item ${i + 1}`;
+    setError(null);
+    setRowNotes({});
+    setPendingRescale(null);
+    setEdit(withoutItem(draft, i));
+    showToast(`Removed ${name}`, () => {
+      setEdit((d) => withItemBack(d ?? draftFrom(base), item, i));
+    });
+  };
+
   const note = (i: number, text: string | null) =>
     setRowNotes((n) => {
       const next = { ...n };
@@ -423,6 +441,8 @@ function MealEditor({
 
   return (
     <View style={{ flex: 1 }}>
+      {/* The content area: the toast sits at its bottom, above the Save bar */}
+      <View style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
         testID="meal-scroll"
@@ -492,6 +512,8 @@ function MealEditor({
             <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               protein g
             </Text>
+            {/* Lines the heads up with the cells when rows have a remove button */}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {hasRows ? (
             <>
@@ -533,6 +555,14 @@ function MealEditor({
                     </View>
                     <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v), fixed: 'hand' })} integer />
                     <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v), fixed: 'hand' })} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${name}`}
+                      onPress={() => removeItem(i)}
+                      style={styles.removeItem}
+                    >
+                      <Icon name="close" size={20} color={t.muted} />
+                    </Pressable>
                   </View>
                   {pendingRescale?.i === i ? (
                     // Right under the row it asks about, so it's on screen where the edit was made.
@@ -602,6 +632,7 @@ function MealEditor({
                 <NumberCell label="Protein in grams" value={draft.proteinG} onChange={(v) => change({ proteinG: gramsInput(v) })} />
               </>
             )}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {restored && edit === null ? (
             <View style={styles.error} accessibilityLiveRegion="polite">
@@ -715,6 +746,8 @@ function MealEditor({
           </View>
         ) : null}
       </ScrollView>
+      <UndoToast toast={toast} onUndo={undo} />
+      </View>
 
       <View testID="meal-footer" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Delete meal" onPress={onDelete} style={styles.delete}>
@@ -1161,6 +1194,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
+  // 48 dp target for an item's remove button, and the same space in the head and total rows
+  removeItem: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  removeItemSpace: { width: 48 },
   addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
