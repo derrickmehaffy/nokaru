@@ -16,6 +16,12 @@ export const reminderCopy = {
   'setup.title': 'Want a nudge?',
   'setup.sub': 'Both are off unless you turn them on. Neither one nags or counts streaks.',
   'channel.name': 'Reminders',
+  // Water (owner request): no amounts or health values in the notification
+  'water.title': 'Water reminder',
+  'water.row': 'Every 2 hours, {from} to {to} · skipped if you just had some',
+  'water.preview': 'Time for some water?',
+  'water.from': 'From',
+  'water.to': 'To',
 } as const;
 
 export const rfmt = (key: keyof typeof reminderCopy, vars: Record<string, string>): string =>

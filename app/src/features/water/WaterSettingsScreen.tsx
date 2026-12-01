@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SwitchRow } from '@/features/gyms/ui';
+import { reminderCopy, rfmt } from '@/features/reminders/copy';
+import { askReminderPermission } from '@/features/reminders/notify';
+import { setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
+import { TimeSheet } from '@/features/reminders/RemindersRows';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -92,6 +97,8 @@ export function WaterSettingsScreen() {
         </View>
       </Section>
 
+      <WaterReminderSection />
+
       <Section title={waterSettingsCopy.containers}>
         <View style={styles.pad}>
           <Text style={[caption, { color: t.muted }]}>{sfmt(waterSettingsCopy.containersNote, { n: QUICK_ADD_COUNT })}</Text>
@@ -152,6 +159,62 @@ export function WaterSettingsScreen() {
         </View>
       </Section>
     </SettingsScreen>
+  );
+}
+
+/**
+ * The water reminder (off by default): every 2 h within his window, skipped right after a drink.
+ * Turning it on asks for the notification permission (the reminders' own ask); ReminderSync
+ * schedules it locally. The notification says only "Time for some water?".
+ */
+function WaterReminderSection() {
+  const { t } = useTheme();
+  const water = useReminderPrefs((s) => s.prefs.water);
+  const [denied, setDenied] = useState(false);
+  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
+  const toggle = async (on: boolean) => {
+    if (!on) {
+      setWaterReminderPref({ on: false });
+      return;
+    }
+    const ok = await askReminderPermission();
+    setDenied(!ok);
+    if (ok) setWaterReminderPref({ on: true });
+  };
+  return (
+    <Section title={reminderCopy['water.title']}>
+      <View style={styles.pad}>
+        <SwitchRow
+          testID="water-reminder"
+          title={reminderCopy['water.title']}
+          sub={rfmt('water.row', { from: timeLabel(water.from), to: timeLabel(water.to) })}
+          on={water.on}
+          onChange={(on) => void toggle(on)}
+        />
+        {denied ? (
+          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {reminderCopy.denied}
+          </Text>
+        ) : null}
+        {water.on ? (
+          <View style={styles.inline}>
+            <SmallButton testID="water-reminder-from" text={`${reminderCopy['water.from']} ${timeLabel(water.from)}`} onPress={() => setPicking('from')} />
+            <SmallButton testID="water-reminder-to" text={`${reminderCopy['water.to']} ${timeLabel(water.to)}`} onPress={() => setPicking('to')} />
+          </View>
+        ) : null}
+        <Text style={[caption, { color: t.muted }]}>{reminderCopy.tz}</Text>
+      </View>
+      <TimeSheet
+        visible={picking !== null}
+        value={picking === 'to' ? water.to : water.from}
+        title={picking === 'to' ? reminderCopy['water.to'] : reminderCopy['water.from']}
+        onPick={(time) => {
+          if (picking) setWaterReminderPref({ [picking]: time });
+          setPicking(null);
+        }}
+        onClose={() => setPicking(null)}
+      />
+    </Section>
   );
 }
 
