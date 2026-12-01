@@ -28,7 +28,7 @@ import {
 
 import type { Db } from '@/data/db';
 import { subscribeTableChanges, type TableName } from '@/data/live';
-import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { useProfileToday } from '@/features/gym/profileDate';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { activeConnectedAt } from '@/features/health/connection';
@@ -312,9 +312,13 @@ export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null
   return value;
 }
 
-/** The due week's check-in for device-local today, live and shared (banner and sheet). */
+/**
+ * The due week's check-in for the profile's today, live and shared (banner and sheet). The week,
+ * the due check and `weekOf` follow the profile's day, like the gym and the server (profileDate.ts);
+ * only the steps rows keep the phone's days, read as stored (checkInStepsSource).
+ */
 export function useCheckInWeek(db: Db): CheckInWeekModel | null {
-  const today = useDeviceToday();
+  const today = useProfileToday();
   const profile = useProfile((s) => s.profile);
   // Connecting (or a fresh install's first connect) is a new week model too
   useHealthState((s) => s.connectedAt);
