@@ -22,6 +22,7 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import {
   applyLabel,
   blankItem,
@@ -198,6 +199,8 @@ function MealEditor({
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
+  // The focused field (an item, the label sheet, a fix) stays above the keyboard (edge to edge)
+  const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   const offline = useNetwork((s) => s.online === false);
   // null = untouched: show the row as it is now (an estimate arriving by sync shows at once).
   const [edit, setEdit] = useState<MealDraft | null>(null);
@@ -317,7 +320,14 @@ function MealEditor({
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scrollRef}
+        testID="meal-scroll"
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, keyboardPadding(24)]}
+      >
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
           What you ate
         </Text>

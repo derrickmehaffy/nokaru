@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { and, eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
@@ -325,6 +325,26 @@ describe('Today', () => {
     expect(StyleSheet.flatten(within(slot).getByText('Breakfast').props.style).color).not.toBe(tokens.dark.accent);
     // Today's card spacing: 16 dp, as the other cards.
     expect(StyleSheet.flatten(screen.getByTestId('log-box').props.style)).toMatchObject({ padding: 16 });
+  });
+
+  it('while the keyboard is up, Today has room to scroll the composer above it (edge to edge)', async () => {
+    await renderToday();
+    const padding = () => StyleSheet.flatten(screen.getByTestId('today-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(96);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(396);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', { endCoordinates: { height: 0, screenY: 840, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(96);
+  });
+
+  it('the composer: Send and the slot are 48 dp targets', async () => {
+    await renderToday();
+    expect(StyleSheet.flatten(screen.getByRole('button', { name: 'Log meal' }).props.style)).toMatchObject({ width: 48, height: 48 });
+    expect(StyleSheet.flatten(screen.getByRole('button', { name: /tap to change$/ }).props.style)).toMatchObject({ minHeight: 48, minWidth: 48 });
   });
 
   it('the date at 20:30 America/Los_Angeles is still today, not tomorrow (UTC)', async () => {
