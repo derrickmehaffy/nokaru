@@ -316,3 +316,121 @@ change is additive. Nothing else in the answers above changes:
    - no network client is constructed.
 
 All of them use the fake client; no test makes a paid call.
+
+## Receipt photos (v1.5)
+
+Status: **draft**, for QA 3, security and Build: App 3. It's the owner's request: log a meal from a
+photo of the order receipt (a sandwich shop's paper receipt, with the note "removed the onions and
+mayo"). Today the meal estimator refuses a receipt as "not food".
+
+### Asking for one
+
+- **`POST /api/estimate/photo` with `mode=receipt`.** The app's Food | Receipt toggle sends it.
+  Everything about the image is unchanged: the same fields, size and type checks, metadata stripped,
+  the same `note` (at most 500, and **the note wins**: "removed the onions and mayo" lowers those
+  items).
+- **`mode=auto`** answers `kind: "receipt"` **only when the request also sends `allowReceipt=1`**.
+  Without it, auto behaves as today and a receipt reads as `unknown`, because an older app's parser
+  doesn't know the new kind.
+- **`POST /api/meal-entries/photo` refuses `mode=receipt`** with 400 `invalid_mode`. A receipt is
+  never uploaded to be stored (see "Saving").
+- **Announced:** `GET /api/app-config` answers **`receiptPhoto: true`** on a server that has this.
+  The app reads it like `myFoods` (only a literal `true`), and without it offers no Receipt toggle.
+
+### The answer: `kind: "receipt"`
+
+The same shape as `kind: "meal"`, so the review screen is reused, plus `place`:
+
+```jsonc
+{ "kind": "receipt", "place": "a sandwich shop",
+  "items": [{ "name": "#9 Italian club, no onion, no mayo", "portion": "8 in", "calories": 640, "proteinG": 31 }],
+  "calories": 640, "proteinG": 31, "confidence": "medium", "notes": "Mayo and onion taken off",
+  "range": { "low": 512, "high": 800 } }
+```
+
+- **`items`:** one per ordered food or drink line (at most 50, each 0–5000 kcal, 0–500 g protein).
+  Price, tax, tip, bag, fee and payment lines are never items. A line ordered twice is one item
+  with its count in `portion` ("2 ×").
+- **How the model estimates each item:**
+  - from the chain's **published nutrition** when it knows the restaurant;
+  - otherwise from a typical version of the dish;
+  - then it applies the printed **modifiers** ("no onion", "add bacon", "light mayo") and the
+    user's note.
+- **`calories` and `proteinG`** are the items' sums.
+- **`confidence`:** `low` when the receipt is hard to read or the dish is unknown.
+- **`range`** (display only) is `calories × [0.8, 1.25]`, or `× [0.7, 1.4]` when confidence is
+  low, the same as a meal photo.
+- **No calibration factor.** The meal-photo factor (S2, ×1.20 for portions eyeballed from a photo)
+  **isn't applied**: a receipt names the dish. `adjustment` is absent, or 1.
+- **`place`:** the restaurant's name as printed, or null. At most 80 characters. The app uses it in
+  the description.
+- **Not a receipt:** with `mode=receipt`, an image that isn't a receipt answers
+  `{ "kind": "unknown", "reason": "…", "wanted": "receipt" }`, so the app can say "That doesn't
+  look like a receipt" and offer Food. `wanted` is a new optional key, and older parsers drop it.
+  A food photo sent as a receipt is `unknown` too. The app offers Food, which is a new call that
+  counts.
+
+### Privacy: the receipt is never kept
+
+A receipt carries card digits, a loyalty or member number, the address, the time, and names.
+- **The image is never stored:** no entry from an upload, no thumbnail, no `hasPhoto`. It lives only
+  for the request, re-encoded with all metadata stripped, as every photo is.
+- **The model is told** to use only the ordered items, modifiers and restaurant name, and to ignore
+  and never repeat card numbers, loyalty or member ids, phone numbers, addresses, order or
+  transaction numbers, and people's names.
+- **The server strips anyway.** In `place`, every item's `name` and `portion`, and `notes`, it
+  removes any run of 4 or more digits (spaces or dashes inside count, as in `1234 5678`) and masked
+  card patterns (`****1234`, `xx1234`). Shorter numbers, such as `#9` or `8 in`, stay.
+- **Never logged:** none of the receipt's text or the answer, and validation messages name the
+  field, never the value.
+
+### Saving
+
+**The reviewed numbers only.** The app saves with the usual JSON create:
+`POST /api/meal-entries` with `items`, `calories` and `proteinG` from the review, `source: "photo"`
+and **`photoKind: "receipt"`**. Calories are set, so the save never calls the model.
+
+- **`photoKind`** is a new optional `MealEntryInput` field, `"receipt"` or null/absent, valid only
+  with `source: "photo"` (400 otherwise). It's stored and returned. It goes in the shared schemas
+  first, as its own PR (COMMON §3).
+- **Why not a new `source: "receipt"`** (the PM's spec said so; flagged): `MealSource` is a strict
+  enum in 1.2–1.4, so an older app pulling a meal whose `source` it doesn't know would fail to parse
+  it. `source: "photo"` with an optional `photoKind` is read by every app as a photo meal with no
+  thumbnail.
+- **Offline:** a receipt needs the preview, so it isn't queued. Without a connection, the app says
+  so and offers typed entry. The image never sits in the outbox.
+
+### Limits
+
+These are the same as meal photos: **60 estimates per user per UTC day** (a receipt preview is one),
+the monthly AI budget and the per-user cap (S1), and the output caps above. Errors are the same:
+429 `daily_limit` or `budget`, and 502 `model` or `model_output_invalid`.
+
+### Design review (playbook)
+
+1. **What can't the server tell apart?**
+   - **A receipt and a meal photo of food in a bag:** the app's explicit mode decides, and with
+     `mode=receipt` a food photo is `unknown` (`wanted: "receipt"`).
+   - **A modifier the receipt printed and one the user's note adds:** both apply, and if they
+     conflict the note wins.
+   - **The same meal saved twice:** as any create, by `clientId`.
+2. **Older apps (1.2.x–1.4.x):**
+   - they never send `mode=receipt` or `allowReceipt`, so their auto and meal calls are unchanged;
+   - a pulled receipt meal is `source: "photo"`, with `photoKind` dropped by their parser and
+     `hasPhoto` false, so it shows as a photo meal with no thumbnail;
+   - `receiptPhoto` in app-config is ignored.
+3. **Offline:** the preview needs the server, and the app offers typed entry instead. Nothing about
+   the receipt is queued.
+4. **Abuse:**
+   - the same daily, monthly and per-user caps as any photo;
+   - the output caps;
+   - text in the image is data, never instructions (as for every photo);
+   - `place` and the item text are length-capped and digit-stripped.
+5. **Privacy:**
+   - the image is never stored;
+   - card, loyalty and order numbers are ignored by the prompt and stripped by the server;
+   - nothing is logged;
+   - the saved entry holds only the items, numbers, `place` (in the app-written description) and
+     `photoKind`, and is in the export and account deletion as any meal.
+   - The privacy page needs a line (Site) before 1.5 ships: receipt photos are read to estimate and
+     never kept.
