@@ -151,20 +151,33 @@ describe('the registry', () => {
     expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/scope/);
   });
 
-  it('each tool declares its scope; a grant sees only the tools its scopes cover (a write scope is config only)', async () => {
-    getStrapi().config.set('plugin::end-users-mcp.extraScopes', ['nokaru.write']);
+  it('each tool declares its scope; a grant sees only the tools its scopes cover', async () => {
+    const write = { ...base, name: 'test_write_only', scope: 'nokaru.write', annotations: { readOnlyHint: false, destructiveHint: false } };
+    registry().registerTool(write);
     try {
-      registry().registerTool({ ...base, name: 'test_write_only', scope: 'nokaru.write' });
       const raw = await issue(alice.id);
       const list = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' }));
       const names = list.result.tools.map((t: { name: string }) => t.name);
       expect(names).toContain('test_weights');
+      // A read-only token never sees a write tool
       expect(names).not.toContain('test_write_only');
       const meta = await request().get('/.well-known/oauth-protected-resource').set('Host', HOST);
       expect(meta.body.scopes_supported).toEqual(['nokaru.read', 'nokaru.write']);
     } finally {
       registry().unregisterTool('test_write_only');
-      getStrapi().config.set('plugin::end-users-mcp.extraScopes', []);
+    }
+  });
+
+  it('M7b: a write tool needs the write scope and a declared destructiveHint; a read tool can’t take the write scope', () => {
+    const write = { ...base, name: 'test_w', scope: 'nokaru.write', annotations: { readOnlyHint: false, destructiveHint: true } };
+    expect(() => registry().registerTool({ ...write, scope: 'nokaru.read' })).toThrow(/write scope/);
+    expect(() => registry().registerTool({ ...write, annotations: { readOnlyHint: false } })).toThrow(/destructiveHint/);
+    expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/read scope/);
+    getStrapi().config.set('plugin::end-users-mcp.writeScope', '');
+    try {
+      expect(() => registry().registerTool(write)).toThrow(/write scope/);
+    } finally {
+      getStrapi().config.set('plugin::end-users-mcp.writeScope', 'nokaru.write');
     }
   });
 
@@ -174,7 +187,9 @@ describe('the registry', () => {
     try {
       await modernCall(await issue(alice.id), 'test_context');
       const ctx = seen as Record<string, unknown>;
-      expect(Object.keys(ctx).sort()).toEqual(['cursor', 'grant', 'position', 'read']);
+      expect(Object.keys(ctx).sort()).toEqual(['cursor', 'grant', 'position', 'read', 'write']);
+      // A read tool gets no writers (M7b)
+      expect(ctx.write).toBeUndefined();
       expect(Object.isFrozen(ctx)).toBe(true);
       const read = ctx.read as Record<string, unknown>;
       expect(Object.keys(read).sort()).toEqual(['get', 'list', 'listAll', 'profile']);
@@ -183,7 +198,7 @@ describe('the registry', () => {
       // Nothing reachable in the context is strapi or a query handle
       const reachable = [ctx, read, ctx.grant];
       for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
-      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
     } finally {
       registry().unregisterTool('test_context');
     }

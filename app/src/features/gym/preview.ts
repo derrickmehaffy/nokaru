@@ -108,6 +108,15 @@ export function rowWeight(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: 
   return w;
 }
 
+/**
+ * A loaded (external) lift whose starting weight is 0: there is nothing to start at, so the
+ * preview and Today's card treat it as a first time (QA on #266, PM). Assisted at 0 is "no help",
+ * which is a real setting, and stays.
+ */
+export function zeroLoad(x: Pick<SlotDraft, 'weightText'>, variantId: string): boolean {
+  return exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '' && parseWeight(x.weightText) === 0;
+}
+
 /** A slot in the preview, in the day's order. */
 export type PreviewRow =
   | {
@@ -169,17 +178,21 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
     const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };
+    // A loaded lift at 0 (QA on #266): no "Same as last time: 0 lb" or "Start at 0 lb"; it reads as a first time.
+    const zero = zeroLoad(x, variantId);
     const whyOf = (spoken: boolean) =>
-      !last ? firstTimeLine(variantId, info.repRange, spoken) : (todayHint({ ...hint, spoken }) ?? sameAsLast(x, variantId, info.repRange, spoken));
+      !last || zero
+        ? firstTimeLine(variantId, info.repRange, spoken)
+        : (todayHint({ ...hint, spoken }) ?? sameAsLast(x, variantId, info.repRange, spoken));
     const why = whyOf(false);
     const whySaid = whyOf(true);
-    const whyNamesWeight = last !== undefined && todayHint(hint) === null && rowWeight(x, variantId) !== null;
+    const whyNamesWeight = last !== undefined && !zero && todayHint(hint) === null && rowWeight(x, variantId) !== null;
     const swap = variantId !== slot ? fmt('lift.swap.instead', { machine: main.name }) : null;
     const warmup = x.sets.some((s) => s.warmup)
       ? copy[exerciseLoad(variantId) === 'external' ? 'lift.warmup' : 'lift.warmup.easy']
       : null;
-    const weight = rowWeight(x, variantId);
-    const spoken = rowWeight(x, variantId, true);
+    const weight = zero ? null : rowWeight(x, variantId);
+    const spoken = zero ? null : rowWeight(x, variantId, true);
     const label = [
       fmt('plan.row.a11y', { machine: info.name, sets: n, setsWord: plural(n, 'set', 'sets'), lo, hi }) + (spoken && !whyNamesWeight ? `, ${spoken}` : ''),
       whySaid,

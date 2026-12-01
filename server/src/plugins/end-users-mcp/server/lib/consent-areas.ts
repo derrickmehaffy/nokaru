@@ -5,7 +5,7 @@
  * submit button, never a client-side toggle.
  *
  * Fail closed: an unknown area is ignored, and a level that isn't offered (above the area's
- * highest, or `write` before write tools exist) is `none`.
+ * highest, or `write` when the client didn't ask for the write scope) is `none`.
  */
 export type ConsentLevel = 'none' | 'read' | 'write';
 
@@ -24,17 +24,22 @@ export interface ConsentArea {
   disclosure?: string;
 }
 
-/** The levels this consent may offer: `read` until the write scope and tools exist (slice 2). */
-export const OFFERED: readonly ConsentLevel[] = ['none', 'read'];
+/** The levels a consent offers without the write scope, and with it (M7b). */
+export const READ_OFFER: readonly ConsentLevel[] = ['none', 'read'];
+export const WRITE_OFFER: readonly ConsentLevel[] = ['none', 'read', 'write'];
+
+/** The consent decisions that allow: the two presets and Advanced. */
+export type AllowDecision = 'allow' | 'allow_all' | 'allow_custom';
+export const isAllow = (value: unknown): value is AllowDecision => value === 'allow' || value === 'allow_all' || value === 'allow_custom';
 
 /** The form field of an area's choice in Advanced. */
 export const areaField = (area: ConsentArea): string => (area.health ? (area.field ?? `area_${area.key}`) : `area_${area.key}`);
 
 const RANK: Record<ConsentLevel, number> = { none: 0, read: 1, write: 2 };
 
-/** A requested level, capped by what is offered and by the area's highest; anything else is none. */
-const level = (value: unknown, area: ConsentArea): ConsentLevel => {
-  if (typeof value !== 'string' || !(OFFERED as readonly string[]).includes(value)) return 'none';
+/** A requested level, if it is offered and at most the area's highest; anything else is none. */
+const level = (value: unknown, area: ConsentArea, offered: readonly ConsentLevel[]): ConsentLevel => {
+  if (typeof value !== 'string' || !(offered as readonly string[]).includes(value)) return 'none';
   const wanted = value as ConsentLevel;
   return RANK[wanted] > RANK[area.highest] ? 'none' : wanted;
 };
@@ -43,16 +48,20 @@ const level = (value: unknown, area: ConsentArea): ConsentLevel => {
  * The levels a consent form grants.
  * - `allow` is the **"Read only" preset**: every non-health area at `read`, the form's Advanced
  *   choices ignored.
+ * - `allow_all` is the **"Read & write all" preset** (only with the write scope offered): every
+ *   non-health area at its highest offered level.
  * - `allow_custom` takes each non-health area's Advanced choice.
- * - Health areas are never in a preset: in both cases each is `read` only when its own checkbox
- *   was ticked (value `1` or `read`), else `none`.
+ * - Health areas are never in a preset: in every case each is `read` only when its own checkbox
+ *   was ticked (value `1` or `read`), else `none`. Never `write`.
  */
-export function levelsFromForm(form: Record<string, unknown>, areas: ConsentArea[], decision: 'allow' | 'allow_custom'): Record<string, ConsentLevel> {
+export function levelsFromForm(form: Record<string, unknown>, areas: ConsentArea[], decision: AllowDecision, offered: readonly ConsentLevel[] = READ_OFFER): Record<string, ConsentLevel> {
   const out: Record<string, ConsentLevel> = {};
   for (const area of areas) {
     const raw = form[areaField(area)];
-    if (area.health) out[area.key] = raw === '1' || raw === 'read' ? level('read', area) : 'none';
-    else out[area.key] = decision === 'allow' ? level('read', area) : level(raw, area);
+    if (area.health) out[area.key] = raw === '1' || raw === 'read' ? level('read', area, READ_OFFER) : 'none';
+    else if (decision === 'allow') out[area.key] = level('read', area, offered);
+    else if (decision === 'allow_all') out[area.key] = offered.includes(area.highest) ? area.highest : level('read', area, offered);
+    else out[area.key] = level(raw, area, offered);
   }
   return out;
 }
