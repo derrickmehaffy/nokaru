@@ -108,10 +108,32 @@ food is an ordinary meal-entry create or update.
   - fixed rows come back exactly as they were, nutrients included;
   - the model's rows never have nutrients;
   - nutrients never go to the model.
-- **A hand edit that ends a row's label status drops its nutrients.** When a `PUT` changes a
-  `fixed: "label"` row's calories or protein, the row becomes `hand` (§E) and its `nutrients` are
-  removed, because they no longer match. Changing only the servings rescales them in the app,
-  which sends the new values with `fixed: "label"` kept.
+- **A rescale or a hand edit: how the server tells them apart** (QA 2 and the PM, on #273). A label
+  row's calories and protein change both when the servings change (the row's stepper, or §H's
+  "Amount eaten") and when the user edits them by hand. Only the first keeps the label.
+  - **The server keeps the label's per-serving values.** A `fixed: "label"` row stores, server-side,
+    `perServing: { kcal, proteinG, nutrients? }`. It's set from the row when the row is created, or
+    from the label on a label entry (or derived from the stored row, for a row from before). It
+    comes back with the item in reads, and older apps drop it. A client never sets it: anything
+    sent for it is ignored.
+  - **A row's servings** are its `quantity` when its `unit` is `serving` (else 1), times the meal
+    entry's `servings` (§H's amount eaten, default 1). For example, 2 bars of a ½-eaten meal are 1
+    serving.
+  - **On a `PUT` with `items`,** each row that matches a stored label row with `perServing` is
+    checked. The match is the §E match, else the first unused stored label row with the same name,
+    since a rescale may rewrite the portion text. The check compares the row's values with what the
+    stored per-serving values give at the row's servings: kcal half up, protein to 0.1 g, as the app
+    rounds.
+    - **Both within ±1 kcal and ±0.1 g protein: a rescale.** The row stays `fixed: "label"`, keeps
+      `perServing` and `food`, and the server sets its `nutrients` to `perServing.nutrients` ×
+      servings. The app needn't scale them, and anything it sent for them is replaced.
+    - **Either outside: a hand edit.** The row becomes `fixed: "hand"`, and its `nutrients` and
+      `perServing` are dropped.
+    - **Either way, the numbers stay as sent.** A rescale doesn't snap calories or protein back to
+      the per-serving values: a 1 kcal hand edit inside the tolerance keeps the 1 kcal and stays a
+      label row (QA 2).
+  - **A row that was never a label row** (no stored `perServing`) follows §E as before. Nutrients
+    sent on it are 400 (§1).
 - **Meal entries have no nutrient totals.** The app sums the items it shows. Nothing is summed per
   day, and there are no goals.
 
@@ -137,8 +159,9 @@ food is an ordinary meal-entry create or update.
 - **Older apps:** a 1.3.0 app ignores `food` and `nutrients` on items it reads. When it sends
   items back on a `PUT` without them, the §E merge keeps the stored values while the row still
   matches by name and portion and its numbers are unchanged, as it does for `quantity` and `unit`.
-- **Older servers:** a 1.3.x server ignores neither field. The schemas reject unknown keys, so the
-  app sends them only to a server that announces `myFoods` in `GET /api/app-config`.
+- **Older servers:** a 1.3.x server rejects both fields: its schemas refuse unknown keys. So the
+  app sends them only to a server that announces `myFoods` in `GET /api/app-config`, and **shows
+  My foods only when it does**.
 
 ## 7. Tests (the server)
 
@@ -151,7 +174,14 @@ food is an ordinary meal-entry create or update.
 - **Label entries:** the label's nutrients scale with `servingsEaten`, and rescale on a change.
 - **Re-estimates:** fixed rows keep their nutrients; model rows never get any; the prompt carries
   none (the golden set is byte-identical).
-- **Hand edits:** a calories or protein change on a label row drops its nutrients.
+- **A rescale or a hand edit** (§3), each tested:
+  - servings ½ → 2 on the row (its portion text rewritten);
+  - §H amount eaten 0.6 (the meal's `servings`, the rows' quantities unchanged);
+  - a rounding edge, within ±1 kcal or ±0.1 g;
+  - a real kcal edit, which becomes `hand` with no nutrients;
+  - a protein-only edit, which becomes `hand`;
+  - servings and kcal changed together, which becomes `hand`;
+  - `perServing` sent by a client is ignored.
 - **§E merge:** a 1.3.0-style `PUT` without the fields keeps them.
 - **Reads:** `nutrients` and `food` come down on reads and pulls.
 

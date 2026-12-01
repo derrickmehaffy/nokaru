@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
@@ -88,7 +88,7 @@ import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
-import { nextUndoneSet, revealBy, type Box } from './reveal';
+import { cardTopTarget, nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
@@ -378,8 +378,22 @@ function GymDay({
       fingerDown.current = false;
     },
   };
+  // After Start now, Busy or Do later (task QW): the newly current card's top is brought into view
+  // once that card is laid out, below the sticky header and above the rest bar, the way GD5 brings
+  // the next set up. Never with a finger on the list. The request expires, so a later layout of the
+  // same card (a set added) never scrolls by surprise.
+  const pendingCardTop = useRef<{ exId: string; until: number } | null>(null);
   const onCardLayout = useCallback((exId: string, y: number) => {
     geom.current.card[exId] = y;
+    const p = pendingCardTop.current;
+    if (!p || p.exId !== exId) return;
+    pendingCardTop.current = null;
+    const g = geom.current;
+    if (Date.now() > p.until || fingerDown.current || g.height <= 0) return;
+    // The rest dock while resting (the cover), the footer at all times (the right pane).
+    const cover = dockNow.current?.height ?? 0;
+    const to = cardTopTarget(y, { offset: g.offset, height: g.height, cover }, CARD_HEAD, CARD_TOP_GAP);
+    if (to !== null) cardScroll.current?.scrollTo({ y: to, animated: true });
   }, []);
   const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
     geom.current.rows[`${exId}/${row}`] = box;
@@ -539,6 +553,8 @@ function GymDay({
   // Gym density A: which exercise is expanded. `pick` is the user's own row tap, or the card a set
   // was just ticked on (it stays open through its rest); otherwise the derived current one.
   const [pick, setPick] = useState<SlotId | null>(null);
+  // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
+  const [foldOpen, setFoldOpen] = useState(false);
 
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
@@ -785,36 +801,50 @@ function GymDay({
   };
   const swapLater = (slot: SlotId) => {
     closeSwap();
-    laterAndMove(slot);
+    laterAndMove(slot, true);
   };
   // Start now (owner feedback: busy machines): a row's exercise becomes the current one. It opens,
   // the rest bar's "Next" and the advance after a rest follow it, and the screen reader's focus
   // goes to its card's title. The choice is kept in the draft (device-only), so a fold, an unfold
   // or a relaunch keeps it; save and discard clear it with the draft.
-  const focusCardTitle = useRef(false);
+  // The delay before the newly current card's title takes the focus, or null for none.
+  const focusCardTitle = useRef<number | null>(null);
   const cardTitle = useRef<ComponentRef<typeof Text>>(null);
+  /** The card to bring into view once it's laid out (task QW). */
+  const revealCard = (slot: SlotId | null) => {
+    const ex = slot ? SLOT_EXERCISES.find((x) => x.slot === slot) : undefined;
+    pendingCardTop.current = ex ? { exId: ex.id, until: Date.now() + CARD_TOP_WAIT_MS } : null;
+  };
   const startNowAt = (slot: SlotId) => {
     update((d) => chooseStartNow(d, slot));
     setPick(slot);
-    focusCardTitle.current = true;
+    focusCardTitle.current = CARD_FOCUS_DELAY_MS;
+    revealCard(slot);
   };
   // Do later moves the slot behind the others, so it isn't the one open any more (a Start now
-  // choice of it is dropped too: doLater).
-  const laterAndMove = (slot: SlotId) => {
-    setPick((p) => (p === slot ? null : p));
+  // choice of it is dropped too: doLater). The card that opens instead comes into view, and the
+  // screen reader's focus goes to its title, as after Start now (task QW).
+  const laterAndMove = (slot: SlotId, fromSheet = false) => {
+    const nextPick = pick === slot ? null : pick;
+    setPick(nextPick);
     update((d) => doLater(d, slot));
+    const d = draftRef.current;
+    revealCard(nextPick !== null && possibleSlots(d).includes(nextPick) ? nextPick : activeSlot(d));
+    // From the ⋯ menu or the swap sheet, after the sheet hands the focus back to ⋯ (its 100 ms).
+    focusCardTitle.current = fromSheet ? CARD_FOCUS_AFTER_SHEET_MS : CARD_FOCUS_DELAY_MS;
   };
 
   // After Start now, the newly current card's title takes the screen reader's focus once it's laid
   // out (on the inner screen the right pane remounts for it).
   useEffect(() => {
-    if (!focusCardTitle.current) return;
-    focusCardTitle.current = false;
+    const delay = focusCardTitle.current;
+    if (delay === null) return;
+    focusCardTitle.current = null;
     const id = setTimeout(() => {
       if (cardTitle.current) AccessibilityInfo.sendAccessibilityEvent(cardTitle.current, 'focus');
-    }, CARD_FOCUS_DELAY_MS);
+    }, delay);
     return () => clearTimeout(id);
-  }, [pick, draft.startNow]);
+  }, [pick, draft.startNow, draft.order]);
 
   // --- the card's ⋯ menu: Swap (the sheet above) and Do later (the same action) ---------------
   const [moreFor, setMoreFor] = useState<{ slot: SlotId; anchor?: Anchor } | null>(null);
@@ -825,7 +855,7 @@ function GymDay({
   };
   const moreLater = (slot: SlotId) => {
     closeMore();
-    laterAndMove(slot);
+    laterAndMove(slot, true);
   };
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
   // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
@@ -1102,6 +1132,27 @@ function GymDay({
       />
     ) : null;
 
+  // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
+  // ticked) and not open fold into one row, just above the open card (or, with none open, where the
+  // first of them was). It takes the place of the finished lift's own row at the same height, so a
+  // lift finishing moves nothing above the next card. Partly done, moved (later) and not-started
+  // lifts keep their rows; a skipped or not-possible lift keeps its own dimmed row where it was.
+  // A tap shows them, each its own row (re-openable as before); a second tap folds them again.
+  const folded = wide ? [] : order.filter((s) => s !== expanded && open.includes(s) && !requiredSetLeft(draft, s));
+  const foldAt = folded.length === 0 ? null : expanded !== null ? expanded : folded[0];
+  const foldBlock =
+    folded.length === 0 ? null : (
+      <Fragment key="fold-done">
+        <FoldRow
+          names={folded.map((s) => slotName(draft, s))}
+          open={foldOpen}
+          largeText={largeText}
+          onToggle={() => setFoldOpen((o) => !o)}
+        />
+        {foldOpen ? folded.map((s) => exerciseRow(SLOT_EXERCISES.findIndex((x) => x.slot === s))) : null}
+      </Fragment>
+    );
+
   // The one-line header (task COVER): the open lift and its next set to do, or the warm-up or
   // finisher while it runs or when no lift is open.
   const cardioNow = (kind: 'warmup' | 'finisher') =>
@@ -1210,9 +1261,14 @@ function GymDay({
               {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
-              {order.map((slot) => {
+              {order.flatMap((slot) => {
                 const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
-                return skippedRow(exIdx) ?? (slot === expanded ? card : exerciseRow(exIdx));
+                const skipped = skippedRow(exIdx);
+                if (skipped) return [skipped];
+                // Task QW: the finished lifts fold into one row above the open card.
+                if (folded.includes(slot)) return slot === foldAt ? [foldBlock] : [];
+                if (slot === expanded) return slot === foldAt ? [foldBlock, card] : [card];
+                return [exerciseRow(exIdx)];
               })}
               {finisherRow}
               {finishBlock}
@@ -1373,6 +1429,14 @@ export function paneLayout(width: number): { wide: boolean; listWidth: number } 
 const PANE_BOTTOM = 24;
 /** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
 const CARD_FOCUS_DELAY_MS = 100;
+/** After Do later from a sheet: later than the sheet's own focus return (100 ms), so the title wins. */
+const CARD_FOCUS_AFTER_SHEET_MS = 250;
+/** A card's head (its name beside Busy and ⋯): what must show for its top to count as in view (task QW). */
+const CARD_HEAD = 64;
+/** Room left above a card's top when it's brought into view. */
+const CARD_TOP_GAP = 8;
+/** How long a card-into-view request waits for the card's layout before it's dropped. */
+const CARD_TOP_WAIT_MS = 1000;
 /** The rest dock's padding above and below the bar (the bottom inset is added under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
@@ -1781,6 +1845,49 @@ export function rowFits({
   if (startable) used += 12 + 24 + (cueWords ? 2 + copy['lift.row.start'].length * 6 * fs : 0);
   if (chevron) used += 12 + 22;
   return used <= rowWidth;
+}
+
+/**
+ * The cover's finished lifts as one row (task QW): "3 done · Leg press, Chest press, Seated row",
+ * a filled check and the words (never colour alone), one line cut with an ellipsis at normal text
+ * and wrapping at words at large text. As tall as an exercise row (64 dp), so it takes a finished
+ * row's place without moving anything. One screen-reader stop: "3 lifts done: …. Show them".
+ */
+function FoldRow({ names, open, largeText, onToggle }: { names: string[]; open: boolean; largeText: boolean; onToggle: () => void }) {
+  const { t } = useTheme();
+  const n = names.length;
+  const list = names.join(', ');
+  return (
+    <Pressable
+      testID="fold-done"
+      accessibilityRole="button"
+      accessibilityLabel={fmt(open ? 'lift.fold.a11y.hide' : 'lift.fold.a11y.show', { n, liftWord: liftWord(n), names: list })}
+      accessibilityState={{ expanded: open }}
+      onPress={onToggle}
+      style={({ pressed }) => ({
+        minHeight: 64,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingLeft: 16,
+        paddingRight: 12,
+        paddingVertical: 8,
+        borderRadius: radii.lg,
+        backgroundColor: t.surface,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name="check_circle" filled color={t.accent} />
+      <Text
+        testID="fold-done-text"
+        numberOfLines={largeText ? undefined : 1}
+        style={[body, { fontFamily: fonts.body600, color: t.text, flexGrow: 1, flexShrink: 1, minWidth: 0 }]}
+      >
+        {fmt('lift.fold', { n, names: list })}
+      </Text>
+      <Icon testID="fold-done-chevron" name={open ? 'expand_less' : 'expand_more'} size={22} color={t.muted} />
+    </Pressable>
+  );
 }
 
 /**

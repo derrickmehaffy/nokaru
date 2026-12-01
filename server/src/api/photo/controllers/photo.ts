@@ -10,7 +10,7 @@ import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
-import { reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -86,7 +86,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const estimator = photoEstimator();
     const model = modelName(estimator);
     const reservation = await reserve(strapi, { ownerId, clientId, model });
-    if (typeof reservation === 'string') return reservation;
+    if (isRefusal(reservation)) return reservation;
     const result = await estimator.estimate(input);
     await settle(strapi, reservation as Reservation, model, result.usage);
     return result;
@@ -112,6 +112,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       ...(aiFakeOn() ? { fakeKind: fakeKindOf(ctx) } : {}),
     });
     if (result === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (result === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
     if (result === 'budget') fail(429, 'budget', "This month's AI budget is spent");
     if (typeof result === 'string') fail(409, 'in_flight', 'An estimate is already running');
     const done = result as PhotoEstimateResult;
@@ -184,7 +185,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'label', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
+          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           if (r === 'daily_limit' || r === 'budget') {
             Object.assign(data, { source: 'label', estimateStatus: 'failed', estimateError: r, items: [], calories: null, proteinG: null });
           } else if (r.status === 'failed') {
@@ -209,7 +211,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
           if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
+          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
           const own = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
           if (r === 'daily_limit' || r === 'budget') {
