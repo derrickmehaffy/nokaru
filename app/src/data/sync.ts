@@ -16,6 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
+import { serverHasMyFoods } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -124,6 +125,23 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
   if (!localOnly) return data;
   const out = { ...data };
   for (const k of localOnly) delete out[k];
+  return out;
+}
+
+/**
+ * What goes out for a push: serverData, plus meal items' My foods fields (my-foods.md §3, §6):
+ * `perServing` is server-owned and never sent; `food` and `nutrients` only to a server that
+ * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
+ */
+function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+  const out = serverData(entity, data);
+  if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
+  const myFoods = serverHasMyFoods();
+  out.items = (out.items as Record<string, unknown>[]).map((it) => {
+    if (!it || typeof it !== 'object') return it;
+    const { perServing: _p, food, nutrients, ...rest } = it;
+    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}) } : rest;
+  });
   return out;
 }
 
@@ -748,7 +766,7 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
       try {
         res = await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
           method: 'POST',
-          body: json({ data: serverData(entity, o.payload) }),
+          body: json({ data: pushData(entity, o.payload) }),
         });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
@@ -764,7 +782,7 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
     const res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
       method: 'PUT',
-      body: json({ data: serverData(entity, data) }),
+      body: json({ data: pushData(entity, data) }),
     });
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {

@@ -32,6 +32,10 @@ export interface ItemDraft {
   unit?: FoodUnit | null;
   /** Set to `hand` when the user changes this row's numbers (meal-finetune.md §B). */
   fixed?: 'hand' | 'label' | null;
+  /** My foods (my-foods.md §3): carried through an edit; only a `label` row keeps nutrients. */
+  food?: string | null;
+  nutrients?: MealItem['nutrients'];
+  perServing?: MealItem['perServing'];
 }
 
 export interface MealDraft {
@@ -61,6 +65,9 @@ export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'prot
       quantity: it.quantity ?? null,
       unit: it.unit ?? null,
       fixed: it.fixed ?? null,
+      food: it.food ?? null,
+      nutrients: it.nutrients ?? null,
+      perServing: it.perServing ?? null,
     })),
     calories: m.calories == null ? '' : String(m.calories),
     proteinG: proteinText(m.proteinG),
@@ -92,6 +99,20 @@ const gramsOf = (s: string): number | null => {
 export const blankItem = (it: ItemDraft) =>
   it.name.trim() === '' && it.portion.trim() === '' && it.calories.trim() === '' && it.proteinG.trim() === '';
 
+/**
+ * The row's My foods fields on save (my-foods.md §3): the food reference stays; nutrients and the
+ * per-serving values stay only on a row that is still a label row. A hand edit (the row became
+ * `hand`) drops them, as the server does (§E).
+ */
+function myFoodsFields(it: ItemDraft): Pick<MealItem, 'food' | 'nutrients' | 'perServing'> {
+  const label = it.fixed === 'label';
+  return {
+    ...(it.food ? { food: it.food } : {}),
+    ...(label && it.nutrients ? { nutrients: it.nutrients } : {}),
+    ...(label && it.perServing ? { perServing: it.perServing } : {}),
+  };
+}
+
 export type ParsedDraft =
   | { ok: true; items: MealItem[] | null; calories: number | null; proteinG: number | null }
   | { ok: false; message: string };
@@ -120,6 +141,7 @@ export function parseDraft(d: MealDraft): ParsedDraft {
         // Only what is set: a row without an amount leaves it to the server's merge (§E).
         ...(it.quantity != null && it.unit != null ? { quantity: it.quantity, unit: it.unit } : {}),
         ...(it.fixed ? { fixed: it.fixed } : {}),
+        ...myFoodsFields(it),
       });
     }
     const calories = items.reduce((a, it) => a + it.calories, 0);
