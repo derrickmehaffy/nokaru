@@ -46,8 +46,15 @@ export interface PromptInput {
   servings?: number;
 }
 
+/**
+ * User text inside a data tag: `&`, `<` and `>` become entities, so nothing the user typed can close
+ * `<meal>`, `<items>` or `<correction>` and write outside it. Text without them is unchanged, so
+ * the golden set's prompts stay byte-identical (none of its descriptions has one).
+ */
+export const encodeUserText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const itemLine = (i: ContextItem) =>
-  `- ${i.name} | ${i.portion} | ${i.calories} kcal | ${i.proteinG} g protein${i.fixed ? ' | fixed' : ''}`;
+  `- ${encodeUserText(i.name)} | ${encodeUserText(i.portion)} | ${i.calories} kcal | ${i.proteinG} g protein${i.fixed ? ' | fixed' : ''}`;
 
 /**
  * The user turn. With neither a correction nor items it is exactly the first estimate's prompt, so
@@ -55,7 +62,7 @@ const itemLine = (i: ContextItem) =>
  * inside data tags, and the turn says so again for the new ones.
  */
 export const userPrompt = ({ description, restaurantPortion, correction, items, servings = 1 }: PromptInput): string => {
-  const parts = ['Estimate this meal:', `<meal>\n${description}\n</meal>`, ...(restaurantPortion ? [RESTAURANT_GUIDANCE] : [])];
+  const parts = ['Estimate this meal:', `<meal>\n${encodeUserText(description)}\n</meal>`, ...(restaurantPortion ? [RESTAURANT_GUIDANCE] : [])];
   if (items && items.length > 0) {
     const fixed = items.some((i) => i.fixed);
     parts.push(
@@ -72,7 +79,7 @@ export const userPrompt = ({ description, restaurantPortion, correction, items, 
     parts.push(
       [
         'The user corrected the estimate:',
-        `<correction>\n${correction}\n</correction>`,
+        `<correction>\n${encodeUserText(correction)}\n</correction>`,
         'Where the correction and the description disagree, follow the correction.',
       ].join('\n')
     );
