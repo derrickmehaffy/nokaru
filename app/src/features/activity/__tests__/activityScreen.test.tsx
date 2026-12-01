@@ -86,6 +86,34 @@ describe('ad-hoc workout', () => {
     expect(screen.getByTestId('activity-elapsed')).toHaveTextContent('2:05');
   });
 
+  it('Save queues the workout, forgets the draft and leaves the screen', async () => {
+    const onDone = jest.fn();
+    await renderIt(onDone);
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    await advance(20 * 60_000);
+    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await fireEvent.changeText(screen.getByTestId('activity-distance'), '1.2');
+    await fireEvent.press(screen.getByTestId('activity-feel-ok'));
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(onDone).toHaveBeenCalled();
+    expect(loadActivityDraft()).toBeNull();
+  });
+
+  it('a bad distance says so and saves nothing', async () => {
+    const onDone = jest.fn();
+    await renderIt(onDone);
+    await fireEvent.press(screen.getByTestId('activity-type-run'));
+    await advance(60_000);
+    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await fireEvent.changeText(screen.getByTestId('activity-distance'), '0');
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(screen.getByText('Enter a distance up to 1,000 km, or leave it empty.')).toBeOnTheScreen();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(loadActivityDraft()).not.toBeNull();
+  });
+
   it('discard asks first, then forgets the workout', async () => {
     const onDone = jest.fn();
     await renderIt(onDone);

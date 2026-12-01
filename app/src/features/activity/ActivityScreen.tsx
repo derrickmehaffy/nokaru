@@ -3,13 +3,14 @@ import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, use
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
-import { saveActivity, type Feel } from './data';
+import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
 import { clearWorkoutNotification, showWorkoutNotification } from './notification';
 import {
   ACTIVITY_TYPES,
@@ -70,6 +71,7 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
       }}
       onSave={async (extras) => {
         await saveActivity(db, draft, extras);
+        clearWorkoutNotification();
         update(null);
         onDone();
       }}
@@ -191,6 +193,8 @@ function Summary({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const units = useProfile((p) => p.profile?.units) ?? 'imperial';
+  const distanceLabel = units === 'metric' ? activityCopy.distanceKm : activityCopy.distanceMi;
 
   return (
     <View testID="activity-summary" style={{ flex: 1, backgroundColor: t.bg }}>
@@ -203,10 +207,10 @@ function Summary({
           </Text>
         </View>
 
-        <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{activityCopy.distance}</Text>
+        <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{distanceLabel}</Text>
         <TextInput
           testID="activity-distance"
-          accessibilityLabel={activityCopy.distance}
+          accessibilityLabel={distanceLabel}
           value={distanceText}
           onChangeText={(v) => setDistanceText(v.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6))}
           keyboardType="decimal-pad"
@@ -257,8 +261,14 @@ function Summary({
           onPress={() => {
             setBusy(true);
             setError(null);
-            onSave({ distanceText, feel, notes }).catch(() => {
-              setError("Couldn't save that. Try again.");
+            onSave({ distanceText, feel, notes }).catch((e: unknown) => {
+              setError(
+                e instanceof BadDistanceError
+                  ? activityCopy.badDistance
+                  : e instanceof ActivityDayFullError
+                    ? activityCopy.dayFull
+                    : "Couldn't save that. Try again.",
+              );
               setBusy(false);
             });
           }}

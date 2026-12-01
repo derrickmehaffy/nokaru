@@ -2,11 +2,15 @@
  * Saving an ad-hoc workout (docs/contracts/activity.md §1): the finished draft becomes an
  * `activity-sessions` create, queued in the outbox like every per-user entry (offline-first).
  */
-import { localDateOf } from '@nokaru/shared';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { localDateOf, MAX_ACTIVITY_SESSIONS_PER_DAY } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
+import { enqueue } from '@/data/outbox';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
 import { movingMs, type ActivityDraft } from './timer';
-import type { PauseIso } from './schema';
+import { activitySessions, type ActivitySessionRow, type PauseIso } from './schema';
 
 export type Feel = 'easy' | 'ok' | 'hard';
 /** The contract's caps (§1). */
@@ -64,7 +68,46 @@ export function activityPayload(
   };
 }
 
-/** Saves the finished workout. Wired to the outbox once `ActivitySessionInput` is in @nokaru/shared. */
-export async function saveActivity(_db: Db, _d: ActivityDraft, _extras: { distanceText: string; feel: Feel | null; notes: string }): Promise<void> {
-  throw new Error('saveActivity: waiting on the shared ActivitySessionInput (activity.md)');
+/** A day already holds the most workouts the server keeps (MAX_ACTIVITY_SESSIONS_PER_DAY). */
+export class ActivityDayFullError extends Error {
+  constructor() {
+    super('too_many_activity_sessions');
+  }
+}
+/** The typed distance isn't a usable number (0, or past 1,000 km). */
+export class BadDistanceError extends Error {
+  constructor() {
+    super('bad_distance');
+  }
+}
+
+/** The day's live workouts. */
+export function activitiesOn(db: Db, localDate: string): ActivitySessionRow[] {
+  return db
+    .select()
+    .from(activitySessions)
+    .where(and(eq(activitySessions.localDate, localDate), isNull(activitySessions.deletedAt)))
+    .orderBy(asc(activitySessions.startedAt))
+    .all();
+}
+
+/**
+ * Saves the finished workout through the outbox (offline-first). Refuses a 51st on the day
+ * (ActivityDayFullError) and an unusable distance (BadDistanceError) before queuing anything.
+ */
+export async function saveActivity(
+  db: Db,
+  d: ActivityDraft,
+  extras: { distanceText: string; feel: Feel | null; notes: string },
+  opts: { units?: 'imperial' | 'metric'; tz?: string } = {},
+): Promise<string> {
+  const profile = useProfile.getState().profile;
+  const units = opts.units ?? profile?.units ?? 'imperial';
+  const tz = opts.tz ?? profile?.timezone ?? deviceTimeZone();
+  const distanceM = distanceMetres(extras.distanceText, units);
+  if (distanceM != null && Number.isNaN(distanceM)) throw new BadDistanceError();
+  const payload = activityPayload(d, { distanceM, feel: extras.feel, notes: extras.notes }, tz);
+  if (activitiesOn(db, payload.localDate as string).length >= MAX_ACTIVITY_SESSIONS_PER_DAY) throw new ActivityDayFullError();
+  await enqueue(db, { entity: 'activity_sessions', clientId: d.clientId, op: 'create', payload });
+  return d.clientId;
 }

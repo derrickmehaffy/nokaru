@@ -1,4 +1,5 @@
 import { eq, getTableColumns } from 'drizzle-orm';
+import { activitySessions } from '@/features/activity/schema';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
@@ -619,6 +620,7 @@ describe('pull', () => {
       daily_steps: dailySteps,
       water_entries: waterEntries,
       my_foods: myFoods,
+      activity_sessions: activitySessions,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

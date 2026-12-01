@@ -15,7 +15,6 @@ export const activityCopy = {
   notifBody: 'Tap to open your workout',
   moving: 'Moving time',
   summary: 'Workout done',
-  distance: 'Distance (optional)',
   feel: 'How did it feel?',
   feelEasy: 'Easy',
   feelOk: 'OK',
@@ -28,6 +27,10 @@ export const activityCopy = {
   cancel: 'Cancel',
   inProgress: 'Workout in progress',
   backToIt: 'Back to it',
+  badDistance: 'Enter a distance up to 1,000 km, or leave it empty.',
+  dayFull: "That's the most workouts one day can hold (50).",
+  distanceMi: 'Distance in miles (optional)',
+  distanceKm: 'Distance in km (optional)',
 } as const;
 
 const NAMES: Record<ActivityType, string> = {
