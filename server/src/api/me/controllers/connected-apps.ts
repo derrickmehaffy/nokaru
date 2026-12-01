@@ -131,7 +131,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
       if (plan.raises.length > 0) {
         const session = await engine().getSession(sessionHeaders(ctx));
-        if (!session || !isFresh(session)) {
+        if (!session || !(await isFresh(session))) {
           if (!values) throw createError(401, 'Confirm it’s you first', { details: { code: 'step_up_required' } });
           // The endpoint takes the password as `secret` (out of reach of the password-policy hook)
           const result = await stepUp(ctx, { code: (values as Record<string, unknown>).code, secret: (values as Record<string, unknown>).password });

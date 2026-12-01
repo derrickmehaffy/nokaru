@@ -1,4 +1,6 @@
 import type { Core } from '@strapi/strapi';
+import { setRateStore } from './plugins/end-users-mcp/server/lib/rate-limit';
+import { consumeRate } from './lib/shared-attempts';
 
 import { limitAuthSends } from './auth/email-send-limits';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
@@ -27,7 +29,7 @@ import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cl
 import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
-import { waterCapMiddleware } from './middlewares/document/water-cap';
+import { activityCapMiddleware, waterCapMiddleware } from './middlewares/document/water-cap';
 import { effortFrom } from './services/estimator';
 import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
@@ -60,6 +62,7 @@ export default {
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
     strapi.documents.use(waterCapMiddleware(strapi) as never);
+    strapi.documents.use(activityCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
     strapi.documents.use(myFoodsMiddleware(strapi) as never);
@@ -79,6 +82,8 @@ export default {
     // SEC-053: the daily ceiling on auth emails, counted at the real send
     limitAuthSends(strapi);
     // The Claude connector's tools (the plugin's services exist by now)
+    // SEC-064: the connector's rate limits count in the shared table, so every instance sees them
+    setRateStore((scope, key, max, windowMs) => consumeRate(strapi, scope, key, max, windowMs));
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
     // M7b: a write tool gets only its own writer, bound to the grant

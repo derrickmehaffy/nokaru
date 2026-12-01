@@ -22,6 +22,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
@@ -59,6 +60,8 @@ import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
 import { WaterCard } from '@/features/water/WaterCard';
+import { recipeMeal } from '@/features/recipes/logic';
+import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
 
@@ -82,6 +85,7 @@ export function TodayScreen() {
 
   const localDate = useLocalDate(tz);
   const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
   const { toast, show: showToast, undo } = useUndoToast();
@@ -248,6 +252,15 @@ export function TodayScreen() {
         }),
     });
   }
+  // Favorite recipes (REC-03): one tap logs a serving, exact
+  for (const r of favoriteRecipes) {
+    quickChips.push({
+      key: `recipe-${r.documentId}`,
+      title: `★ ${r.title}`,
+      a11y: `Favorite recipe, ${r.title}. Log one serving`,
+      onPress: () => quickLog(recipeMeal(r, 1)),
+    });
+  }
 
   // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
   const isDayOff = useIsDayOff(db, localDate);
@@ -367,6 +380,7 @@ export function TodayScreen() {
               {bannerEl}
               {checkInEl}
               {workoutEl}
+              <StartWorkoutRow refreshKey={focused} />
               <TodaySessionRow db={db} refreshKey={focused} />
               {logEl}
               {listEl}
@@ -380,6 +394,7 @@ export function TodayScreen() {
             <StatChips chips={chips} notes={stepsNotes} />
             {waterEl}
             {workoutEl}
+            <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
             {logEl}
             {listEl}

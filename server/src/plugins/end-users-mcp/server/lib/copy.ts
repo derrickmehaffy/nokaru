@@ -64,10 +64,13 @@ export type CopyKey = keyof typeof COPY;
 
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
-/** The wording version of the per-area consent screen (M7a). */
-export const CONSENT_AREAS_WORDING_VERSION = 'draft-A-areas-2026-12-01';
-/** The wording version of a per-area consent that granted a `write` level (M7b). */
-export const CONSENT_WRITE_WORDING_VERSION = 'draft-A-areas-write-2026-12-01';
+/**
+ * The wording version of the per-area consent screen. `draft-B` (v1.4.0): the app's gym area names
+ * activities ("workouts (gym sessions, activities) and gyms"); `draft-A-areas-2026-12-01` was M7a's.
+ */
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-B-areas-2026-12-01';
+/** The wording version of a per-area consent that granted a `write` level (`draft-A-areas-write-2026-12-01` was M7b's). */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-B-areas-write-2026-12-01';
 
 /** A translator over the defaults and the app's overrides. */
 export const translator =

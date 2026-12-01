@@ -9,6 +9,7 @@ import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, st
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { activitySessions } from '@/features/activity/schema';
 import { workoutSessions, type WorkoutCardio, type WorkoutSet } from '@/features/gym/schema';
 import { assembleInputs, decisionInput, targetHistory, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
 import { isCheckInDue, mondayOf, trackingDay } from '../week';
@@ -451,6 +452,31 @@ describe('workouts', () => {
 
   it("active minutes sum the week's cardio blocks (information only; HC minutes later)", () => {
     expect(assemble(day(29)).stats.activeMinutes).toBe(65);
+  });
+
+  it("ad-hoc workouts in the week (timed or imported) are bonus sessions; their moving time is active", () => {
+    const walk = (localDate: string, clientId: string, movingSeconds: number, deletedAt: string | null = null) => ({
+      clientId,
+      updatedAt: NOW,
+      deletedAt,
+      localDate,
+      type: 'walk' as const,
+      startedAt: `${localDate}T15:00:00.000Z`,
+      endedAt: `${localDate}T16:00:00.000Z`,
+      movingSeconds,
+      pauses: [],
+      source: 'nokaru' as const,
+    });
+    db.insert(activitySessions)
+      .values([
+        walk(day(27), 'w1', 30 * 60),
+        walk(day(28), 'w2', 20 * 60 + 40),
+        walk(day(28), 'w3', 45 * 60, NOW), // deleted
+        walk(day(21), 'w4', 60 * 60), // last week
+      ])
+      .run();
+    // 65 cardio minutes + 50 min 40 s of walking, rounded
+    expect(assemble(day(29)).stats).toMatchObject({ strength: 1, bonus: 4, activeMinutes: 116 });
   });
 });
 

@@ -30,6 +30,7 @@ import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
+import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
@@ -226,6 +227,7 @@ export function SettingsHome() {
 
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" />
+        <HiddenRecipesRow />
         <Row icon="water_drop" title="Water" sub="Daily goal and your containers" onPress={() => router.push('/settings/water' as Href)} last />
       </Section>
 

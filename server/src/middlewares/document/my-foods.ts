@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { acquireOwnerLock } from '../../lib/owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
 import { MAX_MY_FOODS } from '../../shared/schemas';
 
 const FOOD = 'api::my-food.my-food';
@@ -67,9 +67,11 @@ async function capFoods(strapi: Core.Strapi, context: Context, next: () => Promi
   }
   const owner = await ownerIdOf(strapi, FOOD, context);
   if (owner === null) return next();
-  const release = await acquireOwnerLock(`${FOOD}:${owner}`);
+  const release = await acquireLocalLock(`${FOOD}:${owner}`);
   try {
     return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      // SEC-064: the same key across instances (Postgres), held until this transaction ends
+      await sharedLockInTransaction(strapi, trx, `${FOOD}:${owner}`);
       onCommit(release);
       onRollback(release);
       const meta = strapi.db.metadata.get(FOOD);

@@ -447,12 +447,149 @@ export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
 export const WaterEntry = WaterEntryInput.extend(Synced);
 export type WaterEntry = z.infer<typeof WaterEntry>;
 
+/** At most 1 decimal place (a stored decimal(…, 1) column). */
+const oneDecimal = (n: number) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9;
+
+/** An Android package name (`com.huami.watch.hmwatchmanager`): the app that wrote a Health Connect record. */
+export const PackageName = z
+  .string()
+  .trim()
+  .max(255)
+  .regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/, 'Not a package name');
+
+/**
+ * What the phone read from Health Connect for a workout's window (docs/contracts/activity.md §2), on
+ * an activity session and on a gym session's cardio block. Health data: a later read replaces it
+ * whole; on the connector only with the `health_connect` area.
+ */
+export const ActivityEnrichment = z
+  .object({
+    avgHr: Nullable(z.int().min(20).max(250)),
+    maxHr: Nullable(z.int().min(20).max(250)),
+    activeKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
+    distanceM: Nullable(z.number().min(0).max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
+    from: z.array(PackageName).max(10).default([]),
+    readAt: IsoDateTime,
+  })
+  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' });
+export type ActivityEnrichment = z.infer<typeof ActivityEnrichment>;
+
+/** The kinds of activity session (v1.4.0). */
+export const ACTIVITY_TYPES = ['walk', 'run', 'ride', 'hike', 'elliptical', 'row', 'swim', 'yoga', 'other'] as const;
+export const ActivityType = z.enum(ACTIVITY_TYPES);
+/** At most this many live activity sessions per owner and `localDate` (400 `too_many_activity_sessions`). */
+export const MAX_ACTIVITY_SESSIONS_PER_DAY = 50;
+/** An activity session lasts at most this long (24 h). */
+export const MAX_ACTIVITY_SECONDS = 86_400;
+export const MAX_ACTIVITY_PAUSES = 100;
+/** No activity session starts before this (Health Connect history reaches back years, not decades). */
+export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
+
+export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
+
+/**
+ * A workout outside the 12-week plan (docs/contracts/activity.md §1): timed in Nokaru or imported
+ * from Health Connect. The rules across fields are {@link activityIssues}, checked on the row as it
+ * will be stored (an update merges with the stored row first).
+ */
+export const ActivitySessionInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  type: ActivityType,
+  startedAt: IsoDateTime,
+  endedAt: IsoDateTime,
+  movingSeconds: z.int().min(0).max(MAX_ACTIVITY_SECONDS),
+  pauses: z.array(ActivityPause).max(MAX_ACTIVITY_PAUSES).default([]),
+  distanceM: Nullable(z.number().positive().max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
+  feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
+  notes: Nullable(z.string().trim().max(500)),
+  source: z.enum(['nokaru', 'health_connect']),
+  hcRecordId: Nullable(z.string().trim().min(1).max(128)),
+  hcOrigin: Nullable(PackageName),
+  enrichment: Nullable(ActivityEnrichment),
+  timeZone: Nullable(IanaTimeZone),
+});
+export type ActivitySessionInput = z.input<typeof ActivitySessionInput>;
+
+export const ActivitySession = ActivitySessionInput.extend(Synced);
+export type ActivitySession = z.infer<typeof ActivitySession>;
+
+type Issue = { path: (string | number)[]; message: string; code: 'custom' };
+
+/**
+ * The cross-field rules of an activity session (§1), on the row as it will be stored. Messages name
+ * the field, never the value. Empty when it is fine.
+ */
+export function activityIssues(row: {
+  localDate?: unknown;
+  startedAt?: unknown;
+  endedAt?: unknown;
+  movingSeconds?: unknown;
+  pauses?: unknown;
+  source?: unknown;
+  hcRecordId?: unknown;
+}, now = Date.now()): Issue[] {
+  const out: Issue[] = [];
+  const at = (v: unknown) => (typeof v === 'string' || v instanceof Date ? new Date(v).getTime() : NaN);
+  const start = at(row.startedAt);
+  const end = at(row.endedAt);
+  // A real workout: not more than a day ahead of now, and not before ACTIVITY_EARLIEST (security, #334)
+  if (Number.isFinite(start) && (start > now + 86_400_000 || start < Date.parse(ACTIVITY_EARLIEST))) {
+    out.push({ path: ['startedAt'], message: `From ${ACTIVITY_EARLIEST.slice(0, 10)} to a day from now`, code: 'custom' });
+  }
+  // The day it started, in any zone: within a day of startedAt's UTC date (security, #334), so the
+  // per-day cap bounds the total
+  if (Number.isFinite(start) && typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate)) {
+    const day = Date.parse(`${row.localDate}T00:00:00Z`);
+    const utcDay = Date.parse(`${new Date(start).toISOString().slice(0, 10)}T00:00:00Z`);
+    if (Math.abs(day - utcDay) > 86_400_000) out.push({ path: ['localDate'], message: 'Within a day of startedAt', code: 'custom' });
+  }
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    if (end <= start) out.push({ path: ['endedAt'], message: 'endedAt is after startedAt', code: 'custom' });
+    else if (end - start > MAX_ACTIVITY_SECONDS * 1000) out.push({ path: ['endedAt'], message: 'At most 24 hours after startedAt', code: 'custom' });
+    else if (typeof row.movingSeconds === 'number' && row.movingSeconds > Math.ceil((end - start) / 1000)) {
+      out.push({ path: ['movingSeconds'], message: 'At most the time from startedAt to endedAt', code: 'custom' });
+    }
+    // Each pause has a length (a zero-length one is invalid; the app drops them), lies inside the
+    // window, and starts at or after the previous one ends (in order, not overlapping)
+    let previousTo = -Infinity;
+    (Array.isArray(row.pauses) ? row.pauses : []).forEach((p: { from?: unknown; to?: unknown }, i) => {
+      const from = at(p?.from);
+      const to = at(p?.to);
+      if (!(from < to)) out.push({ path: ['pauses', i, 'to'], message: 'A pause ends after it starts', code: 'custom' });
+      else if (from < start || to > end) out.push({ path: ['pauses', i], message: 'A pause is inside startedAt to endedAt', code: 'custom' });
+      else if (from < previousTo) out.push({ path: ['pauses', i, `from`], message: 'Pauses are in order and don’t overlap', code: 'custom' });
+      if (from < to) previousTo = Math.max(previousTo, to);
+    });
+  }
+  if (row.source === 'health_connect' && (typeof row.hcRecordId !== 'string' || row.hcRecordId.trim() === '')) {
+    out.push({ path: ['hcRecordId'], message: 'An import from Health Connect has its hcRecordId', code: 'custom' });
+  }
+  return out;
+}
+
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
 export const MAX_CARDIO = 4;
 
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
 export const ExerciseId = z.string().trim().min(1).max(64);
+
+/**
+ * A set's heart-rate summary (v1.4.0, activity.md §2): numbers the phone worked out from Health
+ * Connect, never raw samples. Health data: on the connector only with `health_connect`.
+ */
+export const SetHeartRate = z
+  .object({
+    /** Average bpm over the set. */
+    avg: Nullable(z.int().min(20).max(250)),
+    /** Highest bpm over the set. */
+    max: Nullable(z.int().min(20).max(250)),
+    /** How far the rate fell in the minute after the set, in bpm. */
+    recoveryDrop: Nullable(z.int().min(0).max(200)),
+  })
+  .refine((h) => h.avg == null || h.max == null || h.max >= h.avg, { path: ['max'], message: 'max is at least avg' });
+export type SetHeartRate = z.infer<typeof SetHeartRate>;
 
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
@@ -464,6 +601,10 @@ export const WorkoutSet = z.object({
   unit: z.enum(['lb', 'kg']),
   reps: z.int().min(0).max(50).nullable(),
   done: z.boolean(),
+  /** v1.4.0, additive: when the set was ticked done (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
+  doneAt: Nullable(IsoDateTime),
+  /** v1.4.0, additive: its heart-rate summary (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
+  hr: Nullable(SetHeartRate),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -473,6 +614,10 @@ export const CardioBlock = z.object({
   minutes: z.number().min(0).max(90),
   inclinePct: Nullable(z.number().min(0).max(8)),
   speed: Nullable(z.number().min(0).max(25)),
+  /** v1.4.0, additive: when the block started, so its Health Connect window is exact (activity.md §2). */
+  startedAt: Nullable(IsoDateTime),
+  /** v1.4.0, additive: Health Connect numbers for the block's window (activity.md §2). Omitted on a PUT keeps the stored one. */
+  enrichment: Nullable(ActivityEnrichment),
 });
 export type CardioBlock = z.infer<typeof CardioBlock>;
 
@@ -561,6 +706,8 @@ export const WorkoutSessionInput = z.object({
   slots: Nullable(SlotOutcomes),
   /** v1.3.0, additive: health data (see {@link SomethingHurt}). */
   somethingHurt: Nullable(SomethingHurt),
+  /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
+  enrichment: Nullable(ActivityEnrichment),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 

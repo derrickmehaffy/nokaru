@@ -64,6 +64,9 @@
     "cardio": {
       "type": "json"
     },
+    "enrichment": {
+      "type": "json"
+    },
     "notes": {
       "type": "text",
       "maxLength": 500
