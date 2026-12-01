@@ -85,6 +85,12 @@ export type Reservation = { id: number };
 export type Refusal = 'saved' | 'in_flight' | 'daily_limit' | 'user_budget' | 'budget';
 
 /**
+ * Whether reserve() refused (security, on #287): every caller tests this, never a list of values,
+ * so a refusal added later can't fall through to a model call.
+ */
+export const isRefusal = (r: Reservation | Refusal): r is Refusal => typeof r === 'string';
+
+/**
  * Reserves one attempt for `ownerId`, under the owner's lock:
  * - with a `clientId`: `saved` when a meal with it exists (the create answers 409, unbilled), and
  *   `in_flight` when this owner's estimate for it is still running;

@@ -9,7 +9,7 @@ import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
-import { reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -78,7 +78,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const estimator = photoEstimator();
     const model = modelName(estimator);
     const reservation = await reserve(strapi, { ownerId, clientId, model });
-    if (typeof reservation === 'string') return reservation;
+    if (isRefusal(reservation)) return reservation;
     const result = await estimator.estimate(input);
     await settle(strapi, reservation as Reservation, model, result.usage);
     return result;
