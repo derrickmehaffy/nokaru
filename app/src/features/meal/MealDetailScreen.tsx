@@ -10,7 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
 import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
-import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { dateLabel, groupThousands, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { deviceTimeZone } from '@/setup/profile';
@@ -22,6 +22,7 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
 import { now } from '@/data/clock';
@@ -603,12 +604,12 @@ function MealEditor({
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
+                <TotalNumber testID="total-kcal" color={t.text}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
-                </Text>
-                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
+                </TotalNumber>
+                <TotalNumber testID="total-protein" color={t.protein}>
                   {total.proteinG != null ? String(total.proteinG) : '—'}
-                </Text>
+                </TotalNumber>
               </>
             ) : (
               <>
