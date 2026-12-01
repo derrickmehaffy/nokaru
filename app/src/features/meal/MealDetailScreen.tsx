@@ -718,6 +718,7 @@ function FixCard({
   onSend: () => void;
 }) {
   const { t } = useTheme();
+  const pair = usePairStyle();
   if (text == null) {
     return (
       <Pressable
@@ -756,10 +757,10 @@ function FixCard({
       <Text style={[caption, { color: t.muted }]}>Counts as one of today&apos;s estimates. Rows you changed by hand stay as they are.</Text>
       {unsaved ? <Text style={[caption, { color: t.text }]}>Re-estimating replaces changes you haven&apos;t saved.</Text> : null}
       <View style={styles.confirmButtons}>
-        <View style={styles.pairButton}>
+        <View style={pair}>
           <Button variant="secondary" title="Cancel" onPress={onCancel} />
         </View>
-        <View style={styles.pairButton}>
+        <View style={pair}>
           <Button title="Re-estimate" onPress={onSend} />
         </View>
       </View>
@@ -800,6 +801,7 @@ function LabelCard({
   onClear: () => void;
 }) {
   const { t } = useTheme();
+  const pair = usePairStyle();
   if (sheet) {
     const parsed = parseLabelDraft(sheet);
     const preview = parsed.ok ? labelPreview(parsed.label, description) : null;
@@ -817,10 +819,10 @@ function LabelCard({
         </Text>
         {unsaved ? <Text style={[caption, { color: t.text }]}>Replaces the numbers above, including changes you haven&apos;t saved.</Text> : null}
         <View style={styles.confirmButtons}>
-          <View style={styles.pairButton}>
+          <View style={pair}>
             <Button variant="secondary" title="Cancel" onPress={onCancel} />
           </View>
-          <View style={styles.pairButton}>
+          <View style={pair}>
             <Button title="Use these numbers" onPress={onUse} />
           </View>
         </View>
@@ -932,6 +934,12 @@ function NumberCell({
 /** The question a large rescale asks (QA: shown under the row and announced). */
 const rescaleQuestion = (ratio: number) => `That's ${ratioText(ratio)} the amount it was. Change the numbers to match?`;
 
+/** A button's place in a pair: side by side, or stacked from 1.3× text. */
+function usePairStyle() {
+  return useWindowDimensions().fontScale >= PAIR_STACK_SCALE ? styles.pairStacked : styles.pairButton;
+}
+const PAIR_STACK_SCALE = 1.3;
+
 function Confirm({
   message,
   confirm,
@@ -950,14 +958,15 @@ function Confirm({
   live?: 'polite' | 'assertive';
 }) {
   const { t } = useTheme();
+  const pair = usePairStyle();
   return (
     <View testID={testID} accessibilityLiveRegion={live} style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
       <Text style={[body, { color: t.text }]}>{message}</Text>
       <View style={styles.confirmButtons}>
-        <View style={styles.pairButton}>
+        <View style={pair}>
           <Button variant="secondary" title={cancel} onPress={onCancel} />
         </View>
-        <View style={styles.pairButton}>
+        <View style={pair}>
           <Button title={confirm} onPress={onConfirm} />
         </View>
       </View>
@@ -1048,9 +1057,10 @@ const styles = StyleSheet.create({
   error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   confirm: { borderRadius: radii.md, borderWidth: 1, padding: 14, gap: 12, margin: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  // Side by side while both labels fit; at large text the pair wraps to full-width buttons
-  // instead of breaking a label mid-word ("Re-esti/mate" at 200% on the cover)
+  // Side by side at normal text; from 1.3× text the pair stacks full width, so no label breaks
+  // mid-word ("Re-esti/mate" at 200% on the cover)
   pairButton: { flexGrow: 1, flexBasis: 140 },
+  pairStacked: { flexBasis: '100%' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

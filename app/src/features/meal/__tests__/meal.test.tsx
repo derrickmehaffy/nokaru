@@ -799,6 +799,12 @@ describe('Fix this (meal-finetune §C)', () => {
     let n: typeof holder | null = holder;
     while (n && styleOf(n).flexBasis !== 140) n = n.parent;
     expect(styleOf(n)).toMatchObject({ flexGrow: 1, flexBasis: 140 });
+
+    // At 200% text the pair stacks full width
+    await act(async () => setDims({ fontScale: 2 }));
+    let m: typeof holder | null = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    while (m && styleOf(m).flexBasis !== '100%') m = m.parent;
+    expect(styleOf(m)).toMatchObject({ flexBasis: '100%' });
   });
 
   it('needs some words; Cancel sends nothing', async () => {
