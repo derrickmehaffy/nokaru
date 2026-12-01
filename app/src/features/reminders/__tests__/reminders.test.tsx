@@ -121,7 +121,11 @@ describe('schedule maths (phone-local time)', () => {
 
 describe('prefs', () => {
   it('both off by default, 8:00 PM and Monday 9:00 AM', () => {
-    expect(DEFAULT_PREFS).toEqual({ evening: { on: false, time: '20:00' }, checkin: { on: false, time: '09:00' } });
+    expect(DEFAULT_PREFS).toEqual({
+      evening: { on: false, time: '20:00' },
+      checkin: { on: false, time: '09:00' },
+      water: { on: false, from: '09:00', to: '21:00' },
+    });
   });
 
   it('a bad stored value falls back field by field', () => {
@@ -129,6 +133,7 @@ describe('prefs', () => {
     expect(parsePrefs(JSON.stringify({ evening: { on: true, time: '25:00' }, checkin: { on: 'yes' } }))).toEqual({
       evening: { on: true, time: '20:00' },
       checkin: { on: false, time: '09:00' },
+      water: { on: false, from: '09:00', to: '21:00' },
     });
   });
 
