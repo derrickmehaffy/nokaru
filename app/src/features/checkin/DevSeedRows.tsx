@@ -8,7 +8,7 @@ import { Text } from 'react-native';
 
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
-import { localToday } from '@/features/gym/readiness';
+import { profileToday } from '@/features/gym/profileDate';
 import { Row } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { label } from '@/theme/type';
@@ -31,7 +31,7 @@ export function DevSeedRows() {
         sub="Four weeks of the sample user, on this device only"
         onPress={() => {
           try {
-            seedSampleWeeks(db, localToday(now()));
+            seedSampleWeeks(db, profileToday(now()));
             setSeeded(true);
             setNote('Sample weeks added. This Monday is a week-4 check-in.');
           } catch (e) {
@@ -48,7 +48,7 @@ export function DevSeedRows() {
           sub="The same weeks, plus 28 days of steps and a starting steps target"
           onPress={() => {
             try {
-              seedSampleWeeks(db, localToday(now()), { steps: v });
+              seedSampleWeeks(db, profileToday(now()), { steps: v });
               setSeeded(true);
               setNote(`Sample weeks with steps added (${STEPS_LABEL[v]}).`);
             } catch (e) {

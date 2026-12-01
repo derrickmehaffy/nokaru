@@ -10,7 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { mealsForDay, type MealRow } from '@/data/queries';
 import { mealEntries, outbox, type FoodUnit, type Slot } from '@/data/schema';
-import { dateLabel, groupThousands, HERO_MAX_SCALE, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
+import { dateLabel, groupThousands, SLOT_LABEL, SLOTS, timeLabel } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { deviceTimeZone } from '@/setup/profile';
@@ -603,10 +603,11 @@ function MealEditor({
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                <Text testID="total-kcal" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.text }]}>
+                {/* Like the cells (1.3×), on one line and shrinking to fit: four digits broke "1,26/4" at 200% */}
+                <Text testID="total-kcal" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.text }]}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
                 </Text>
-                <Text testID="total-protein" maxFontSizeMultiplier={HERO_MAX_SCALE} style={[styles.total, { color: t.protein }]}>
+                <Text testID="total-protein" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.protein }]}>
                   {total.proteinG != null ? String(total.proteinG) : '—'}
                 </Text>
               </>
@@ -757,6 +758,81 @@ function MealEditor({
           <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
+    </View>
+  );
+}
+
+const EATEN_LABEL: Record<number, string> = { 0.25: '¼', 0.5: '½', 0.75: '¾', 1: 'All', 1.5: '1½', 2: '2×' };
+const EATEN_A11Y: Record<number, string> = {
+  0.25: 'A quarter',
+  0.5: 'Half',
+  0.75: 'Three quarters',
+  1: 'All of it',
+  1.5: 'One and a half times',
+  2: 'Twice the meal',
+};
+const multiplierText = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * "Amount eaten" (meal-finetune.md §H): ¼, ½, ¾, All, 1½, 2× or Other (a multiplier, 0.1–10).
+ * Each choice scales every item and the totals from the whole meal, on the device.
+ */
+function EatenCard({ servings, onChoose }: { servings: number; onChoose: (fraction: number) => void }) {
+  const { t } = useTheme();
+  const preset = EATEN_CHOICES.find((c) => Math.abs(c - servings) < 0.005);
+  const [other, setOther] = useState<string | null>(preset == null ? multiplierText(servings) : null);
+  const otherOn = other != null;
+  const parsed = other == null ? null : parseEatenMultiplier(other);
+  const apply = () => {
+    if (parsed != null) onChoose(parsed);
+  };
+  return (
+    <View testID="eaten-card" style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+        Amount eaten
+      </Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Amount eaten" style={styles.slots}>
+        {EATEN_CHOICES.map((c) => {
+          const on = !otherOn && preset === c;
+          return (
+            <Pressable
+              key={c}
+              accessibilityRole="radio"
+              accessibilityLabel={EATEN_A11Y[c]}
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                setOther(null);
+                onChoose(c);
+              }}
+              style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+            >
+              {on ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+              <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{EATEN_LABEL[c]}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityLabel="Other amount, times the meal"
+          accessibilityState={{ checked: otherOn }}
+          onPress={() => setOther(multiplierText(servings))}
+          style={[styles.slot, { backgroundColor: otherOn ? t.accent : t.surface2 }]}
+        >
+          {otherOn ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+          <Text style={[label, { fontFamily: fonts.body600, color: otherOn ? t.onAccent : t.text }]}>Other</Text>
+        </Pressable>
+      </View>
+      {otherOn ? (
+        <View style={styles.itemRow}>
+          <Text style={[body, { color: t.text, flex: 1 }]}>Times the meal</Text>
+          <NumberCell label="Times the meal" value={other} onChange={(v) => setOther(multiplierInput(v))} />
+          <Button variant="secondary" title="Apply" disabled={parsed == null} onPress={apply} />
+        </View>
+      ) : null}
+      {otherOn && other !== '' && parsed == null ? (
+        <Text style={[caption, { color: t.text }]}>From 0.1 to 10 times the meal.</Text>
+      ) : null}
+      <Text style={[caption, { color: t.muted }]}>Less than the meal, all of it, or more. Every item scales, always from the whole meal.</Text>
     </View>
   );
 }
