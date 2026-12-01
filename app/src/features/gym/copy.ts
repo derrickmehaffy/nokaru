@@ -503,6 +503,9 @@ export const copy = {
   'plates.and.spoken': 'and',
   'plates.closest': 'Closest you can load: {weight} ({diff})',
   'plates.closest.spoken': 'Closest you can load: {weight}, {diff}.',
+  // Below the sled itself: the one case where what loads is above the target (PM).
+  'plates.lightest': 'Lightest you can load: {weight} ({diff})',
+  'plates.lightest.spoken': 'Lightest you can load: {weight}, {diff}.',
   'plates.diff.under': '{weight} under',
   'plates.diff.over': '{weight} over',
   'plates.unitMismatch': "Plate sizes are in {unit}; change them in your gym's equipment",

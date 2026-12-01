@@ -38,6 +38,8 @@ export function PlatesSheet({ machine, total, setup, onClose, onUse, returnFocus
   const sizes = [...new Set(r.perSide)].sort((a, b) => b - a);
   const diff = diffText(r.loadable, total);
   const diffSaid = diffText(r.loadable, total, unit);
+  // Closest is always at or below the target; only below the sled is the sled the lightest (PM).
+  const belowSled = r.loadable > total;
 
   return (
     <AdaptiveSheet
@@ -73,10 +75,10 @@ export function PlatesSheet({ machine, total, setup, onClose, onUse, returnFocus
             <>
               <Text
                 testID="plates-closest"
-                accessibilityLabel={fmt('plates.closest.spoken', { weight: spokenWeight(r.loadable, unit), diff: diffSaid })}
+                accessibilityLabel={fmt(belowSled ? 'plates.lightest.spoken' : 'plates.closest.spoken', { weight: spokenWeight(r.loadable, unit), diff: diffSaid })}
                 style={[body, { color: t.text }]}
               >
-                {fmt('plates.closest', { weight: formatWeight(r.loadable), diff })}
+                {fmt(belowSled ? 'plates.lightest' : 'plates.closest', { weight: formatWeight(r.loadable), diff })}
               </Text>
               <GymButton
                 testID="plates-use"

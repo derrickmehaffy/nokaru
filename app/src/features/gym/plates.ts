@@ -40,6 +40,8 @@ export interface GymPlates {
   machines: Partial<Record<PlateLoadableFamily, { base: number }>>;
 }
 
+const isPlateLoadable = (f: string): f is PlateLoadableFamily => (PLATE_LOADABLE_FAMILIES as readonly string[]).includes(f);
+
 /** The contract's rules, strict and bounded, until `@nokaru/shared` has `GymPlates`. */
 export const GymPlatesSchema = z
   .object({
@@ -48,8 +50,11 @@ export const GymPlatesSchema = z
       .array(z.number().positive().max(100).multipleOf(0.25))
       .max(12)
       .refine((a) => new Set(a).size === a.length, { message: 'plate sizes must be unique' }),
+    // Own keys are checked first: zod's record lets an own `__proto__` key through (QA 1), and the
+    // contract allows only the six families.
     machines: z
-      .partialRecord(z.enum(PLATE_LOADABLE_FAMILIES), z.object({ base: z.number().min(0).max(500).multipleOf(0.5) }).strict())
+      .custom<unknown>((v) => v === null || typeof v !== 'object' || Object.keys(v).every((k) => isPlateLoadable(k)))
+      .pipe(z.partialRecord(z.enum(PLATE_LOADABLE_FAMILIES), z.object({ base: z.number().min(0).max(500).multipleOf(0.5) }).strict()))
       .default({}),
   })
   .strict();
@@ -67,7 +72,6 @@ export function gymPlatesOf(gym: unknown): GymPlates | null {
   return parsed.success ? (parsed.data as GymPlates) : null;
 }
 
-const isPlateLoadable = (f: string): f is PlateLoadableFamily => (PLATE_LOADABLE_FAMILIES as readonly string[]).includes(f);
 
 /**
  * The plate-loadable family an exercise is done on, from the shared equipment data's requirements
@@ -144,8 +148,9 @@ function bestFill(side: number, sizes: number[]): number[] {
 
 /**
  * What to put on each side for `total` (the logged weight, sled included): greedy from the largest
- * plate, pairs assumed, any number of each size. Not exact: `loadable` is the nearest loadable total
- * at or below the target, never above. Below the sled: just the sled (`loadable` is the sled).
+ * plate, pairs assumed, any number of each size. Not exact: `loadable` is the heaviest loadable total
+ * at or below the target, never above. The one exception (PM): a target below the sled itself, where
+ * the lightest loadable is the sled (`loadable` is the sled, above the target).
  */
 export function platesPerSide({ total, base, available }: { total: number; base: number; available: readonly number[] }): PlatesResult {
   const t = Math.max(0, toH(total));

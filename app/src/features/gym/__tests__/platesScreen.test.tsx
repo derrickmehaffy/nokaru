@@ -20,7 +20,7 @@ import { createDb, type Db } from '@/data/db';
 import { createGym } from '@/features/gyms/data';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { DRAFT_KEY } from '../draft';
+import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { GymDayScreen, PLATES_HIT_SLOP } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import type { GymPlates } from '../plates';
@@ -183,14 +183,26 @@ describe('the real tap path', () => {
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('95');
   });
 
-  it('below the sled: just the sled, and Use goes up to it (said as "over")', async () => {
+  it('below the sled: "Lightest you can load" is the sled, and Use sets it (PM)', async () => {
     await openGymDay();
     await setWeight('80');
     await fireEvent.press(screen.getByTestId('plates-leg-press'));
     expect(textOf(screen.getByTestId('plates-load'))).toBe('Just the sled: 90');
-    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 90 (10 over)');
-    expect(screen.getByTestId('plates-closest').props.accessibilityLabel).toBe('Closest you can load: 90 pounds, 10 pounds over.');
+    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Lightest you can load: 90 (10 over)');
+    expect(screen.getByTestId('plates-closest').props.accessibilityLabel).toBe('Lightest you can load: 90 pounds, 10 pounds over.');
     expect(screen.queryByTestId('plates-sizes')).toBeNull();
+    await fireEvent.press(screen.getByText('Use 90'));
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('90');
+  });
+
+  it('above the sled but short of a pair: "Closest", at or below, never "Lightest"', async () => {
+    await openGymDay();
+    await setWeight('95');
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    expect(textOf(screen.getByTestId('plates-closest'))).toBe('Closest you can load: 90 (5 under)');
+    expect(screen.queryByText(/Lightest/)).toBeNull();
+    await fireEvent.press(screen.getByText('Use 90'));
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('90');
   });
 });
 
@@ -209,6 +221,24 @@ describe('a unit mismatch: the button, then one line and no math (PM)', () => {
     await fireEvent.press(screen.getByTestId('plates-close'));
     expect(screen.queryByTestId('plates-sheet')).toBeNull();
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('192.5');
+  });
+});
+
+describe('the reverse mismatch: a kg lift, lb plates', () => {
+  it('says the plates are in lb, with no math', async () => {
+    // The lift's own unit lives on the draft (the last session's unit for that exercise): log this
+    // lift in kg as a saved draft would, then reopen the day.
+    await openGymDay();
+    const draft = loadDraft()!;
+    saveDraft({ ...draft, exercises: { ...draft.exercises, 'leg-press': { ...draft.exercises['leg-press'], unit: 'kg', weightText: '80' } } });
+    await screen.unmount();
+    await openGymDay();
+    expect(textOf(screen.getByTestId('weight-label-leg-press'))).toBe('Weight · kg');
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    const line = screen.getByTestId('plates-unit-mismatch');
+    expect(textOf(line)).toBe("Plate sizes are in lb; change them in your gym's equipment");
+    expect(line.props.accessibilityLabel).toBe("Plate sizes are in pounds; change them in your gym's equipment");
+    for (const id of ['plates-for', 'plates-load', 'plates-closest', 'plates-use', 'plates-sizes']) expect(screen.queryByTestId(id)).toBeNull();
   });
 });
 

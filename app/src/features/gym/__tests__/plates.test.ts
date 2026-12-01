@@ -103,6 +103,20 @@ describe('platesPerSide: floating point (worked in hundredths)', () => {
     expect(platesPerSide({ total: 0.1 + 0.2 + 90, base: 0, available: LB })).toEqual({ perSide: [45], exact: false, loadable: 90 });
   });
 
+  it('closest is the heaviest at or below the target, so Use never raises it; only below the sled is the sled above (PM)', () => {
+    // At or below: 192.5 on a 90 sled with 25s → 190 (2.5 under)
+    const under = platesPerSide({ total: 192.5, base: 90, available: [25] });
+    expect(under).toEqual({ perSide: [25, 25], exact: false, loadable: 190 });
+    expect(diffText(under.loadable, 192.5)).toBe('2.5 under');
+    // Just above the sled but short of a pair: the sled alone, still at or below
+    expect(platesPerSide({ total: 95, base: 90, available: [25] })).toEqual({ perSide: [], exact: false, loadable: 90 });
+    // Below the sled: the lightest is the sled itself, above the target
+    const below = platesPerSide({ total: 80, base: 90, available: [25] });
+    expect(below).toEqual({ perSide: [], exact: false, loadable: 90 });
+    expect(diffText(below.loadable, 80, 'lb')).toBe('10 pounds over');
+    for (let w = 90; w <= 400; w += 2.5) expect(platesPerSide({ total: w, base: 90, available: [45, 25, 10, 5] }).loadable).toBeLessThanOrEqual(w);
+  });
+
   it('every lb grid weight 0–600 on a 0, 45 or 47.5 sled: loadable never above, exact sums match', () => {
     for (const base of [0, 45, 47.5]) {
       for (let w = 0; w <= 600; w += 2.5) {
@@ -220,6 +234,55 @@ describe('gymPlatesOf', () => {
     ['not an object', 'lots'],
   ])('null when invalid: %s', (_name, plates) => {
     expect(gymPlatesOf({ plates })).toBeNull();
+  });
+
+  describe('edge cases (QA 1)', () => {
+    const withSizes = (available: unknown[]) => gymPlatesOf({ plates: { ...good, available } });
+    const withBase = (base: unknown) => gymPlatesOf({ plates: { ...good, machines: { 'leg-press': { base } } } });
+    const withMachines = (json: string) => gymPlatesOf({ plates: { ...good, machines: JSON.parse(json) } });
+
+    it('plate sizes on 0.25 steps: 0.3 refused, 2.75 and 0.25 ok', () => {
+      expect(withSizes([0.3])).toBeNull();
+      expect(withSizes([2.6])).toBeNull();
+      expect(withSizes([2.75])).not.toBeNull();
+      expect(withSizes([0.25])).not.toBeNull();
+      expect(withSizes([1.25, 0.75])).not.toBeNull();
+    });
+
+    it('12 sizes ok, 13 refused', () => {
+      const twelve = Array.from({ length: 12 }, (_, i) => (i + 1) * 2.5);
+      expect(withSizes(twelve)).not.toBeNull();
+      expect(withSizes([...twelve, 45])).toBeNull();
+    });
+
+    it('duplicate sizes refused, also among others', () => {
+      expect(withSizes([45, 25, 45])).toBeNull();
+      expect(withSizes([2.5, 2.50])).toBeNull();
+    });
+
+    it('__proto__ and constructor machine keys refused (own keys, as JSON from the server makes them)', () => {
+      expect(withMachines('{"__proto__":{"base":0}}')).toBeNull();
+      expect(withMachines('{"constructor":{"base":0}}')).toBeNull();
+      expect(withMachines('{"leg-press":{"base":90},"__proto__":{"base":0}}')).toBeNull();
+      expect(withMachines('{"toString":{"base":0}}')).toBeNull();
+      expect(gymPlatesOf({ plates: JSON.parse('{"unit":"lb","available":[45],"__proto__":{}}') })).toBeNull();
+      expect(withMachines('{"leg-press":{"base":90}}')).not.toBeNull();
+      expect(gymPlatesOf({ plates: { ...good, machines: null } })).toBeNull();
+    });
+
+    it('base on 0.5 steps (0.25 refused), 0 to 500', () => {
+      expect(withBase(0.25)).toBeNull();
+      expect(withBase(90.75)).toBeNull();
+      expect(withBase(0.5)).not.toBeNull();
+      expect(withBase(92.5)).not.toBeNull();
+      expect(withBase(0)).not.toBeNull();
+      expect(withBase(500)).not.toBeNull();
+      expect(withBase(500.5)).toBeNull();
+      expect(withBase(-0.5)).toBeNull();
+      expect(withBase('90')).toBeNull();
+      expect(withBase(Number.NaN)).toBeNull();
+      expect(withBase(Infinity)).toBeNull();
+    });
   });
 
   it('accepts the bounds', () => {
