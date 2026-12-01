@@ -235,6 +235,9 @@ describe('a label row: a rescale or a hand edit (§3, the PM’s rule on #273)',
     expect((await put(m.documentId, { items: [sentRow(2, { calories: 381, proteinG: 40.1 })] })).body.data.items[0].fixed).toBe('label');
     const m2 = await logMeal([barRow(null, 2)]);
     expect((await put(m2.documentId, { items: [sentRow(2, { calories: 382 })] })).body.data.items[0].fixed).toBe('hand');
+    // Inside the tolerance the numbers stay as sent: nothing snaps back
+    const m3 = await logMeal([barRow(null, 2)]);
+    expect((await put(m3.documentId, { items: [sentRow(2, { calories: 379 })] })).body.data.items[0]).toMatchObject({ fixed: 'label', calories: 379 });
   });
 
   it.each([
