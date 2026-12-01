@@ -208,3 +208,82 @@ describe('logging a leftover', () => {
     near((await leftover({ fromLeftover: 'unknown00000000000000000' })).body.data.expiresAt, Date.now() + LEFTOVER_HOURS * H);
   });
 });
+
+describe('9. undo: deleting the meal that used a leftover up brings it back (QA 2 on #263)', () => {
+  const MEAL = 'api::meal-entry.meal-entry';
+  const log = async (savedMeal: string, user = A) => {
+    const res = await request().post(meal.path).set(as(user.token)).send({ data: { ...meal.input(), source: 'saved', savedMeal } });
+    expect(res.status).toBe(201);
+    return res.body.data as { documentId: string };
+  };
+  const tombstone = (documentId: string, user = A) => request().put(`${meal.path}/${documentId}`).set(as(user.token)).send({ data: { deletedAt: new Date().toISOString() } });
+
+  it('the meal’s tombstone restores the leftover (its updatedAt moves, so the pull carries it); the link is server-only', async () => {
+    const lo = (await leftover()).body.data;
+    const m = await log(lo.documentId);
+    const used = await row(lo.documentId);
+    expect(used.deletedAt).not.toBeNull();
+    // Server-owned and private: never in a read
+    const read = await request().get(`${meal.path}/${m.documentId}`).set(as(A.token));
+    expect(read.body.data).not.toHaveProperty('fromLeftoverId');
+    expect((await getStrapi().db.query(MEAL).findOne({ where: { documentId: m.documentId } })).fromLeftoverId).toBe(lo.documentId);
+
+    expect((await tombstone(m.documentId)).status).toBe(200);
+    const back = await row(lo.documentId);
+    expect(back.deletedAt).toBeNull();
+    expect(Date.parse(back.updatedAt)).toBeGreaterThan(Date.parse(used.updatedAt));
+    expect(back.useCount ?? 0).toBe(0);
+    const pulled = await request().get(`${PATH}?filters[updatedAt][$gte]=${encodeURIComponent(used.updatedAt)}`).set(as(A.token));
+    expect(pulled.body.data.map((r: { documentId: string }) => r.documentId)).toContain(lo.documentId);
+  });
+
+  it('a second delete, or logging and deleting again, restores once per use and never twice', async () => {
+    const lo = (await leftover()).body.data;
+    const m = await log(lo.documentId);
+    await tombstone(m.documentId);
+    expect((await row(lo.documentId)).deletedAt).toBeNull();
+    // Used again by a new meal, then the first meal's tombstone is sent again: nothing happens
+    const m2 = await log(lo.documentId);
+    expect((await row(lo.documentId)).deletedAt).not.toBeNull();
+    expect((await tombstone(m.documentId)).status).toBe(200);
+    expect((await row(lo.documentId)).deletedAt).not.toBeNull();
+    // The second meal's delete brings it back
+    await tombstone(m2.documentId);
+    expect((await row(lo.documentId)).deletedAt).toBeNull();
+  });
+
+  it('an expired leftover isn’t restored', async () => {
+    const lo = (await leftover({ expiresAt: new Date(Date.now() + H).toISOString() })).body.data;
+    const m = await log(lo.documentId);
+    await getStrapi().db.query(SAVED).update({ where: { documentId: lo.documentId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await tombstone(m.documentId);
+    expect((await row(lo.documentId)).deletedAt).not.toBeNull();
+  });
+
+  it('another owner’s leftover is never touched, and a client can’t set the link', async () => {
+    const theirs = (await leftover({}, B)).body.data;
+    // B uses it up
+    const bMeal = await log(theirs.documentId, B);
+    expect((await row(theirs.documentId)).deletedAt).not.toBeNull();
+    // A forges the link on its own meal, on create and update: stripped
+    const forged = await request().post(meal.path).set(as(A.token)).send({ data: { ...meal.input(), fromLeftoverId: theirs.documentId } });
+    expect(forged.status).toBe(201);
+    await request().put(`${meal.path}/${forged.body.data.documentId}`).set(as(A.token)).send({ data: { fromLeftoverId: theirs.documentId } });
+    expect((await getStrapi().db.query(MEAL).findOne({ where: { documentId: forged.body.data.documentId } })).fromLeftoverId ?? null).toBeNull();
+    await tombstone(forged.body.data.documentId);
+    expect((await row(theirs.documentId)).deletedAt).not.toBeNull();
+    // A can't tombstone B's meal either
+    expect([403, 404]).toContain((await tombstone(bMeal.documentId, A)).status);
+    expect((await row(theirs.documentId)).deletedAt).not.toBeNull();
+  });
+
+  it('a usual is never "restored"; editing a meal without deleting it changes nothing', async () => {
+    const usual = (await request().post(PATH).set(as(A.token)).send({ data: saved.input() })).body.data;
+    const m = await log(usual.documentId);
+    expect((await getStrapi().db.query(MEAL).findOne({ where: { documentId: m.documentId } })).fromLeftoverId ?? null).toBeNull();
+    const lo = (await leftover()).body.data;
+    const m2 = await log(lo.documentId);
+    await request().put(`${meal.path}/${m2.documentId}`).set(as(A.token)).send({ data: { calories: 123 } });
+    expect((await row(lo.documentId)).deletedAt).not.toBeNull();
+  });
+});

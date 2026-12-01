@@ -129,6 +129,27 @@ describe('My usuals', () => {
     expect(names).toEqual(['Oat bowl', 'Yogurt cup', 'Turkey wrap']);
   });
 
+  it('lists usuals only, never leftovers', async () => {
+    await seedUsual('Oat bowl');
+    await enqueue(db, {
+      entity: 'saved_meals',
+      clientId: globalThis.crypto.randomUUID(),
+      op: 'create',
+      payload: {
+        name: 'Burrito bowl (½)',
+        description: 'Burrito bowl',
+        items: [],
+        calories: 400,
+        proteinG: 20,
+        kind: 'leftover',
+        expiresAt: new Date(at('08:10') + 3600_000).toISOString(),
+      },
+    });
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByRole('button', { name: 'Log Oat bowl' })).toBeOnTheScreen();
+    expect(screen.queryByText('Burrito bowl (½)')).toBeNull();
+  });
+
   it('Log adds the meal with its numbers, names the usual, and re-ranks at once', async () => {
     const id = await seedUsual('Oat bowl');
     await sync();

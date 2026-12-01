@@ -25,6 +25,9 @@ import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import type { Db } from '@/data/db';
 import { syncAll } from '@/data/sync';
+import { useLive } from '@/data/live';
+import { useWaterSettings } from '@/features/water/settings';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -42,6 +45,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
+import { reviewWeekDates, weekWater } from './water';
 import { applyStepsAtCheckIn, stepsChangeFor, stepsView, autoStepsMarked, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
@@ -75,6 +79,11 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
 
   const { decision, row, profile } = week;
+  // The week's water (owner request): read-only, device-local, never stored on the check-in row
+  const waterUnit = unitFor(profile.units);
+  const waterGoal = useWaterSettings(waterUnit).goalMl;
+  const waterDates = reviewWeekDates(profile.startDate, week.weekOf);
+  const waterWeek = useLive(() => weekWater(db, waterDates), [db, waterDates.join()], ['water_entries']);
   // The steps ramp's live decision (the shared slow offer already sees the ramp, A33)
   const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
   const keys = decision.messages.map((m) => m.key);
@@ -275,7 +284,15 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       onTrack={decision.noOfferReason === 'onTrack'}
     />
   );
-  const stats = <StatsCard key="stats" stats={week.inputs.stats} showSteps={week.hasSteps} targets={week.targets} />;
+  const stats = (
+    <StatsCard
+      key="stats"
+      stats={week.inputs.stats}
+      showSteps={week.hasSteps}
+      targets={week.targets}
+      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit) }}
+    />
+  );
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)

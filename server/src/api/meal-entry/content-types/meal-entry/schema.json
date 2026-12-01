@@ -151,6 +151,11 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "fromLeftoverId": {
+      "type": "string",
+      "maxLength": 64,
+      "private": true
     }
   },
   "indexes": [
