@@ -114,6 +114,12 @@ export const TYPES: TypeCase[] = [
     input: () => ({ clientId: uuid(), loggedAt: '2026-11-28T15:00:00.000Z', localDate: '2026-11-28', amountMl: 250, source: 'manual' }),
     update: { amountMl: 330.5 },
   },
+  {
+    name: 'my-food',
+    path: '/api/my-foods',
+    input: () => ({ clientId: uuid(), name: 'Protein bar', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, source: 'label', nutrients: { fatG: 7, carbsG: 22, sugarG: 3 } }),
+    update: { name: 'Protein bar, chocolate' },
+  },
 ];
 
 let keySeq = 0;
