@@ -1,0 +1,118 @@
+/**
+ * "Use the label numbers" from a photo (docs/contracts/photo.md): the label is photographed or
+ * picked, resized on the device, and read by `POST /api/estimate/photo` with `mode=label`. That
+ * call stores nothing; its numbers only fill the sheet, and the owner saves them with "Use these
+ * numbers" (the existing label PUT). One read counts toward the day's estimates.
+ */
+import * as ImageManipulator from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { PhotoEstimate } from '@nokaru/shared';
+import { z } from 'zod';
+
+import { ApiError, apiFetch } from '@/api/client';
+
+/** The longest side sent (the model's own limit; the server caps uploads at 4 MB). */
+export const LABEL_PHOTO_MAX_SIDE = 1568;
+export const LABEL_PHOTO_QUALITY = 0.8;
+/** A read waits on the model: longer than the usual request timeout. */
+export const LABEL_READ_TIMEOUT_MS = 60_000;
+
+export type LabelPhotoSource = 'camera' | 'library';
+
+export type PickedPhoto =
+  | { ok: true; uri: string; width: number; height: number }
+  | { ok: false; reason: 'cancelled' | 'denied' | 'failed' };
+
+/**
+ * Takes or picks one photo. The camera asks for its permission here, on first use only; the
+ * library is Android's photo picker, which needs none (READ_MEDIA_IMAGES stays blocked).
+ */
+export async function pickLabelPhoto(source: LabelPhotoSource): Promise<PickedPhoto> {
+  try {
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) return { ok: false, reason: 'denied' };
+    }
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, exif: false, allowsEditing: false };
+    const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+    const asset = result.canceled ? undefined : result.assets?.[0];
+    if (!asset) return { ok: false, reason: 'cancelled' };
+    return { ok: true, uri: asset.uri, width: asset.width, height: asset.height };
+  } catch (e) {
+    console.warn('label photo: could not take or pick a photo', e);
+    return { ok: false, reason: 'failed' };
+  }
+}
+
+/** The resize that keeps the longest side at most LABEL_PHOTO_MAX_SIDE (none when smaller). */
+export function resizeFor(width: number, height: number): ImageManipulator.Action[] {
+  if (!(width > 0 && height > 0) || Math.max(width, height) <= LABEL_PHOTO_MAX_SIDE) return [];
+  return [{ resize: width >= height ? { width: LABEL_PHOTO_MAX_SIDE } : { height: LABEL_PHOTO_MAX_SIDE } }];
+}
+
+/** Re-encoded as JPEG every time: HEIC and PNG become JPEG, and no EXIF (location) is kept. */
+export async function prepareLabelPhoto(photo: { uri: string; width: number; height: number }): Promise<string> {
+  const out = await ImageManipulator.manipulateAsync(photo.uri, resizeFor(photo.width, photo.height), {
+    compress: LABEL_PHOTO_QUALITY,
+    format: ImageManipulator.SaveFormat.JPEG,
+  });
+  return out.uri;
+}
+
+const LabelReadResponse = z.object({ data: PhotoEstimate });
+
+export interface LabelRead {
+  servingSize: string;
+  kcalPerServing: number;
+  proteinPerServing: number;
+  /** The model wasn't sure: the sheet asks for a check. */
+  low: boolean;
+}
+
+export type LabelReadResult = { ok: true; read: LabelRead } | { ok: false; message: string };
+
+/** What the sheet says when a read fails. The owner can always type the numbers instead. */
+export function labelReadMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.kind === 'offline') return "Couldn't reach the server · try again or type the numbers";
+    if (e.code === 'daily_limit') return "Today's estimates are used up · type the numbers instead";
+    if (e.code === 'budget') return 'Photo reading is paused this month · type the numbers instead';
+    if (e.status === 413 || e.status === 415 || e.code?.startsWith('image_')) return "Couldn't use that photo · try another";
+    if (e.code === 'in_flight') return 'Still reading the last photo · try again in a moment';
+  }
+  return "Couldn't read the label · try again or type the numbers";
+}
+
+export const NOT_A_LABEL = "Couldn't find a nutrition label in that photo · try again or type the numbers";
+
+/** Sends the prepared JPEG for a label read. Never throws. */
+export async function readLabelPhoto(uri: string, signal?: AbortSignal): Promise<LabelReadResult> {
+  const form = new FormData();
+  form.append('mode', 'label');
+  // React Native's FormData takes a file as { uri, name, type }
+  form.append('image', { uri, name: 'label.jpg', type: 'image/jpeg' } as unknown as Blob);
+  try {
+    const res = await apiFetch('/api/estimate/photo', {
+      method: 'POST',
+      body: form,
+      schema: LabelReadResponse,
+      signal,
+      timeoutMs: LABEL_READ_TIMEOUT_MS,
+    });
+    const est = res.data;
+    if (est.kind !== 'label') return { ok: false, message: NOT_A_LABEL };
+    return {
+      ok: true,
+      read: {
+        servingSize: est.servingSize,
+        kcalPerServing: est.kcalPerServing,
+        proteinPerServing: est.proteinPerServing,
+        low: est.confidence === 'low',
+      },
+    };
+  } catch (e) {
+    // The error only: never the photo or what was read
+    if (!(e instanceof ApiError)) console.warn('label photo: read failed', e);
+    return { ok: false, message: labelReadMessage(e) };
+  }
+}

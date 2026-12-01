@@ -23,6 +23,21 @@ import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import * as apiClient from '@/api/client';
+import { ApiError } from '@/api/client';
+import * as ImagePicker from 'expo-image-picker';
+
+// Label photos: the camera, the photo picker and the resize are faked; the read is a mocked
+// apiFetch, so no test makes a model call.
+jest.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 3000, height: 4000 }] })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 1000, height: 1000 }] })),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568 })),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
+}));
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -596,6 +611,103 @@ describe('Use the label numbers (meal-finetune §A)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     expect(row(id)).toMatchObject({ calories: 480, source: 'ai', estimateExact: false });
     expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+
+  describe('Photograph the label', () => {
+    const READ = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, confidence: 'high', notes: [] };
+    let read: jest.SpyInstance;
+    beforeEach(() => {
+      read = jest.spyOn(apiClient, 'apiFetch');
+      jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      read.mockRestore();
+      jest.mocked(console.warn).mockRestore();
+    });
+
+    it('fills the sheet from the photo; "Use these numbers" saves the label as read', async () => {
+      const id = await estimatedMeal();
+      read.mockResolvedValue({ data: READ });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.changeText(screen.getByLabelText('Servings eaten'), '2');
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+
+      await waitFor(() => expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('190'));
+      expect(screen.getByLabelText('Protein per serving, g')).toHaveDisplayValue('10');
+      // The servings eaten are the owner's, never the photo's
+      expect(screen.getByLabelText('Servings eaten')).toHaveDisplayValue('2');
+      expect(screen.getByTestId('label-photo-note')).toHaveTextContent(/^Read from the photo, per 1 bar \(40 g\)/);
+      expect(screen.getByTestId('label-preview')).toHaveTextContent('= 380 kcal · 20 g protein');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0][0]).toBe('/api/estimate/photo');
+      // Nothing saved until the owner says so
+      expect(row(id)).toMatchObject({ calories: 480, estimateExact: false });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+      await waitFor(() => expect(row(id)).toMatchObject({ calories: 380, proteinG: 20, source: 'label', estimateExact: true }));
+      server.clearRequests();
+      await sync();
+      expect(mealPuts()).toEqual([{ label: { servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, servingsEaten: 2 } }]);
+      expect(server.violations).toEqual([]);
+    });
+
+    it('a hard-to-read label asks for a check', async () => {
+      await estimatedMeal();
+      read.mockResolvedValue({ data: { ...READ, confidence: 'low' } });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo' }));
+      expect(await screen.findByText(/^Hard to read · check these against the label/)).toBeOnTheScreen();
+      expect(jest.mocked(ImagePicker.requestCameraPermissionsAsync)).not.toHaveBeenCalled();
+    });
+
+    it("today's estimates used up: says so, fills nothing, typing still works", async () => {
+      const id = await estimatedMeal();
+      read.mockRejectedValue(new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }));
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      expect(await screen.findByText("Today's estimates are used up · type the numbers instead")).toBeOnTheScreen();
+      expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('');
+      await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+      await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '8');
+      await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+      await waitFor(() => expect(row(id)).toMatchObject({ calories: 200, proteinG: 8, estimateExact: true }));
+    });
+
+    it('camera refused: no read, and the photo picker is offered', async () => {
+      await estimatedMeal();
+      jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({ granted: false } as never);
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      expect(await screen.findByText('Camera access is off · choose a photo instead')).toBeOnTheScreen();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('Cancel while reading drops the read', async () => {
+      const id = await estimatedMeal();
+      let answer!: (v: unknown) => void;
+      read.mockImplementation(() => new Promise((r) => (answer = r)));
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Photograph the label' }));
+      await screen.findByTestId('label-reading');
+      expect(screen.getByRole('button', { name: 'Choose a photo' })).toBeDisabled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByTestId('label-sheet')).toBeNull();
+      await act(async () => answer({ data: READ }));
+      // Opened again: empty, nothing read into it
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      expect(screen.getByLabelText('Calories per serving')).toHaveDisplayValue('');
+      expect(screen.queryByTestId('label-photo-note')).toBeNull();
+      expect(row(id)).toMatchObject({ calories: 480, estimateExact: false });
+    });
+
+    it('offline: the photo buttons wait for a connection; typing works', async () => {
+      await estimatedMeal();
+      useNetwork.setState({ online: false });
+      await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+      expect(screen.getByRole('button', { name: 'Photograph the label' })).toBeDisabled();
+      expect(screen.getByText('Reading a photo needs a connection. You can still type the numbers.')).toBeOnTheScreen();
+    });
   });
 });
 
