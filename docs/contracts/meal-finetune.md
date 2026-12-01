@@ -183,6 +183,29 @@ can be reversed by guessing. The same rule applies to `description`.
   never appears, including on a model failure and on a 400;
 - the app's outbox and sync tests assert the same for the console when the op fails.
 
+### C addendum: a removed item stays removed
+
+A food the user removed from a meal never comes back through a re-estimate (the PM: "a fixed or
+corrected item's removal sticks").
+- **Recorded on the server.** A meal-entry `PUT` that sends `items` compares the item names
+  (trimmed, case-insensitive) with the stored items. A name that was there and isn't now is added
+  to the meal's server-owned `removedItems`. The app sends nothing new; per-item Remove is an
+  ordinary `items` edit.
+- **Brought back by hand only.** A later `PUT` whose items include that name again takes it off
+  the list.
+- **Cleared by a label.** A label (§A) replaces the items and clears the list.
+- **Limits.** At most 50 names, the newest kept, each at most 200 characters.
+- **On any re-estimate** (a correction or a restaurant portion):
+  - the names go to the model inside a `<removed>` data block, encoded like any user text, with
+    the instruction to leave them out even where the description mentions them;
+  - any row the model returns with one of those names is dropped after the call, the same
+    backstop as for fixed rows.
+- **Server-owned.** A client can't set `removedItems` (it is stripped from every create and
+  update), and it is never returned in reads or pulls.
+- **What still brings a food back.** A correction that names a removed food doesn't: the removal
+  wins until the row is added again.
+- **The golden set is unchanged.** With no removed names, the prompt is byte-identical to before.
+
 ## D. Saved meals ("My usuals")
 
 - When items are sent, the totals are recomputed from them, as on meal entries.

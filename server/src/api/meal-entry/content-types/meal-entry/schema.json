@@ -151,6 +151,10 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "removedItems": {
+      "type": "json",
+      "private": true
     }
   },
   "indexes": [
