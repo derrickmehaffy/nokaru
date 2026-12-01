@@ -24,6 +24,8 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { adjustmentText } from '@/features/photo/mealPhoto';
+import { MealThumbnail } from '@/features/photo/MealThumbnail';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { pickLabelPhoto, prepareLabelPhoto, readLabelPhoto, type LabelPhotoSource, type LabelReadResult } from '@/features/meal/labelPhoto';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
@@ -527,6 +529,7 @@ function MealEditor({
         scrollEventThrottle={32}
         contentContainerStyle={[styles.content, keyboardPadding(24)]}
       >
+        {meal.hasPhoto && meal.documentId ? <MealThumbnail documentId={meal.documentId} /> : null}
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
           What you ate
         </Text>
@@ -566,7 +569,7 @@ function MealEditor({
             <Icon name="auto_awesome" size={18} color={t.accent} />
             {/* Its natural width, never squeezed: a long badge wraps to the next line instead (it broke "ESTIMA/TE" on the cover) */}
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
-              {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
+              {meal.source === 'ai' || meal.source === 'photo' ? 'Estimate' : 'Numbers'}
             </Text>
             {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
@@ -578,6 +581,13 @@ function MealEditor({
               </View>
             ) : null}
           </View>
+
+          {/* Camera contract S2: the server raised a photo's calories; shown while the numbers are its own */}
+          {meal.estimateAdjustment != null && meal.estimateAdjustment > 1 && edit === null ? (
+            <Text testID="meal-adjustment" style={[caption, { color: t.text }]}>
+              {adjustmentText(meal.estimateAdjustment)}
+            </Text>
+          ) : null}
 
           <View style={styles.itemRow}>
             <Text style={[caption, { color: t.muted, flex: 1 }]}>{hasItems ? 'Item' : ''}</Text>
