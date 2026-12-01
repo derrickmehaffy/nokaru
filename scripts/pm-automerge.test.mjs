@@ -22,7 +22,11 @@ case "$*" in
   "api repos/"*" --jq .changed_files") echo "$FAKE_TOTAL" ;;
   *"--json headRefName"*) echo feature ;;
   *"--json title"*) echo "docs: a title" ;;
-  *"--json headRefOid"*) echo "${HEAD}" ;;
+  *"--json headRefOid"*)
+    # FAKE_HEADS: space-separated heads returned by successive calls (the last one repeats)
+    n=$(( $(cat "$FAKE_LOG.heads" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_LOG.heads"
+    read -r -a heads <<< "\${FAKE_HEADS:-${HEAD}}"
+    i=$(( n <= \${#heads[@]} ? n - 1 : \${#heads[@]} - 1 )); echo "\${heads[$i]}" ;;
   "pr merge "*) echo merged >> "$FAKE_LOG.merge" ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
@@ -49,7 +53,7 @@ before(() => {
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Runs the script with a fake PR; returns { status, stderr, calls, merged }. */
-function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', env = {} } = {}) {
+function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', heads, env = {} } = {}) {
   const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
   const lines = (a) => a.map((x) => `${x}\\n`).join('');
   const r = spawnSync('bash', [SCRIPT, pr], {
@@ -62,6 +66,7 @@ function run({ files = ['docs/a.md'], previous = [], total, branchChanged = file
       FAKE_TOTAL: String(total ?? files.length),
       FAKE_BRANCH_CHANGED: lines(branchChanged),
       FAKE_MAIN_CHANGED: lines(mainChanged),
+      ...(heads ? { FAKE_HEADS: heads.join(' ') } : {}),
       ...env,
     },
   });
@@ -131,6 +136,24 @@ describe('pm-automerge.sh', () => {
     const r = run({ pr: '42; rm -rf /' });
     assert.equal(r.status, 64);
     assert.equal(r.calls, '');
+  });
+
+  it('refuses a head that moves while it is being checked (exit 4), and never merges', () => {
+    const NEW = 'b'.repeat(40);
+    const r = run({ heads: [HEAD, NEW] });
+    assert.equal(r.status, 4);
+    assert.match(r.stderr, new RegExp(`moved from ${HEAD} to ${NEW}`));
+    assert.ok(!r.merged);
+  });
+
+  it('reads the head before the file list, and merges with that first read', () => {
+    const r = run();
+    assert.equal(r.status, 0, r.stderr);
+    const calls = r.calls.split('\n');
+    const firstHead = calls.findIndex((l) => l.includes('--json headRefOid'));
+    const firstFiles = calls.findIndex((l) => l.includes('/files?per_page=100'));
+    assert.ok(firstHead >= 0 && firstHead < firstFiles, 'head read before files');
+    assert.match(r.calls, new RegExp(`--match-head-commit ${HEAD}`));
   });
 
   it('NOKARU_REPO overrides the repository', () => {

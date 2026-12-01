@@ -6,7 +6,8 @@
 #     qa-gate tripwire can't stop auto-merge on an already-green PR (docs/ops/qa-gate.md). Such
 #     PRs are merged by hand after QA and security;
 #   - a PR whose files overlap files changed on main since its merge base (exit 3): the author
-#     merges main and gets a QA re-stamp first. FORCE_OVERLAP=1 overrides.
+#     merges main and gets a QA re-stamp first. FORCE_OVERLAP=1 overrides;
+#   - a PR whose head moved while it was being checked (exit 4).
 # Otherwise: gh pr merge --auto --squash --match-head-commit <head>, so only the head QA and
 # security stamped can merge.
 #
@@ -19,6 +20,10 @@ export LC_ALL=C
 R="${NOKARU_REPO:-derrickmehaffy/nokaru}"
 N="${1:?PR number}"
 [[ "$N" =~ ^[0-9]+$ ]] || { echo "usage: pm-automerge.sh <PR number>" >&2; exit 64; }
+# The head is read FIRST, so the file and overlap checks below judge this commit; it's read again
+# just before merging, and a head that moved meanwhile is refused (exit 4). --match-head-commit
+# uses the first read, so GitHub also refuses a different head (security nit on #315).
+HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
 # Every changed path, paginated (gh pr view --json files can stop short on a big PR), including a
 # rename's old path, so a .github/ file can't hide past the first page or behind a rename
 PATHS=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
@@ -42,6 +47,10 @@ if [ -n "$OV" ] && [ "${FORCE_OVERLAP:-}" != 1 ]; then
   exit 3
 fi
 TITLE=$(gh pr view "$N" --repo "$R" --json title --jq .title)
-HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
+NOW=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
+if [ "$NOW" != "$HEAD" ]; then
+  echo "REFUSED: #$N moved from $HEAD to $NOW while it was being checked. Run it again (and get the new head stamped)." >&2
+  exit 4
+fi
 gh pr merge "$N" --repo "$R" --auto --squash --match-head-commit "$HEAD" --subject "$TITLE (#$N)"
 echo "auto-merge on for #$N at $HEAD"
