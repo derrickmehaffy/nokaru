@@ -23,6 +23,9 @@ type Ctx = {
 
 const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
 
+/** A meal's stored removed names, as a clean list. */
+const removedOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []);
+
 /** A description the meal-entry schema accepts (1–500 characters), or null. */
 const description = (v: unknown): string | null =>
   typeof v === 'string' && v.trim().length >= 1 && v.length <= 500 ? v : null;
@@ -131,7 +134,7 @@ const estimating = (strapi: Core.Strapi) => {
     } else if (ctx.params.id && (data.restaurantPortion === true || typeof data.correction === 'string')) {
       const current = (await strapi.db.query(MEAL).findOne({
         where: { documentId: ctx.params.id, owner: { documentId: userDocumentId } },
-        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus'],
+        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus', 'removedItems'],
       })) as {
         description: string;
         servings: number;
@@ -141,6 +144,7 @@ const estimating = (strapi: Core.Strapi) => {
         items: MealItem[] | null;
         correction: string | null;
         estimateStatus: string | null;
+        removedItems: unknown;
       } | null;
       // Not the caller's entry: leave it to the controller, which answers 404
       if (!current) return next();
@@ -171,6 +175,8 @@ const estimating = (strapi: Core.Strapi) => {
         ...(correction ? { correction } : {}),
         // With a correction the model sees every item; otherwise only the fixed rows it must keep
         ...(correction ? { items } : items.some((i) => i.fixed) ? { items: items.filter((i) => i.fixed) } : {}),
+        // Foods the user removed: never brought back (meal-finetune.md §C addendum)
+        ...(removedOf(current.removedItems).length > 0 ? { removed: removedOf(current.removedItems) } : {}),
       };
     }
 
