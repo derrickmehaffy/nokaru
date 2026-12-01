@@ -10,6 +10,7 @@ export const activityCopy = {
   pause: 'Pause',
   resume: 'Resume',
   holdToFinish: 'Hold to finish',
+  releaseToFinish: 'Release to finish',
   holdA11y: 'Finish workout',
   holdHint: 'Press and hold to finish',
   notifBody: 'Tap to open your workout',

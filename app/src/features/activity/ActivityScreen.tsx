@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -12,7 +12,8 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
-import { clearWorkoutNotification, showWorkoutNotification } from './notification';
+import { ensurePermission } from '@/features/gym/notify';
+import { clearWorkoutNotification } from './notification';
 import {
   ACTIVITY_TYPES,
   clearActivityDraft,
@@ -46,22 +47,17 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
     setDraft(d);
   };
 
-  // The notification only while backgrounded during a running or paused workout
-  const draftRef = useRef(draft);
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const d = draftRef.current;
-      if (state === 'active' || !d || d.endedAt != null) clearWorkoutNotification();
-      else showWorkoutNotification(d, clockNow());
-    });
-    clearWorkoutNotification();
-    return () => sub.remove();
-  }, []);
-
-  if (!draft) return <TypePicker onPick={(type) => update(start(type, newClientId(), clockNow()))} />;
+  if (!draft)
+    return (
+      <TypePicker
+        onPick={(type) => {
+          update(start(type, newClientId(), clockNow()));
+          // The ongoing notification needs POST_NOTIFICATIONS (Android 13+). Asked here, at first
+          // use, and only once: the same ask (and "asked" flag) as the gym rest timer's.
+          void ensurePermission();
+        }}
+      />
+    );
   if (draft.endedAt == null) return <Live draft={draft} onChange={update} />;
   return (
     <Summary
@@ -117,6 +113,11 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
   }, [paused]);
   const ms = movingMs(draft, now);
   const [holding, setHolding] = useState(false);
+  // Held long enough: the workout finishes when the finger lifts, not mid-press. Swapping in the
+  // summary while the press is still down left that gesture's responder behind, and the summary's
+  // first tap (Save, a feel chip) was swallowed (QA on #343).
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
 
   return (
     <View testID="activity-live" style={{ flex: 1, backgroundColor: t.bg }}>
@@ -156,15 +157,21 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
             onAccessibilityAction={() => onChange(finish(draft, clockNow()))}
             delayLongPress={HOLD_MS}
             onPressIn={() => setHolding(true)}
-            onPressOut={() => setHolding(false)}
             onLongPress={() => {
+              armedRef.current = true;
+              setArmed(true);
+            }}
+            onPressOut={() => {
               setHolding(false);
+              if (!armedRef.current) return;
+              armedRef.current = false;
+              setArmed(false);
               onChange(finish(draft, clockNow()));
             }}
-            style={[styles.big, { backgroundColor: holding ? t.accentSoft : t.surface2 }]}
+            style={[styles.big, { backgroundColor: armed ? t.accent : holding ? t.accentSoft : t.surface2 }]}
           >
-            <Icon name="stop" size={28} color={t.text} />
-            <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{activityCopy.holdToFinish}</Text>
+            <Icon name="stop" size={28} color={armed ? t.onAccent : t.text} />
+            <Text style={[body, { color: armed ? t.onAccent : t.text, fontFamily: fonts.body600 }]}>{armed ? activityCopy.releaseToFinish : activityCopy.holdToFinish}</Text>
           </Pressable>
         </View>
       </View>

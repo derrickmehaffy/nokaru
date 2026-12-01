@@ -12,6 +12,8 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ActivityScreen, HOLD_MS } from '../ActivityScreen';
 import { clearActivityDraft, loadActivityDraft, saveActivityDraft, start } from '../timer';
 
+const mockEnsurePermission = jest.fn(async () => true);
+jest.mock('@/features/gym/notify', () => ({ ensurePermission: () => mockEnsurePermission() }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
 
 let t = Date.parse('2026-12-02T15:00:00.000Z');
@@ -20,6 +22,12 @@ const advance = async (ms: number) => {
   await act(async () => {
     jest.advanceTimersByTime(ms);
   });
+};
+/** A full hold, then the finger lifts: the workout finishes on release. */
+const holdToFinish = async () => {
+  await fireEvent(screen.getByTestId('activity-finish'), 'pressIn');
+  await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+  await fireEvent(screen.getByTestId('activity-finish'), 'pressOut');
 };
 const renderIt = (onDone = jest.fn()) =>
   render(
@@ -64,7 +72,7 @@ describe('ad-hoc workout', () => {
     await advance(30_000);
     await fireEvent.press(screen.getByTestId('activity-finish'));
     expect(screen.getByTestId('activity-live')).toBeOnTheScreen();
-    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await holdToFinish();
     expect(screen.getByTestId('activity-summary')).toBeOnTheScreen();
     expect(screen.getByTestId('activity-summary-time')).toHaveTextContent('0:30');
     expect(HOLD_MS).toBeGreaterThanOrEqual(1000);
@@ -91,7 +99,7 @@ describe('ad-hoc workout', () => {
     await renderIt(onDone);
     await fireEvent.press(screen.getByTestId('activity-type-walk'));
     await advance(20 * 60_000);
-    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await holdToFinish();
     await fireEvent.changeText(screen.getByTestId('activity-distance'), '1.2');
     await fireEvent.press(screen.getByTestId('activity-feel-ok'));
     await fireEvent.press(screen.getByTestId('activity-save'));
@@ -105,7 +113,7 @@ describe('ad-hoc workout', () => {
     await renderIt(onDone);
     await fireEvent.press(screen.getByTestId('activity-type-run'));
     await advance(60_000);
-    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await holdToFinish();
     await fireEvent.changeText(screen.getByTestId('activity-distance'), '0');
     await fireEvent.press(screen.getByTestId('activity-save'));
     await act(async () => undefined);
@@ -118,11 +126,47 @@ describe('ad-hoc workout', () => {
     const onDone = jest.fn();
     await renderIt(onDone);
     await fireEvent.press(screen.getByTestId('activity-type-yoga'));
-    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    await holdToFinish();
     await fireEvent.press(screen.getByTestId('activity-discard'));
     expect(screen.getByTestId('activity-discard-confirm')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('activity-discard-ok'));
     expect(loadActivityDraft()).toBeNull();
     expect(onDone).toHaveBeenCalled();
+  });
+});
+
+describe('hold to finish and the first-use ask', () => {
+  it('a full hold arms it; the summary comes only when the finger lifts', async () => {
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('activity-type-run'));
+    await advance(30_000);
+    await fireEvent(screen.getByTestId('activity-finish'), 'pressIn');
+    await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
+    // Still the live screen while the press is down (QA on #343: swapping mid-gesture ate the next tap)
+    expect(screen.getByTestId('activity-live')).toBeOnTheScreen();
+    expect(screen.getByText('Release to finish')).toBeOnTheScreen();
+    expect(loadActivityDraft()?.endedAt).toBeNull();
+    await fireEvent(screen.getByTestId('activity-finish'), 'pressOut');
+    expect(screen.queryByTestId('activity-live')).toBeNull();
+    expect(screen.getByTestId('activity-save')).toBeOnTheScreen();
+    expect(loadActivityDraft()?.endedAt).not.toBeNull();
+  });
+
+  it('a press that lets go before the hold does not finish', async () => {
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    await fireEvent(screen.getByTestId('activity-finish'), 'pressIn');
+    await fireEvent(screen.getByTestId('activity-finish'), 'pressOut');
+    expect(screen.getByTestId('activity-live')).toBeOnTheScreen();
+    expect(screen.getByText('Hold to finish')).toBeOnTheScreen();
+    expect(loadActivityDraft()?.endedAt).toBeNull();
+  });
+
+  it('starting a workout asks for notifications (the shared, once-only ask)', async () => {
+    mockEnsurePermission.mockClear();
+    await renderIt();
+    expect(mockEnsurePermission).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    expect(mockEnsurePermission).toHaveBeenCalledTimes(1);
   });
 });
