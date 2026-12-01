@@ -26,8 +26,9 @@ import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { adjustmentText } from '@/features/photo/mealPhoto';
 import { MealThumbnail } from '@/features/photo/MealThumbnail';
+import type { LabelPhotoSource } from '@/features/meal/labelPhoto';
+import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
-import { pickLabelPhoto, prepareLabelPhoto, readLabelPhoto, type LabelPhotoSource, type LabelReadResult } from '@/features/meal/labelPhoto';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
 import { now } from '@/data/clock';
 import {
@@ -234,9 +235,7 @@ function MealEditor({
   // "Use the label numbers": the sheet's draft while it is open (null = closed).
   const [labelSheet, setLabelSheet] = useState<LabelDraft | null>(null);
   // A label photo being read (busy), and the line the sheet shows about it.
-  const [labelPhoto, setLabelPhoto] = useState<{ busy: boolean; note: string | null }>({ busy: false, note: null });
-  const labelRead = useRef<AbortController | null>(null);
-  useEffect(() => () => labelRead.current?.abort(), []);
+  const labelPhoto = useLabelPhotoRead();
   const labelExact = isLabelExact(meal);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
@@ -293,7 +292,9 @@ function MealEditor({
       return next;
     });
   const applyRescale = (r: RescaleTo) => {
-    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: 'hand' });
+    // A label row stays a label row on a rescale: saving checks it against its per-serving values,
+    // as the server does (relabelRows), so its nutrients scale instead of being dropped
+    changeItem(r.i, { calories: r.calories, proteinG: r.proteinG, quantity: r.quantity, unit: r.unit, fixed: draft.items[r.i]?.fixed === 'label' ? 'label' : 'hand' });
     note(r.i, `Numbers follow the amount (was ${r.from})`);
   };
   /** The numbers stay; they now belong to the new portion's amount (or to none). */
@@ -377,52 +378,20 @@ function MealEditor({
     });
   };
   const closeLabelSheet = () => {
-    labelRead.current?.abort();
-    labelRead.current = null;
-    setLabelPhoto({ busy: false, note: null });
+    labelPhoto.stop();
     setLabelSheet(null);
   };
   // Photograph the label (or pick a photo of it): the numbers read fill the sheet, and the owner
   // saves them with "Use these numbers". Nothing is stored by the read itself.
-  const notePhoto = (note: string) => {
-    setLabelPhoto({ busy: false, note });
-    // Shown in a new line, which TalkBack doesn't read by itself
-    AccessibilityInfo.announceForAccessibility(note);
-  };
-  const photographLabel = async (source: LabelPhotoSource) => {
+  const photographLabel = (source: LabelPhotoSource) => {
     setError(null);
-    labelRead.current?.abort();
-    labelRead.current = null;
-    setLabelPhoto({ busy: false, note: null });
-    const picked = await pickLabelPhoto(source);
-    if (!picked.ok) {
-      if (picked.reason === 'denied') notePhoto('Camera access is off · choose a photo instead');
-      else if (picked.reason === 'failed') notePhoto("Couldn't open that · type the numbers instead");
-      return;
-    }
-    const controller = new AbortController();
-    labelRead.current = controller;
-    setLabelPhoto({ busy: true, note: null });
-    let result: LabelReadResult;
-    try {
-      result = await readLabelPhoto(await prepareLabelPhoto(picked), controller.signal);
-    } catch (e) {
-      console.warn('label photo: could not prepare the photo', e);
-      result = { ok: false, message: "Couldn't use that photo · try another" };
-    }
-    // The sheet was closed (or another photo taken) meanwhile: this read is dropped
-    if (controller.signal.aborted || labelRead.current !== controller) return;
-    labelRead.current = null;
-    if (!result.ok) {
-      notePhoto(result.message);
-      return;
-    }
-    const { read } = result;
-    setLabelSheet((d) => (d ? labelDraftFromRead(d, read) : d));
-    notePhoto(
-      read.low
-        ? `Hard to read · check these against the label (per ${read.servingSize})`
-        : `Read from the photo, per ${read.servingSize} · check them, then use them`,
+    return labelPhoto.take(
+      source,
+      (read) => setLabelSheet((d) => (d ? labelDraftFromRead(d, read) : d)),
+      (read) =>
+        read.low
+          ? `Hard to read · check these against the label (per ${read.servingSize})`
+          : `Read from the photo, per ${read.servingSize} · check them, then use them`,
     );
   };
   const dropLabel = () => {

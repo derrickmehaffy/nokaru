@@ -82,6 +82,16 @@ describe('refreshAppConfig', () => {
     expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, fetchedAt: NOW });
   });
 
+  it('reads and caches myFoods: true only when the server says exactly true (my-foods.md §6)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().myFoods).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ myFoods: true });
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: 'yes' } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().myFoods).toBe(false);
+  });
+
   it('reads and caches the connector address: a string, or null when the connector is off', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, connectorUrl: 'https://api.nokaru.app/api/fitness/mcp' } };
     await refreshAppConfig();

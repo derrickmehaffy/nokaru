@@ -65,6 +65,30 @@ export function draftFromFood(f: {
   };
 }
 
+/**
+ * The form after a label photo is read: the serving and its numbers, and the nutrients the label
+ * printed (a transcription the user checks before saving, my-foods.md decision 1). Name and brand
+ * stay the user's; nutrients the read didn't return are kept as typed.
+ */
+export function draftFromRead(
+  d: FoodDraft,
+  read: { servingSize: string; kcalPerServing: number; proteinPerServing: number; nutrients?: Nutrients },
+): FoodDraft {
+  const nutrients = { ...d.nutrients };
+  for (const k of NUTRIENT_KEYS) {
+    const v = read.nutrients?.[k];
+    if (typeof v === 'number') nutrients[k] = String(v);
+  }
+  return {
+    ...d,
+    source: 'label',
+    servingSize: read.servingSize,
+    kcal: String(read.kcalPerServing),
+    protein: String(Math.round(read.proteinPerServing * 10) / 10),
+    nutrients,
+  };
+}
+
 /** What a nutrient field keeps as typed: grams to 0.1, sodium in whole mg. */
 export const nutrientInput = (key: NutrientKey, s: string) =>
   // Sodium is whole mg: anything after a decimal point is dropped, never joined on ("150.6" → "150")

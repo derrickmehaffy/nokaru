@@ -70,6 +70,9 @@ function load(): AppConfigState {
 
 export const useAppConfig = create<AppConfigState>()(() => load());
 
+/** Whether the server announced My foods (app-config `myFoods: true`), as last read. */
+export const serverHasMyFoods = (): boolean => useAppConfig.getState().myFoods;
+
 const shouldFetch = (last: number | null, at: number) => last == null || at - last >= REFETCH_MS || at < last;
 
 /** The installed build's versionCode (Android's integer build number), or null when unknown. */
