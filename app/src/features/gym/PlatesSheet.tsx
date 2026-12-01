@@ -1,0 +1,89 @@
+/**
+ * The gym day's plate sheet (plates spec §5, PM rulings 2026-12-01): what to load on each side of
+ * a plate-loaded machine for the lift's weight. "Sled 90 + 2×25 per side" (or "Plates only: …"
+ * with an unknown sled), and when the weight isn't loadable, "Closest you can load: 95 (−2.5)" with
+ * a one-tap "Use 95" that sets the lift's weight. Never snaps silently. The plate sizes used, in
+ * words for screen readers too.
+ *
+ * A bottom sheet on the cover screen, a side sheet at 600 dp and up (AdaptiveSheet).
+ */
+import type { ComponentRef, RefObject } from 'react';
+import { Text, View } from 'react-native';
+
+import { useTheme } from '@/theme/ThemeProvider';
+import { body, headline } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { copy, fmt } from './copy';
+import { formatWeight, spokenUnit, spokenWeight } from './plan';
+import { diffText, loadLine, loadLineSpoken, platesPerSide, type PlateSetup } from './plates';
+import { GymButton, Muted } from './ui';
+
+export interface PlatesSheetProps {
+  /** The exercise shown (a swap's name when swapped). */
+  machine: string;
+  /** The lift's weight now (the total, sled included). */
+  total: number;
+  setup: PlateSetup;
+  onClose: () => void;
+  /** "Use 95": sets the lift's weight to what can be loaded. */
+  onUse: (weight: number) => void;
+  returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+}
+
+export function PlatesSheet({ machine, total, setup, onClose, onUse, returnFocusRef }: PlatesSheetProps) {
+  const { t } = useTheme();
+  const { base, available, unit } = setup;
+  const r = platesPerSide({ total, base, available });
+  const sizes = [...new Set(r.perSide)].sort((a, b) => b - a);
+  const diff = diffText(r.loadable, total);
+  const d = Math.round((r.loadable - total) * 100) / 100;
+  const diffSaid = fmt(d < 0 ? 'plates.diff.under.spoken' : 'plates.diff.over.spoken', { weight: spokenWeight(Math.abs(d), unit) });
+
+  return (
+    <AdaptiveSheet
+      open
+      onClose={onClose}
+      cover="bottom"
+      inner="side"
+      title={fmt('plates.title', { machine })}
+      testID="plates"
+      returnFocusRef={returnFocusRef}
+    >
+      <View testID="plates-sheet" style={{ gap: 12 }}>
+        <Muted testID="plates-for" accessibilityLabel={fmt('plates.for', { weight: formatWeight(total), unit: spokenUnit(unit, total) })}>
+          {fmt('plates.for', { weight: formatWeight(total), unit })}
+        </Muted>
+        <Text testID="plates-load" accessibilityLabel={loadLineSpoken(r, base, unit)} style={[headline, { color: t.text }]}>
+          {loadLine(r, base)}
+        </Text>
+        {r.exact ? null : (
+          <>
+            <Text
+              testID="plates-closest"
+              accessibilityLabel={fmt('plates.closest.spoken', { weight: spokenWeight(r.loadable, unit), diff: diffSaid })}
+              style={[body, { color: t.text }]}
+            >
+              {fmt('plates.closest', { weight: formatWeight(r.loadable), diff })}
+            </Text>
+            <GymButton
+              testID="plates-use"
+              primary
+              label={fmt('plates.use', { weight: formatWeight(r.loadable) })}
+              accessibilityLabel={fmt('plates.use.a11y', { weight: spokenWeight(r.loadable, unit), machine })}
+              onPress={() => onUse(r.loadable)}
+            />
+          </>
+        )}
+        {sizes.length > 0 ? (
+          <Muted
+            testID="plates-sizes"
+            accessibilityLabel={fmt('plates.sizes.spoken', { sizes: sizes.map(formatWeight).join(', '), unit: spokenUnit(unit) })}
+          >
+            {fmt('plates.sizes', { sizes: sizes.map(formatWeight).join(', '), unit })}
+          </Muted>
+        ) : null}
+        <GymButton testID="plates-close" label={copy['plates.close']} onPress={onClose} />
+      </View>
+    </AdaptiveSheet>
+  );
+}
