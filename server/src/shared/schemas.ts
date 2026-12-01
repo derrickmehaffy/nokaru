@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
+import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
@@ -57,7 +58,7 @@ const Synced = {
 };
 
 /** The units an item's amount may use (docs/contracts/meal-finetune.md §B). */
-export const FoodUnit = z.enum(['g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'cup', 'tbsp', 'tsp', 'scoop', 'serving', 'slice', 'piece']);
+export const FoodUnit = z.enum(FOOD_UNITS);
 export type FoodUnit = z.infer<typeof FoodUnit>;
 
 /** `hand`: the user set the row's numbers; `label`: from a nutrition label. Re-estimates keep fixed rows. */
@@ -68,7 +69,7 @@ export type ItemFixed = z.infer<typeof ItemFixed>;
 const Quantity = z
   .number()
   .positive()
-  .max(10000)
+  .max(MAX_QUANTITY)
   .refine((n) => Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9, 'At most 3 decimals');
 
 /**
@@ -340,6 +341,28 @@ export type DailyStepsInput = z.infer<typeof DailyStepsInput>;
 
 export const DailySteps = DailyStepsInput.extend(Synced);
 export type DailySteps = z.infer<typeof DailySteps>;
+
+/** At most this many live water entries per owner and `localDate` (400 `too_many_water_entries`). */
+export const MAX_WATER_ENTRIES_PER_DAY = 100;
+
+/** One drink of water (v1.3.0). Always ml: above 0, at most 5000, at most 1 decimal. */
+export const WaterEntryInput = z.object({
+  clientId: ClientId,
+  loggedAt: IsoDateTime,
+  localDate: LocalDate,
+  amountMl: z
+    .number()
+    .positive()
+    .max(5000)
+    .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal'),
+  source: z.enum(['manual']),
+  /** The phone's IANA zone when it was logged (optional, stored as sent). */
+  timeZone: Nullable(IanaTimeZone),
+});
+export type WaterEntryInput = z.infer<typeof WaterEntryInput>;
+
+export const WaterEntry = WaterEntryInput.extend(Synced);
+export type WaterEntry = z.infer<typeof WaterEntry>;
 
 /** At most this many sets, and cardio blocks, in one workout session. */
 export const MAX_SETS = 60;
