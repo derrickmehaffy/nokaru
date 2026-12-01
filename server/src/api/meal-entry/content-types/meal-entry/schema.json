@@ -160,6 +160,11 @@
       "type": "string",
       "maxLength": 64,
       "private": true
+    },
+    "estimateAdjustment": {
+      "type": "decimal",
+      "min": 1,
+      "max": 2
     }
   },
   "indexes": [

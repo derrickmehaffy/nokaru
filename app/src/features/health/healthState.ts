@@ -2,7 +2,8 @@
  * Health Connect's connection state, on this device only (kv-store, never synced, never sent):
  * the permission belongs to this install, not to the account. `lastSyncAt` is the last time
  * readSteps read Health Connect; `priorityHintSeen` stops the "Samsung Health first" ask after
- * it was shown once.
+ * it was shown once; `written` is the total this phone last wrote for each recent day, so a
+ * re-total from this phone may lower its own day (readSteps).
  *
  * The connection belongs to the account that connected (`userId`, the account's documentId, as
  * the account guard records it): another account on the same phone is never connected through it
@@ -20,9 +21,19 @@ export interface HcState {
   priorityHintSeen: boolean;
   /** The account that connected (auth.userId at connect time). */
   userId: string | null;
+  /** localDate → the Health Connect total this phone last wrote for it (recent days only). */
+  written: Record<string, number>;
 }
 
-const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null };
+const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} };
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+function readWritten(v: unknown): Record<string, number> {
+  if (!v || typeof v !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(v as Record<string, unknown>).filter((e): e is [string, number] => DATE.test(e[0]) && typeof e[1] === 'number' && Number.isFinite(e[1])),
+  );
+}
 
 function load(): HcState {
   try {
@@ -34,6 +45,7 @@ function load(): HcState {
       lastSyncAt: typeof v.lastSyncAt === 'string' ? v.lastSyncAt : null,
       priorityHintSeen: v.priorityHintSeen === true,
       userId: typeof v.userId === 'string' ? v.userId : null,
+      written: readWritten(v.written),
     };
   } catch {
     return { ...EMPTY };
@@ -43,8 +55,8 @@ function load(): HcState {
 export const useHealthState = create<HcState>()(() => load());
 
 export function readHealthState(): HcState {
-  const { connectedAt, lastSyncAt, priorityHintSeen, userId } = useHealthState.getState();
-  return { connectedAt, lastSyncAt, priorityHintSeen, userId };
+  const { connectedAt, lastSyncAt, priorityHintSeen, userId, written } = useHealthState.getState();
+  return { connectedAt, lastSyncAt, priorityHintSeen, userId, written };
 }
 
 export function setHealthState(patch: Partial<HcState>): void {
