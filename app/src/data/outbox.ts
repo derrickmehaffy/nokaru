@@ -33,6 +33,7 @@ import { workoutSessions } from '../features/gym/schema';
 import { gyms } from '../features/gyms/schema';
 import { checkIns } from '../features/checkin/schema';
 import { dailySteps } from '../features/health/schema';
+import { waterEntries } from '../features/water/schema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
 import {
@@ -57,6 +58,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'workout_sessions',
   'check_ins',
   'daily_steps',
+  'water_entries',
 ];
 
 export const ENTITY_TABLES = {
@@ -68,6 +70,7 @@ export const ENTITY_TABLES = {
   workout_sessions: workoutSessions,
   check_ins: checkIns,
   daily_steps: dailySteps,
+  water_entries: waterEntries,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 

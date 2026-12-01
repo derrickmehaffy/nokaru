@@ -224,7 +224,8 @@ export function SettingsHome() {
       ) : null}
 
       <Section title="Food">
-        <ComingSoonRow icon="bookmark" title="Saved meals" last />
+        <ComingSoonRow icon="bookmark" title="Saved meals" />
+        <Row icon="water_drop" title="Water" sub="Daily goal and your containers" onPress={() => router.push('/settings/water' as Href)} last />
       </Section>
 
       <Section title="Gym">

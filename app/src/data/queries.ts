@@ -4,6 +4,7 @@
  */
 import { and, asc, between, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 
+import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import type { Db } from './db';
 import { dayOffs, mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
 
@@ -181,13 +182,17 @@ export interface OutboxCounts {
   offline: number;
 }
 
+const aheadList = () => `(${[...AHEAD_OF_SERVER].map((e) => `'${e}'`).join(', ')})`;
+
 /** The banner's counts, in one aggregate query over the (small) outbox. */
 export function outboxCounts(db: Db): OutboxCounts {
   const row = db
     .select({
       pending: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' then 1 else 0 end), 0)`,
       failed: sql<number>`coalesce(sum(case when ${outbox.status} = 'failed' then 1 else 0 end), 0)`,
-      retrying: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and ${outbox.attempts} > 0 then 1 else 0 end), 0)`,
+      // A type ahead of the server whose last answer said the route isn't there (404/405/501) is
+      // waiting for the server, not failing: it stays out of "Sync failed, retrying" (Retry can't help)
+      retrying: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and ${outbox.attempts} > 0 and not (${outbox.entity} in ${sql.raw(aheadList())} and coalesce(json_extract(${outbox.lastError}, '$.status'), 0) in ${sql.raw(`(${NOT_ON_SERVER_STATUSES.join(', ')})`)}) then 1 else 0 end), 0)`,
       offline: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and json_extract(${outbox.lastError}, '$.kind') = 'offline' then 1 else 0 end), 0)`,
     })
     .from(outbox)

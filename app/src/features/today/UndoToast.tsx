@@ -29,7 +29,8 @@ export async function undoTimeoutMs(): Promise<number> {
 export interface Toast {
   id: number;
   message: string;
-  onUndo: () => void;
+  /** Null: a notice with nothing to undo (no Undo button, an info icon). */
+  onUndo: (() => void) | null;
 }
 
 interface ActiveToast extends Toast {
@@ -121,7 +122,7 @@ export function useUndoToast() {
   );
 
   const show = useCallback(
-    (message: string, onUndo: () => void, onExpire?: () => void) => {
+    (message: string, onUndo: (() => void) | null, onExpire?: () => void) => {
       end(true);
       const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
       current.current = next;
@@ -147,7 +148,7 @@ export function useUndoToast() {
     }
   }, [holding, run, stopTimer]);
 
-  const undo = useCallback(() => end(false)?.onUndo(), [end]);
+  const undo = useCallback(() => end(false)?.onUndo?.(), [end]);
 
   useEffect(() => () => void end(true), [end]);
   return { toast, show, undo };
@@ -158,7 +159,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
   const { t } = useTheme();
   // Above the system navigation / taskbar (edge-to-edge): seen on the inner screen.
   const insets = useSafeAreaInsets();
-  useAnnounceUnderSheet(toast?.message, toast?.id, 'Undo');
+  useAnnounceUnderSheet(toast?.message, toast?.id, toast?.onUndo ? 'Undo' : null);
   if (!toast) return null;
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: 12 + insets.bottom }]}>
@@ -166,13 +167,15 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
         accessibilityLiveRegion="polite"
         style={[styles.toast, { backgroundColor: t.text }]}
       >
-        <Icon name="check_circle" size={20} color={t.bg} />
+        <Icon name={toast.onUndo ? 'check_circle' : 'info'} size={20} color={t.bg} />
         <Text numberOfLines={3} style={[body, { color: t.bg, flex: 1 }]}>
           {toast.message}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={onUndo} style={styles.undo}>
-          <Text style={[label, { color: t.bg, fontFamily: fonts.body600 }]}>Undo</Text>
-        </Pressable>
+        {toast.onUndo ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={onUndo} style={styles.undo}>
+            <Text style={[label, { color: t.bg, fontFamily: fonts.body600 }]}>Undo</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
