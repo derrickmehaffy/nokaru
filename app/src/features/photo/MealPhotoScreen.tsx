@@ -1,0 +1,378 @@
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { defaultSlot, localDateOf, type MealItem } from '@nokaru/shared';
+
+import { Button } from '@/auth/ui/kit';
+import { now } from '@/data/clock';
+import { useDb } from '@/data/DbProvider';
+import type { Slot } from '@/data/schema';
+import { gramsInput, kcalInput } from '@/features/meal/logic';
+import { pickLabelPhoto, prepareLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
+import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
+import { deviceTimeZone } from '@/setup/profile';
+import { useLogDraft } from '@/state/draft';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+
+import { adjustmentText, MAX_PHOTO_NOTE, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
+
+interface RowDraft {
+  name: string;
+  portion: string;
+  kcal: string;
+  protein: string;
+}
+type Stage =
+  | { kind: 'start'; message: string | null }
+  | { kind: 'reading' }
+  | { kind: 'review'; read: MealRead; jpeg: Uint8Array; preview: string }
+  | { kind: 'saving'; read: MealRead; jpeg: Uint8Array; preview: string };
+
+const rowsOf = (items: MealItem[]): RowDraft[] =>
+  items.map((it) => ({ name: it.name, portion: it.portion, kcal: String(it.calories), protein: String(Math.round(it.proteinG * 10) / 10) }));
+
+/** The reviewed rows as items, or the first problem. */
+export function itemsOf(rows: RowDraft[]): { ok: true; items: MealItem[] } | { ok: false; message: string } {
+  const items: MealItem[] = [];
+  for (const [i, r] of rows.entries()) {
+    const name = r.name.trim();
+    if (!name) return { ok: false, message: `Name item ${i + 1}, or remove it.` };
+    const kcal = Number.parseInt(r.kcal, 10);
+    const protein = r.protein.trim() === '' ? 0 : Number.parseFloat(r.protein);
+    if (!Number.isFinite(kcal)) return { ok: false, message: `Add the calories for ${name}.` };
+    if (!Number.isFinite(protein)) return { ok: false, message: `Check the protein for ${name}.` };
+    items.push({ name: name.slice(0, 200), portion: r.portion.trim().slice(0, 200) || '1 serving', calories: Math.min(kcal, 5000), proteinG: Math.min(Math.round(protein * 10) / 10, 500) });
+  }
+  if (items.length === 0) return { ok: false, message: 'Add at least one item, or type the meal instead.' };
+  return { ok: true, items };
+}
+
+const base64Of = (bytes: Uint8Array) => {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+};
+
+/** Route `/photo`: a meal from a photo (camera contract). The estimate is reviewed before saving. */
+export function MealPhotoScreen() {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
+  const offline = useNetwork((s) => s.online === false);
+  const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
+  const [stage, setStage] = useState<Stage>({ kind: 'start', message: null });
+  const [note, setNote] = useState('');
+  const [rows, setRows] = useState<RowDraft[]>([]);
+  const [slot, setSlot] = useState<Slot>(() => useLogDraft.getState().slot ?? defaultSlot(new Date(now()), tz));
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
+  useEffect(() => () => inFlight.current?.abort(), []);
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  const say = (message: string) => {
+    setStage({ kind: 'start', message });
+    AccessibilityInfo.announceForAccessibility(message);
+  };
+
+  const take = async (source: LabelPhotoSource) => {
+    setError(null);
+    const picked = await pickLabelPhoto(source);
+    if (!picked.ok) {
+      if (picked.reason === 'denied') say('Camera access is off · choose a photo instead');
+      else if (picked.reason === 'failed') say("Couldn't open that · type the meal instead");
+      return;
+    }
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setStage({ kind: 'reading' });
+    let jpeg: Uint8Array;
+    try {
+      jpeg = await prepareLabelPhoto(picked);
+    } catch (e) {
+      console.warn('meal photo: could not prepare the photo', e);
+      say("Couldn't use that photo · try another");
+      return;
+    }
+    const result = await readMealPhoto(jpeg, note, controller.signal);
+    if (controller.signal.aborted || inFlight.current !== controller) return;
+    inFlight.current = null;
+    if (!result.ok) {
+      say(result.message);
+      return;
+    }
+    setRows(rowsOf(result.read.items));
+    setStage({ kind: 'review', read: result.read, jpeg, preview: `data:image/jpeg;base64,${base64Of(jpeg)}` });
+    AccessibilityInfo.announceForAccessibility(`Estimated ${groupThousands(result.read.calories)} kcal. Check the items, then save.`);
+  };
+  const cancelRead = () => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setStage({ kind: 'start', message: null });
+  };
+
+  const save = async () => {
+    if (stage.kind !== 'review') return;
+    const parsed = itemsOf(rows);
+    if (!parsed.ok) {
+      setError(parsed.message);
+      return;
+    }
+    setError(null);
+    setStage({ ...stage, kind: 'saving' });
+    const at = new Date(now());
+    const description = (note.trim() || parsed.items.map((it) => it.name).join(', ')).slice(0, 500);
+    const result = await saveMealPhoto(db, stage.jpeg, {
+      eatenAt: at.toISOString(),
+      localDate: localDateOf(at, tz),
+      slot,
+      description,
+      items: parsed.items,
+      // Kept only while the numbers are the preview's: an edited meal is a hand edit (no hint)
+      adjustment: stage.read.adjustment && sameNumbers(stage.read, parsed.items) ? stage.read.adjustment : null,
+    });
+    if (result.ok) {
+      leave();
+      return;
+    }
+    setStage({ ...stage, kind: 'review' });
+    setError(result.message);
+  };
+
+  const changeRow = (i: number, patch: Partial<RowDraft>) => {
+    setError(null);
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
+  const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
+  const addRow = () => setRows((rs) => [...rs, { name: '', portion: '', kcal: '', protein: '' }]);
+
+  const totals = rows.reduce(
+    (a, r) => ({ kcal: a.kcal + (Number.parseInt(r.kcal, 10) || 0), protein: a.protein + (Number.parseFloat(r.protein) || 0) }),
+    { kcal: 0, protein: 0 },
+  );
+  const reviewing = stage.kind === 'review' || stage.kind === 'saving';
+
+  return (
+    <View testID="meal-photo" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title="Meal from a photo" back />
+      <ScrollView
+        ref={scrollRef}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, keyboardPadding(24)]}
+      >
+        {stage.kind === 'start' ? (
+          <View style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text style={[label, { color: t.muted }]}>Anything the photo can&apos;t show? Optional</Text>
+            <TextInput
+              accessibilityLabel="Note for the photo, optional"
+              value={note}
+              onChangeText={setNote}
+              maxLength={MAX_PHOTO_NOTE}
+              placeholder={'Like "half of it" or "cooked in butter"'}
+              placeholderTextColor={t.muted}
+              multiline
+              style={[styles.textInput, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
+            />
+            <Button title="Take a photo" disabled={offline} onPress={() => void take('camera')} />
+            <Button variant="secondary" title="Choose a photo" disabled={offline} onPress={() => void take('library')} />
+            {offline ? (
+              <Text style={[caption, { color: t.muted }]}>A photo estimate needs a connection. You can type the meal on Today instead.</Text>
+            ) : (
+              <Text style={[caption, { color: t.muted }]}>One photo counts as one estimate. You check the numbers before anything is saved.</Text>
+            )}
+            {stage.message ? (
+              <View accessibilityLiveRegion="polite" style={styles.message}>
+                <Icon name="info" size={18} color={t.text} />
+                <Text testID="meal-photo-message" style={[body, { color: t.text, flex: 1 }]}>
+                  {stage.message}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {stage.kind === 'reading' ? (
+          <View testID="meal-photo-reading" style={[styles.card, styles.reading, { backgroundColor: t.surface }]}>
+            <ActivityIndicator color={t.accent} />
+            <Text style={[body, { color: t.text, flex: 1 }]}>Estimating the meal…</Text>
+            <Button variant="secondary" title="Cancel" onPress={cancelRead} />
+          </View>
+        ) : null}
+
+        {reviewing ? (
+          <>
+            <Image accessibilityIgnoresInvertColors accessible={false} source={{ uri: stage.preview }} resizeMode="cover" style={[styles.photo, { backgroundColor: t.surface2 }]} />
+            <View style={[styles.card, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+                Estimate
+              </Text>
+              <Text
+                testID="photo-total"
+                accessibilityLabel={`${groupThousands(totals.kcal)} kcal${stage.read.range ? `, likely ${stage.read.range.low} to ${stage.read.range.high}` : ''}`}
+                style={[styles.total, { color: t.text }]}
+              >
+                {`${groupThousands(totals.kcal)} kcal`}
+              </Text>
+              {stage.read.range ? (
+                <Text testID="photo-range" style={[caption, { color: t.muted }]}>
+                  {`Likely ${groupThousands(stage.read.range.low)}–${groupThousands(stage.read.range.high)} kcal`}
+                </Text>
+              ) : null}
+              {stage.read.adjustment ? (
+                <Text testID="photo-adjustment" style={[caption, { color: t.text }]}>
+                  {adjustmentText(stage.read.adjustment)}
+                </Text>
+              ) : null}
+              <Text testID="photo-protein" style={[body, { color: t.text }]}>
+                {`${Math.round(totals.protein * 10) / 10} g protein · check this`}
+              </Text>
+              <Text style={[caption, { color: t.muted }]}>Photos often miss protein. Change it if you know better.</Text>
+              {stage.read.low ? <Text style={[caption, { color: t.text }]}>Hard to tell from this photo · check each item</Text> : null}
+            </View>
+
+            <View style={[styles.card, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+                Items
+              </Text>
+              {rows.map((r, i) => {
+                const name = r.name.trim() || `Item ${i + 1}`;
+                return (
+                  <View key={i} style={[styles.itemCard, { borderColor: t.border }]}>
+                    <View style={styles.itemRow}>
+                      <TextInput
+                        accessibilityLabel={`Item ${i + 1} name`}
+                        value={r.name}
+                        onChangeText={(v) => changeRow(i, { name: v })}
+                        placeholder="Item"
+                        placeholderTextColor={t.muted}
+                        maxLength={200}
+                        style={[styles.textInput, { flex: 1, color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
+                      />
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} onPress={() => removeRow(i)} style={styles.remove}>
+                        <Icon name="close" size={20} color={t.muted} />
+                      </Pressable>
+                    </View>
+                    {r.portion ? <Text style={[caption, { color: t.muted }]}>{r.portion}</Text> : null}
+                    <View style={styles.itemRow}>
+                      <Cell label={`${name}, calories`} unit="kcal" value={r.kcal} integer onChange={(v) => changeRow(i, { kcal: kcalInput(v) })} />
+                      <Cell label={`${name}, protein`} unit="g protein" value={r.protein} onChange={(v) => changeRow(i, { protein: gramsInput(v) })} />
+                    </View>
+                  </View>
+                );
+              })}
+              <Pressable accessibilityRole="button" accessibilityLabel="Add item" onPress={addRow} style={styles.addItem}>
+                <Icon name="add" size={20} color={t.accent} />
+                <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>Add item</Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.card, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+                Meal
+              </Text>
+              <View accessibilityRole="radiogroup" style={styles.slots}>
+                {SLOTS.map((s) => (
+                  <Pressable
+                    key={s}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: slot === s }}
+                    accessibilityLabel={SLOT_LABEL[s]}
+                    onPress={() => setSlot(s)}
+                    style={[styles.slot, { borderColor: slot === s ? t.accent : t.border, backgroundColor: slot === s ? t.surfaceHi : 'transparent' }]}
+                  >
+                    <Text style={[label, { color: t.text }]}>{SLOT_LABEL[s]}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+
+      {reviewing ? (
+        <>
+          {error ? (
+            <View accessibilityLiveRegion="polite" style={[styles.footerMessage, { borderTopColor: t.border }]}>
+              <Icon name="error" size={18} color={t.text} />
+              <Text testID="meal-photo-error" style={[body, { color: t.text, flex: 1 }]}>
+                {error}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+            <View style={{ flex: 1 }}>
+              <Button variant="secondary" title="Retake" disabled={stage.kind === 'saving'} onPress={() => setStage({ kind: 'start', message: null })} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Save" busy={stage.kind === 'saving'} onPress={() => void save()} />
+            </View>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function Cell({ label: a11y, unit, value, onChange, integer }: { label: string; unit: string; value: string; onChange: (v: string) => void; integer?: boolean }) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.cellWrap}>
+      <TextInput
+        accessibilityLabel={a11y}
+        value={value}
+        onChangeText={onChange}
+        keyboardType={integer ? 'number-pad' : 'decimal-pad'}
+        inputMode={integer ? 'numeric' : 'decimal'}
+        placeholder="0"
+        placeholderTextColor={t.muted}
+        selectTextOnFocus
+        maxFontSizeMultiplier={1.3}
+        style={[styles.cell, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
+      />
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[caption, { color: t.muted, flexShrink: 1 }]}>
+        {unit}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 12 },
+  card: { borderRadius: radii.lg, padding: 16, gap: 10 },
+  textInput: { ...body, minHeight: 48, borderRadius: radii.sm, borderWidth: 1, paddingHorizontal: 12 },
+  reading: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+  photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: radii.lg },
+  total: { fontFamily: fonts.numeral700, fontSize: 28, lineHeight: 34 },
+  itemCard: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 6 },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  remove: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  cellWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
+  cell: {
+    width: 72,
+    minHeight: 48,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    textAlign: 'right',
+    fontFamily: fonts.numeral700,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
+  slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  slot: { minHeight: 48, paddingHorizontal: 14, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center' },
+  message: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  footerMessage: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+});

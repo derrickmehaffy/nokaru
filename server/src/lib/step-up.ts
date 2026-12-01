@@ -1,3 +1,5 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
 /**
  * Step-up freshness for raising a connector area in the app (M7, docs/contracts/mcp-write.md §2.2).
  *
@@ -52,3 +54,27 @@ export function isFresh(session: { id: string; createdAt: Date | string }, now =
 
 /** Tests only. */
 export const resetStepUps = (): void => stepped.clear();
+
+/**
+ * The header the settings PATCH sends its in-process step-up call with (QA 1 on #262): the step-up
+ * endpoint answers only calls carrying it, so a client can't call it directly and pick its own
+ * x-forwarded-for for the per-IP limiter. Only the PATCH, which sets that header from the address
+ * Koa resolved, reaches it.
+ */
+export const INTERNAL_HEADER = 'x-nokaru-step-up';
+
+// A random secret per process, on a global key so every loaded copy of this file shares it. Never
+// logged, never sent anywhere but in-process (engine.handle), and changed on every restart
+const SECRET_KEY = Symbol.for('nokaru.stepUpInternal');
+const secretHolder = globalThis as unknown as Record<symbol, string | undefined>;
+
+/** The process's internal step-up secret. */
+export const internalStepUpSecret = (): string => (secretHolder[SECRET_KEY] ??= randomBytes(32).toString('hex'));
+
+/** Whether `value` is the internal secret, compared in constant time. */
+export function isInternalStepUp(value: string | null | undefined): boolean {
+  if (typeof value !== 'string') return false;
+  const expected = Buffer.from(internalStepUpSecret());
+  const given = Buffer.from(value);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}

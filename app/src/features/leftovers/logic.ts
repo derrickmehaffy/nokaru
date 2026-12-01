@@ -32,12 +32,29 @@ export function restText(rest: number): string {
   return named[key] ?? `${Math.round(rest * 100)}%`;
 }
 
+const FRACTION_TEXT: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75 };
+const TRAILING_FRACTION = /\s*\((¼|½|¾|\d{1,3}%)\)\s*$/;
+
+/** The fraction a leftover's name ends with ("(½)" → 0.5, "(40%)" → 0.4), or null. */
+export function nameFraction(name: string): number | null {
+  const m = TRAILING_FRACTION.exec(name);
+  if (!m) return null;
+  return FRACTION_TEXT[m[1]] ?? Number.parseInt(m[1], 10) / 100;
+}
+
+/** A leftover name's base: no "Leftover:" prefix and no trailing fractions ("Burrito bowl"). */
+export function restBase(text: string): string {
+  let base = text.trim().replace(/^leftover:\s*/i, '');
+  while (TRAILING_FRACTION.test(base)) base = base.replace(TRAILING_FRACTION, '');
+  return base.trim();
+}
+
 /** The leftover a meal entry was logged from, when it was one (for `fromLeftover`). */
 function parentLeftover(db: Db, meal: Pick<MealRow, 'source' | 'savedMeal'>) {
   if (meal.source !== 'saved' || !meal.savedMeal) return null;
   return (
     db
-      .select({ documentId: savedMeals.documentId, expiresAt: savedMeals.expiresAt })
+      .select({ documentId: savedMeals.documentId, expiresAt: savedMeals.expiresAt, name: savedMeals.name })
       .from(savedMeals)
       .where(and(eq(savedMeals.documentId, meal.savedMeal), eq(savedMeals.kind, 'leftover')))
       .get() ?? null
@@ -72,13 +89,15 @@ export async function saveRest(db: Db, meal: MealRow, at: number): Promise<{ cli
   if (parent?.expiresAt) expires = Math.min(expires, Date.parse(parent.expiresAt));
   const expiresAt = new Date(expires).toISOString();
   const clientId = newClientId();
-  const base = meal.description.trim() || 'Meal';
+  const base = restBase(meal.description) || 'Meal';
+  // The rest of a leftover is named as a share of the original meal: half of a "(½)" is "(¼)"
+  const share = Math.round(rest * (parent ? (nameFraction(parent.name) ?? 1) : 1) * 100) / 100;
   await enqueue(db, {
     entity: 'saved_meals',
     clientId,
     op: 'create',
     payload: {
-      name: `${base.slice(0, MAX_NAME - 8)} (${restText(rest)})`,
+      name: `${base.slice(0, MAX_NAME - 8)} (${restText(share)})`,
       description: meal.description.trim().slice(0, 500),
       items: items.map(({ fixed: _f, ...it }) => it),
       calories,

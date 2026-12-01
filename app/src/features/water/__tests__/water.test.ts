@@ -5,6 +5,8 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 
+import type { Profile } from '@nokaru/shared';
+
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { ApiError } from '@/api/client';
@@ -14,6 +16,8 @@ import { outbox } from '@/data/schema';
 import { pickBanner } from '@/features/today/BannerSlot';
 import { flush, getPullErrors, resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
+import { useProfile } from '@/state/profile';
+import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
 import { logWater, relogWater, removeWater, totalMl, WaterDayFullError, waterOn } from '../data';
 import {
@@ -85,6 +89,54 @@ describe('settings: goal and My containers (device-local)', () => {
     expect(setGoal('oz', 0)).toBe(false);
     expect(setGoal('oz', 80)).toBe(true);
     expect(fromMl(getWaterSettings('oz').goalMl, 'oz')).toBe(80);
+  });
+});
+
+describe('the goal on the profile (#286: it follows the owner across devices)', () => {
+  const PROFILE = { units: 'imperial', timezone: TZ, startDate: '2026-11-01' } as unknown as Profile;
+  beforeEach(() => {
+    resetWaterSettingsForTests();
+    clearProfilePatch();
+    useProfile.setState({ profile: { ...PROFILE } });
+  });
+  afterEach(() => {
+    clearProfilePatch();
+    useProfile.setState({ profile: null });
+  });
+
+  it("the profile's goal wins when set; without it (an older server, or never set) the device's", () => {
+    expect(getWaterSettings('ml').goalMl).toBe(1900);
+    useProfile.setState({ profile: { ...PROFILE, waterGoalMl: 2500 } as Profile });
+    expect(getWaterSettings('ml').goalMl).toBe(2500);
+    useProfile.setState({ profile: { ...PROFILE, waterGoalMl: null } as Profile });
+    expect(getWaterSettings('ml').goalMl).toBe(1900);
+    // Out of the profile's bounds (never valid from the server): ignored
+    useProfile.setState({ profile: { ...PROFILE, waterGoalMl: 9000 } as unknown as Profile });
+    expect(getWaterSettings('ml').goalMl).toBe(1900);
+  });
+
+  it('saving a goal keeps it on the device and queues it on the profile in whole ml', () => {
+    expect(setGoal('oz', 80)).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(WATER_SETTINGS_KEY)!).goalMl).toBe(2365.9);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ waterGoalMl: 2366 });
+    expect(fromMl(getWaterSettings('oz').goalMl, 'oz')).toBe(80);
+  });
+
+  it("refuses a goal outside the profile's 500–6,000 ml, and queues nothing", () => {
+    expect(setGoal('ml', 499)).toBe(false);
+    expect(setGoal('ml', 6001)).toBe(false);
+    expect(setGoal('oz', 16)).toBe(false);
+    expect(setGoal('oz', 203)).toBe(false);
+    expect(useProfilePatch.getState().record).toBeNull();
+    expect(setGoal('ml', 500)).toBe(true);
+    expect(setGoal('ml', 6000)).toBe(true);
+  });
+
+  it('signed out (no profile): the device keeps it, nothing is queued', () => {
+    useProfile.setState({ profile: null });
+    expect(setGoal('ml', 2000)).toBe(true);
+    expect(getWaterSettings('ml').goalMl).toBe(2000);
+    expect(useProfilePatch.getState().record).toBeNull();
   });
 });
 
