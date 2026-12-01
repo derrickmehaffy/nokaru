@@ -1,6 +1,6 @@
 import { eq, or } from 'drizzle-orm';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatWeight } from '@nokaru/shared';
 
 import { now } from '@/data/clock';
@@ -11,7 +11,8 @@ import { Section, SettingsScreen } from '@/features/settings/ui';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
-import { body, caption, fonts, label } from '@/theme/type';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, title as titleType } from '@/theme/type';
 import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
 import { relativeWhen, shortDay } from './copy';
 
@@ -38,6 +39,19 @@ export const changesCopy = {
   load: 'Can’t load the changes right now.',
   retry: 'Try again',
   offline: 'Needs a connection',
+  // Why there's no Undo (the server only says undoable: false; the phone knows whether the entry is still there)
+  whyChanged: 'Changed since, so it can’t be undone here.',
+  whyDeleted: 'Entry deleted, so it can’t be undone here.',
+  whyOther: 'Can’t be undone any more.',
+  // The confirm: an undo happens once and can't itself be undone
+  confirm_log_meal: 'Remove the meal Claude logged?',
+  confirm_update_meal: 'Put the meal back as it was?',
+  confirm_delete_meal: 'Bring back the meal Claude deleted?',
+  confirm_log_weight: 'Remove the weigh-in Claude logged?',
+  confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_other: 'Undo this change?',
+  confirmNote: 'This can’t be redone.',
+  cancel: 'Cancel',
 } as const;
 const TOOL: Record<string, keyof typeof changesCopy> = {
   log_meal: 'log_meal',
@@ -49,6 +63,16 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
 export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
+  return localEntry(db, c, units).detail;
+}
+
+/** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
+export function localEntry(
+  db: Db,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>,
+  units: 'imperial' | 'metric',
+): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
+  const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
   const ids = <T extends { clientId: unknown; documentId: unknown }>(t: T) => {
     const conds = [];
     if (c.clientId) conds.push(eq(t.clientId as never, c.clientId));
@@ -57,16 +81,25 @@ export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 
   };
   if (c.type === 'meal') {
     const w = ids(mealEntries);
-    return w ? (db.select({ d: mealEntries.description }).from(mealEntries).where(w).get()?.d ?? null) : null;
+    const row = w ? db.select({ d: mealEntries.description, deletedAt: mealEntries.deletedAt }).from(mealEntries).where(w).get() : undefined;
+    return { detail: row?.d ?? null, state: state(row) };
   }
   if (c.type === 'weight') {
     const w = ids(weightEntries);
-    const kg = w ? db.select({ kg: weightEntries.weightKg }).from(weightEntries).where(w).get()?.kg : undefined;
-    return kg != null ? formatWeight(kg, units) : null;
+    const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
+    return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
   }
   const w = ids(dayOffs);
-  const date = w ? db.select({ d: dayOffs.localDate }).from(dayOffs).where(w).get()?.d : undefined;
-  return date ? shortDay(`${date}T12:00:00.000Z`) : null;
+  const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
+  return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
+}
+
+/** Why a change that isn't undone has no Undo. */
+export function whyNoUndo(tool: string, state: 'live' | 'deleted' | 'unknown'): string {
+  // A deleted meal's undo brings it back, so a deleted row explains nothing for delete_meal
+  if (state === 'deleted' && tool !== 'delete_meal') return changesCopy.whyDeleted;
+  if (state === 'live' || state === 'deleted') return changesCopy.whyChanged;
+  return changesCopy.whyOther;
 }
 
 /**
@@ -84,6 +117,7 @@ export function ChangesScreen() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState<{ change: ClaudeChange; detail: string | null } | null>(null);
 
   // State is set only after the request (never synchronously inside the effect)
   const load = useCallback(async (before?: string) => {
@@ -145,10 +179,10 @@ export function ChangesScreen() {
         <Section>
           {changes.map((c, i) => {
             const what = changesCopy[TOOL[c.tool] ?? 'other'];
-            const detail = localDetail(db, c, units);
+            const { detail, state } = localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');
-            const note = notes[c.id] ?? (c.undoneAt ? changesCopy.undone : null);
+            const note = notes[c.id] ?? (c.undoneAt ? changesCopy.undone : !c.undoable ? whyNoUndo(c.tool, state) : null);
             return (
               <View key={c.id} testID={`claude-change-${c.id}`} style={[styles.row, i < changes.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
                 <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[what, detail, meta, note].filter(Boolean).join('. ')}>
@@ -168,7 +202,7 @@ export function ChangesScreen() {
                     accessibilityLabel={changesCopy.undoA11y.replace('{what}', detail ? `${what}, ${detail}` : what)}
                     accessibilityState={{ disabled: offline || busy !== null }}
                     disabled={offline || busy !== null}
-                    onPress={() => void undo(c)}
+                    onPress={() => setAsking({ change: c, detail })}
                     style={styles.button}
                   >
                     <Text style={[label, { color: offline ? t.muted : t.text, fontFamily: fonts.body600 }]}>{changesCopy.undo}</Text>
@@ -186,11 +220,52 @@ export function ChangesScreen() {
         </Pressable>
       ) : null}
       {changes && changes.length ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{changesCopy.note}</Text> : null}
+
+      <Modal visible={asking !== null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setAsking(null)}>
+        <Pressable accessibilityLabel={changesCopy.cancel} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => setAsking(null)} />
+        <View style={styles.center} pointerEvents="box-none">
+          {asking ? (
+            <View testID="claude-undo-confirm" style={[styles.dialog, { backgroundColor: t.surfaceHi }]}>
+              <Text accessibilityRole="header" style={[titleType, { color: t.text }]}>
+                {changesCopy[`confirm_${asking.change.tool}` as keyof typeof changesCopy] ?? changesCopy.confirm_other}
+              </Text>
+              {asking.detail ? (
+                <Text testID="claude-undo-confirm-detail" style={[body, { color: t.text }]}>
+                  {asking.detail}
+                </Text>
+              ) : null}
+              <Text style={[caption, { color: t.muted }]}>{changesCopy.confirmNote}</Text>
+              <View style={styles.buttons}>
+                <Pressable accessibilityRole="button" onPress={() => setAsking(null)} style={[styles.dialogButton, { backgroundColor: t.surface2 }]}>
+                  <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{changesCopy.cancel}</Text>
+                </Pressable>
+                <Pressable
+                  testID="claude-undo-confirm-ok"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const c = asking.change;
+                    setAsking(null);
+                    void undo(c);
+                  }}
+                  style={[styles.dialogButton, { backgroundColor: t.accent }]}
+                >
+                  <Text style={[body, { color: t.onAccent, fontFamily: fonts.body600 }]}>{changesCopy.undo}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </SettingsScreen>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  scrim: { backgroundColor: 'rgba(0,0,0,0.6)' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  dialog: { width: '100%', maxWidth: 480, borderRadius: radii.lg, padding: 16, gap: 12 },
+  buttons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  dialogButton: { flexGrow: 1, minHeight: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   button: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
 });

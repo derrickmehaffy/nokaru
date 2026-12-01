@@ -273,8 +273,9 @@ function AreaRow({
                 accessibilityRole="radio"
                 accessibilityLabel={`${name}: ${LEVEL_WORD[c.level]}${c.allowed ? '' : `, ${accessCopy.reconnect}`}`}
                 accessibilityState={{ checked: on, disabled: disabled || !c.allowed }}
-                disabled={disabled || !c.allowed || on}
-                onPress={() => onPick(c.level)}
+                // The current level stays enabled (TalkBack: "checked", never "checked, disabled"); a tap on it does nothing
+                disabled={disabled || !c.allowed}
+                onPress={() => (on ? undefined : onPick(c.level))}
                 style={[styles.segment, { backgroundColor: on ? t.surfaceHi : t.surface2, opacity: c.allowed ? 1 : 0.4 }]}
               >
                 <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{LEVEL_WORD[c.level]}</Text>

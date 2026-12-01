@@ -1,6 +1,6 @@
 import { useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -18,6 +18,9 @@ import type { Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
 import { connectorAddress } from './connector';
 import { cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
+
+/** From this text size on a narrow screen, an app row puts Disconnect under its text (QA: 200% broke words). */
+export const APP_STACK_FONT_SCALE = 1.5;
 
 type Confirm = { kind: 'one'; app: ConnectedApp } | { kind: 'all' } | { kind: 'off' };
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ConnectedApps };
@@ -222,6 +225,8 @@ function AppRow({
   onAreas: (areas: Levels) => void;
 }) {
   const { t } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = fontScale >= APP_STACK_FONT_SCALE && width < 600;
   const lines = [
     cfmt('app.connected', { date: shortDay(app.connectedAt) }),
     app.lastUsedAt ? cfmt('app.lastUsed', { when: relativeWhen(app.lastUsedAt, now()) }) : claudeCopy['app.notUsed'],
@@ -232,8 +237,9 @@ function AppRow({
   const { areas, ceiling } = app;
   return (
     <View style={[!last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
-      <View testID={`claude-app-${app.id}`} style={styles.app}>
-        <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
+      {/* Large text on the narrow cover: Disconnect goes under the text, so the host and dates keep the whole width */}
+      <View testID={`claude-app-${app.id}`} style={[styles.app, stacked && styles.appStacked]}>
+        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
           <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
           <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
           {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
@@ -243,7 +249,7 @@ function AppRow({
           accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
           disabled={disabled}
           onPress={onDisconnect}
-          style={styles.disconnect}
+          style={[styles.disconnect, stacked && { alignSelf: 'flex-start', paddingHorizontal: 0 }]}
         >
           <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
         </Pressable>
@@ -264,5 +270,6 @@ const styles = StyleSheet.create({
   url: { borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.body500 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   app: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  appStacked: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
   disconnect: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
 });

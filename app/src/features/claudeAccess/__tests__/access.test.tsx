@@ -26,6 +26,9 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
   };
 });
+// The cover screen (narrow), at a text size the tests set
+const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => mockDims.value }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
 let mockTwoStep = false;
 jest.mock('@/auth/twoStep', () => ({ ...jest.requireActual('@/auth/twoStep'), twoStepEnabled: jest.fn(async () => mockTwoStep) }));
@@ -136,7 +139,10 @@ beforeEach(() => {
     return json(404, {});
   });
 });
-afterEach(() => setClock(null));
+afterEach(() => {
+  setClock(null);
+  mockDims.value = { ...mockDims.value, fontScale: 1 };
+});
 
 const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } };
 const renderIt = () =>
@@ -203,6 +209,34 @@ it('a lower needs no step-up (Read only confirms in words); a migrated grant nee
   await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
   await waitFor(() => expect(patches()).toHaveLength(1));
   expect(patches()[0].body).toEqual({ areas: { ...READ_ALL }, preset: 'read_only' });
+});
+
+// QA 1 on #256: TalkBack said "Meals: Write, checked, disabled" for the current level
+it('Advanced: the current level is checked but not disabled, and tapping it sends nothing', async () => {
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+  const cur = screen.getByTestId('claude-area-meals-read');
+  expect(cur.props.accessibilityState).toEqual({ checked: true, disabled: false });
+  await fireEvent.press(cur);
+  expect(patches()).toEqual([]);
+  expect(screen.queryByTestId('claude-dialog-raise')).toBeNull();
+});
+
+// QA 1 on #256: at 200% on the cover, Disconnect squeezed the text column and broke words mid-way
+const flatStyle = (el: { props: { style?: unknown } }) => Object.assign({}, ...[el.props.style].flat(3).filter(Boolean)) as { flexDirection?: string };
+
+it('normal text: Disconnect sits beside the app text', async () => {
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  await renderIt();
+  expect(flatStyle(await screen.findByTestId('claude-app-g1')).flexDirection).toBe('row');
+});
+
+it('large text (200%) on the cover: Disconnect goes under the app text', async () => {
+  mockDims.value = { ...mockDims.value, fontScale: 2 };
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  await renderIt();
+  expect(flatStyle(await screen.findByTestId('claude-app-g1')).flexDirection).toBe('column');
 });
 
 it('Advanced: above the ceiling is disabled with "Reconnect in Claude to allow"; a health raise shows its disclosure and sends the flag', async () => {

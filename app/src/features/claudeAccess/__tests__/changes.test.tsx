@@ -92,6 +92,12 @@ const renderIt = () =>
     </SafeAreaProvider>,
   );
 
+/** Undo, then the confirm's Undo. */
+async function undoIt(id: string) {
+  await fireEvent.press(await screen.findByTestId(`claude-change-undo-${id}`));
+  await fireEvent.press(await screen.findByTestId('claude-undo-confirm-ok'));
+}
+
 it("lists what Claude did with the phone's own words for the entry, when, and the app's host as plain text", async () => {
   db.insert(mealEntries)
     .values({ clientId: 'm1', documentId: 'doc-c3', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Chicken salad', source: 'ai' } as never)
@@ -119,12 +125,12 @@ it("lists what Claude did with the phone's own words for the entry, when, and th
 it('Undo: "Undone"; edited since: in words; a second undo: "Already undone."', async () => {
   list = [change('c3'), change('c2')];
   await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
+  await undoIt('c3');
   expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Undone');
   expect(screen.queryByTestId('claude-change-undo-c3')).toBeNull();
   expect(calls).toContain('POST /api/me/claude-changes/c3/undo');
   undoAnswer = { status: 409, code: 'changed_since' };
-  await fireEvent.press(screen.getByTestId('claude-change-undo-c2'));
+  await undoIt('c2');
   expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('You’ve changed this since, so it can’t be undone here.');
 });
 
@@ -132,14 +138,48 @@ it('409 already_undone and 404 (the entry is gone) each say so; offline, Undo is
   list = [change('c4'), change('c3'), change('c2')];
   undoAnswer = { status: 409, code: 'already_undone' };
   await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-change-undo-c4'));
+  await undoIt('c4');
   expect(await screen.findByTestId('claude-change-note-c4')).toHaveTextContent('Already undone.');
   undoAnswer = { status: 404 };
-  await fireEvent.press(screen.getByTestId('claude-change-undo-c3'));
+  await undoIt('c3');
   expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('This can’t be undone any more: the entry is gone.');
   useNetwork.setState({ online: false });
   expect(await screen.findByText('Needs a connection')).toBeOnTheScreen();
   expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+// QA 1 on #256: an undo deletes what Claude logged and can't itself be undone, so it asks first,
+// naming the entry from the phone's own row
+it('Undo asks first, naming the meal; Cancel sends nothing', async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-c3', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Chicken salad', source: 'ai' } as never)
+    .run();
+  list = [change('c3')];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
+  expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the meal Claude logged\?Chicken saladThis can’t be redone\./);
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByTestId('claude-undo-confirm')).toBeNull();
+  expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Undone');
+  expect(calls).toContain('POST /api/me/claude-changes/c3/undo');
+});
+
+it('no Undo says why: changed since (still here), entry deleted, or neither known', async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-e1', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Soup', source: 'ai' } as never)
+    .run();
+  db.insert(dayOffs).values({ clientId: 'o1', documentId: 'doc-d1', updatedAt: NOW.toString(), deletedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+  list = [
+    change('e1', { tool: 'update_meal', documentId: 'doc-e1', clientId: null, undoable: false }),
+    change('d1', { tool: 'mark_day_off', type: 'day_off', documentId: 'doc-d1', clientId: null, undoable: false }),
+    change('x1', { tool: 'log_weight', type: 'weight', documentId: 'nowhere', clientId: null, undoable: false }),
+  ];
+  await renderIt();
+  expect(await screen.findByTestId('claude-change-note-e1')).toHaveTextContent('Changed since, so it can’t be undone here.');
+  expect(screen.getByTestId('claude-change-note-d1')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  expect(screen.getByTestId('claude-change-note-x1')).toHaveTextContent('Can’t be undone any more.');
 });
 
 it('pages of 50, following nextBefore until it is null', async () => {
