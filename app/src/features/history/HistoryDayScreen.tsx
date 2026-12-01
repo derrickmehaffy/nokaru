@@ -28,6 +28,9 @@ import { radii } from '@/theme/tokens';
 import { body, caption, display, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
+import { totalMl, waterOn } from '@/features/water/data';
+import { formatAmount, unitFor } from '@/features/water/units';
+import { WaterDayList } from '@/features/water/WaterDayList';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
@@ -62,6 +65,9 @@ export function HistoryDayScreen({
   const isDayOff = useIsDayOff(db, date);
   const steps = useLive(() => stepsBetween(db, date, date).get(date) ?? null, [db, date], ['daily_steps']);
   const weighIn = useLive(() => weighInOn(db, date), [db, date], ['weight_entries']);
+  const waterMl = useLive(() => totalMl(waterOn(db, date)), [db, date], ['water_entries']);
+  const waterUnit = unitFor(units);
+  const [drinks, setDrinks] = useState(false);
 
   const { toast, show: showToast, undo } = useUndoToast();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
@@ -158,6 +164,15 @@ export function HistoryDayScreen({
               value={weighIn != null ? formatWeight(weighIn, units).replace(/ (lb|kg)$/, '') : historyCopy['day.weighIn.add']}
               onPress={weighIn == null ? () => setWeighing(true) : undefined}
             />
+            {/* The day's water: a tap lists its drinks (owner request) */}
+            <Chip
+              testID="history-day-water"
+              icon="water_drop"
+              tint={t.steps}
+              name={historyCopy['day.water']}
+              value={waterMl > 0 ? formatAmount(waterMl, waterUnit) : '—'}
+              onPress={() => setDrinks(true)}
+            />
           </View>
         </View>
 
@@ -183,6 +198,16 @@ export function HistoryDayScreen({
         ) : null}
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
+      <WaterDayList
+        db={db}
+        date={date}
+        day={day}
+        tz={tz}
+        unit={waterUnit}
+        visible={drinks}
+        onClose={() => setDrinks(false)}
+        onToast={(m, u) => showToast(m, u)}
+      />
       <WeighInSheet
         // A fresh sheet (empty field, no error) each time it opens
         key={weighing ? 'open' : 'closed'}
@@ -234,12 +259,14 @@ function DayHero({ eaten, target, known }: { eaten: number; target: number | nul
 }
 
 function Chip({
+  testID,
   icon,
   tint,
   name,
   value,
   onPress,
 }: {
+  testID?: string;
   icon: string;
   tint: string;
   name: string;
@@ -256,6 +283,7 @@ function Chip({
   );
   return onPress ? (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${value}`}
       onPress={onPress}
@@ -264,7 +292,7 @@ function Chip({
       {inner}
     </Pressable>
   ) : (
-    <View accessible accessibilityLabel={`${name}: ${value}`} style={[styles.chip, { backgroundColor: t.surface2 }]}>
+    <View testID={testID} accessible accessibilityLabel={`${name}: ${value}`} style={[styles.chip, { backgroundColor: t.surface2 }]}>
       {inner}
     </View>
   );
