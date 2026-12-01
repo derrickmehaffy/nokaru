@@ -1,6 +1,7 @@
 # Activity contract: `activity-sessions` and Health Connect enrichment
 
-Status: **draft** (v1.4.0; revised for security's NO-GO on #334: activities gated on the consent wording version). It goes to QA 3 and security for review, and to App B for the app side.
+Status: **draft** (v1.4.0), revised for the #334 reviews: security, QA 3 and App B. It goes to QA 3
+and security for review, and to App B for the app side.
 Design: the PM's ad-hoc workouts design of 2026-12-01 (its "Decided" section; kept outside the
 repo). Owner: Server session once built. Changes go through the PM.
 
@@ -30,12 +31,12 @@ Shared schemas in `@nokaru/shared`:
 | Field | Type | Rules |
 |---|---|---|
 | `clientId` | uuid v4 | fixed at create (ignored on update) |
-| `localDate` | `YYYY-MM-DD` | a real calendar date: the day in the phone's zone when the workout **started**, within **1 day** of `startedAt`'s UTC date (any zone fits), so the daily cap bounds the total (security) |
+| `localDate` | `YYYY-MM-DD` | a real calendar date: the day in the phone's zone when the workout **started**, within **1 day** of `startedAt`'s UTC date (any zone fits). Stored as sent: the server **never recomputes** it from `startedAt`, so a workout begun before midnight stays on that day |
 | `type` | enum | `walk`, `run`, `ride`, `hike`, `elliptical`, `row`, `swim`, `yoga`, `other` |
-| `startedAt` | ISO datetime with offset | required |
+| `startedAt` | ISO datetime with offset | required; from 2010-01-01 to a day from now (security: with `localDate` tied to it, the daily cap bounds the total) |
 | `endedAt` | ISO datetime with offset | required, **after** `startedAt`, at most **24 h** after it |
 | `movingSeconds` | integer, from 0 | the time with pauses taken out. At most the span `endedAt − startedAt`, rounded up to the second |
-| `pauses` | array of `{ from, to }`, ISO with offset | at most **100**. Each has `from` before `to`, inside `[startedAt, endedAt]`. Defaults to `[]`, and a `PUT` replaces it whole |
+| `pauses` | array of `{ from, to }`, ISO with offset | at most **100** stored pauses (an open pause on the device isn't sent until it ends; the app stops offering Pause at 100). Each has `from` **strictly before** `to` (a zero-length pause is invalid, and the app drops them before sending), inside `[startedAt, endedAt]`, **in order and not overlapping** (each `from` at or after the previous `to`). Defaults to `[]`, and a `PUT` replaces it whole |
 | `distanceM` | number above 0, at most 1,000,000, at most 1 decimal, or null | typed by the user, or taken from Health Connect. **Always metres**; the app converts for display |
 | `feel` | `easy`, `ok`, `hard`, or null | how it felt |
 | `notes` | string, at most 500 after trimming, or null | the user's own note |
@@ -63,9 +64,18 @@ Shared schemas in `@nokaru/shared`:
     unique.
   - A second import of the same record, from a second phone or a retry, is **409** with
     `error.details` `{ code: "already_exists", field: "hcRecordId", documentId, clientId }`. That
-    names the owner's existing row, for the app to adopt.
-  - A merge that sets `hcRecordId` on a Nokaru row while an import row has it live also gets 409.
-    The app tombstones the import row first (§3).
+    names the owner's existing row, for the app to adopt. Because the rule is per owner, those
+    ids are **always the caller's own** row's, never another user's.
+  - A merge that sets `hcRecordId` on a Nokaru row while another live row has it also gets 409.
+    §3 says what the app does then.
+- **Both limits are atomic.** The `hcRecordId` check and the 50-a-day count each run under the
+  per-owner lock, held until the write's transaction ends (`lib/owner-lock.ts`, as for the gym and
+  water caps and `my-foods`). Each has its own lock key, and a write takes them in a fixed order,
+  so they never deadlock. Tests pin both:
+  - concurrent creates of one `hcRecordId` give exactly one 201 (the others 409);
+  - concurrent creates on a day with 49 already there give exactly one 201 (the others 400).
+
+  A partial unique index can't express it: Strapi 5 keeps the owner in a link table.
 - **Indexes:**
   - `(updated_at, document_id)` for the pull;
   - `local_date` for day views;
@@ -84,21 +94,31 @@ the same on an activity session and on a gym session's cardio block.
 | `maxHr` | integer 20–250, or null | at least `avgHr` when both are set |
 | `activeKcal` | number 0–10,000, at most 1 decimal, or null | burned during the window. **Shown only, never added back to "eaten"** (design non-goal) |
 | `distanceM` | number 0–1,000,000, at most 1 decimal, or null | the Health Connect distance (the session's own `distanceM` stays the user's) |
-| `from` | array of package names, at most 10 | the apps the numbers came from, for "from Zepp" |
+| `from` | array of at most 10 Android package names, each at most 255 and matching the pattern below | the apps the numbers came from, for "from Zepp" |
 | `readAt` | ISO datetime with offset | when the phone read them. A later read replaces the whole object |
 
 - `hcOrigin` and each `from` entry must look like a package name (`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`),
   not only fit the length.
 - Unknown keys are dropped. An object with every number null is allowed; it means "read, nothing
   there yet".
-- **Gym finishers.** `CardioBlock` in `workout-session.cardio` gains `enrichment`
-  (`ActivityEnrichment` or null, optional). Nothing else about cardio changes.
-- **Older apps keep it** (1.3.0 replaces `cardio` whole on a `PUT` and doesn't know the field).
-  When a sent block **omits** `enrichment`, the server copies the stored block's `enrichment`, if
-  the stored block at the same index has the same `kind`. Sending `enrichment: null` clears it.
-  A changed `kind` or a block past the stored count gets none.
-- No time window is stored on a cardio block. The phone derives it (the session's times and the
-  block's minutes) and reads Health Connect itself.
+- **Gym sessions gain three optional fields** (App B and the app session, for design goal 6). All
+  are additive, and all **keep the stored value when a `PUT` omits them**, because 1.3.0 replaces
+  `sets` and `cardio` whole and doesn't know them:
+
+  | Field | Type | Kept from the stored session when omitted, matched by… |
+  |---|---|---|
+  | `cardio[].enrichment` | `ActivityEnrichment` or null | the same index **and** the same `kind` |
+  | `cardio[].startedAt` | ISO datetime with offset, or null: when the block started, so its Health Connect window is exact | the same index **and** the same `kind` |
+  | `sets[].doneAt` | ISO datetime with offset, or null: when the set was ticked done (per-set heart rate) | the same `exerciseId` **and** `setIndex`, and only while the sent set is still `done` (an un-tick by an old app drops it) |
+
+  - Sending `null` clears the field. A block or set with no stored match gets none.
+  - Copying happens only from the caller's own stored session.
+  - **The known limit:** if a 1.3.0 user deletes a cardio block so that a later block shifts onto
+    an index whose stored block has the same `kind`, the shifted block inherits that block's
+    numbers. Sessions have at most 4 blocks, mostly of different kinds, so it's rare. The next
+    1.4.0 read replaces them.
+- The phone reads Health Connect itself. A block's window is its `startedAt` plus its minutes,
+  or, when that's absent (older rows), it's derived from the session's times.
 
 ## 3. Import and merge (the phone's job)
 
@@ -114,18 +134,47 @@ The server can't see Health Connect, so these rules are the app's. The server en
   half of the shorter one**, it never gets a row of its own. Instead it fills that entry's
   `enrichment`, and on an activity session it also sets `hcRecordId` and `hcOrigin`. Its `source`
   stays `nokaru`.
-  - An import row that existed before the merge is tombstoned first, so the 409 above can't fire.
+  - An import row the phone already has is tombstoned first, in the same sync pass, before the
+    merge `PUT`.
+  - **A 409 on the merge `PUT`** (another phone imported or merged the record first, and this phone
+    hasn't pulled it yet). The 409 names the caller's own row:
+    - **an import row** (`source: health_connect`): the app tombstones it, then retries the merge
+      **once**;
+    - **a `nokaru` row** (another phone merged the record into a different workout): the app drops
+      this merge. It keeps its own `enrichment` and sets no `hcRecordId` or `hcOrigin`.
+
+    A second 409 is treated like the second case. App tests pin both paths.
 - **Re-reads.** Zepp writes only after the band syncs. Until it does, the app shows "Waiting for
   strap data" and re-reads later. Each re-read replaces `enrichment` (with a new `readAt`).
 
-## 4. Sync
+## 4. Health Connect permissions (the phone)
+
+The feature asks for these read permissions **only when the user first opens a workout summary or
+the import setting**, never before. Each is optional, and the feature degrades without it:
+
+| Permission | Used for | Without it |
+|---|---|---|
+| `android.permission.health.READ_EXERCISE` | importing other apps' workouts, and the merge | no import; Nokaru's own workouts still save |
+| `android.permission.health.READ_HEART_RATE` | `avgHr`, `maxHr`, per-set heart rate | those stay null |
+| `android.permission.health.READ_ACTIVE_CALORIES_BURNED` | `activeKcal` | null |
+| `android.permission.health.READ_DISTANCE` | `enrichment.distanceM` | null; a typed distance still works |
+| `android.permission.health.READ_HEALTH_DATA_HISTORY` (Android 14+) | only if the import setting reaches back more than 30 days | the import covers the last 30 days |
+
+`READ_STEPS` is unchanged. Nothing is written to Health Connect in v1. App B confirms the final
+list in the app PR, and the privacy page and Health Connect's rationale screen name these.
+
+## 5. Sync
+
+`GET /api/app-config` answers **`activities: true`** once the server has the type. When it's
+absent, or anything but a literal `true`, the feature is off, and the app reads it exactly like
+`myFoods`: the app offers Start a workout and import only when it's `true`.
 
 The same as `water-entries` and `weight-entries`: the outbox, the keyset pull and the 409 handling
 in [`sync.md`](sync.md). While `/api/activity-sessions` answers **404**, which only happens if
 the app reaches a server without the type, the app leaves those ops **pending** and never drops
 them, as for water. The server ships before the app, so in practice this never happens.
 
-## 5. The Claude connector: `list_workouts`
+## 6. The Claude connector: `list_workouts`
 
 `list_workouts` stays read-only and keeps its shape. Its additions are all additive:
 - **`activities`**: the activity sessions in `[from, to]` (by `localDate`), oldest first by
@@ -152,8 +201,13 @@ them, as for water. The server ships before the app, so in practice this never h
   - **Only grants consented on the 1.4.0 wording see activities** (security, on #334).
     - The `gym` area's consent label becomes "workouts (gym sessions, activities) and gyms", with
       new consent wording versions: the read and the write screen each get a new version.
-    - A grant whose stored `consentVersion` is one of those versions, or a later one, sees
-      activities.
+    - A grant sees activities only when its stored `consentVersion` is on an **explicit
+      allowlist**: `ACTIVITY_CONSENT_VERSIONS` in `lib/mcp-areas.ts`, today
+      `draft-B-areas-2026-12-01` and `draft-B-areas-write-2026-12-01`.
+      - There is no "later than" comparison, because the strings don't sort.
+      - A new wording that still names activities is added to the list in the same PR, and a test
+        checks the list matches the plugin's current versions.
+      - An unknown or malformed version fails closed, and is tested.
     - Every other grant answers `activities: []`, so the rule fails closed. That includes:
       - the legacy grant (areas null);
       - grants on `draft-A-areas-2026-12-01` or `draft-A-areas-write-2026-12-01`, whose screen said
@@ -168,7 +222,7 @@ them, as for water. The server ships before the app, so in practice this never h
       no old grant has without its own disclosure.
 - **No write tools for activities** in v1. The `gym` area's highest level stays `read`.
 
-## 6. Design review (playbook)
+## 7. Design review (playbook)
 
 1. **What can't the server tell apart?**
    - **A manual workout and an import of the same activity.** The phone sees both and merges by
@@ -176,13 +230,15 @@ them, as for water. The server ships before the app, so in practice this never h
      importing the same record can't both create a row.
    - **A rescale or edit of `enrichment` and a fresh read.** The server doesn't need to tell them
      apart: a read always replaces the whole object, and `readAt` says when.
-   - **An older app omitting cardio `enrichment` and a newer app clearing it.** Omitting keeps
-     it; `null` clears it (§2).
+   - **An older app omitting cardio `enrichment`, `startedAt` or a set's `doneAt`, and a newer
+     app clearing it.** Omitting keeps it; `null` clears it (§2).
+   - **Which phone's merge came first.** The 409 names the row that holds the record, and §3 says
+     what the app does next.
 2. **Older apps (1.2.x and 1.3.0):**
    - They never call `/api/activity-sessions`, so the new type changes nothing for them.
-   - They pull workout sessions whose cardio blocks may carry `enrichment`. Their `CardioBlock`
-     parse strips unknown keys, so nothing breaks.
-   - Their `PUT` of a session keeps the stored `enrichment` (§2).
+   - They pull workout sessions whose cardio blocks and sets may carry the new fields. Their
+     `CardioBlock` and `WorkoutSet` parses strip unknown keys, so nothing breaks.
+   - Their `PUT` of a session keeps the stored values (§2).
    - The connector's `list_workouts` keeps every existing field.
    - The server PR is additive and can merge any time.
 3. **Offline:**
@@ -210,8 +266,8 @@ them, as for water. The server ships before the app, so in practice this never h
      area.
    - Package names (`hcOrigin`, `enrichment.from`) reveal which apps the user has. They're stored
      for the app's "from Zepp" label and never leave the owner's own API.
-   - The privacy page gets a line about workout heart rate and calories before 1.4.0 ships (the
-     website's job, flagged to the PM).
+   - The privacy page gets a line about workout heart rate and calories, naming the §4
+     permissions, before 1.4.0 ships (the website's job, flagged to the PM).
 
 ## Errors at a glance
 
