@@ -28,3 +28,13 @@ export function extendRest(rest: RestState, now: number, seconds: number): RestS
   const base = Math.max(rest.endAt, now);
   return { ...rest, endAt: base + seconds * 1000, durationMs: rest.durationMs + seconds * 1000 };
 }
+
+/**
+ * Take `seconds` off a rest (−15 s). Its start stays put: the end and the length move together,
+ * as +30 s moves them. Never before `now`: a cut that reaches or passes now ends the rest now, and
+ * the screen ends it as when it runs out.
+ */
+export function shortenRest(rest: RestState, now: number, seconds: number): RestState {
+  const endAt = Math.max(rest.endAt - seconds * 1000, now);
+  return { ...rest, endAt, durationMs: Math.max(0, rest.durationMs - (rest.endAt - endAt)) };
+}
