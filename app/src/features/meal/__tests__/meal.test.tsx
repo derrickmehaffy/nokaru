@@ -35,7 +35,7 @@ jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///label.jpg', width: 1000, height: 1000 }] })),
 }));
 jest.mock('expo-image-manipulator', () => ({
-  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568 })),
+  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/label.jpg', width: 1176, height: 1568, base64: '/9j/2Q==' })),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
 }));
 

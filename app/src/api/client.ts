@@ -294,9 +294,10 @@ export async function apiFetch<T = unknown>(
       credentials: 'omit',
       signal: controller.signal,
     });
-  } catch {
-    // TypeError (network failure) or AbortError (timeout / caller abort)
-    throw new ApiError('offline');
+  } catch (e) {
+    // TypeError (network failure) or AbortError (timeout / caller abort). The message is the
+    // error's own ("Network request failed"), never the request.
+    throw new ApiError('offline', { message: e instanceof Error ? `offline: ${e.name}: ${e.message}` : undefined });
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', onCallerAbort);

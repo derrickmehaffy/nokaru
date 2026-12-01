@@ -50,13 +50,26 @@ export function resizeFor(width: number, height: number): ImageManipulator.Actio
   return [{ resize: width >= height ? { width: LABEL_PHOTO_MAX_SIDE } : { height: LABEL_PHOTO_MAX_SIDE } }];
 }
 
-/** Re-encoded as JPEG every time: HEIC and PNG become JPEG, and no EXIF (location) is kept. */
-export async function prepareLabelPhoto(photo: { uri: string; width: number; height: number }): Promise<string> {
+/** The JPEG's bytes from base64 (Hermes has atob). */
+export function bytesFromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Re-encoded as JPEG every time: HEIC and PNG become JPEG, and no EXIF (location) is kept. Returns
+ * the JPEG's bytes: the app's fetch (expo/fetch) sends a file part from bytes, not from a uri.
+ */
+export async function prepareLabelPhoto(photo: { uri: string; width: number; height: number }): Promise<Uint8Array> {
   const out = await ImageManipulator.manipulateAsync(photo.uri, resizeFor(photo.width, photo.height), {
     compress: LABEL_PHOTO_QUALITY,
     format: ImageManipulator.SaveFormat.JPEG,
+    base64: true,
   });
-  return out.uri;
+  if (!out.base64) throw new Error('no image data');
+  return bytesFromBase64(out.base64);
 }
 
 const LabelReadResponse = z.object({ data: PhotoEstimate });
@@ -86,11 +99,12 @@ export function labelReadMessage(e: unknown): string {
 export const NOT_A_LABEL = "Couldn't find a nutrition label in that photo · try again or type the numbers";
 
 /** Sends the prepared JPEG for a label read. Never throws. */
-export async function readLabelPhoto(uri: string, signal?: AbortSignal): Promise<LabelReadResult> {
+export async function readLabelPhoto(jpeg: Uint8Array, signal?: AbortSignal): Promise<LabelReadResult> {
   const form = new FormData();
   form.append('mode', 'label');
-  // React Native's FormData takes a file as { uri, name, type }
-  form.append('image', { uri, name: 'label.jpg', type: 'image/jpeg' } as unknown as Blob);
+  // expo/fetch (the global fetch) sends a part with name, type and bytes() as a file; React
+  // Native's { uri } parts are refused by it ("Unsupported FormDataPart implementation")
+  form.append('image', { name: 'label.jpg', type: 'image/jpeg', bytes: async () => jpeg } as unknown as Blob);
   try {
     const res = await apiFetch('/api/estimate/photo', {
       method: 'POST',
@@ -112,7 +126,7 @@ export async function readLabelPhoto(uri: string, signal?: AbortSignal): Promise
     };
   } catch (e) {
     // The error only: never the photo or what was read
-    if (!(e instanceof ApiError)) console.warn('label photo: read failed', e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('label photo: read failed', e instanceof Error ? e.message : e);
     return { ok: false, message: labelReadMessage(e) };
   }
 }

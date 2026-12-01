@@ -24,13 +24,15 @@ jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
 }));
 jest.mock('expo-image-manipulator', () => ({
-  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/out.jpg', width: 1, height: 1 })),
+  manipulateAsync: jest.fn(async () => ({ uri: 'file:///cache/out.jpg', width: 1, height: 1, base64: '/9j/AA==' })),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
 }));
 
 const picker = ImagePicker as jest.Mocked<typeof ImagePicker>;
 const manipulate = ImageManipulator.manipulateAsync as jest.Mock;
 const asset = { uri: 'file:///photo.jpg', width: 4000, height: 3000 } as ImagePicker.ImagePickerAsset;
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
 const LABEL = {
   kind: 'label',
@@ -84,8 +86,14 @@ describe('prepareLabelPhoto', () => {
   });
 
   it('always re-encodes as JPEG 0.8', async () => {
-    await expect(prepareLabelPhoto({ uri: asset.uri, width: 1000, height: 800 })).resolves.toBe('file:///cache/out.jpg');
-    expect(manipulate).toHaveBeenCalledWith(asset.uri, [], { compress: 0.8, format: 'jpeg' });
+    // The JPEG's own bytes (FF D8 FF 00), from the base64 the manipulator returns
+    await expect(prepareLabelPhoto({ uri: asset.uri, width: 1000, height: 800 })).resolves.toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0x00]));
+    expect(manipulate).toHaveBeenCalledWith(asset.uri, [], { compress: 0.8, format: 'jpeg', base64: true });
+  });
+
+  it('no image data is an error, not an empty upload', async () => {
+    manipulate.mockResolvedValueOnce({ uri: 'file:///cache/out.jpg', width: 1, height: 1 });
+    await expect(prepareLabelPhoto({ uri: asset.uri, width: 10, height: 10 })).rejects.toThrow('no image data');
   });
 });
 
@@ -94,7 +102,7 @@ describe('readLabelPhoto', () => {
     fetchSpy.mockResolvedValue({ data: LABEL });
     // The test runtime's FormData isn't React Native's: what is appended is checked instead
     const append = jest.spyOn(FormData.prototype, 'append');
-    const res = await readLabelPhoto('file:///cache/out.jpg');
+    const res = await readLabelPhoto(JPEG);
     expect(res).toEqual({ ok: true, read: { servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 10, low: false } });
     const [path, init] = fetchSpy.mock.calls[0];
     expect(path).toBe('/api/estimate/photo');
@@ -103,19 +111,37 @@ describe('readLabelPhoto', () => {
     expect(init.body).toBeInstanceOf(FormData);
     expect(append.mock.calls).toEqual([
       ['mode', 'label'],
-      ['image', { uri: 'file:///cache/out.jpg', name: 'label.jpg', type: 'image/jpeg' }],
+      ['image', { name: 'label.jpg', type: 'image/jpeg', bytes: expect.any(Function) }],
     ]);
+    const part = append.mock.calls[1][1] as unknown as { bytes: () => Promise<Uint8Array> };
+    await expect(part.bytes()).resolves.toBe(JPEG);
+  });
+
+  it("the image part is one expo/fetch's FormData encoder accepts (the device's fetch)", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the real encoder, not a mock
+    const { convertFormDataAsync } = require('expo/build/winter/fetch/convertFormData') as {
+      convertFormDataAsync: (f: unknown, b?: string) => Promise<{ body: Uint8Array }>;
+    };
+    fetchSpy.mockResolvedValue({ data: LABEL });
+    // The test runtime's FormData stringifies objects: the parts as appended go to the encoder
+    const append = jest.spyOn(FormData.prototype, 'append');
+    await readLabelPhoto(JPEG);
+    const parts = append.mock.calls.map(([k, v]) => [k, v] as const);
+    const { body } = await convertFormDataAsync({ entries: () => parts }, 'B');
+    const text = Buffer.from(body).toString('latin1');
+    expect(text).toContain('content-disposition: form-data; name="image"; filename="label.jpg"\r\ncontent-type: image/jpeg\r\n\r\n\xff\xd8');
+    expect(text).toContain('name="mode"\r\n\r\nlabel\r\n');
   });
 
   it('a low-confidence read asks for a check', async () => {
     fetchSpy.mockResolvedValue({ data: { ...LABEL, confidence: 'low' } });
-    const res = await readLabelPhoto('file:///x.jpg');
+    const res = await readLabelPhoto(JPEG);
     expect(res.ok && res.read.low).toBe(true);
   });
 
   it('a photo that is not a label fills nothing', async () => {
     fetchSpy.mockResolvedValue({ data: { kind: 'unknown', reason: 'a plate of food' } });
-    await expect(readLabelPhoto('file:///x.jpg')).resolves.toEqual({ ok: false, message: NOT_A_LABEL });
+    await expect(readLabelPhoto(JPEG)).resolves.toEqual({ ok: false, message: NOT_A_LABEL });
   });
 
   it.each([
@@ -127,7 +153,7 @@ describe('readLabelPhoto', () => {
     [new Error('boom'), /read the label/],
   ])('%s → a line the sheet shows', async (err, message) => {
     fetchSpy.mockRejectedValue(err);
-    const res = await readLabelPhoto('file:///x.jpg');
+    const res = await readLabelPhoto(JPEG);
     expect(res.ok).toBe(false);
     expect(!res.ok && res.message).toMatch(message);
     expect(labelReadMessage(err)).toMatch(message);
