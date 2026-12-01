@@ -13,11 +13,14 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 1
+    # A short group name keeps titles short ("build(deps): bump the gha group with 3 updates")
     groups:
-      actions:
+      gha:
         patterns: ['*']
-    # pr-title: Conventional Commits, lowercase subject ("ci: bump the actions group with 3 updates")
+    # pr-title: Conventional Commits. A prefix ending in `)` gets a colon added. A single-update
+    # title names the action and both versions, so a long action name can go past 72 characters:
+    # then shorten the title by hand (pr-title re-runs on edit)
     commit-message:
-      prefix: ci
-    # pr-labels adds changelog:skip from the `ci` type; no Dependabot labels to create
+      prefix: build(deps)
+    # pr-labels adds changelog:skip from the `build` type; no Dependabot labels to create
     labels: []
