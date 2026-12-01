@@ -1,205 +1,252 @@
-# MCP write access with per-area control (M7): spec
+# MCP write access with per-area permissions (M7): spec
 
-**Status: proposed. The owner approves it before the build.** The PM answered the open questions
-and security set the requirements below (both 2026-11-29). Every **requirement** needs a test.
-Owner: the Server session. The app side is in "For the app" at the end.
+**Status: approved in principle by the owner (2026-12-01).** This revision follows his model and
+security's 8 conditions for widening meals to edit and delete, which the PM accepted. It needs
+**security's re-review, then QA's, before any code**. Every numbered **requirement** has a test
+(§8). Owner: the Server session. The app's settings screen is for an app session (§7).
 
-It ships as two PRs:
-- **M7a:** scopes, areas and filtering. No write tool yet.
-- **M7b:** the write tools, the estimator caps, idempotency and the `addedBy` marker.
+The owner's words: "I want MCP write access … but the user should have control if MCP is
+read/write and specific control over what it can write to. quick options for read or write all,
+with advanced section to select specific none, read, or write permissions."
 
-**What changes for the user:** Claude can still only read, unless the user also ticks "Also let
-Claude add entries for you" on the consent screen. Even then, it can only **add** a meal, a
-weigh-in or a day off. It can't change or delete anything. The user picks which areas Claude sees
-(food, weight, gym, check-ins, steps, Health Connect) when connecting, and can change them later
-in Settings › Claude access.
+It ships as two PRs, probably just after v1.3.0:
+- **M7a:** per-area permissions, the consent screen, filtering and the settings API. No write tool
+  yet.
+- **M7b:** the write tools, the caps, the marker and undo.
 
-## 1. Scopes
+## 1. The permission model
 
-- `nokaru.read` is the base scope and is always granted.
-- **`nokaru.write`** becomes an extra scope. The consent screen shows it as an opt-in, **unticked
-  by default**. `validateConfig` accepts an extra scope only if the consent page renders it (a
-  fixed known set: `nokaru.write`). Any other scope is still refused at boot.
+Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `write`**.
+- **Write implies read.**
+- **An area the grant doesn't list is `none`.** So is any area added later, until the user picks
+  it.
 
-**Requirements (scope never widens silently):**
-1. **Consent stores what was requested and ticked**, nothing more. `grants.upsert` stores the
-   intersection of the requested scopes and the ticked opt-ins, never `req.scope` as given. A
-   re-consent never keeps a wider scope from before. The token response's `scope` is what was
-   granted (RFC 6749 §3.3).
-2. **A refresh asking for a scope beyond the grant's is refused** with `invalid_scope`
-   (RFC 6749 §6). Asking for less narrows that token only.
-3. **A write needs both the token's scope and the grant's `write` flag**, read on every call. So
-   turning write off in the app takes effect at once, even for live tokens.
-4. **The write tools are hidden** in `tools/list` unless both hold. A hidden tool called by name
-   answers "not allowed" (an MCP tool error) and writes nothing.
-5. **Turning Health Connect on from the app's PATCH requires the HC disclosure** (the PATCH carries
-   `healthConnectDisclosureShown: true`). Without it, the PATCH answers 400.
+| Area | What it covers | Read tools | Write tools (M7b) | Highest level |
+|---|---|---|---|---|
+| `meals` | meal entries, saved meals, recipes | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
+| `weights` | weight entries | `get_weights` | `log_weight` (insert-only) | write |
+| `days_off` | days off | the day-off flags in `get_today` and `get_days` | `mark_day_off` (insert-only) | write |
+| `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
+| `checkins` | check-ins and if-then plans | (later) | none in v1 | read |
+| `steps` | daily steps entered in the app | the steps in `get_today` and `get_days` | none | read |
+| `water` | water entries | (later) | none in v1 | read |
+| `targets` | the profile's targets, units and time zone | `get_targets`, and the targets in `get_today` and `get_days` | **never** | read |
+| `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area | the same tools, with those rows included | none | read |
+| `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 
-## 2. Areas
+**Presets** (the consent screen and the app's settings):
+- **"Read only":** every area at `read`, except the health-sensitive ones.
+- **"Read & write all":** every area at its highest level, except the health-sensitive ones.
 
-| Area | Types | Read tools | Write tools |
+In both presets, **`health_connect` and `hurt_reports` stay `none`**. They are never in a preset
+and change only through **Advanced**. Advanced shows every area with its three-way choice, and a
+level above the area's highest isn't offered.
+
+**Storage:** `mcp-grant.areas` is a JSON object `{ [area]: 'none' | 'read' | 'write' }`. Every
+write validates it against the fixed table above.
+- **Migration:** every existing grant gets `read` for each non-health area, and `health_connect:
+  read` only if `includeHealthConnect` was on. Nothing widens.
+- `includeHealthConnect` is derived from `areas` until a later PR drops it.
+
+**Scopes on the wire:** `nokaru.read` is always granted. **`nokaru.write`** is granted only when at
+least one area is `write`, and the consent screen shows it.
+
+## 2. Consent and changes (security conditions 1 and 5)
+
+**Requirements:**
+1. **Area levels live on the grant and are checked on every call.** The token's scope is the
+   ceiling; the grant's `areas` decides. **A downgrade or a revoke** (in the app, or by SEC-054
+   revocation) **takes effect at once, for live tokens too.**
+2. **Any upgrade needs fresh consent in Claude:** `none` to `read`, `read` to `write`, or turning
+   write back on after it was off. The app can only lower levels (or revoke).
+   - The consent screen lists **every area with the exact level** being granted, and the
+     presets.
+   - `grants.upsert` stores exactly what the user picked on that screen, and never more than the
+     requested scopes allow.
+   - **A refresh asking for a scope beyond the grant's is refused** with `invalid_scope`.
+3. **Health-sensitive areas default to `none`** on every consent and in both presets. Turning
+   `health_connect` on in the app still shows its disclosure (the PATCH carries
+   `healthConnectDisclosureShown: true`, otherwise 400).
+4. **Tools follow the levels:**
+   - a tool appears in `tools/list` only when its grant has every area it reads (at `read` or
+     above) or writes (at `write`);
+   - a hidden tool called by name answers "not allowed" (an MCP tool error) and does nothing;
+   - a tool that reads several areas (for example `get_today`: meals, days off, steps and
+     targets) **leaves out** the parts of an area the grant doesn't have, instead of being hidden.
+     Its output schema marks those parts optional.
+
+**Settings › Claude access (the app):**
+- `GET /api/me/connected-apps` adds `areas` and `writeAllowed`.
+- `PATCH /api/me/connected-apps/:id { areas }` can only **lower** levels. A raise answers 400
+  `reconsent_required`.
+- Every change is audited: the grant id, and the levels before and after. Ids and levels only.
+
+## 3. Filtering (unchanged from the approved spec, renumbered)
+
+5. **The filter is central**, in the injected context's `listOwned` and `getOwned`. Tools never see
+   the areas.
+   - A fixed table maps each per-user content type to its area, and a test checks that every
+     `PER_USER_UIDS` entry is mapped.
+   - `health_connect` filters rows by `source`; `hurt_reports` filters the `somethingHurt` field.
+6. **An unmapped type is `none`**, so it reads as empty. This is tested with a fake uid.
+7. **Area filters compose.** With `steps` granted but `health_connect` not, Health Connect step rows
+   stay out (tested with them present).
+8. **A populated relation is filtered by its own area, or left out.**
+
+## 4. Write tools (M7b) (security conditions 2, 3 and 4)
+
+| Tool | Area level | Input | What it does |
 |---|---|---|---|
-| `food` | meal entries, saved meals and recipes | `get_today`, `get_days`, `list_meals` | `log_meal` |
-| `weight` | weight entries | `get_weights` | `log_weight` |
-| `gym` | gym, workouts, days off, planned sessions | `get_gym`, `list_workouts`, `get_next_session` | `mark_day_off` |
-| `checkins` | check-ins and if-then plans | (later) | none in v1 |
-| `steps` | daily steps entered in the app | the steps in `get_today` and `get_days` | none |
-| `health_connect` | rows with `source: health_connect` | the same tools, HC rows included | none |
-| `profile` | the profile and targets | `get_targets` | **none, even with write** |
+| `log_meal` | `meals: write` | `{ clientId, text, localDate?, slot? }` | Creates a meal entry from text and runs the estimator, as the app does (the caps in §5) |
+| `update_meal` | `meals: write` | `{ documentId, calories?, proteinG?, description?, slot?, eatenAt? }` | Edits one of the user's meals by hand: Duet's label-based fixes |
+| `delete_meal` | `meals: write` | `{ documentId }` | Tombstones one of the user's meals |
+| `log_weight` | `weights: write` | `{ clientId, kg, localDate? }` | Adds a weigh-in (**insert-only**) |
+| `mark_day_off` | `days_off: write` | `{ clientId, localDate }` | Marks a day off (**insert-only**) |
 
-- **Storage:** `mcp-grant.areas` is a JSON list, validated against this fixed set on every write.
-  - A migration gives every existing grant every area except `health_connect`, which it gets only
-    if `includeHealthConnect` was on. So no existing access widens.
-  - `includeHealthConnect` is kept in sync, then dropped in a later PR.
-- **Consent defaults:** every area is ticked except Health Connect (off, per Play policy). Write is
-  unticked.
-- **Settings › Claude access:**
-  - `GET /api/me/connected-apps` adds `areas` and `write`;
-  - `PATCH /api/me/connected-apps/:id { areas?, write? }` can toggle areas freely, with HC behind
-    its disclosure (§1.5). Write can only be turned **off** here; turning it on again needs a new
-    consent in Claude;
-  - every change is audited (the grant id, before and after; ids only).
+**Tool annotations:**
+- `log_*` and `mark_day_off`: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint:
+  true`;
+- `update_meal` and `delete_meal`: `readOnlyHint: false`, `destructiveHint: true`.
 
-**Requirements (filtering):**
-6. **The filter is central**, in the injected context's `listOwned` and `getOwned`. Tools never see
-   the areas. A fixed table maps each per-user content type to its area, and a test checks that
-   every `PER_USER_UIDS` entry is mapped.
-7. **An unmapped type means no access**, so it reads as empty. This is tested with a fake uid.
-8. **The area filter composes with `owned.ts`'s HC filter.** With only `steps` granted, HC rows stay
-   out (tested with HC rows present). With `health_connect` granted, they come back.
-9. **A populated relation is filtered by its own area, or left out**, so a relation can't carry data
-   of an area the grant doesn't have.
-10. **A tool that derives from several types needs every area it reads**, for example `get_today`
-    (food, steps and profile targets). If one is missing, that tool is hidden and refused.
-11. **`createOwned` checks the target type's area** before anything is written.
+**Requirements:**
+9. **One documentId per call, owner-only.** An id that isn't the caller's, doesn't exist, or is
+   already tombstoned answers the same **404 tool error** ("No such meal"), with no oracle: the
+   same text, and no timing difference by design. There are no bulk or filtered writes, and no
+   "all meals on a day".
+10. **`delete_meal` only tombstones** (`deletedAt`), through the same path as the app's delete,
+    so the meal's thumbnail is removed as today. Nothing is ever hard-deleted.
+11. **Weights and days off are insert-only, enforced on the server:** the context exposes no
+    update or delete for those types. A lint rule plus a test check it (SEC-034/035, extended).
+    When an app rule would replace something (a second weigh-in on a day, or a day off that would
+    move a planned session), MCP refuses and says what's already there.
+12. **`update_meal` goes through validate-input**, with the meal-entry `.partial()` schema, and a
+    fixed **allowlist: `calories`, `proteinG`, `description`, `slot`, `eatenAt`**.
+    - Anything else is refused before validation: `owner`, `clientId`, `deletedAt`,
+      `estimateExact`, `estimateStatus`, `label`, `source`, `items`, the marker fields,
+      `restaurantPortion` and `correction`.
+    - It's an ordinary hand edit: numbers sent without items keep the app's rules, and the entry
+      becomes `estimateExact: false`, as meal-label.ts does for any hand edit.
+13. **No model spend from an MCP update** (condition 4): `update_meal` never re-estimates. A
+    `restaurantPortion` or `correction` can't be sent (requirement 12), and changing the
+    description doesn't trigger an estimate. Only `log_meal` calls the model, under the caps in §5.
+14. **Idempotent creates**, as approved before:
+    - `clientId` is required;
+    - an existing one (the owner's, the same type) returns the existing entry's id and status, and
+      never updates it;
+    - one from another type or owner is refused;
+    - a soft-deleted one is refused;
+    - a mismatched payload keeps the first result.
 
-## 3. Write tools (M7b)
+## 5. Caps (security condition 5, the owner's numbers)
 
-The v1 set: **`log_meal`, `log_weight`, `mark_day_off`.** `add_if_then_plan` stays out of v1; it
-lives inside the check-in's safety flow, so it's for later.
+15. **Writes:** at most **50 a day per grant** (config), across all write tools; the 51st is a
+    **429** tool error. Against prompt injection, this caps what a hijacked conversation can do.
+16. **The estimator (`log_meal`)** reserves atomically through `services/ledger.ts`:
+    - the per-user daily 60 (`DAILY_LIMIT`), which always wins;
+    - **30 a day across all of the user's grants** (config);
+    - the per-user monthly cap (`AI_USER_MONTHLY_BUDGET_USD`, #238), once that exists;
+    - the monthly budget, with **MCP limited to 50% of it**.
 
-| Tool | Area | Input | What it does |
-|---|---|---|---|
-| `log_meal` | food | `{ clientId, text, localDate?, slot? }` | Creates a meal entry from text and runs the estimator, as the app does. |
-| `log_weight` | weight | `{ clientId, kg, localDate? }` | Adds a weigh-in, with the app's range checks. |
-| `mark_day_off` | gym | `{ clientId, localDate }` | Marks a day off, with the app's rules. |
+    A refusal is released, never charged. Past a cap, the entry is still saved with
+    `estimateStatus: "failed"`, as the app does.
+17. **The same text length limit as the app**, and the text goes into the prompt as data (the
+    encoded data tags, #226).
 
-All of them have `destructiveHint: false` and `idempotentHint: true`. `localDate` defaults to today
-in the user's time zone.
+## 6. Marker and undo (security condition 6)
 
-**Requirements (no deletes, no changes):**
-12. **The context exposes `createOwned` only.** A lint rule plus a test make sure no tool can reach
-    an update, a delete or a direct `db` write (the existing SEC-034/035 rules, extended).
-13. **When an app rule would replace or rewrite something, MCP refuses instead.** Examples: a
-    weigh-in on a day that has one already, or a day off that would move or cancel a planned
-    session or touch a check-in. The tool says what's already there and changes nothing.
-14. **Writes go through the same validation as the app:** the Document Service middlewares
-    (validate-input, meal-estimate, gym-rules), with the owner and `clientId` fixed by the context.
+On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
+- `addedBy`: `mcp` or null;
+- `lastEditedBy`: `mcp` or null;
+- `byClient`: the grant's `clientHost`, at most 255 characters.
 
-**Requirements (idempotency: insert-only):**
-15. `clientId` is required (a UUID). **A clientId that already exists returns the existing entry's id
-    and status and never updates it.** No upsert or sync path is reused. The lookup is scoped to
-    **the owner and the target type**: a clientId that exists in another type (or for another owner)
-    is refused, never returned.
-16. **A soft-deleted clientId is refused**, never brought back.
-17. **If the payload doesn't match the first one, the first result is kept** and returned as is.
+18. **Only the server sets them, and only for an MCP write.**
+    - `log_*` sets `addedBy`; `update_meal` and `delete_meal` set `lastEditedBy`.
+    - The app's create and update, and the sync push, can't set, change or clear them: they're
+      stripped, as `owner` is. A test covers each path.
+    - A later hand edit in the app clears `lastEditedBy`, because the app's edit is now the latest.
+19. **Every MCP change keeps an exact before-snapshot** in a private `mcp-change` table:
+    - the grant id, the tool, the entry's documentId, the time, and the entry's user-editable
+      fields as they were (none for a create);
+    - owner-only, hidden from the admin content manager and the connector;
+    - deleted with the entry, and with the account;
+    - kept 30 days.
+20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`):
+    - it's owner-scoped, and another user's id is 404;
+    - it restores the snapshot exactly: a create's undo tombstones the entry, an update's restores
+      the fields, and a delete's un-tombstones the entry;
+    - it **never calls the model**;
+    - it's refused (409 `changed_since`) if the entry was edited again after that change, so it
+      never overwrites the user's own later edit;
+    - there's no MCP tool for undo.
 
-**Requirements (the estimator, a paid call):**
-18. **The caps are reserved atomically** through the existing reservation and release path
-    (`services/ledger.ts` `reserve`/`settle`):
-    - the per-user daily 60 (`DAILY_LIMIT`, which always wins);
-    - a **per-grant** cap of **20 a day** (config);
-    - a **per-user cap across all grants** (config; **proposed default 30 a day**, inside the 60; the owner confirms);
-    - the monthly budget.
+**In the app:** "Added by Claude" or "Edited by Claude" (or the `byClient` host), with **Undo**
+while a snapshot exists.
 
-    A refusal is released, never charged.
-19. **MCP may use at most 50% of the monthly estimator budget** (PM decision). Past that, `log_meal`
-    still saves the entry with `estimateStatus: "failed"`, as the app does over budget, and says why.
-    The app keeps the rest of the budget.
-20. **The same text length limit as the app.** The text goes into the estimator prompt **as data**
-    (the existing prompt framing), never as instructions.
+## 7. Audit, revocation and consent wording (condition 7)
 
-**Other limits:**
-- **Writes:** 30 a day per grant (config), plus a **per-user ceiling across all grants of 60 a day**
-  for writes that don't call the estimator (config). Both are on top of the existing per-user tool
-  limits. Each refusal is tested.
-- **Audit:** every write logs `{ grantId, tool, entryDocumentId, result }` in `mcp-audit`. Ids only:
-  no text, no numbers.
-- **Unchanged:** the revoker (enrolment, a password change and a reset disconnect apps), the SEC-034
-  and SEC-035 guards, and the HC filter.
-
-## 4. "Added by Claude"
-
-`source` already says how an entry was made (`ai`, `manual`, `photo`, `health_connect` and so on),
-so the MCP marker is a **separate field**, not a new `source` value:
-
-- `addedBy`: an enumeration, `mcp` or null, on `meal-entry`, `weight-entry` and `day-off`.
-- `addedByClient`: the grant's `clientHost` (for example `claude.ai`), at most 255 characters.
-
-**Requirement:**
-21. **The server sets these, and only for an MCP write.** The app's create and update, and the
-    **sync push path**, can't set, change or clear them: the input is stripped, as `owner` is today,
-    and a test checks each path.
-
-## 5. Consent wording (Draft A, extended)
-
-- **Read:** as today, but it lists only the ticked areas.
-- **New opt-in, unticked:** "**Also let {client} add entries for you.** It can log meals (and
-  estimate them, as the app does), weigh-ins and days off. It can't change or delete anything
-  that's already there, or change your targets."
-- **Area toggles,** each in plain words. Health Connect keeps its existing disclosure.
-- `CONSENT_WORDING_VERSION` becomes `draft-A-write-<date>`, and is logged on each grant as now.
+- **Audit:** every write logs `{ grantId, tool, documentId, result, at }` in `mcp-audit`, and so
+  does every undo. It never logs meal text or numbers.
+- **Unchanged:** SEC-054 revocation (enrolment, a password change and a reset disconnect apps)
+  kills write grants too. The SEC-034/035 guards and the HC filter stay.
+- **Consent wording:**
+  - the read part lists the areas at `read` or `write`;
+  - a write section, shown only when some area is `write`, says in plain words: "{client} can log
+    meals, weigh-ins and days off, and **change or delete meals**. It can't change your weights,
+    days off or targets. You can see and undo every change in the app";
+  - Health Connect keeps its disclosure;
+  - `CONSENT_WORDING_VERSION` becomes `draft-A-areas-<date>`, logged on each grant.
 - **The site:** the privacy policy's "read-only" line changes when M7b merges (Site session).
 
-## 6. For the app (contract notes)
+**For the app** (an app session):
+- **Settings › Claude access** shows:
+  - the two presets;
+  - **Advanced**, with each area's none, read or write choice (a level above the area's highest
+    isn't shown; health areas off by default);
+  - "Reconnect in Claude to allow more", since the app can only lower levels;
+  - the list of Claude's changes, each with Undo.
+- An entry with `addedBy` or `lastEditedBy` shows the badge. The app never sends those fields.
 
-- **Settings › Claude access** (#126) adds:
-  - an **area toggle per area**. Health Connect shows its disclosure before turning on, and the
-    PATCH sends `healthConnectDisclosureShown: true`;
-  - a **write switch** that can only be turned off. To turn it on again, the user reconnects in
-    Claude.
-- **History and Today:** an entry with `addedBy: "mcp"` shows "Added by Claude" (or
-  `addedByClient` for another client), with **one-tap delete** through the app's normal delete.
-  - The API returns `addedBy` and `addedByClient` read-only.
-  - The app never sends them; if it does, they're ignored.
-- **Sync** (`docs/contracts/sync.md`): an MCP-made entry syncs like any other, and its `clientId` is
-  the one Claude sent.
+## 8. Tests (a test per requirement; security's 8 conditions are marked C1–C8)
 
-## 7. Test list (a test per requirement)
-
-- **Scopes (1–5):**
-  - re-consent stores requested ∩ ticked;
+- **C1, permissions (1–4):**
+  - a downgrade in the app hits a live token on its next call;
+  - a revoke kills it;
+  - an upgrade by PATCH is 400 `reconsent_required`;
+  - re-consent stores exactly what was picked;
   - a wider refresh gets `invalid_scope`;
-  - write turned off → a live token is refused and the tools are hidden;
-  - a hidden tool called by name writes nothing;
-  - the HC PATCH without the disclosure flag → 400.
-- **Areas (6–11):**
-  - the mapping covers every type;
+  - health areas are `none` under both presets;
+  - a hidden tool called by name does nothing;
+  - `get_today` leaves out an area it lacks.
+- **Filtering (5–8):**
+  - every per-user type is mapped;
   - a fake uid reads as empty;
-  - HC rows stay out with only `steps` granted;
-  - populated relations stay within their areas;
-  - `get_today` is hidden when one of its areas is missing;
-  - `createOwned` is refused outside the grant's areas.
-- **No changes (12–14):**
-  - lint plus test: no update, delete or `db` path reachable;
-  - a second weigh-in on a day is refused and nothing changes;
-  - a day off that would touch a planned session is refused;
-  - the app's validation errors are passed through.
-- **Idempotency (15–17):**
-  - a retry returns the first result;
-  - a clientId that exists in another type, or for another owner, is refused;
-  - a soft-deleted clientId is refused;
-  - a payload mismatch keeps the first result.
-- **Estimator (18–20):**
-  - each cap refuses, and the refusal is released, not charged;
-  - concurrent calls can't pass a cap (atomic);
-  - at the 50% MCP share, the entry is saved as failed;
-  - an over-long text is refused;
-  - the text is framed as data.
-- **Marker (21):** the app's create and update, and a sync push, can't set or clear `addedBy` or
-  `addedByClient`; an MCP write sets them.
-- **Write limits:** the per-grant 30 and the per-user 60 across grants each refuse when reached.
-- **Kept:**
-  - the revoker still kills write tokens;
-  - the audit rows are ids only;
-  - no tool deletes.
+  - HC rows stay out with `steps` only;
+  - `somethingHurt` is absent without `hurt_reports`;
+  - relations stay within their areas.
+- **C2 (9–11):**
+  - another user's meal, a missing one and a tombstoned one each give the **same** 404 text;
+  - there's no bulk path;
+  - `delete_meal` leaves a tombstone, with the thumbnail gone;
+  - lint plus test: no update or delete reachable for weights or days off.
+- **C3 (12):** each non-allowlisted field is refused and nothing changes; allowlisted edits pass
+  validate-input (an out-of-range calorie value is the app's 400).
+- **C4 (13):**
+  - `update_meal` makes no ledger row and no model call, whatever it changes;
+  - `restaurantPortion` and `correction` are refused.
+- **C5 (15–16):**
+  - the 51st write on a grant is 429;
+  - `log_meal` caps refuse and release;
+  - concurrent calls can't pass a cap;
+  - the MCP 50% share holds;
+  - the destructive annotations are set.
+- **C6 (18–20):**
+  - the marker can't be set by the app or by sync;
+  - undo restores exactly, is owner-scoped, makes no model call, and is refused after a later
+    edit;
+  - there's no MCP undo tool.
+- **C7:**
+  - audit rows carry no text;
+  - SEC-054 revocation kills a write grant.
+- **C8:** security's own eight, listed in their review, mapped onto the items above. Any that
+  isn't covered gets its own test.
+- **Idempotency (14):** as approved before (retry, another type or owner, soft-deleted, mismatch).
