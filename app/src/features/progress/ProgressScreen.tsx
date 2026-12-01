@@ -18,6 +18,7 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
 import { HistoryPreview } from './HistoryPreview';
@@ -207,6 +208,7 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
+  const liftsEl = <LiftChart db={db} units={units} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -254,6 +256,7 @@ export function ProgressScreen() {
             </View>
             <View style={styles.column}>
               {chart}
+              {liftsEl}
               {historyEl}
             </View>
           </View>
@@ -262,6 +265,7 @@ export function ProgressScreen() {
             {hero}
             {chart}
             {stairsEl}
+            {liftsEl}
             {historyEl}
             {list}
           </>

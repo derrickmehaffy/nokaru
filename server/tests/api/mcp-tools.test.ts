@@ -131,7 +131,11 @@ describe('the Nokaru tools', () => {
   it('get_targets has no formula basis or birth date, anywhere in any tool', async () => {
     const token = await issue(alice);
     const targets = await call(token, 'get_targets');
-    expect(targets.structuredContent).toEqual({ targets: { calories: expect.any(Number), proteinG: 140, proteinDayG: 115, stepsTarget: 9000 }, units: 'metric', timezone: 'UTC' });
+    expect(targets.structuredContent).toEqual({
+      targets: { calories: expect.any(Number), proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115, stepsTarget: 9000 },
+      units: 'metric',
+      timezone: 'UTC',
+    });
     for (const [name, args] of TOOLS) {
       const text = JSON.stringify(await call(token, name, args));
       expect(text).not.toMatch(/formulaBasis|birthDate|1990-01-01|"sex"/);
@@ -216,4 +220,68 @@ describe('the Nokaru tools', () => {
       expect(text.length).toBeLessThan(100_000);
     }
   }, 300_000);
+});
+
+describe('Claude Duet feedback: labelled protein targets and actual steps', () => {
+  type Out = Record<string, unknown> & { targets: Record<string, unknown> };
+  const steps = (owner: number, localDate: string, n: number, source: 'manual' | 'health_connect') =>
+    q('api::daily-step.daily-step').create({ data: { owner, clientId: cid(), localDate, steps: n, source } });
+
+  it('get_targets, get_today and get_days name the goal and the floor; the old keys stay; their schemas describe them', async () => {
+    const token = await issue(alice);
+    for (const name of ['get_targets', 'get_today']) {
+      const out = (await call(token, name)).structuredContent as Out;
+      expect(out.targets).toMatchObject({ proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115 });
+    }
+    const days = (await call(token, 'get_days', { from: daysAgo(2), to: today })).structuredContent as Out;
+    expect(days.targets).toMatchObject({ proteinGoalG: 140, proteinFloorG: 115 });
+    // remaining counts down from the goal, not the floor
+    const day = (await call(token, 'get_today')).structuredContent as { eaten: { proteinG: number }; remaining: { proteinG: number } };
+    expect(day.remaining.proteinG).toBeCloseTo(140 - day.eaten.proteinG, 1);
+    const listed = (await request()
+      .post(MCP)
+      .set('Host', HOST)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json, text/event-stream')
+      .set('Content-Type', 'application/json')
+      .set('MCP-Protocol-Version', '2026-07-28')
+      .set('Mcp-Method', 'tools/list')
+      .send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }))).text;
+    const text = listed;
+    expect(text).toMatch(/The daily protein goal in grams/);
+    expect(text).toMatch(/The protein-day minimum in grams/);
+  });
+
+  it('actual steps per day in get_today and get_days, next to the target; Health Connect steps only with the Health Connect share', async () => {
+    const carol = await seedUser('Carol Sample', 'CAROLMARK', 70);
+    await steps(carol.id, today, 4321, 'manual');
+    await steps(carol.id, daysAgo(1), 8800, 'health_connect');
+
+    const plain = await issue(carol, false);
+    const today1 = (await call(plain, 'get_today')).structuredContent as { steps: { actual: number | null; target: number | null } };
+    expect(today1.steps).toEqual({ actual: 4321, target: 9000 });
+    const days1 = (await call(plain, 'get_days', { from: daysAgo(2), to: today })).structuredContent as { days: Array<{ date: string; steps: number | null }> };
+    expect(days1.days.map((d) => d.steps)).toEqual([null, null, 4321]);
+
+    const withHc = await issue(carol, true);
+    const days2 = (await call(withHc, 'get_days', { from: daysAgo(2), to: today })).structuredContent as { days: Array<{ steps: number | null }> };
+    expect(days2.days.map((d) => d.steps)).toEqual([null, 8800, 4321]);
+  });
+
+  it('two rows on one day: the newest wins', async () => {
+    const erin = await seedUser('Erin Sample', 'ERINMARK', 75);
+    await steps(erin.id, today, 1000, 'manual');
+    await new Promise((r) => setTimeout(r, 20));
+    await steps(erin.id, today, 2500, 'manual');
+    const out = (await call(await issue(erin), 'get_today')).structuredContent as { steps: { actual: number | null } };
+    expect(out.steps.actual).toBe(2500);
+  });
+
+  it('no steps at all: null, never 0; a tombstoned row is not counted', async () => {
+    const dave = await seedUser('Dave Sample', 'DAVEMARK', 80);
+    const gone = await steps(dave.id, today, 5000, 'manual');
+    await q('api::daily-step.daily-step').update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    const out = (await call(await issue(dave), 'get_today')).structuredContent as { steps: { actual: number | null } };
+    expect(out.steps.actual).toBeNull();
+  });
 });

@@ -12,7 +12,7 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { imageSearchUrl } from '@/features/exercises/imageSearch';
+import { imageSearchUrl, machineSearchUrl } from '@/features/exercises/imageSearch';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
@@ -544,6 +544,40 @@ describe('swap sheet', () => {
       await expand('leg-press');
       await fireEvent.press(screen.getByTestId('look-leg-press'));
       expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('a swap changes the link: it searches for what is done now (PM on #225)', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      await expand('leg-press');
+      expect(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeTruthy();
+      await openSwapMenu('leg-press');
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      await expand('leg-press');
+      expect(screen.queryByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeNull();
+      await fireEvent.press(screen.getByRole('link', { name: /^Search images of Goblet squat/ }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("the warm-up and finisher cards link to their machine's image search when opened", async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      // Collapsed: no link (the cover stays short); opened: the machine's search
+      expect(screen.queryByTestId('warmup-card-look')).toBeNull();
+      await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
+      expect(screen.getByTestId('warmup-card-look')).toHaveTextContent('What it looks like ↗');
+      await fireEvent.press(screen.getByTestId('warmup-card-look'));
+      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('bike'));
+      await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
+      expect(screen.getByTestId('finisher-card-look')).toBeTruthy();
     } finally {
       open.mockRestore();
     }

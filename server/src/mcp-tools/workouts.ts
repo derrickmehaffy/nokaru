@@ -6,7 +6,8 @@ import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerc
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
-const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'];
+/** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes'];
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean };
 /**
