@@ -16,7 +16,7 @@ import { setDbChangeSource } from '@/data/live';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { totalMl, waterOn } from '../data';
+import { logWater, totalMl, waterOn } from '../data';
 import { addContainer, resetWaterSettingsForTests } from '../settings';
 import { unitFor } from '../units';
 import { WaterCard } from '../WaterCard';
@@ -101,6 +101,16 @@ it('"Other…" adds what was typed, in oz', async () => {
   await fireEvent.changeText(screen.getByTestId('water-other-input'), '12');
   await fireEvent.press(screen.getByTestId('water-other-add'));
   expect(total()).toBe(354.9);
+});
+
+// QA 2 on #240: the 100-drink refusal showed a check icon and an Undo that did nothing.
+it('a full day (100 drinks) says so, with no Undo', async () => {
+  for (let i = 0; i < 100; i++) await logWater(db, { ml: 10, tz: TZ, at: Date.parse(`${DAY}T15:00:00.000Z`) });
+  await renderRouter(routes(), { initialUrl: '/' });
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 ounces' }));
+  expect(await screen.findByText("That's the most one day can hold (100 drinks).")).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  expect(waterOn(db, DAY)).toHaveLength(100);
 });
 
 it("the day's list removes one drink, with Undo", async () => {
