@@ -148,6 +148,24 @@ export interface OwnedReaders {
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
 }
 
+/** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
+export interface WriteAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing';
+}
+
+/**
+ * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
+ * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
+ * is no update or delete for them (mcp-write.md requirement 11).
+ */
+export interface OwnedWriters {
+  logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
+  markDayOff?(input: { clientId: string; localDate: string }): Promise<WriteAnswer>;
+}
+
 export const ownedReaders =
   (strapi: Core.Strapi) =>
   (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown }): OwnedReaders => {

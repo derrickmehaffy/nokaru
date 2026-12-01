@@ -151,6 +151,22 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "addedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "lastEditedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "byClient": {
+      "type": "string",
+      "maxLength": 255
     }
   },
   "indexes": [

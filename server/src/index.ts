@@ -10,6 +10,7 @@ import { publicUrlSourceMessage } from './lib/public-url';
 import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
+import { ownedWriters } from './lib/mcp-write';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
 import { CONSENT_AREAS } from './lib/mcp-areas';
@@ -68,9 +69,11 @@ export default {
     routeAuthEmails(strapi);
     // SEC-053: the daily ceiling on auth emails, counted at the real send
     limitAuthSends(strapi);
-    // The Claude connector's read-only tools (the plugin's services exist by now)
+    // The Claude connector's tools (the plugin's services exist by now)
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
+    // M7b: a write tool gets only its own writer, bound to the grant
+    registry.setWriters(ownedWriters(strapi));
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
     // M7a: the consent screen offers a level per area

@@ -1,3 +1,5 @@
+import { isMarked } from './mcp-marker';
+
 /** The per-user collection types: owner-scoped, idempotent by clientId, tombstoned by deletedAt. */
 export const PER_USER_UIDS = [
   'api::meal-entry.meal-entry',
@@ -26,6 +28,8 @@ export const perUserRouteConfig = (uid: PerUserUid) => {
     { name: 'global::strip-owner', config: { uid } },
     { name: 'global::validate-input', config: { uid } },
   ];
+  // M7b: the app's edit clears the MCP marker's `lastEditedBy` (meal entries, weight entries, days off)
+  if (isMarked(uid)) middlewares.push({ name: 'global::mcp-marker', config: { uid } });
   if (uid === 'api::meal-entry.meal-entry') middlewares.push('global::meal-label', 'global::meal-estimate');
   if (uid === 'api::gym.gym') middlewares.push('global::gym-rules');
   if (uid === 'api::workout-session.workout-session') middlewares.push('global::session-gym');
