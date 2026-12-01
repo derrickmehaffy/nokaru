@@ -12,7 +12,7 @@
  *   that arrives while the app is active.
  * Every call fails soft: no permission or no module means no reminder, never a crash.
  */
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import * as Notifications from 'expo-notifications';
 import Storage from 'expo-sqlite/kv-store';
 import { AppState, Platform } from 'react-native';
@@ -20,11 +20,12 @@ import { AppState, Platform } from 'react-native';
 import type { Db } from '@/data/db';
 import { dayOffOn } from '@/data/queries';
 import { mealEntries } from '@/data/schema';
+import { waterEntries } from '@/features/water/schema';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
 import { foregroundBehavior } from '@/features/gym/notify';
 import { reminderCopy } from './copy';
 import { resetReminderPrefs, useReminderPrefs, type ReminderKey } from './prefs';
-import { mondayTrigger, nextEveningAt, phoneDate } from './schedule';
+import { mondayTrigger, nextEveningAt, nextWaterAt, phoneDate } from './schedule';
 
 export const REMINDER_CHANNEL = 'reminders';
 /** `data.kind` of every reminder, so handlers can tell them apart. */
@@ -34,7 +35,8 @@ const PENDING_KEY = 'reminders.pending';
 /** Where a tapped reminder leads. */
 export const REMINDER_URL: Record<ReminderKey, string> = { evening: '/', checkin: '/checkin' };
 
-type Pending = Partial<Record<ReminderKey, { id: string; at: string }>>;
+type PendingKey = ReminderKey | 'water';
+type Pending = Partial<Record<PendingKey, { id: string; at: string }>>;
 function readPending(): Pending {
   try {
     const raw = Storage.getItemSync(PENDING_KEY);
@@ -140,7 +142,7 @@ async function granted(): Promise<boolean> {
   }
 }
 
-async function cancel(key: ReminderKey, p: Pending): Promise<void> {
+async function cancel(key: PendingKey, p: Pending): Promise<void> {
   const prev = p[key];
   if (!prev) return;
   delete p[key];
@@ -161,6 +163,18 @@ export function loggedOn(db: Db, date: string): boolean {
     .limit(1)
     .get();
   return !!meal || !!dayOffOn(db, date);
+}
+
+/** When the latest live drink was logged (epoch ms), or null with none. */
+export function lastDrinkAt(db: Db): number | null {
+  const row = db
+    .select({ at: waterEntries.loggedAt })
+    .from(waterEntries)
+    .where(isNull(waterEntries.deletedAt))
+    .orderBy(desc(waterEntries.loggedAt))
+    .limit(1)
+    .get();
+  return row ? Date.parse(row.at) : null;
 }
 
 /**
@@ -192,7 +206,7 @@ export function syncReminders(db: Db, now: () => number = Date.now): Promise<voi
   return serial(async () => {
     const { prefs } = useReminderPrefs.getState();
     const p = readPending();
-    const allowed = (prefs.evening.on || prefs.checkin.on) && (await granted());
+    const allowed = (prefs.evening.on || prefs.checkin.on || prefs.water.on) && (await granted());
 
     // Evening check: the next evening with nothing logged
     if (!prefs.evening.on || !allowed) await cancel('evening', p);
@@ -233,6 +247,27 @@ export function syncReminders(db: Db, now: () => number = Date.now): Promise<voi
       });
       p.checkin = { id, at: prefs.checkin.time };
       writePending(p);
+    }
+
+    // Water: the next 2-hourly slot in his window, skipped right after a drink
+    const fire = prefs.water.on && allowed ? nextWaterAt(now(), prefs.water.from, prefs.water.to, lastDrinkAt(db)) : null;
+    if (fire == null) await cancel('water', p);
+    else {
+      const at = new Date(fire).toISOString();
+      if (p.water?.at !== at) {
+        await cancel('water', p);
+        await ensureChannel();
+        const id = await Notifications.scheduleNotificationAsync({
+          content: {
+            // Words only: no amounts, goal or health values on a lock screen
+            title: reminderCopy['water.preview'],
+            data: { kind: REMINDER_KIND, reminder: 'water', url: REMINDER_URL.evening },
+          },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fire, channelId: REMINDER_CHANNEL },
+        });
+        p.water = { id, at };
+        writePending(p);
+      }
     }
   });
 }

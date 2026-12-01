@@ -8,11 +8,15 @@ import {
   type Profile,
 } from '@nokaru/shared';
 
+import { and, eq, isNull } from 'drizzle-orm';
+
+import { now } from '@/data/clock';
 import { enqueue } from '@/data/outbox';
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import type { MealRow } from '@/data/queries';
-import type { MealItem, MealSource, Slot } from '@/data/schema';
+import { mealEntries, savedMeals, type MealItem, type MealSource, type Slot } from '@/data/schema';
+import { forgetSavedRest, savedRestOf } from '@/features/leftovers/savedFor';
 
 /** Hero numbers scale with the font setting up to 1.6× (constraints: the 200% font check). */
 export const HERO_MAX_SCALE = 1.6;
@@ -118,6 +122,19 @@ export function mealStatus(m: Pick<MealRow, 'calories' | 'estimateStatus' | 'est
   return 'exact';
 }
 
+/**
+ * The meal row's amount eaten (`servings`, meal-finetune §H): "½ eaten" below the meal, "2×" or
+ * "1½×" above it; null at exactly the meal.
+ */
+export function eatenText(servings: number | null | undefined): string | null {
+  if (servings == null) return null;
+  const s = Math.round(servings * 100) / 100;
+  if (s === 1) return null;
+  const named: Record<string, string> = { '0.75': '¾', '0.5': '½', '0.25': '¼', '1.5': '1½' };
+  if (s < 1) return `${named[String(s)] ?? `${Math.round(s * 100)}%`} eaten`;
+  return `${named[String(s)] ?? String(s)}×`;
+}
+
 /** The row's status line (copy deck: meal.status.*). */
 export function statusLine(status: MealStatus, m: Pick<MealRow, 'calories' | 'proteinG'>): string {
   const kcal = groupThousands(m.calories ?? 0);
@@ -197,9 +214,30 @@ export async function logExactMeal(db: Db, meal: ExactMeal, p: { slot: Slot; tz:
   return clientId;
 }
 
-/** Deletes (tombstones) a meal; an unsent create is cancelled outright (outbox coalescing). */
-export function deleteMeal(db: Db, clientId: string): Promise<void> {
-  return enqueue(db, { entity: 'meal_entries', clientId, op: 'delete' });
+/**
+ * Deletes (tombstones) a meal; an unsent create is cancelled outright (outbox coalescing).
+ * A meal logged from a leftover gives it back (meal-finetune §G): the server restores the
+ * leftover, so a rest saved from this meal goes, as the leftover covers the whole rest again.
+ */
+export async function deleteMeal(db: Db, clientId: string): Promise<void> {
+  const meal = db.select({ source: mealEntries.source, savedMeal: mealEntries.savedMeal }).from(mealEntries).where(eq(mealEntries.clientId, clientId)).get();
+  await enqueue(db, { entity: 'meal_entries', clientId, op: 'delete' });
+  if (meal?.source !== 'saved' || !meal.savedMeal) return;
+  const fromLeftover = db
+    .select({ id: savedMeals.clientId, expiresAt: savedMeals.expiresAt })
+    .from(savedMeals)
+    .where(and(eq(savedMeals.documentId, meal.savedMeal), eq(savedMeals.kind, 'leftover')))
+    .get();
+  if (!fromLeftover) return;
+  // Shown again at once, offline too (the hide was local only), unless it has expired
+  if (fromLeftover.expiresAt && Date.parse(fromLeftover.expiresAt) > now()) {
+    db.update(savedMeals).set({ deletedAt: null }).where(eq(savedMeals.clientId, fromLeftover.id)).run();
+  }
+  const rest = savedRestOf(clientId);
+  if (!rest) return;
+  const live = db.select({ id: savedMeals.clientId }).from(savedMeals).where(and(eq(savedMeals.clientId, rest), isNull(savedMeals.deletedAt))).get();
+  if (live) await enqueue(db, { entity: 'saved_meals', clientId: rest, op: 'delete' });
+  forgetSavedRest(clientId);
 }
 
 /** A copy of an earlier meal as a quick-log: its numbers when it has them, else it is estimated again. */

@@ -108,6 +108,12 @@ export const TYPES: TypeCase[] = [
     input: () => ({ clientId: uuid(), localDate: '2026-11-28', steps: 6500, source: 'health_connect' }),
     update: { steps: 7200 },
   },
+  {
+    name: 'water-entry',
+    path: '/api/water-entries',
+    input: () => ({ clientId: uuid(), loggedAt: '2026-11-28T15:00:00.000Z', localDate: '2026-11-28', amountMl: 250, source: 'manual' }),
+    update: { amountMl: 330.5 },
+  },
 ];
 
 let keySeq = 0;

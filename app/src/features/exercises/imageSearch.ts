@@ -75,6 +75,14 @@ export const MACHINE_QUERIES: Readonly<Record<string, string>> = Object.freeze({
   'brisk-walk-or-march': 'marching in place exercise',
 });
 
+/** How a cardio machine is named in the link's spoken label ("Search images of exercise bike, opens browser"). */
+export const MACHINE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  bike: 'exercise bike',
+  elliptical: 'elliptical trainer',
+  treadmill: 'treadmill',
+  'brisk-walk-or-march': 'brisk walking',
+});
+
 /** The image search URL for a cardio machine id, or null for one without a query. */
 export function machineSearchUrl(machine: string): string | null {
   if (!Object.prototype.hasOwnProperty.call(MACHINE_QUERIES, machine)) return null;

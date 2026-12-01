@@ -75,6 +75,12 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
 
 export interface LiftGeometry {
   plot: { x0: number; x1: number; y0: number; y1: number };
+  /** Axis text size: 12 at 100%, following the font scale (capped at 2×) so 200% stays readable. */
+  fontSize: number;
+  /** The weight unit, written above the y-axis. */
+  unitLabel: { x: number; y: number; text: string };
+  /** The date labels under the plot: the first and last session, or one under a single dot. */
+  dateLabels: { x: number; y: number; anchor: 'start' | 'middle' | 'end'; text: string }[];
   dots: { x: number; y: number }[];
   line: string | null;
   yTicks: { y: number; label: string }[];
@@ -88,9 +94,15 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const monthDay = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
 const fmtW = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
+/** The chart's height for a font scale: room for the unit above and the dates below. */
+export const liftChartHeight = (fontScale = 1): number => Math.round(140 + 3 * 12 * Math.min(2, Math.max(1, fontScale)));
+
 /** Where to draw a series in a width × height box: one dot per session, evenly spaced in session order. */
-export function liftGeometry(s: LiftSeries, width: number, height: number): LiftGeometry {
-  const plot = { x0: 40, x1: Math.max(48, width - 12), y0: 12, y1: Math.max(24, height - 24) };
+export function liftGeometry(s: LiftSeries, width: number, height: number, fontScale = 1): LiftGeometry {
+  const fontSize = Math.round(12 * Math.min(2, Math.max(1, fontScale)));
+  // The y labels' column grows with the text (up to "1000"), the unit sits above, the dates below.
+  // The top tick's text rises about half a line above its gridline: two lines of room keep it off the unit.
+  const plot = { x0: Math.ceil(fontSize * 2.6) + 6, x1: Math.max(48, width - 12), y0: 2 * fontSize + 4, y1: Math.max(24, height - fontSize - 12) };
   const values = s.points.map((p) => p.value);
   let lo = Math.min(...values);
   let hi = Math.max(...values);
@@ -115,7 +127,26 @@ export function liftGeometry(s: LiftSeries, width: number, height: number): Lift
     n === 1
       ? `${s.name}, top set ${w(first)} on ${monthDay(first.localDate)}, 1 session`
       : `${s.name}, top set from ${w(first)} on ${monthDay(first.localDate)} to ${w(last)} on ${monthDay(last.localDate)}, ${n} sessions`;
-  return { plot, dots, line, yTicks, startLabel: monthDay(first.localDate), endLabel: monthDay(last.localDate), spoken };
+  const dateY = height - 4;
+  const dateLabels: LiftGeometry['dateLabels'] =
+    n === 1
+      ? [{ x: dots[0].x, y: dateY, anchor: 'middle', text: monthDay(first.localDate) }]
+      : [
+          { x: plot.x0, y: dateY, anchor: 'start', text: monthDay(first.localDate) },
+          { x: plot.x1, y: dateY, anchor: 'end', text: monthDay(last.localDate) },
+        ];
+  return {
+    plot,
+    fontSize,
+    unitLabel: { x: 0, y: fontSize, text: s.unit },
+    dateLabels,
+    dots,
+    line,
+    yTicks,
+    startLabel: monthDay(first.localDate),
+    endLabel: monthDay(last.localDate),
+    spoken,
+  };
 }
 
 export const liftCopy = {

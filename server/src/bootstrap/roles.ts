@@ -78,6 +78,7 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.connected-apps.list'),
   route('api::me.connected-apps.setSharing'),
   route('api::me.connected-apps.revoke'),
+  route('api::me.connected-apps.setAreas'),
   route('api::me.connected-apps.revokeAll'),
   route('api::me.me.patchProfile'),
   ...PER_USER_UIDS.flatMap((uid) =>

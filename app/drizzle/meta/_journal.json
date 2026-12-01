@@ -71,6 +71,34 @@
       "when": 1796078513904,
       "tag": "0009_meal_estimate_exact",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796080022498,
+      "tag": "0010_meal_correction",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796089281405,
+      "tag": "0011_water_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796091912410,
+      "tag": "0012_saved_meal_use",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796092165113,
+      "tag": "0013_saved_meal_leftovers",
+      "breakpoints": true
     }
   ]
 }

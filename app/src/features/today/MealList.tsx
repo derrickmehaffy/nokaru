@@ -5,7 +5,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { groupThousands, mealStatus, SLOT_LABEL, statusLine, timeLabel, type MealStatus } from './logic';
+import { eatenText, groupThousands, mealStatus, SLOT_LABEL, statusLine, timeLabel, type MealStatus } from './logic';
 
 const STATUS_ICON: Partial<Record<MealStatus, string>> = {
   estimating: 'hourglass_empty',
@@ -50,7 +50,8 @@ export function MealList({
       ) : null}
       {meals.map((m, i) => {
         const status = mealStatus(m, offline);
-        const line = statusLine(status, m);
+        const eaten = eatenText(m.servings);
+        const line = eaten ? `${statusLine(status, m)} · ${eaten}` : statusLine(status, m);
         const when = `${SLOT_LABEL[m.slot]} · ${timeLabel(m.eatenAt, tz)}`;
         const approx = status === 'estimated' || status === 'low';
         const kcal = m.calories != null ? `${approx ? '~' : ''}${groupThousands(m.calories)}` : null;

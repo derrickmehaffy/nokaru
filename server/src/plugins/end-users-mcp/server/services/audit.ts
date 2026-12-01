@@ -10,6 +10,8 @@ export interface AuditEntry {
   status: string;
   latencyMs?: number;
   resultChars?: number;
+  /** The grant a settings change or a write was on (ids only). */
+  grantId?: number | null;
 }
 
 /**
@@ -29,6 +31,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
           status: entry.status.slice(0, 32),
           latencyMs: entry.latencyMs ?? null,
           resultChars: entry.resultChars ?? null,
+          grantId: entry.grantId ?? null,
         },
       });
     } catch (error) {

@@ -10,6 +10,7 @@ import { dayOffsBetween } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
+import { waterEntries } from '@/features/water/schema';
 
 export interface MealDayAggregate {
   localDate: string;
@@ -97,15 +98,28 @@ export function stepsBetween(db: Db, from: string, to: string): Map<string, numb
   return new Map(rows.map((r) => [r.localDate, r.steps]));
 }
 
+/** Each day's water total in ml, live entries only (days with none are absent). */
+export function waterTotalsBetween(db: Db, from: string, to: string): Map<string, number> {
+  const rows = db
+    .select({ localDate: waterEntries.localDate, ml: sql<number>`sum(${waterEntries.amountMl})` })
+    .from(waterEntries)
+    .where(and(isNull(waterEntries.deletedAt), between(waterEntries.localDate, from, to)))
+    .groupBy(waterEntries.localDate)
+    .all();
+  return new Map(rows.map((r) => [r.localDate, Math.round(Number(r.ml) * 10) / 10]));
+}
+
 export interface HistoryRange {
   meals: Map<string, MealDayAggregate>;
   dayOffs: Set<string>;
   weighIns: Map<string, number>;
   sessions: Set<string>;
   steps: Map<string, number>;
+  /** Water totals (ml) by day; optional so older callers and fixtures still type-check. */
+  water?: Map<string, number>;
 }
 
-/** Everything the list (or a day) shows for `from`..`to`, in five bounded reads. */
+/** Everything the list (or a day) shows for `from`..`to`, in six bounded reads. */
 export function historyRange(db: Db, from: string, to: string): HistoryRange {
   return {
     meals: new Map(mealDays(db, from, to).map((d) => [d.localDate, d])),
@@ -113,6 +127,7 @@ export function historyRange(db: Db, from: string, to: string): HistoryRange {
     weighIns: weighInsBetween(db, from, to),
     sessions: sessionDatesBetween(db, from, to),
     steps: stepsBetween(db, from, to),
+    water: waterTotalsBetween(db, from, to),
   };
 }
 

@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_WORDING_VERSION } from '../lib/copy';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WORDING_VERSION } from '../lib/copy';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -101,11 +101,27 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** Records consent: updates the live grant of (user, client) or creates one. */
-    async upsert(input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean }, now = new Date()) {
+    async upsert(
+      input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean; areas?: Record<string, string> },
+      now = new Date()
+    ) {
       const query = strapi.db.query(GRANT);
       const live = await query.findOne({ where: { user: input.userId, clientId: input.clientId, revokedAt: null } });
       // Memo 23: each consent is logged with its time and the wording version shown
-      const data = { clientHost: input.clientHost, scope: input.scope, includeHealthConnect: input.includeHealthConnect, lastUsedAt: now, consentVersion: CONSENT_WORDING_VERSION, consentedAt: now };
+      // A consent sets exactly what was picked, as both the levels in effect and the ceiling (only a
+      // consent sets the ceiling). Without per-area levels (the old screen), both are null, which
+      // the app reads as the legacy grant. Either way a re-consent never keeps wider levels
+      const areas = input.areas ? { ...input.areas } : null;
+      const data = {
+        clientHost: input.clientHost,
+        scope: input.scope,
+        includeHealthConnect: input.includeHealthConnect,
+        areas,
+        ceiling: areas,
+        lastUsedAt: now,
+        consentVersion: areas ? CONSENT_AREAS_WORDING_VERSION : CONSENT_WORDING_VERSION,
+        consentedAt: now,
+      };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };
       return (await query.create({ data: { ...data, user: input.userId, clientId: input.clientId } })) as { id: number };
     },
@@ -114,7 +130,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async listForUser(userId: number) {
       const rows = (await strapi.db.query(GRANT).findMany({
         where: { user: { id: userId }, revokedAt: null },
-        select: ['documentId', 'clientId', 'clientHost', 'scope', 'includeHealthConnect', 'createdAt', 'lastUsedAt'],
+        select: ['documentId', 'clientId', 'clientHost', 'scope', 'includeHealthConnect', 'areas', 'ceiling', 'createdAt', 'lastUsedAt'],
         orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
         limit: 100,
       })) as Array<Record<string, unknown>>;
@@ -124,9 +140,28 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         verified: typeof g.clientId === 'string' && (g.clientId as string).startsWith('https://'),
         scopes: String(g.scope ?? '').split(' ').filter(Boolean),
         includeHealthConnect: Boolean(g.includeHealthConnect),
+        // As stored: the app turns them into levels in effect (null is a legacy grant)
+        areas: g.areas ?? null,
+        ceiling: g.ceiling ?? null,
         connectedAt: g.createdAt,
         lastUsedAt: g.lastUsedAt ?? null,
       }));
+    },
+
+    /** One of the user's live grants by its documentId, or null when it isn't theirs or is gone. */
+    async ownLive(userId: number, grantDocumentId: string) {
+      return (await strapi.db.query(GRANT).findOne({
+        where: { documentId: grantDocumentId, user: { id: userId }, revokedAt: null },
+        select: ['id', 'clientId', 'includeHealthConnect', 'areas', 'ceiling'],
+      })) as { id: number; clientId: string; includeHealthConnect: boolean | null; areas: unknown; ceiling: unknown } | null;
+    },
+
+    /**
+     * Sets a grant's levels in effect (the app's settings, within the ceiling the app checked).
+     * Never the ceiling: only a consent sets that. Live tokens see it on their next call.
+     */
+    async setAreas(grantId: number, areas: Record<string, string>, includeHealthConnect: boolean) {
+      await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { areas: { ...areas }, includeHealthConnect } });
     },
 
     /** Revokes one of the user's grants (by its documentId) and every token of it. False when it isn't theirs or is gone. */
