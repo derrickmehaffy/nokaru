@@ -13,7 +13,7 @@
 | `android-ci.yml` | `app-checks`, `app-tests-owner-tz` | Runs on `merge_group`. The non-blocking `app-tests-node26` is skipped there. |
 | `server-ci.yml` | `server-checks` | Runs on `merge_group`. The non-blocking `server-node26` and `server-postgres` are skipped there. |
 | `repo-hygiene.yml` | `repo-hygiene` | Runs on `merge_group`. |
-| `pr-title.yml` | not required today | Triggers on `merge_group` but the job is **skipped**, because a title can't change in the queue. A skipped job counts as passing, so `pr-title` can be made required later without stalling the queue. |
+| `pr-title.yml` | not required today | Triggers on `merge_group` but the job is **skipped**, because a title can't change in the queue. A skipped job counts as passing, so `pr-title` can be made required later without stalling the queue. Its concurrency group falls back to `github.ref`, which is unique per queue entry; otherwise every entry would share `pr-title-` and cancel the one before it. |
 | `pr-labels.yml` | not a check | **No `merge_group` trigger.** It edits labels from the PR's title, there's no PR payload in a queue run, and it isn't a check. |
 | `qa-gate.yml` (#304) | `qa-gate`, once required | **Needs a follow-up before `qa-gate` is required with the queue** (below). |
 
@@ -25,8 +25,9 @@
 - **The fix**, a small PR after #304 and the move:
   1. Add `merge_group: types: [checks_requested]` to `qa-gate.yml`.
   2. Read the PR number from `merge_group.head_ref` (`refs/heads/gh-readonly-queue/main/pr-<N>-<sha>`).
-  3. Evaluate PR N exactly as now, against its own head.
+  3. Evaluate **every PR in the group** at its own head, exactly as now (security's condition), not just the merge commit.
   4. Post the result on `merge_group.head_sha`.
+  5. Make its concurrency group unique per queue entry: `qa-gate-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}`. Without `github.ref`, all queue entries share one group and cancel each other, and a cancelled run fails a required check.
 - **Until that lands:** keep `qa-gate` out of the queue's required checks, and keep auto-merge for queue entry only.
 
 ## Two paths
@@ -55,6 +56,15 @@ Release PRs (`release/vX.Y.Z` → `main`) must merge with a **merge commit**, so
 |---|---|---|
 | **1. Admin bypass, release PRs only** (recommended) | Repository-admin role in `bypass_actors` with `bypass_mode: "pull_request"`. The PM merges the release PR outside the queue: `gh pr merge <N> --merge --admin`. | The bypass can merge **any** PR without checks. Every session posts as the owner account (an admin), so it's a process rule: `--admin` only for `release/vX.Y.Z` PRs, after `release-publish` succeeded. `pull_request` mode still forbids direct pushes. |
 | 2. `release-publish` merges the release PR itself | Give GitHub Actions (integration 15368) a bypass on `main`, and let release-publish call the merge API with `merge_method: merge`. | That bypass applies to **every** workflow's token that can write contents, which is a much wider hole. Not recommended. |
+
+**The caveat that matters most** (security review of #308):
+- **Every session acts as the owner account, which is an admin.** So any session can `--admin` merge **any** PR, past `qa-gate` and the queue.
+- **Until that changes,** the bypass, and the gate itself, are only as strong as the process rule.
+- **Recommended with the org move:**
+  - give the sessions a **separate member account, or a fine-grained token, with Write rather than Admin**;
+  - keep the bypass and the `release` environment's required reviewer on the owner's own human account.
+
+  That makes both a real human check.
 
 **Recommendation: option 1.** It's already written into release-prepare's PR body (step 5) and [release-github.md](../release-github.md) step 9. Check it on the first release after the queue is on: the release PR should show "Merge without waiting for requirements (bypass rules)" for the admin.
 
