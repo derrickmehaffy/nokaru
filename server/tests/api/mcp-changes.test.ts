@@ -70,7 +70,10 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
     expect(res.body.changes.map((c: { documentId: string }) => c.documentId)).toEqual([meal.documentId, weight.documentId]);
     for (const c of res.body.changes) expect(Object.keys(c).sort()).toEqual(ITEM_KEYS);
     expect(res.body.changes[0]).toMatchObject({ tool: 'log_meal', type: 'meal', clientId: meal.clientId, byClient: 'claude.ai', undoable: true, undoneAt: null });
-    const text = JSON.stringify(res.body);
+    // The random parts (ids, UUIDs, times) can contain any digits ('8d29777e-…' failed once), and
+    // they're pinned above: blank them, then no entry text or number may appear anywhere else
+    const fixedParts = res.body.changes.map((c: Record<string, unknown>) => ({ ...c, id: 0, at: '', documentId: '', clientId: '', undoneAt: null }));
+    const text = JSON.stringify({ ...res.body, changes: fixedParts });
     for (const secret of ['secret', 'rice', '777', '83.7', 'snapshot']) expect(text).not.toContain(secret);
   });
 
