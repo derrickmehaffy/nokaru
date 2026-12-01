@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -595,6 +595,19 @@ describe('Use the label numbers (meal-finetune §A)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     expect(row(id)).toMatchObject({ calories: 480, source: 'ai', estimateExact: false });
     expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+});
+
+describe('the keyboard (edge to edge)', () => {
+  it('pads the meal screen by the keyboard while it is up, so a focused field can scroll above it', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620 });
+    await openMeal(id);
+    const padding = () => StyleSheet.flatten(screen.getByTestId('meal-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(24);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 320, screenY: 520, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(344);
   });
 });
 
