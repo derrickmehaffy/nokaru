@@ -976,6 +976,28 @@ describe('Amount eaten (meal-finetune §H)', () => {
     expect(row(id)).toMatchObject({ servings: 1, calories: 2400 });
   });
 
+  it('with Fix this (QA #261): ½ eaten then a fix gives half the new estimate and stays "½ eaten"; All then gives the whole', async () => {
+    const id = await sandwich();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Half' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 310 }));
+    await sync();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    await fireEvent.changeText(screen.getByLabelText('What to fix'), 'no mayo on the sandwich');
+    await fireEvent.press(screen.getByRole('button', { name: 'Re-estimate' }));
+    await sync();
+    // The server estimates one serving (420 kcal / 28 g) × servings 0.5
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 0.5, calories: 210, proteinG: 14, correction: 'no mayo on the sandwich' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked());
+    await fireEvent.press(screen.getByRole('radio', { name: 'All of it' }));
+    // From the new estimate, not the old sandwich: 210 ÷ 0.5
+    await waitFor(() => expect(row(id)).toMatchObject({ servings: 1, calories: 420, proteinG: 28 }));
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([
+      { servings: 1, items: [{ name: 'Turkey sandwich and chips', portion: '1 serving', calories: 420, proteinG: 28 }], calories: 420, proteinG: 28 },
+    ]);
+  });
+
   it('a meal still being estimated sends servings only (the server scales its estimate)', async () => {
     const id = await seedMeal({ calories: null, description: 'Burrito bowl' });
     await openMeal(id);
