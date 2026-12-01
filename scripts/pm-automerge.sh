@@ -7,7 +7,9 @@
 #     PRs are merged by hand after QA and security;
 #   - a PR whose files overlap files changed on main since its merge base (exit 3): the author
 #     merges main and gets a QA re-stamp first. FORCE_OVERLAP=1 overrides;
-#   - a PR whose head moved while it was being checked (exit 4).
+#   - a PR whose head moved while it was being checked (exit 4);
+#   - a release PR: head branch release/* or title "release:..." (exit 5). Release PRs need a
+#     merge commit, so the tag stays reachable from main, and this helper always squashes.
 # Otherwise: gh pr merge --auto --squash --match-head-commit <head>, so only the head QA and
 # security stamped can merge.
 #
@@ -24,6 +26,13 @@ N="${1:?PR number}"
 # just before merging, and a head that moved meanwhile is refused (exit 4). --match-head-commit
 # uses the first read, so GitHub also refuses a different head (security nit on #315).
 HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
+# Release PRs merge with a merge commit (docs/release-github.md), never a squash
+BRANCH=$(gh pr view "$N" --repo "$R" --json headRefName --jq .headRefName)
+TITLE=$(gh pr view "$N" --repo "$R" --json title --jq .title)
+if [[ "$BRANCH" == release/* || "$TITLE" == release:* ]]; then
+  echo "REFUSED: #$N is a release PR (branch $BRANCH). Merge it with a merge commit once qa-gate is green: gh pr merge $N --repo $R --merge" >&2
+  exit 5
+fi
 # Every changed path, paginated (gh pr view --json files can stop short on a big PR), including a
 # rename's old path, so a .github/ file can't hide past the first page or behind a rename
 PATHS=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
@@ -51,7 +60,6 @@ if [ -n "$OV" ] && [ "${FORCE_OVERLAP:-}" != 1 ]; then
   echo "$OV" >&2
   exit 3
 fi
-TITLE=$(gh pr view "$N" --repo "$R" --json title --jq .title)
 NOW=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
 if [ "$NOW" != "$HEAD" ]; then
   echo "REFUSED: #$N moved from $HEAD to $NOW while it was being checked. Run it again (and get the new head stamped)." >&2

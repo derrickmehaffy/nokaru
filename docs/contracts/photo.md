@@ -161,8 +161,9 @@ Server-owned fields sent by a client are ignored, not refused.
   public URLs. A private bucket may replace it later; this endpoint wouldn't change.
 - **Access:**
   - only `GET /api/meal-entries/:documentId/photo`, for the entry's owner, with
-    `Cache-Control: private, max-age=86400`, `Vary: Authorization` and an `ETag`. A matching
-    `If-None-Match` answers **304**;
+    `Cache-Control: private, no-store` (a health photo is never kept in any cache, so not after a
+    sign-out on a shared device either), `Vary: Authorization` and an `ETag`. A matching
+    `If-None-Match` still answers **304**;
   - **another user's entry, or an entry without a photo, answers 404**;
   - there are no `/api/meal-photos` routes.
 - **Never carried elsewhere:** no meal-entry read or pull (`populate` included), Content API
