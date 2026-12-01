@@ -53,6 +53,8 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 
 ## Why it's safe on a public repository
 
+- **Only the status is called `qa-gate`.** The workflow's job is `qa-gate-evaluate`. A check run named `qa-gate` would go green whenever the job ran, even when it set the status to pending, and could satisfy the required check by itself.
+- **Big PRs fail closed:** the files API lists at most 3,000 files, so a PR with more changed files than the gate could read is failure (merge by hand).
 - **The judge comes from `main`:** the triggers are `pull_request_target` and `issue_comment`, so the workflow YAML always comes from the base branch, and a PR can't edit the gate that judges it.
 - **No PR code:** the job checks out only `.github/scripts` from the **base** commit (or the default branch, for comments) and never builds or runs anything from the PR. That keeps `pull_request_target` safe here.
 - **No comment text in shell or statuses:**
@@ -61,7 +63,7 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
   - status descriptions are fixed strings.
 - **Minimal permissions:** `contents: read`, `pull-requests: read`, `statuses: write`.
 - **Forks and strangers:** fork PRs are skipped, and comments from other accounts don't even start the job.
-- **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session, and the `.github/` rule keeps such PRs out of auto-merge. Also set **Settings › Actions › Workflow permissions** to read-only by default (PM).
+- **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session. Read-only default workflow permissions **don't** stop it: an explicit `permissions:` block in the PR's workflow overrides the default. **The control is process: auto-merge is never enabled on a PR whose file list includes `.github/`.** Check `gh pr view N --json files -q '.files[].path'` first. Those PRs are merged by hand after QA and security.
 - **Tested:** the rules are covered by `.github/scripts/qa-gate.test.mjs`. The cases include spoofed authors (another id, the owner's login on another id, a bot), short and stale shas, CHANGES REQUESTED after APPROVED, a missing security comment, edited verdicts, quoted verdicts, `.github/` changes and injection text. The tests run in `pr-title` (all script tests) and again inside the job before it sets the status.
 
 ## Turning on auto-merge (PM, after this merges)

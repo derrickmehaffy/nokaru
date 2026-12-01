@@ -139,4 +139,11 @@ describe('qa-gate', () => {
     assert.ok(!touchesGithub([{ filename: 'x/.github/y' }]));
     assert.ok(!touchesGithub([]));
   });
+
+  it('fails closed when the file list is shorter than changed_files (the API caps it at 3,000)', () => {
+    const comments = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    const files = [{ filename: 'docs/a.md' }];
+    assert.equal(evaluate({ comments, headSha: HEAD, files, changedFiles: 3001 }).state, 'failure');
+    assert.equal(evaluate({ comments, headSha: HEAD, files, changedFiles: 1 }).state, 'success');
+  });
 });

@@ -64,10 +64,15 @@ const latestVerdict = (comments, prefix, trusted) =>
 /**
  * Evaluates the gate. `comments` are GitHub issue comments as the REST API returns them
  * ({ id, body, created_at, updated_at, user: { id, login, type } }); `headSha` is the PR's head (40 hex);
- * `files` are the PR's changed files ({ filename, previous_filename }).
+ * `files` are the PR's changed files ({ filename, previous_filename }); `changedFiles` is the PR's
+ * `changed_files` count, so a list cut short by the API's cap fails closed.
  * Returns { state: 'success' | 'pending' | 'failure', description } with a fixed description.
  */
-export function evaluate({ comments = [], headSha, files = [], trusted = TRUSTED_ID }) {
+export function evaluate({ comments = [], headSha, files = [], changedFiles, trusted = TRUSTED_ID }) {
+  // The files API lists at most 3,000 files: a bigger PR could hide a .github/ change past the cap
+  if (typeof changedFiles === 'number' && changedFiles > files.length) {
+    return { state: 'failure', description: 'Too many files to check: merge by hand after review' };
+  }
   if (touchesGithub(files)) return { state: 'failure', description: 'Changes .github/: merge by hand after review' };
 
   const qa = latestVerdict(comments, 'QA:', trusted);
@@ -139,7 +144,7 @@ async function main(argv) {
   const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments?per_page=100`]));
   const comments = pages.flat();
   const files = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr}/files?per_page=100`])).flat();
-  const { state, description } = evaluate({ comments, headSha, files });
+  const { state, description } = evaluate({ comments, headSha, files, changedFiles: pull.changed_files });
   console.log(`PR #${pr} at ${String(headSha).slice(0, 7)}: ${CONTEXT} = ${state} (${description})`);
   if (opts['dry-run']) return;
   gh(['api', '-X', 'POST', `repos/${repo}/statuses/${headSha}`,
