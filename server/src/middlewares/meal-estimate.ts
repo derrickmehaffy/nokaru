@@ -5,7 +5,7 @@ import { errors } from '@strapi/utils';
 
 import type { EstimateInput, EstimateResult, Estimator } from '../services/estimator';
 import type { MealItem } from '../shared/schemas';
-import { acquireOwnerLock } from '../lib/owner-lock';
+import { withSharedLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
@@ -99,12 +99,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const reEstimates =
       ctx.request.method !== 'POST' && typeof data === 'object' && !!ctx.params.id && (data?.restaurantPortion === true || typeof data?.correction === 'string');
     if (!reEstimates) return estimateThenWrite(ctx, next);
-    const release = await acquireOwnerLock(`${MEAL}:re-estimate:${ctx.params.id}`);
-    try {
-      return await estimateThenWrite(ctx, next);
-    } finally {
-      release();
-    }
+    // Once per meal at a time, on every instance (SEC-064): the model call and the write it leads to
+    return withSharedLock(strapi, `${MEAL}:re-estimate:${ctx.params.id}`, () => estimateThenWrite(ctx, next));
   };
 };
 
