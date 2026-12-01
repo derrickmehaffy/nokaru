@@ -18,7 +18,7 @@ import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
 import { formatWeight, spokenWeight } from './plan';
 import { profileToday } from './profileDate';
-import { hintLine } from './progress';
+import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
@@ -130,9 +130,14 @@ export type PreviewRow =
       weight: string | null;
       /** The same, as a screen reader says it ("95 pounds"). */
       weightSaid: string | null;
-      /** Why that weight (the gym card's line, hintLine), or the first-time line. */
+      /**
+       * About today, never "Next time" (PM): why today's weight (todayHint, the gym card's line),
+       * "Same as last time: 100 lb" when it isn't changing, or the first-time line by load.
+       */
       why: string;
       whySaid: string;
+      /** `why` already names the weight ("Same as last time: 100 lb"): the row doesn't repeat it. */
+      whyNamesWeight: boolean;
       /** "Instead of Lat pulldown" for a swap. */
       swap: string | null;
       /** "Light warm-up set first, about half weight" where the lift has one. */
@@ -164,8 +169,11 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
     const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };
-    const why = hintLine(hint) ?? copy['lift.firstTime'];
-    const whySaid = hintLine({ ...hint, spoken: true }) ?? copy['lift.firstTime'];
+    const whyOf = (spoken: boolean) =>
+      !last ? firstTimeLine(variantId, info.repRange, spoken) : (todayHint({ ...hint, spoken }) ?? sameAsLast(x, variantId, info.repRange, spoken));
+    const why = whyOf(false);
+    const whySaid = whyOf(true);
+    const whyNamesWeight = last !== undefined && todayHint(hint) === null && rowWeight(x, variantId) !== null;
     const swap = variantId !== slot ? fmt('lift.swap.instead', { machine: main.name }) : null;
     const warmup = x.sets.some((s) => s.warmup)
       ? copy[exerciseLoad(variantId) === 'external' ? 'lift.warmup' : 'lift.warmup.easy']
@@ -173,7 +181,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const weight = rowWeight(x, variantId);
     const spoken = rowWeight(x, variantId, true);
     const label = [
-      fmt('plan.row.a11y', { machine: info.name, sets: n, setsWord: plural(n, 'set', 'sets'), lo, hi }) + (spoken ? `, ${spoken}` : ''),
+      fmt('plan.row.a11y', { machine: info.name, sets: n, setsWord: plural(n, 'set', 'sets'), lo, hi }) + (spoken && !whyNamesWeight ? `, ${spoken}` : ''),
       whySaid,
       swap,
       warmup,
@@ -192,10 +200,27 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       weightSaid: spoken,
       why,
       whySaid,
+      whyNamesWeight,
       swap,
       warmup,
       label,
       last,
     };
   });
+}
+
+/**
+ * A lift that isn't changing today, as the preview says it (PM: the preview is about today, not
+ * next time): "Same as last time: 100 lb", "… 40 lb of help", "… no help", "Same band as last
+ * time", and bodyweight aims for its rep range. `spoken` names the unit in words.
+ */
+function sameAsLast(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: string, repRange: readonly [number, number], spoken: boolean): string {
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight') return firstTimeLine(variantId, repRange, spoken);
+  if (load === 'band') return copy['plan.today.same.band'];
+  if (x.weightText.trim() === '') return firstTimeLine(variantId, repRange, spoken);
+  const n = parseWeight(x.weightText);
+  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
+  if (load === 'assisted') return n === 0 ? copy['plan.today.same.noHelp'] : fmt('plan.today.same.assist', { help: w });
+  return fmt('plan.today.same', { weight: w });
 }

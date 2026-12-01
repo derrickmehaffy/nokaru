@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import type { WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, type WeightUnit } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { outbox, syncState } from '@/data/schema';
@@ -20,6 +20,7 @@ import { initDraft } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
 import { PlanPreview } from '../PlanPreview';
 import { estimateMinutes, previewPlan, previewRows, type PreviewRow } from '../preview';
+import { firstTimeLine } from '../progress';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY, type ReadinessTier } from '../readiness';
 import type { WorkoutSet } from '../schema';
 
@@ -186,8 +187,9 @@ describe('the preview is the draft Start creates', () => {
       weight: '105 lb',
       why: 'Up 5 lb from last time: 12 on every set',
     });
-    // Not 12 on every set: same weight, and the "Next time" hint.
-    expect(lift(rows, 'chest-press')).toMatchObject({ weight: '100 lb', why: copy['hint.holdWeight'] });
+    // Not 12 on every set: the same weight, said about today (PM: never "Next time" here).
+    expect(lift(rows, 'chest-press')).toMatchObject({ weight: '100 lb', why: 'Same as last time: 100 lb', whyNamesWeight: true });
+    expect(lift(rows, 'chest-press').label).toBe('Chest press, 2 sets of 10 to 12. Same as last time: 100 pounds.');
     expect(lift(rows, 'leg-press').label).toBe('Leg press, 2 sets of 10 to 12, 105 pounds. Up 5 pounds from last time: 12 on every set. Light warm-up set first, about half weight.');
   });
 
@@ -198,10 +200,63 @@ describe('the preview is the draft Start creates', () => {
     expect(lift(rows, 'leg-press')).toMatchObject({ weight: '100 lb', why: copy['hint.startLight'] });
   });
 
-  it('first time: every lift says the first-time line, with no weight', () => {
+  it('first time: a loaded lift says to pick a weight, with no weight shown', () => {
     const rows = previewRows(previewPlan(db));
     expect(lifts(rows)).toHaveLength(6);
-    for (const r of lifts(rows)) expect(r).toMatchObject({ weight: null, why: copy['lift.firstTime'], title: expect.stringMatching(/ · 1 × 10–12$/) });
+    for (const r of lifts(rows)) {
+      expect(r).toMatchObject({ weight: null, why: 'Pick a weight you could lift about 15 times', title: expect.stringMatching(/ · 1 × 10–12$/) });
+    }
+  });
+
+  it('first time, by load: bodyweight aims for the range, a band picks a band, assisted picks help', () => {
+    createGym(db, { name: 'Home', preset: 'bodyweight-bands', isDefault: true });
+    const rows = lifts(previewRows(previewPlan(db)));
+    const byLoad = (load: string) => rows.filter((r) => exerciseLoad(r.variantId) === load);
+    expect(byLoad('bodyweight').length).toBeGreaterThan(0);
+    expect(byLoad('band').length).toBeGreaterThan(0);
+    for (const r of byLoad('bodyweight')) {
+      expect(r.why).toBe('Bodyweight · aim for 10–12');
+      expect(r.label).toContain('Bodyweight · aim for 10 to 12.');
+    }
+    for (const r of byLoad('band')) expect(r.why).toBe('Pick a band you could pull about 15 times');
+    // The same helper for every load (the assisted machine needs a gym that has one).
+    expect(firstTimeLine('assisted-pullup', [10, 12])).toBe('Pick enough help to do about 12');
+    expect(firstTimeLine('leg-press', [10, 12])).toBe('Pick a weight you could lift about 15 times');
+    expect(firstTimeLine('box-squat-bw', [10, 12])).toBe('Bodyweight · aim for 10–12');
+    expect(firstTimeLine('band-row', [10, 12])).toBe('Pick a band you could pull about 15 times');
+  });
+
+  it.each<[WeightUnit, number, string, string]>([
+    ['lb', 100, 'Same as last time: 100 lb', 'Same as last time: 100 pounds.'],
+    ['kg', 40, 'Same as last time: 40 kg', 'Same as last time: 40 kilograms.'],
+  ])('not increasing, %s: "Same as last time" with the weight, said once', (unit, w, why, said) => {
+    train(sets('chest-press', w, [12, 10], unit));
+    const r = lift(previewRows(previewPlan(db)), 'chest-press');
+    expect(r).toMatchObject({ why, whyNamesWeight: true });
+    expect(r.label).toBe(`Chest press, 1 set of 10 to 12. ${said}`);
+  });
+
+  it.each<[WeightUnit, number, string]>([
+    ['lb', 30, 'Same as last time: 30 lb of help'],
+    ['kg', 15, 'Same as last time: 15 kg of help'],
+    ['lb', 0, 'Same as last time: no help'],
+  ])('assisted, not changing (%s %s): the same help', (unit, w, why) => {
+    train(sets('lat-pulldown', w, w === 0 ? [12] : [12, 10], unit, 'assisted-pullup'));
+    expect(lift(previewRows(previewPlan(db)), 'lat-pulldown').why).toBe(why);
+  });
+
+  it('never says "Next time" in the preview', async () => {
+    trainWeek1();
+    train(sets('lat-pulldown', 0, [12], 'lb', 'assisted-pullup'));
+    const rows = previewRows(previewPlan(db));
+    for (const r of lifts(rows)) expect(`${r.why} ${r.whySaid} ${r.label}`).not.toMatch(/next time/i);
+    for (const dims of [COVER, INNER]) {
+      setDims({ ...dims, fontScale: 1 });
+      await openPreview();
+      expect(screen.queryAllByText(/next time/i)).toEqual([]);
+      expect(spokenWords().filter((w) => /next time/i.test(w))).toEqual([]);
+      await act(async () => screen.unmount());
+    }
   });
 
   it('assisted: the weight is help, and less help says so', () => {

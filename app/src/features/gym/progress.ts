@@ -119,17 +119,17 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
 }
 
 /**
- * The line under "Last time" on the gym card, and the why line in the plan preview: one function,
- * so the two never disagree. Null with no history (the first-time copy shows instead).
+ * The line that explains today's starting weight, when there is one to explain (the gym card and
+ * the plan preview share it). Null with no history, and when nothing about today's weight needs
+ * explaining (the gym card then says what to aim for next time; the preview says it's the same).
  *  - A held increase (start light): says the weight stayed, and why.
  *  - A draft that started at the suggestion (`suggested`): explains today's number. The normal
  *    step (5 lb, 2.5 kg, one help step) says the change; a snap to the grid that makes it another
  *    amount names today's weight ("Up to 42.5 kg", never "Up 1.5 kg"); no change at all (the
  *    2000 cap) says the same weight. A back-off always names the weight.
- *  - Otherwise the "Next time" hint.
  * `spoken`: the screen reader's words ("pounds", never "lb").
  */
-export function hintLine(a: {
+export function todayHint(a: {
   last: LastWeight | undefined;
   variantId: string;
   holdIncrease?: boolean;
@@ -157,7 +157,33 @@ export function hintLine(a: {
     if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
     return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
   }
-  return nextTimeText(hint, variantId, spoken);
+  return null;
+}
+
+/**
+ * The line under "Last time" on the gym card: todayHint when today's weight needs explaining, else
+ * the "Next time" hint. Null with no history (the first-time copy shows instead).
+ */
+export function hintLine(a: Parameters<typeof todayHint>[0]): string | null {
+  if (!a.last) return null;
+  return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId), a.variantId, a.spoken === true);
+}
+
+/**
+ * A first time with no history, by the exercise's load (PM): a loaded move picks a weight, an
+ * assisted one picks its help, a band picks a band, and bodyweight aims for the rep range.
+ * `spoken`: "10 to 12" for "10–12".
+ */
+export function firstTimeLine(variantId: string, repRange: readonly [number, number], spoken = false): string {
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight') {
+    const [lo, hi] = repRange;
+    const line = fmt('lift.firstTime.bodyweight', { lo, hi });
+    return spoken ? line.replace(`${lo}–${hi}`, `${lo} to ${hi}`) : line;
+  }
+  if (load === 'assisted') return copy['lift.firstTime.assisted'];
+  if (load === 'band') return copy['lift.firstTime.band'];
+  return copy['lift.firstTime.loaded'];
 }
 
 /**

@@ -238,7 +238,7 @@ function LiftRow({ row }: { row: LiftPreviewRow }) {
         {row.title}
       </Text>
       <Text testID={`plan-why-${row.slot}`} style={[label, { color: t.text }]}>
-        {row.weight ? `${row.weight} · ${row.why}` : row.why}
+        {row.weight && !row.whyNamesWeight ? `${row.weight} · ${row.why}` : row.why}
       </Text>
       {row.swap ? <Muted testID={`plan-swap-${row.slot}`}>{row.swap}</Muted> : null}
       {row.warmup ? <Muted testID={`plan-warmup-${row.slot}`}>{row.warmup}</Muted> : null}
