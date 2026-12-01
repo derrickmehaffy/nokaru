@@ -435,6 +435,27 @@ assumes no knowledge of the app that wrote it.
 
 ---
 
+## EU-028: The lockout counter keys rows on an unsalted SHA-256 of the identifier
+
+- **Severity:** Low (privacy). **Downstream status:** in production (our SEC-066).
+- **Impact:** a database or backup reader can recover which emails, usernames or phone numbers had
+  recent failed sign-ins, by hashing candidates. The rows are short-lived (pruned after
+  `durationMinutes`), so the exposure is a recent window, not a history.
+- **Upstream location:** `engine/better-auth/lockout-counter.ts`, which keys rows
+  `lockout:<sha256 of the normalized identifier>` in `eu_lockout_counters`.
+- **Observed:** the key is a plain SHA-256. Emails and phone numbers are small, guessable spaces,
+  so the hash can be reversed by enumeration.
+- **Expected:** a keyed hash, so a stored row says nothing without a server secret.
+- **Downstream workaround:** none. The vendored plugin stays unpatched (EU-027). Our own attempt
+  counters already use a keyed hash (Nokaru's `lib/shared-attempts.ts`, an HMAC under a key derived
+  from `server.app.keys` with its own label).
+- **Suggested fix:** HMAC-SHA-256 the identifier under a secret from plugin config, or one derived
+  from `server.app.keys` with a dedicated label (for example `end-users lockout v1`). Fail closed
+  when no keys are configured. Existing rows can simply expire, since they're pruned after
+  `durationMinutes`.
+- **Acceptance test:** a stored key for a known identifier isn't its plain SHA-256. A lockout still
+  trips at `maxAttempts` and ends after `durationMinutes`.
+
 ---
 
 ## Local patches
