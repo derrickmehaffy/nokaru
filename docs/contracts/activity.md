@@ -161,6 +161,10 @@ the same on an activity session and on a gym session's cardio block.
   - **Not with the arrays:** sending them together with `sets` or `cardio` is **400**
     `heart_rate_patch_with_arrays`.
   - **The answer** is the full stored session, so the app refreshes its copy from it.
+  - **Announced:** `GET /api/app-config` answers **`gymHrPatch: true`** on a server that takes
+    the patches. The app reads it like `activities` (only a literal `true` counts). Without it (an
+    older server), the app falls back to sending whole `sets` and `cardio`, so heart rate never
+    becomes a failed op.
   - **One update at a time:** every update that touches a session's `sets` or `cardio` (whole
     arrays or patches) runs under that session's lock, in one transaction with the write. That's
     the per-process lock plus a Postgres advisory lock (`lib/owner-lock.ts`). So a patch's read of
@@ -235,7 +239,8 @@ list in the app PR, and the privacy page and Health Connect's rationale screen n
 
 ## 5. Sync
 
-`GET /api/app-config` answers **`activities: true`** once the server has the type. When it's
+`GET /api/app-config` answers **`activities: true`** once the server has the type (and
+**`gymHrPatch: true`** once it takes the heart-rate patches, §2). When it's
 absent, or anything but a literal `true`, the feature is off, and the app reads it exactly like
 `myFoods`: the app offers Start a workout and import only when it's `true`.
 
