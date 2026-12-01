@@ -1,0 +1,26 @@
+# Dependabot: GitHub Actions only (Security OA-002). It keeps the commit-sha pins in
+# .github/workflows current; repo-hygiene's action-pins check refuses a tag-pinned `uses:`.
+# No other ecosystems: npm and Gradle updates stay with the build sessions.
+# Every update is one grouped PR a month, at most one open at a time. It's a .github/ PR like any
+# other: QA 3, Security, then the PM merges it by hand (never auto-merge).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Wait a week after a release before proposing it, so a hijacked tag has time to be noticed
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    # A short group name keeps titles short ("build(deps): bump the gha group with 3 updates")
+    groups:
+      gha:
+        patterns: ['*']
+    # pr-title: Conventional Commits. A prefix ending in `)` gets a colon added. A single-update
+    # title names the action and both versions, so a long action name can go past 72 characters:
+    # then shorten the title by hand (pr-title re-runs on edit)
+    commit-message:
+      prefix: build(deps)
+    # pr-labels adds changelog:skip from the `build` type; no Dependabot labels to create
+    labels: []

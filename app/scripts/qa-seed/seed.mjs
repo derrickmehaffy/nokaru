@@ -15,10 +15,11 @@
  *   recipes   three favorite recipes and one hidden one (needs the seeded recipe library)
  *   workouts  an ad-hoc run timed in Nokaru, and a walk imported from Health Connect ("from Zepp")
  *   tz-split  the profile in QA_SEED_PROFILE_TZ (default America/Chicago) and a meal, a drink and a
- *             walk logged late in America/Los_Angeles, after midnight in the profile's zone
+ *             walk logged late in America/Los_Angeles, after midnight in the profile's zone.
+ *             It leaves the profile in that zone: set it back in the app's Settings afterwards
  *   all       every scenario above except tz-split (which changes the profile's zone)
  *
- * Guards (never production): QA_SEED_URL (default http://127.0.0.1:1344) must be localhost,
+ * Guards (never production): QA_SEED_URL (default http://127.0.0.1:1337, as smoke.sh) must be localhost,
  * 127.0.0.1, [::1], 10.0.2.2, *.localhost or *.test; the account must be @example.test and an
  * onboarded Member. Every row has a fresh clientId, so a re-run adds rows rather than editing.
  * QA_SEED_ORIGIN: the Origin sign-in sends (default the URL with localhost for 127.0.0.1, which
@@ -42,7 +43,7 @@ const die = (msg) => {
 };
 
 // ── Guards ─────────────────────────────────────────────────────────────────────────────────────
-const base = (process.env.QA_SEED_URL ?? 'http://127.0.0.1:1344').replace(/\/+$/, '');
+const base = (process.env.QA_SEED_URL ?? 'http://127.0.0.1:1337').replace(/\/+$/, '');
 let host;
 try {
   host = new URL(base).hostname;
@@ -58,7 +59,7 @@ if (!password) die('QA_SEED_PASSWORD is required');
 const args = process.argv.slice(2);
 const wanted = args.includes('all') ? SCENARIOS.filter((s) => s !== 'tz-split') : args;
 if (wanted.length === 0 || wanted.some((s) => !SCENARIOS.includes(s))) {
-  die(`usage: seed.mjs <${[...SCENARIOS, 'all'].join('|')}>… (got: ${args.join(' ') || 'nothing'})`);
+  die(`usage: seed.mjs <${[...SCENARIOS, 'all'].join('|')}>… (tz-split leaves the profile in another zone) (got: ${args.join(' ') || 'nothing'})`);
 }
 
 // ── HTTP ───────────────────────────────────────────────────────────────────────────────────────
