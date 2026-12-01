@@ -223,7 +223,7 @@ describe('A past day', () => {
     await screen.findByTestId('history-day');
     expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('history-day-water'));
-    expect(await screen.findByText('Water on Wed')).toBeOnTheScreen();
+    expect(await screen.findByText('Water on Wed, Nov 25')).toBeOnTheScreen();
     expect(screen.getByText('9:00 AM · 16 oz')).toBeOnTheScreen();
     expect(screen.getByText('3:30 PM · 8 oz')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId(`water-day-remove-${second}`));
@@ -237,7 +237,7 @@ describe('A past day', () => {
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');
     await fireEvent.press(screen.getByRole('button', { name: 'Water: —' }));
-    expect(await screen.findByText('No water logged on Wed.')).toBeOnTheScreen();
+    expect(await screen.findByText('No water logged on Wed, Nov 25.')).toBeOnTheScreen();
   });
 
   it('a forgotten meal is stamped on that day at the slot time in the profile zone, with Undo', async () => {
