@@ -57,6 +57,7 @@ import {
   activeSlot,
   changeGym,
   clearDraft,
+  cardioDone,
   createDraft,
   doLater,
   dropStaleStartNow,
@@ -79,6 +80,7 @@ import {
   slotName,
   slotOrder,
   toSessionInput,
+  toggleSetDone,
   type CardioTimer,
   type GymDraft,
   type RestState,
@@ -640,7 +642,7 @@ function GymDay({
       const timer = d[kind];
       if (timer.endAt !== null && remainingMs(timer.endAt, n) === 0) {
         Vibration.vibrate(END_VIBRATION);
-        update((x) => ({ ...x, [kind]: { endAt: null, startedAt: null, doneMinutes: PLANNED_MINUTES[kind] } }));
+        update((x) => ({ ...x, [kind]: cardioDone(x[kind], PLANNED_MINUTES[kind]) }));
       }
     }
     const ends = [restEnd, warmupEnd, finisherEnd].filter((e): e is number => e !== null && e > n);
@@ -659,10 +661,8 @@ function GymDay({
     const e = SLOT_EXERCISES[exIdx];
     const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
-    patchExercise(e.slot, (x) => ({
-      ...x,
-      sets: x.sets.map((s, i) => (i === setIdx ? { ...s, done: nowDone } : s)),
-    }));
+    const at = clockNow();
+    patchExercise(e.slot, (x) => ({ ...x, sets: toggleSetDone(x.sets, setIdx, at) }));
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
@@ -699,10 +699,10 @@ function GymDay({
   const stopCardio = (kind: 'warmup' | 'finisher') => {
     const timer = draftRef.current[kind];
     const elapsedMin = timer.startedAt ? Math.round((Date.now() - timer.startedAt) / 60_000) : 0;
-    update((d) => ({ ...d, [kind]: { endAt: null, startedAt: null, doneMinutes: elapsedMin } }));
+    update((d) => ({ ...d, [kind]: cardioDone(d[kind], elapsedMin) }));
   };
   const markCardioDone = (kind: 'warmup' | 'finisher') =>
-    update((d) => ({ ...d, [kind]: { endAt: null, startedAt: null, doneMinutes: PLANNED_MINUTES[kind] } }));
+    update((d) => ({ ...d, [kind]: cardioDone(d[kind], PLANNED_MINUTES[kind]) }));
 
   // --- finish --------------------------------------------------------------
   const doSave = () => {
