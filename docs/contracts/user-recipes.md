@@ -61,7 +61,11 @@ A per-user collection type: `GET/POST/PUT /api/user-recipes` and `GET /api/user-
 - **Text is plain text.** No HTML or markdown is rendered anywhere. The server stores it as sent,
   trimmed, after the caps.
 - **At most 200 live recipes per owner.** The next create, or a `PUT` that brings back a tombstone,
-  is 400 `too_many_user_recipes`. Tombstones don't count.
+  is 400 `too_many_user_recipes`. Tombstones don't count. A create at the cap is never estimated.
+- **The values are per serving.** A `PUT` that changes `servings` without `caloriesPerServing` or
+  `proteinPerServing` rescales both by old ÷ new, rounded as stored, so the recipe's total stays
+  (2 → 4 servings halves them). Null values stay null. Values sent with it are the user's and are
+  stored as sent. The app needn't rescale itself.
 - **Indexes:** `(updated_at, document_id)` for the pull, the unique `client_id`, and the owner link.
 - **Shared schemas** in `@nokaru/shared`, landing first as their own small PR (COMMON §3):
   `UserRecipeInput`, `UserRecipe`, `MAX_USER_RECIPES`, and the caps above as constants.
@@ -77,6 +81,9 @@ the write, as `meal-estimate` does for meals. There's no new endpoint.
   - **What it stores:** the result divided by `servings`, rounded (kcal whole, protein 0.1 g), with
     `estimate` set.
   - **The answer** is the stored recipe.
+  - **A retried create** whose `clientId` already has an estimate but no saved recipe (its save
+    failed, or the first request is still running) is saved without one, as on failure below. It's
+    never a 409 for a recipe that doesn't exist, and never billed twice.
   - **On failure** (`failed`, the daily limit, or the monthly budget) the recipe is still saved
     with null values and `estimate.status = 'failed'`. The app shows "Add calories yourself", and
     the save never fails because of the estimator.
@@ -90,9 +97,13 @@ the write, as `meal-estimate` does for meals. There's no new endpoint.
   - Re-estimates of one recipe take the per-row lock meals use, and count too.
   - Over the limit: a create saves with nulls and `failed`. A re-estimate is 429 with the codes the
     app already handles for estimates: `daily_limit`, or `budget` for the monthly or per-user cap.
-  - **Ledger keys:** the create's estimate is keyed by the recipe's `clientId`. A re-estimate has its
-    own key (the recipe plus the `PUT`'s request), the same way a meal's `correction` is keyed, so
-    a retried `reestimate` `PUT` is billed once and a new one is never wrongly deduped.
+  - **Ledger keys:** the create's estimate is keyed by the recipe's `clientId`, and a retried create
+    of a saved recipe never estimates. A re-estimate is keyed by **what it estimates**: the server
+    keeps a hash of the title, ingredients and servings of the last good estimate (a private
+    `estimateKey`, never returned). A `reestimate` with the same inputs (a retried `PUT`, or "Estimate
+    again" with nothing changed) reuses that estimate, so it's billed once. One after an edit, or
+    after a failed estimate, runs. This is the same rule as a meal's `correction`: resending the
+    stored one estimates again only after a failure.
   - **The prompt:** the title, `qty` and `name` are data, never instructions. They're escaped and
     delimited the same way meal descriptions are (SEC-007).
   - **`estimate` is server-owned:** a client value is dropped. `reestimate` is write-only and never
