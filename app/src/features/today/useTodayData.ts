@@ -46,5 +46,7 @@ export function useTodayData(db: Db, localDate: string) {
   // The same date-bounded window as the check-in's trend (one source, QA PR 16)
   const weights = useLive(() => queries.weighInWindow(db, localDate), [db, localDate], ['weight_entries']);
   const counts = useLive(() => queries.outboxCounts(db), [db], ['outbox']);
-  return { meals, yesterdayDinner, saved, weights, counts };
+  // Leftovers not yet expired (read when saved meals change or the day turns; meal-finetune.md §G)
+  const leftovers = useLive(() => queries.leftoversList(db, new Date(now()).toISOString()), [db, localDate], ['saved_meals']);
+  return { meals, yesterdayDinner, saved, weights, counts, leftovers };
 }

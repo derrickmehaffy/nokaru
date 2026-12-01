@@ -197,6 +197,11 @@ export function createFakeServer() {
     }
     table(type).push(row);
     applyGymDefault(type, row);
+    // meal-finetune §G: a meal naming the owner's live leftover uses it up (tombstoned now)
+    if (type === 'meal-entries' && row.source === 'saved' && typeof row.savedMeal === 'string') {
+      const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === owner && !r.deletedAt && r.kind === 'leftover');
+      if (l) Object.assign(l, { deletedAt: ts, updatedAt: stamp() });
+    }
     return row;
   }
 

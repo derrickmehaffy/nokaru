@@ -33,6 +33,7 @@ import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { leftoverChipTitle, logLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
@@ -77,7 +78,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
 
   // --- toast + deferred delete -------------------------------------------------
   const { toast, show: showToast, undo } = useUndoToast();
@@ -207,6 +208,21 @@ export function TodayScreen() {
   }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
+  // Leftovers first, soonest to expire first: one tap logs it and uses it up (meal-finetune §G)
+  for (const l of leftovers) {
+    quickChips.push({
+      key: `leftover-${l.clientId}`,
+      title: leftoverChipTitle(l),
+      onPress: () =>
+        logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
+          .then(({ clientId }) =>
+            showToast(`Added ${l.name}`, () => {
+              deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+            }),
+          )
+          .catch((e: unknown) => console.warn('today: could not log the leftover', e)),
+    });
+  }
   if (yesterdayDinner) {
     quickChips.push({
       key: 'yesterday',

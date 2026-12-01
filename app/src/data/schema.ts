@@ -144,6 +144,10 @@ export const savedMeals = sqliteTable('saved_meals', {
   /** Server-owned (#215): when it was last logged, and how often. Never sent; ranks "My usuals". */
   lastUsedAt: text('lastUsedAt'),
   useCount: integer('useCount').notNull().default(0),
+  /** meal-finetune.md §G: null or 'usual' is a usual; 'leftover' is the rest of a meal, for later. Fixed at create. */
+  kind: text('kind').$type<'usual' | 'leftover'>(),
+  /** A leftover's end: hidden after it, even offline (the server tombstones it). Fixed at create. */
+  expiresAt: text('expiresAt'),
 });
 
 export const dayOffs = sqliteTable(

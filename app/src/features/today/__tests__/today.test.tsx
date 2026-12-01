@@ -410,6 +410,48 @@ describe('Today', () => {
     expect(liveMeals()[0]).toMatchObject({ description: 'Shake with milk', calories: 160, proteinG: 25, source: 'saved' });
   });
 
+  it('leftovers come first ("Leftover: … (½)"), log with one tap, and the server uses them up (meal-finetune §G)', async () => {
+    const server = createFakeServer();
+    const leftover = server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 22 }],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+      expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+    });
+    server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Old curry (½)',
+      description: 'Old curry',
+      items: [],
+      calories: 300,
+      proteinG: 10,
+      kind: 'leftover',
+      // Expired an hour ago: hidden on the device, even before the server sweeps it
+      expiresAt: new Date(at('10:00') - 3600_000).toISOString(),
+    });
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    await renderToday();
+    const chip = await screen.findByRole('button', { name: /^Leftover: Burrito bowl \(½\)/ });
+    expect(screen.queryByRole('button', { name: /^Leftover: Old curry/ })).toBeNull();
+    await fireEvent.press(chip);
+    await waitFor(() =>
+      expect(liveMeals()[0]).toMatchObject({ description: 'Burrito bowl', calories: 400, source: 'saved', savedMeal: leftover.documentId }),
+    );
+    // Gone at once on the device; the server uses it up when the meal syncs
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull());
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull();
+  });
+
   it('online but the server unreachable shows "Can\'t reach the server · saving here" until a good pass', async () => {
     await seedMeal({ calories: 300 });
     const server = createFakeServer();
