@@ -3,7 +3,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
 import { PRESETS, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
-import { isFresh } from '../../../lib/step-up';
+import { INTERNAL_HEADER, internalStepUpSecret, isFresh } from '../../../lib/step-up';
 import { McpSharingInput } from '../../../shared/schemas';
 
 type Ctx = {
@@ -66,6 +66,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     headers.set('content-type', 'application/json');
     headers.set('origin', origin);
     headers.set('x-forwarded-for', ctx.request.ip);
+    // The endpoint answers only this in-process call (a direct one is a 404); never logged
+    headers.set(INTERNAL_HEADER, internalStepUpSecret());
     const prefix = String(strapi.config.get('api.rest.prefix') ?? '/api').replace(/\/+$/, '');
     const answer = await engine().handle(new Request(`${origin}${prefix}/auth/nokaru/step-up`, { method: 'POST', headers, body: JSON.stringify(values) }));
     if (answer.status === 204) return 'ok';

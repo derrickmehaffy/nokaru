@@ -32,7 +32,7 @@ export function WaterDayList({
 }: {
   db: Db;
   date: string;
-  /** "Wed", for the title. */
+  /** "Wed, Nov 25", for the title. */
   day: string;
   tz: string;
   unit: WaterUnit;

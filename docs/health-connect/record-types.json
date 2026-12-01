@@ -1,0 +1,4345 @@
+{
+  "generated": "2026-11-30",
+  "sources": [
+    {
+      "id": "s1",
+      "url": "https://developer.android.com/reference/kotlin/androidx/health/connect/client/records/package-summary (and each record class page)",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s2",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/data-types",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s3",
+      "url": "https://developer.android.com/reference/kotlin/androidx/health/connect/client/permission/HealthPermission",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s4",
+      "url": "https://developer.android.com/jetpack/androidx/releases/health-connect",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s5",
+      "url": "https://developer.android.com/reference/kotlin/androidx/health/connect/client/HealthConnectFeatures",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s6",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/features/availability",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s7",
+      "url": "https://developer.android.com/reference/android/health/connect/datatypes/package-summary (and each framework record page)",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s8",
+      "url": "https://developer.android.com/jetpack/androidx/releases/health",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s9",
+      "url": "https://developer.android.com/reference/android/health/connect/HealthPermissions",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s10",
+      "url": "https://developer.android.com/reference/android/health/connect/datatypes/SymptomRecord, AlcoholConsumptionRecord, MenstrualCyclePhaseRecord",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s11",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/medical-records (+ /data-format, /read-data, /write-data)",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s12",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/features/exercise-routes and /read-data and /features/sleep-sessions",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s13",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/get-started",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s14",
+      "url": "https://developer.android.com/health-and-fitness/health-connect/availability",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "s15",
+      "url": "https://support.google.com/googleplay/android-developer/answer/12991134 (Play health permissions policy)",
+      "checked": "2026-11-30"
+    }
+  ],
+  "recordTypes": [
+    {
+      "name": "ActiveCaloriesBurnedRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "energy",
+          "type": "Energy",
+          "unit": "Energy unit class",
+          "required": true,
+          "notes": "Energy in Energy unit. Required field. Valid range: 0-1000000 kcal."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "ACTIVE_CALORIES_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+      "writePermission": "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Excludes BMR; do not add to TotalCalories (total already includes active)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "ActivityIntensityRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "activityIntensityType",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "Type of activity intensity (moderate or vigorous). [Added in 1.2.0-alpha06]"
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "ACTIVITY_INTENSITY_TYPE": [
+          "ACTIVITY_INTENSITY_TYPE_MODERATE",
+          "ACTIVITY_INTENSITY_TYPE_VIGOROUS"
+        ]
+      },
+      "aggregates": [
+        "DURATION_TOTAL",
+        "INTENSITY_MINUTES_TOTAL",
+        "MODERATE_DURATION_TOTAL",
+        "VIGOROUS_DURATION_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_ACTIVITY_INTENSITY",
+      "writePermission": "android.permission.health.WRITE_ACTIVITY_INTENSITY",
+      "minLibraryVersion": "1.2.0-alpha01 (release notes); reference tags 1.2.0-alpha06",
+      "featureFlag": "FEATURE_ACTIVITY_INTENSITY",
+      "minAndroid": "Android 16 (API 36) / U ext 16 framework; APK support enabled in 1.2.0-alpha03",
+      "status": "feature-gated",
+      "pitfalls": [
+        "Alpha-only in Jetpack (no stable release has it)",
+        "INTENSITY_MINUTES_TOTAL is weighted (vigorous counts more), not raw minutes",
+        "Reference \"Added in 1.2.0-alpha06\" conflicts with release notes (alpha01)",
+        "Aggregation bug fixed in 1.2.0-alpha03"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BasalBodyTemperatureRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "measurementLocation",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Where on the user's basal body the temperature measurement was taken from. Optional field. Allowed values: BodyTemperatureMeasurementLocation."
+        },
+        {
+          "name": "temperature",
+          "type": "Temperature",
+          "unit": "Temperature unit class",
+          "required": true,
+          "notes": "Temperature in Temperature unit. Required field. Valid range: 0-100 Celsius degrees."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "MEASUREMENT_LOCATION": [
+          "MEASUREMENT_LOCATION_UNKNOWN",
+          "MEASUREMENT_LOCATION_ARMPIT",
+          "MEASUREMENT_LOCATION_FINGER",
+          "MEASUREMENT_LOCATION_FOREHEAD",
+          "MEASUREMENT_LOCATION_MOUTH",
+          "MEASUREMENT_LOCATION_RECTUM",
+          "MEASUREMENT_LOCATION_TEMPORAL_ARTERY",
+          "MEASUREMENT_LOCATION_TOE",
+          "MEASUREMENT_LOCATION_EAR",
+          "MEASUREMENT_LOCATION_WRIST",
+          "MEASUREMENT_LOCATION_VAGINA"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BASAL_BODY_TEMPERATURE",
+      "writePermission": "android.permission.health.WRITE_BASAL_BODY_TEMPERATURE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Guide lists measurementLocation as mandatory but API defaults it to UNKNOWN",
+        "Uses shared BodyTemperatureMeasurementLocation enum"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BasalMetabolicRateRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "basalMetabolicRate",
+          "type": "Power",
+          "unit": "Power unit class",
+          "required": true,
+          "notes": "Basal metabolic rate, in Power unit. Required field. Valid range: 0-10000 kcal/day."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "BASAL_CALORIES_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_BASAL_METABOLIC_RATE",
+      "writePermission": "android.permission.health.WRITE_BASAL_METABOLIC_RATE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Stored as Power (kcal/day) but BASAL_CALORIES_TOTAL aggregates to Energy",
+        "Unit fix Power->Energy for basal total in 1.0.0-alpha03"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BloodGlucoseRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "level",
+          "type": "BloodGlucose",
+          "unit": "BloodGlucose unit class",
+          "required": true,
+          "notes": "Blood glucose level or concentration. Required field. Valid range: 0-50 mmol/L."
+        },
+        {
+          "name": "mealType",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Type of meal related to the blood glucose measurement. Optional, enum field. Allowed values: MealType."
+        },
+        {
+          "name": "relationToMeal",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Relationship of the meal to the blood glucose measurement. Optional, enum field. Allowed values: RelationToMeal."
+        },
+        {
+          "name": "specimenSource",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Type of body fluid used to measure the blood glucose. Optional, enum field. Allowed values: SpecimenSource."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "RELATION_TO_MEAL": [
+          "RELATION_TO_MEAL_UNKNOWN",
+          "RELATION_TO_MEAL_GENERAL",
+          "RELATION_TO_MEAL_FASTING",
+          "RELATION_TO_MEAL_BEFORE_MEAL",
+          "RELATION_TO_MEAL_AFTER_MEAL"
+        ],
+        "SPECIMEN_SOURCE": [
+          "SPECIMEN_SOURCE_UNKNOWN",
+          "SPECIMEN_SOURCE_INTERSTITIAL_FLUID",
+          "SPECIMEN_SOURCE_CAPILLARY_BLOOD",
+          "SPECIMEN_SOURCE_PLASMA",
+          "SPECIMEN_SOURCE_SERUM",
+          "SPECIMEN_SOURCE_TEARS",
+          "SPECIMEN_SOURCE_WHOLE_BLOOD"
+        ],
+        "MEAL_TYPE": [
+          "MEAL_TYPE_UNKNOWN",
+          "MEAL_TYPE_BREAKFAST",
+          "MEAL_TYPE_LUNCH",
+          "MEAL_TYPE_DINNER",
+          "MEAL_TYPE_SNACK"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BLOOD_GLUCOSE",
+      "writePermission": "android.permission.health.WRITE_BLOOD_GLUCOSE",
+      "minLibraryVersion": "<=1.0.0-alpha05 (BloodGlucose unit added alpha05)",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Uses BloodGlucose unit (mmol/L or mg/dL), range 0-50 mmol/L",
+        "mealType uses shared MealType object",
+        "Guide lists specimenSource/mealType/relationToMeal as mandatory; API defaults them to UNKNOWN"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BloodPressureRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "bodyPosition",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "The user's body position when the measurement was taken. Optional field. Allowed values: BodyPosition."
+        },
+        {
+          "name": "diastolic",
+          "type": "Pressure",
+          "unit": "Pressure unit class",
+          "required": true,
+          "notes": "Diastolic blood pressure measurement, in Pressure unit. Required field. Valid range: 10-180mmHg. For SDK extension 17 or higher, Valid range: 10-300mmHg."
+        },
+        {
+          "name": "measurementLocation",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "The arm and part of the arm where the measurement was taken. Optional field. Allowed values: MeasurementLocation."
+        },
+        {
+          "name": "systolic",
+          "type": "Pressure",
+          "unit": "Pressure unit class",
+          "required": true,
+          "notes": "Systolic blood pressure measurement, in Pressure unit. Required field. Valid range: 20-200mmHg. For SDK extension 17 or higher, Valid range: 20-300mmHg."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "BODY_POSITION": [
+          "BODY_POSITION_UNKNOWN",
+          "BODY_POSITION_STANDING_UP",
+          "BODY_POSITION_SITTING_DOWN",
+          "BODY_POSITION_LYING_DOWN",
+          "BODY_POSITION_RECLINING"
+        ],
+        "MEASUREMENT_LOCATION": [
+          "MEASUREMENT_LOCATION_UNKNOWN",
+          "MEASUREMENT_LOCATION_LEFT_WRIST",
+          "MEASUREMENT_LOCATION_RIGHT_WRIST",
+          "MEASUREMENT_LOCATION_LEFT_UPPER_ARM",
+          "MEASUREMENT_LOCATION_RIGHT_UPPER_ARM"
+        ]
+      },
+      "aggregates": [
+        "DIASTOLIC_AVG",
+        "DIASTOLIC_MAX",
+        "DIASTOLIC_MIN",
+        "SYSTOLIC_AVG",
+        "SYSTOLIC_MAX",
+        "SYSTOLIC_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_BLOOD_PRESSURE",
+      "writePermission": "android.permission.health.WRITE_BLOOD_PRESSURE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Valid range widens to 300 mmHg on SDK ext 17+; on U+ the platform does validation (1.1.0-alpha12)",
+        "measurementLocation is arm/wrist only, distinct from body temperature locations",
+        "Constructor throws IllegalArgumentException out of range"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BodyFatRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "percentage",
+          "type": "Percentage",
+          "unit": "Percentage unit class",
+          "required": true,
+          "notes": "Percentage. Required field. Valid range: 0-100."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BODY_FAT",
+      "writePermission": "android.permission.health.WRITE_BODY_FAT",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Percentage 0-100, not 0-1"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BodyTemperatureRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "measurementLocation",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Where on the user's body the temperature measurement was taken from. Optional field. Allowed values: BodyTemperatureMeasurementLocation."
+        },
+        {
+          "name": "temperature",
+          "type": "Temperature",
+          "unit": "Temperature unit class",
+          "required": true,
+          "notes": "Temperature in Temperature unit. Required field. Valid range: 0-100 Celsius degrees."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "MEASUREMENT_LOCATION": [
+          "MEASUREMENT_LOCATION_UNKNOWN",
+          "MEASUREMENT_LOCATION_ARMPIT",
+          "MEASUREMENT_LOCATION_FINGER",
+          "MEASUREMENT_LOCATION_FOREHEAD",
+          "MEASUREMENT_LOCATION_MOUTH",
+          "MEASUREMENT_LOCATION_RECTUM",
+          "MEASUREMENT_LOCATION_TEMPORAL_ARTERY",
+          "MEASUREMENT_LOCATION_TOE",
+          "MEASUREMENT_LOCATION_EAR",
+          "MEASUREMENT_LOCATION_WRIST",
+          "MEASUREMENT_LOCATION_VAGINA"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BODY_TEMPERATURE",
+      "writePermission": "android.permission.health.WRITE_BODY_TEMPERATURE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Shares BodyTemperatureMeasurementLocation with basal temp"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BodyWaterMassRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "mass",
+          "type": "Mass",
+          "unit": "Mass unit class",
+          "required": true,
+          "notes": "Mass in Mass unit. Required field. Valid range: 0-1000 kilograms."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BODY_WATER_MASS",
+      "writePermission": "android.permission.health.WRITE_BODY_WATER_MASS",
+      "minLibraryVersion": "1.0.0-alpha08",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "BoneMassRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "mass",
+          "type": "Mass",
+          "unit": "Mass unit class",
+          "required": true,
+          "notes": "Mass in Mass unit. Required field. Valid range: 0-1000 kilograms."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_BONE_MASS",
+      "writePermission": "android.permission.health.WRITE_BONE_MASS",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "CervicalMucusRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "appearance",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "The consistency of the user's cervical mucus."
+        },
+        {
+          "name": "sensation",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "The feel of the user's cervical mucus."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "APPEARANCE": [
+          "APPEARANCE_UNKNOWN",
+          "APPEARANCE_DRY",
+          "APPEARANCE_STICKY",
+          "APPEARANCE_CREAMY",
+          "APPEARANCE_WATERY",
+          "APPEARANCE_EGG_WHITE",
+          "APPEARANCE_UNUSUAL"
+        ],
+        "SENSATION": [
+          "SENSATION_UNKNOWN",
+          "SENSATION_LIGHT",
+          "SENSATION_MEDIUM",
+          "SENSATION_HEAVY"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_CERVICAL_MUCUS",
+      "writePermission": "android.permission.health.WRITE_CERVICAL_MUCUS",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "\"Clear\" renamed EGG_WHITE and UNUSUAL added in 1.0.0-alpha08"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "CyclingPedalingCadenceRecord",
+      "category": "activity",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "samples",
+          "type": "List<CyclingPedalingCadenceRecord.Sample>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": {
+        "name": "CyclingPedalingCadenceRecord.Sample",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "revolutionsPerMinute",
+            "type": "Double",
+            "unit": "",
+            "required": true,
+            "notes": "Cycling revolutions per minute. Valid range: 0-10000."
+          }
+        ]
+      },
+      "enums": {},
+      "aggregates": [
+        "RPM_AVG",
+        "RPM_MAX",
+        "RPM_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_EXERCISE",
+      "writePermission": "android.permission.health.WRITE_EXERCISE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "No dedicated permission: guarded by READ/WRITE_EXERCISE",
+        "Samples should fall inside start/end"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "DistanceRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "distance",
+          "type": "Length",
+          "unit": "Length unit class",
+          "required": true,
+          "notes": "Distance in Length unit. Required field. Valid range: 0-1000000 meters."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "DISTANCE_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_DISTANCE",
+      "writePermission": "android.permission.health.WRITE_DISTANCE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Delta since last reading; records should not overlap",
+        "Use DISTANCE_TOTAL aggregate to dedupe across apps"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "ElevationGainedRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "elevation",
+          "type": "Length",
+          "unit": "Length unit class",
+          "required": true,
+          "notes": "Elevation in Length units. Required field. Valid range: -1000000-1000000 meters."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "ELEVATION_GAINED_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_ELEVATION_GAINED",
+      "writePermission": "android.permission.health.WRITE_ELEVATION_GAINED",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Range allows negative values (-1e6..1e6 m)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "ExerciseSessionRecord",
+      "category": "exercise",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "exerciseRouteResult",
+          "type": "ExerciseRouteResult",
+          "unit": "",
+          "required": true,
+          "notes": "ExerciseRouteResult of the session. Location data points of ExerciseRoute should be within the parent session, and should be before the end time of the session."
+        },
+        {
+          "name": "exerciseType",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "Type of exercise (e.g. walking, swimming). Required field."
+        },
+        {
+          "name": "laps",
+          "type": "List<ExerciseLap>",
+          "unit": "",
+          "required": false,
+          "notes": "ExerciseLaps of the session. Optional field. Time in laps should be within the parent session, and should not overlap with each other."
+        },
+        {
+          "name": "notes",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Additional notes for the session. Optional field."
+        },
+        {
+          "name": "plannedExerciseSessionId",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "rateOfPerceivedExertion",
+          "type": "Float?",
+          "unit": "",
+          "required": false,
+          "notes": "Rate of perceived exertion (RPE) for the session. Must be between 0 and 10. [Added in 1.2.0-alpha06]"
+        },
+        {
+          "name": "segments",
+          "type": "List<ExerciseSegment>",
+          "unit": "",
+          "required": false,
+          "notes": "ExerciseSegments of the session. Optional field. Time in segments should be within the parent session, and should not overlap with each other."
+        },
+        {
+          "name": "title",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Title of the session. Optional field."
+        },
+        {
+          "name": "segments[].*",
+          "type": "ExerciseSegment",
+          "unit": "",
+          "required": false,
+          "notes": "fields: rateOfPerceivedExertion:Float?, repetitions:Int, segmentType:Int, setIndex:Int?, weight:Mass?"
+        },
+        {
+          "name": "laps[].*",
+          "type": "ExerciseLap",
+          "unit": "",
+          "required": false,
+          "notes": "startTime,endTime,length:Length? (0-1e6 m)"
+        },
+        {
+          "name": "exerciseRoute (ctor) / exerciseRouteResult (read)",
+          "type": "ExerciseRoute? / ExerciseRouteResult",
+          "unit": "",
+          "required": false,
+          "notes": "Location(time,latitude -90..90,longitude -180..180,altitude?,horizontalAccuracy?,verticalAccuracy?); result is Data|NoData|ConsentRequired"
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "EXERCISE_TYPE": [
+          "EXERCISE_TYPE_OTHER_WORKOUT",
+          "EXERCISE_TYPE_BADMINTON",
+          "EXERCISE_TYPE_BASEBALL",
+          "EXERCISE_TYPE_BASKETBALL",
+          "EXERCISE_TYPE_BIKING",
+          "EXERCISE_TYPE_BIKING_STATIONARY",
+          "EXERCISE_TYPE_BOOT_CAMP",
+          "EXERCISE_TYPE_BOXING",
+          "EXERCISE_TYPE_CALISTHENICS",
+          "EXERCISE_TYPE_CRICKET",
+          "EXERCISE_TYPE_DANCING",
+          "EXERCISE_TYPE_ELLIPTICAL",
+          "EXERCISE_TYPE_EXERCISE_CLASS",
+          "EXERCISE_TYPE_FENCING",
+          "EXERCISE_TYPE_FOOTBALL_AMERICAN",
+          "EXERCISE_TYPE_FOOTBALL_AUSTRALIAN",
+          "EXERCISE_TYPE_FRISBEE_DISC",
+          "EXERCISE_TYPE_GOLF",
+          "EXERCISE_TYPE_GUIDED_BREATHING",
+          "EXERCISE_TYPE_GYMNASTICS",
+          "EXERCISE_TYPE_HANDBALL",
+          "EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING",
+          "EXERCISE_TYPE_HIKING",
+          "EXERCISE_TYPE_ICE_HOCKEY",
+          "EXERCISE_TYPE_ICE_SKATING",
+          "EXERCISE_TYPE_MARTIAL_ARTS",
+          "EXERCISE_TYPE_PADDLING",
+          "EXERCISE_TYPE_PARAGLIDING",
+          "EXERCISE_TYPE_PILATES",
+          "EXERCISE_TYPE_RACQUETBALL",
+          "EXERCISE_TYPE_ROCK_CLIMBING",
+          "EXERCISE_TYPE_ROLLER_HOCKEY",
+          "EXERCISE_TYPE_ROWING",
+          "EXERCISE_TYPE_ROWING_MACHINE",
+          "EXERCISE_TYPE_RUGBY",
+          "EXERCISE_TYPE_RUNNING",
+          "EXERCISE_TYPE_RUNNING_TREADMILL",
+          "EXERCISE_TYPE_SAILING",
+          "EXERCISE_TYPE_SCUBA_DIVING",
+          "EXERCISE_TYPE_SKATING",
+          "EXERCISE_TYPE_SKIING",
+          "EXERCISE_TYPE_SNOWBOARDING",
+          "EXERCISE_TYPE_SNOWSHOEING",
+          "EXERCISE_TYPE_SOCCER",
+          "EXERCISE_TYPE_SOFTBALL",
+          "EXERCISE_TYPE_SQUASH",
+          "EXERCISE_TYPE_STAIR_CLIMBING",
+          "EXERCISE_TYPE_STAIR_CLIMBING_MACHINE",
+          "EXERCISE_TYPE_STRENGTH_TRAINING",
+          "EXERCISE_TYPE_STRETCHING",
+          "EXERCISE_TYPE_SURFING",
+          "EXERCISE_TYPE_SWIMMING_OPEN_WATER",
+          "EXERCISE_TYPE_SWIMMING_POOL",
+          "EXERCISE_TYPE_TABLE_TENNIS",
+          "EXERCISE_TYPE_TENNIS",
+          "EXERCISE_TYPE_VOLLEYBALL",
+          "EXERCISE_TYPE_WALKING",
+          "EXERCISE_TYPE_WATER_POLO",
+          "EXERCISE_TYPE_WEIGHTLIFTING",
+          "EXERCISE_TYPE_WHEELCHAIR",
+          "EXERCISE_TYPE_YOGA"
+        ],
+        "EXERCISE_SEGMENT_TYPE": [
+          "EXERCISE_SEGMENT_TYPE_UNKNOWN",
+          "EXERCISE_SEGMENT_TYPE_ARM_CURL",
+          "EXERCISE_SEGMENT_TYPE_BACK_EXTENSION",
+          "EXERCISE_SEGMENT_TYPE_BALL_SLAM",
+          "EXERCISE_SEGMENT_TYPE_BARBELL_SHOULDER_PRESS",
+          "EXERCISE_SEGMENT_TYPE_BENCH_PRESS",
+          "EXERCISE_SEGMENT_TYPE_BENCH_SIT_UP",
+          "EXERCISE_SEGMENT_TYPE_BIKING",
+          "EXERCISE_SEGMENT_TYPE_BIKING_STATIONARY",
+          "EXERCISE_SEGMENT_TYPE_BURPEE",
+          "EXERCISE_SEGMENT_TYPE_CRUNCH",
+          "EXERCISE_SEGMENT_TYPE_DEADLIFT",
+          "EXERCISE_SEGMENT_TYPE_DOUBLE_ARM_TRICEPS_EXTENSION",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_CURL_LEFT_ARM",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_CURL_RIGHT_ARM",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_FRONT_RAISE",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_LATERAL_RAISE",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_ROW",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_TRICEPS_EXTENSION_LEFT_ARM",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_TRICEPS_EXTENSION_RIGHT_ARM",
+          "EXERCISE_SEGMENT_TYPE_DUMBBELL_TRICEPS_EXTENSION_TWO_ARM",
+          "EXERCISE_SEGMENT_TYPE_ELLIPTICAL",
+          "EXERCISE_SEGMENT_TYPE_FORWARD_TWIST",
+          "EXERCISE_SEGMENT_TYPE_FRONT_RAISE",
+          "EXERCISE_SEGMENT_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING",
+          "EXERCISE_SEGMENT_TYPE_HIP_THRUST",
+          "EXERCISE_SEGMENT_TYPE_HULA_HOOP",
+          "EXERCISE_SEGMENT_TYPE_JUMPING_JACK",
+          "EXERCISE_SEGMENT_TYPE_JUMP_ROPE",
+          "EXERCISE_SEGMENT_TYPE_KETTLEBELL_SWING",
+          "EXERCISE_SEGMENT_TYPE_LATERAL_RAISE",
+          "EXERCISE_SEGMENT_TYPE_LAT_PULL_DOWN",
+          "EXERCISE_SEGMENT_TYPE_LEG_CURL",
+          "EXERCISE_SEGMENT_TYPE_LEG_EXTENSION",
+          "EXERCISE_SEGMENT_TYPE_LEG_PRESS",
+          "EXERCISE_SEGMENT_TYPE_LEG_RAISE",
+          "EXERCISE_SEGMENT_TYPE_LUNGE",
+          "EXERCISE_SEGMENT_TYPE_MOUNTAIN_CLIMBER",
+          "EXERCISE_SEGMENT_TYPE_OTHER_WORKOUT",
+          "EXERCISE_SEGMENT_TYPE_PAUSE",
+          "EXERCISE_SEGMENT_TYPE_PILATES",
+          "EXERCISE_SEGMENT_TYPE_PLANK",
+          "EXERCISE_SEGMENT_TYPE_PULL_UP",
+          "EXERCISE_SEGMENT_TYPE_PUNCH",
+          "EXERCISE_SEGMENT_TYPE_REST",
+          "EXERCISE_SEGMENT_TYPE_ROWING_MACHINE",
+          "EXERCISE_SEGMENT_TYPE_RUNNING",
+          "EXERCISE_SEGMENT_TYPE_RUNNING_TREADMILL",
+          "EXERCISE_SEGMENT_TYPE_SHOULDER_PRESS",
+          "EXERCISE_SEGMENT_TYPE_SINGLE_ARM_TRICEPS_EXTENSION",
+          "EXERCISE_SEGMENT_TYPE_SIT_UP",
+          "EXERCISE_SEGMENT_TYPE_SQUAT",
+          "EXERCISE_SEGMENT_TYPE_STAIR_CLIMBING",
+          "EXERCISE_SEGMENT_TYPE_STAIR_CLIMBING_MACHINE",
+          "EXERCISE_SEGMENT_TYPE_STRETCHING",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_BACKSTROKE",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_BREASTSTROKE",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_BUTTERFLY",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_FREESTYLE",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_MIXED",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_OPEN_WATER",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_OTHER",
+          "EXERCISE_SEGMENT_TYPE_SWIMMING_POOL",
+          "EXERCISE_SEGMENT_TYPE_UPPER_TWIST",
+          "EXERCISE_SEGMENT_TYPE_WALKING",
+          "EXERCISE_SEGMENT_TYPE_WEIGHTLIFTING",
+          "EXERCISE_SEGMENT_TYPE_WHEELCHAIR",
+          "EXERCISE_SEGMENT_TYPE_YOGA"
+        ]
+      },
+      "aggregates": [
+        "EXERCISE_DURATION_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_EXERCISE",
+      "writePermission": "android.permission.health.WRITE_EXERCISE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated; routes 1.1.0-alpha03; RPE etc 1.2.0-alpha03",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Segments and laps must sit inside the session and not overlap each other",
+        "Segment type must be compatible with session type (ExerciseSegment.isSegmentTypeCompatibleWithSessionType)",
+        "Route needs WRITE_EXERCISE_ROUTE; READ is READ_EXERCISE_ROUTES (plural) and is not grantable via normal request",
+        "Session RPE and segment weight/setIndex/RPE gated by FEATURE_EXERCISE_SESSION_IMPROVEMENTS (1.2.0-alpha)",
+        "Exercise type 0 is OTHER_WORKOUT in reference; guide also lists EXERCISE_TYPE_UNKNOWN",
+        "Removed types in 1.0.0-alpha11 explain gaps in int values"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "FloorsClimbedRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "floors",
+          "type": "Double",
+          "unit": "",
+          "required": true,
+          "notes": "Number of floors. Required field. Valid range: 0-1000000."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "FLOORS_CLIMBED_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_FLOORS_CLIMBED",
+      "writePermission": "android.permission.health.WRITE_FLOORS_CLIMBED",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "floors is Double, not Int"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "HeartRateRecord",
+      "category": "vitals",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "samples",
+          "type": "List<HeartRateRecord.Sample>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": {
+        "name": "HeartRateRecord.Sample",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "beatsPerMinute",
+            "type": "Long",
+            "unit": "",
+            "required": true,
+            "notes": "Heart beats per minute. Validation range: 1-300."
+          }
+        ]
+      },
+      "enums": {},
+      "aggregates": [
+        "BPM_AVG",
+        "BPM_MAX",
+        "BPM_MIN",
+        "MEASUREMENTS_COUNT"
+      ],
+      "readPermission": "android.permission.health.READ_HEART_RATE",
+      "writePermission": "android.permission.health.WRITE_HEART_RATE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Series: samples List<Sample(time,bpm 1-300)> within interval",
+        "BPM aggregates return Long"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "HeartRateVariabilityRmssdRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "heartRateVariabilityMillis",
+          "type": "Double",
+          "unit": "",
+          "required": true,
+          "notes": "Heart rate variability in milliseconds. Required field. Valid Range: 1-200."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_HEART_RATE_VARIABILITY",
+      "writePermission": "android.permission.health.WRITE_HEART_RATE_VARIABILITY",
+      "minLibraryVersion": "1.0.0-alpha08",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Permission name is HEART_RATE_VARIABILITY not ..._RMSSD",
+        "Range 1-200 ms",
+        "No aggregates"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "HeightRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "height",
+          "type": "Length",
+          "unit": "Length unit class",
+          "required": true,
+          "notes": "Height in Length unit. Required field. Valid range: 0-3 meters."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "HEIGHT_AVG",
+        "HEIGHT_MAX",
+        "HEIGHT_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_HEIGHT",
+      "writePermission": "android.permission.health.WRITE_HEIGHT",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Range 0-3 m"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "HydrationRecord",
+      "category": "nutrition",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "volume",
+          "type": "Volume",
+          "unit": "Volume unit class",
+          "required": true,
+          "notes": "Volume of water in Volume unit. Required field. Valid range: 0-100 liters."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "VOLUME_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_HYDRATION",
+      "writePermission": "android.permission.health.WRITE_HYDRATION",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Interval record even for one drink; set start/end",
+        "Separate from NutritionRecord (no water field there)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "IntermenstrualBleedingRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_INTERMENSTRUAL_BLEEDING",
+      "writePermission": "android.permission.health.WRITE_INTERMENSTRUAL_BLEEDING",
+      "minLibraryVersion": "1.0.0-alpha09",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "No data fields beyond time/metadata"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "LeanBodyMassRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "mass",
+          "type": "Mass",
+          "unit": "Mass unit class",
+          "required": true,
+          "notes": "Mass in Mass unit. Required field. Valid range: 0-1000 kilograms."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_LEAN_BODY_MASS",
+      "writePermission": "android.permission.health.WRITE_LEAN_BODY_MASS",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "MenstruationFlowRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "flow",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "How heavy the user's menstrual flow was. Optional field."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "FLOW": [
+          "FLOW_UNKNOWN",
+          "FLOW_LIGHT",
+          "FLOW_MEDIUM",
+          "FLOW_HEAVY"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_MENSTRUATION",
+      "writePermission": "android.permission.health.WRITE_MENSTRUATION",
+      "minLibraryVersion": "1.0.0-alpha05 (renamed from MenstruationRecord)",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Shares READ/WRITE_MENSTRUATION with MenstruationPeriodRecord"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "MenstruationPeriodRecord",
+      "category": "cycle",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_MENSTRUATION",
+      "writePermission": "android.permission.health.WRITE_MENSTRUATION",
+      "minLibraryVersion": "1.0.0-alpha09",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Shares READ/WRITE_MENSTRUATION with MenstruationFlowRecord"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "MindfulnessSessionRecord",
+      "category": "wellness",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "mindfulnessSessionType",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "Type of mindfulness session (e.g. meditation, breathing, including unknown type)."
+        },
+        {
+          "name": "notes",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Additional notes for the session."
+        },
+        {
+          "name": "title",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Title of the session."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "MINDFULNESS_SESSION_TYPE": [
+          "MINDFULNESS_SESSION_TYPE_UNKNOWN",
+          "MINDFULNESS_SESSION_TYPE_MEDITATION",
+          "MINDFULNESS_SESSION_TYPE_BREATHING",
+          "MINDFULNESS_SESSION_TYPE_MUSIC",
+          "MINDFULNESS_SESSION_TYPE_MOVEMENT",
+          "MINDFULNESS_SESSION_TYPE_UNGUIDED"
+        ]
+      },
+      "aggregates": [
+        "MINDFULNESS_DURATION_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_MINDFULNESS",
+      "writePermission": "android.permission.health.WRITE_MINDFULNESS",
+      "minLibraryVersion": "1.1.0-beta02 (experimental); flag in 1.1.0-rc01",
+      "featureFlag": "FEATURE_MINDFULNESS_SESSION",
+      "minAndroid": "Android 16 (API 36) / U ext 15 framework; backward compat added 1.2.0-alpha01",
+      "status": "feature-gated",
+      "pitfalls": [
+        "Permission string changed in 1.1.0-rc02",
+        "Aggregation bug fixed 1.2.0-alpha03"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "NutritionRecord",
+      "category": "nutrition",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "biotin",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Biotin in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "caffeine",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Caffeine in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "calcium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Calcium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "chloride",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Chloride in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "cholesterol",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Cholesterol in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "chromium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Chromium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "copper",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Copper in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "dietaryFiber",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Dietary fiber in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "energy",
+          "type": "Energy?",
+          "unit": "Energy unit class",
+          "required": false,
+          "notes": "Energy in Energy unit. Optional field. Valid range: 0-100000 kcal."
+        },
+        {
+          "name": "energyFromFat",
+          "type": "Energy?",
+          "unit": "Energy unit class",
+          "required": false,
+          "notes": "Energy from fat in Energy unit. Optional field. Valid range: 0-100000 kcal."
+        },
+        {
+          "name": "folate",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Folate in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "folicAcid",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Folic acid in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "iodine",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Iodine in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "iron",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Iron in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "magnesium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Magnesium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "manganese",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Manganese in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "mealType",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Type of meal related to the nutrients consumed. Optional, enum field. Allowed values: MealType."
+        },
+        {
+          "name": "molybdenum",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Molybdenum in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "monounsaturatedFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Monounsaturated fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "name",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Name for food or drink, provided by the user. Optional field."
+        },
+        {
+          "name": "niacin",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Niacin in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "pantothenicAcid",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Pantothenic acid in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "phosphorus",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Phosphorus in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "polyunsaturatedFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Polyunsaturated fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "potassium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Potassium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "protein",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Protein in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "riboflavin",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Riboflavin in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "saturatedFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Saturated fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "selenium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Selenium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "sodium",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Sodium in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "sugar",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Sugar in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "thiamin",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Thiamin in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "totalCarbohydrate",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Total carbohydrate in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "totalFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Total fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "transFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Trans fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "unsaturatedFat",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Unsaturated fat in Mass unit. Optional field. Valid range: 0-100000 grams."
+        },
+        {
+          "name": "vitaminA",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin A in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminB12",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin B12 in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminB6",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin B6 in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminC",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin C in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminD",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin D in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminE",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin E in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "vitaminK",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Vitamin K in Mass unit. Optional field. Valid range: 0-100 grams."
+        },
+        {
+          "name": "zinc",
+          "type": "Mass?",
+          "unit": "Mass unit class",
+          "required": false,
+          "notes": "Zinc in Mass unit. Optional field. Valid range: 0-100 grams."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "MEAL_TYPE": [
+          "MEAL_TYPE_UNKNOWN",
+          "MEAL_TYPE_BREAKFAST",
+          "MEAL_TYPE_LUNCH",
+          "MEAL_TYPE_DINNER",
+          "MEAL_TYPE_SNACK"
+        ]
+      },
+      "aggregates": [
+        "BIOTIN_TOTAL",
+        "CAFFEINE_TOTAL",
+        "CALCIUM_TOTAL",
+        "CHLORIDE_TOTAL",
+        "CHOLESTEROL_TOTAL",
+        "CHROMIUM_TOTAL",
+        "COPPER_TOTAL",
+        "DIETARY_FIBER_TOTAL",
+        "ENERGY_FROM_FAT_TOTAL",
+        "ENERGY_TOTAL",
+        "FOLATE_TOTAL",
+        "FOLIC_ACID_TOTAL",
+        "IODINE_TOTAL",
+        "IRON_TOTAL",
+        "MAGNESIUM_TOTAL",
+        "MANGANESE_TOTAL",
+        "MOLYBDENUM_TOTAL",
+        "MONOUNSATURATED_FAT_TOTAL",
+        "NIACIN_TOTAL",
+        "PANTOTHENIC_ACID_TOTAL",
+        "PHOSPHORUS_TOTAL",
+        "POLYUNSATURATED_FAT_TOTAL",
+        "POTASSIUM_TOTAL",
+        "PROTEIN_TOTAL",
+        "RIBOFLAVIN_TOTAL",
+        "SATURATED_FAT_TOTAL",
+        "SELENIUM_TOTAL",
+        "SODIUM_TOTAL",
+        "SUGAR_TOTAL",
+        "THIAMIN_TOTAL",
+        "TOTAL_CARBOHYDRATE_TOTAL",
+        "TOTAL_FAT_TOTAL",
+        "TRANS_FAT_TOTAL",
+        "UNSATURATED_FAT_TOTAL",
+        "VITAMIN_A_TOTAL",
+        "VITAMIN_B12_TOTAL",
+        "VITAMIN_B6_TOTAL",
+        "VITAMIN_C_TOTAL",
+        "VITAMIN_D_TOTAL",
+        "VITAMIN_E_TOTAL",
+        "VITAMIN_K_TOTAL",
+        "ZINC_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_NUTRITION",
+      "writePermission": "android.permission.health.WRITE_NUTRITION",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "~40 optional nutrient fields, all Mass except energy/energyFromFat (Energy)",
+        "Micronutrient range 0-100 g; macros up to 100000 g",
+        "Android 14 bug returned null fields as Double.MIN_VALUE (fixed 1.1.0-alpha05)",
+        "Guide lists mealType as mandatory; API default is MEAL_TYPE_UNKNOWN"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "OvulationTestRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "result",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "The result of a user's ovulation test, which shows if they're ovulating or not. Required field."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "RESULT": [
+          "RESULT_INCONCLUSIVE",
+          "RESULT_POSITIVE",
+          "RESULT_HIGH",
+          "RESULT_NEGATIVE"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_OVULATION_TEST",
+      "writePermission": "android.permission.health.WRITE_OVULATION_TEST",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Unknown values read back as RESULT_INCONCLUSIVE"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "OxygenSaturationRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "percentage",
+          "type": "Percentage",
+          "unit": "Percentage unit class",
+          "required": true,
+          "notes": "Percentage. Required field. Valid range: 0-100."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_OXYGEN_SATURATION",
+      "writePermission": "android.permission.health.WRITE_OXYGEN_SATURATION",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "PlannedExerciseSessionRecord",
+      "category": "exercise",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "blocks",
+          "type": "List<PlannedExerciseBlock>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "completedExerciseSessionId",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "The exercise session that completed this planned session."
+        },
+        {
+          "name": "exerciseType",
+          "type": "Int",
+          "unit": "",
+          "required": true,
+          "notes": "Type of exercise (e.g. walking, swimming). Required field."
+        },
+        {
+          "name": "hasExplicitTime",
+          "type": "Boolean",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "notes",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Additional notes for the session. Optional field."
+        },
+        {
+          "name": "title",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Title of the session. Optional field."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "EXERCISE_PHASE": [
+          "EXERCISE_PHASE_UNKNOWN",
+          "EXERCISE_PHASE_WARMUP",
+          "EXERCISE_PHASE_REST",
+          "EXERCISE_PHASE_ACTIVE",
+          "EXERCISE_PHASE_COOLDOWN",
+          "EXERCISE_PHASE_RECOVERY"
+        ],
+        "EXERCISE_TYPE": [
+          "EXERCISE_TYPE_OTHER_WORKOUT",
+          "EXERCISE_TYPE_BADMINTON",
+          "EXERCISE_TYPE_BASEBALL",
+          "EXERCISE_TYPE_BASKETBALL",
+          "EXERCISE_TYPE_BIKING",
+          "EXERCISE_TYPE_BIKING_STATIONARY",
+          "EXERCISE_TYPE_BOOT_CAMP",
+          "EXERCISE_TYPE_BOXING",
+          "EXERCISE_TYPE_CALISTHENICS",
+          "EXERCISE_TYPE_CRICKET",
+          "EXERCISE_TYPE_DANCING",
+          "EXERCISE_TYPE_ELLIPTICAL",
+          "EXERCISE_TYPE_EXERCISE_CLASS",
+          "EXERCISE_TYPE_FENCING",
+          "EXERCISE_TYPE_FOOTBALL_AMERICAN",
+          "EXERCISE_TYPE_FOOTBALL_AUSTRALIAN",
+          "EXERCISE_TYPE_FRISBEE_DISC",
+          "EXERCISE_TYPE_GOLF",
+          "EXERCISE_TYPE_GUIDED_BREATHING",
+          "EXERCISE_TYPE_GYMNASTICS",
+          "EXERCISE_TYPE_HANDBALL",
+          "EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING",
+          "EXERCISE_TYPE_HIKING",
+          "EXERCISE_TYPE_ICE_HOCKEY",
+          "EXERCISE_TYPE_ICE_SKATING",
+          "EXERCISE_TYPE_MARTIAL_ARTS",
+          "EXERCISE_TYPE_PADDLING",
+          "EXERCISE_TYPE_PARAGLIDING",
+          "EXERCISE_TYPE_PILATES",
+          "EXERCISE_TYPE_RACQUETBALL",
+          "EXERCISE_TYPE_ROCK_CLIMBING",
+          "EXERCISE_TYPE_ROLLER_HOCKEY",
+          "EXERCISE_TYPE_ROWING",
+          "EXERCISE_TYPE_ROWING_MACHINE",
+          "EXERCISE_TYPE_RUGBY",
+          "EXERCISE_TYPE_RUNNING",
+          "EXERCISE_TYPE_RUNNING_TREADMILL",
+          "EXERCISE_TYPE_SAILING",
+          "EXERCISE_TYPE_SCUBA_DIVING",
+          "EXERCISE_TYPE_SKATING",
+          "EXERCISE_TYPE_SKIING",
+          "EXERCISE_TYPE_SNOWBOARDING",
+          "EXERCISE_TYPE_SNOWSHOEING",
+          "EXERCISE_TYPE_SOCCER",
+          "EXERCISE_TYPE_SOFTBALL",
+          "EXERCISE_TYPE_SQUASH",
+          "EXERCISE_TYPE_STAIR_CLIMBING",
+          "EXERCISE_TYPE_STAIR_CLIMBING_MACHINE",
+          "EXERCISE_TYPE_STRENGTH_TRAINING",
+          "EXERCISE_TYPE_STRETCHING",
+          "EXERCISE_TYPE_SURFING",
+          "EXERCISE_TYPE_SWIMMING_OPEN_WATER",
+          "EXERCISE_TYPE_SWIMMING_POOL",
+          "EXERCISE_TYPE_TABLE_TENNIS",
+          "EXERCISE_TYPE_TENNIS",
+          "EXERCISE_TYPE_VOLLEYBALL",
+          "EXERCISE_TYPE_WALKING",
+          "EXERCISE_TYPE_WATER_POLO",
+          "EXERCISE_TYPE_WEIGHTLIFTING",
+          "EXERCISE_TYPE_WHEELCHAIR",
+          "EXERCISE_TYPE_YOGA"
+        ],
+        "ExerciseCompletionGoal": [
+          "ActiveCaloriesBurnedGoal",
+          "DistanceAndDurationGoal",
+          "DistanceGoal",
+          "DurationGoal",
+          "ManualCompletion",
+          "RepetitionsGoal",
+          "StepsGoal",
+          "TotalCaloriesBurnedGoal",
+          "UnknownGoal"
+        ],
+        "ExercisePerformanceTarget": [
+          "AmrapTarget",
+          "CadenceTarget",
+          "HeartRateTarget",
+          "PowerTarget",
+          "RateOfPerceivedExertionTarget",
+          "SpeedTarget",
+          "UnknownTarget",
+          "WeightTarget"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_PLANNED_EXERCISE",
+      "writePermission": "android.permission.health.WRITE_PLANNED_EXERCISE",
+      "minLibraryVersion": "1.1.0-alpha10",
+      "featureFlag": "FEATURE_PLANNED_EXERCISE",
+      "minAndroid": "Android 15 (API 35) / U ext 13",
+      "status": "feature-gated",
+      "pitfalls": [
+        "Times may be in the future; hasExplicitTime distinguishes date-only plans",
+        "Nested blocks/steps/completion goals/performance targets",
+        "completedExerciseSessionId links to the ExerciseSessionRecord; session side uses plannedExerciseSessionId"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "PowerRecord",
+      "category": "activity",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "samples",
+          "type": "List<PowerRecord.Sample>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": {
+        "name": "PowerRecord.Sample",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "power",
+            "type": "Power",
+            "unit": "Power unit class",
+            "required": true,
+            "notes": "Power generated, in Power unit. Valid range: 0-100000 Watts."
+          }
+        ]
+      },
+      "enums": {},
+      "aggregates": [
+        "POWER_AVG",
+        "POWER_MAX",
+        "POWER_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_POWER",
+      "writePermission": "android.permission.health.WRITE_POWER",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Series of Power samples (0-100000 W)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "RespiratoryRateRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "rate",
+          "type": "Double",
+          "unit": "",
+          "required": true,
+          "notes": "Respiratory rate in breaths per minute. Required field. Valid range: 0-1000."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_RESPIRATORY_RATE",
+      "writePermission": "android.permission.health.WRITE_RESPIRATORY_RATE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "RestingHeartRateRecord",
+      "category": "vitals",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "beatsPerMinute",
+          "type": "Long",
+          "unit": "",
+          "required": true,
+          "notes": "Heart beats per minute. Required field. Validation range: 1-300."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "BPM_AVG",
+        "BPM_MAX",
+        "BPM_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_RESTING_HEART_RATE",
+      "writePermission": "android.permission.health.WRITE_RESTING_HEART_RATE",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Not a series; one bpm value"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "SexualActivityRecord",
+      "category": "cycle",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "protectionUsed",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "Whether protection was used during sexual activity. Optional field, null if unknown. Allowed values: Protection."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "PROTECTION_USED": [
+          "PROTECTION_USED_UNKNOWN",
+          "PROTECTION_USED_PROTECTED",
+          "PROTECTION_USED_UNPROTECTED"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_SEXUAL_ACTIVITY",
+      "writePermission": "android.permission.health.WRITE_SEXUAL_ACTIVITY",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "SkinTemperatureRecord",
+      "category": "vitals",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "baseline",
+          "type": "Temperature?",
+          "unit": "Temperature unit class",
+          "required": false,
+          "notes": "Temperature in Temperature unit. Optional field, null by default. Valid range: 0-100 Celsius degrees."
+        },
+        {
+          "name": "deltas",
+          "type": "List<SkinTemperatureRecord.Delta>",
+          "unit": "",
+          "required": false,
+          "notes": "a list of skin temperature Delta. If baseline is set, these values are expected to be relative to it. Otherwise, they are deltas against an unspecified starting baseline."
+        },
+        {
+          "name": "measurementLocation",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "indicates the location on the body from which the temperature reading was taken. Optional field, MEASUREMENT_LOCATION_UNKNOWN by default. Allowed values: SkinTemperatureMeasurementLocation."
+        }
+      ],
+      "samples": {
+        "name": "SkinTemperatureRecord.Delta",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "delta",
+            "type": "TemperatureDelta",
+            "unit": "TemperatureDelta unit class",
+            "required": true,
+            "notes": "delta temperature difference. Valid range: -30 to 30 Celsius degrees."
+          }
+        ]
+      },
+      "enums": {
+        "MEASUREMENT_LOCATION": [
+          "MEASUREMENT_LOCATION_UNKNOWN",
+          "MEASUREMENT_LOCATION_FINGER",
+          "MEASUREMENT_LOCATION_TOE",
+          "MEASUREMENT_LOCATION_WRIST"
+        ]
+      },
+      "aggregates": [
+        "TEMPERATURE_DELTA_AVG",
+        "TEMPERATURE_DELTA_MAX",
+        "TEMPERATURE_DELTA_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_SKIN_TEMPERATURE",
+      "writePermission": "android.permission.health.WRITE_SKIN_TEMPERATURE",
+      "minLibraryVersion": "1.1.0-alpha10",
+      "featureFlag": "FEATURE_SKIN_TEMPERATURE",
+      "minAndroid": "Android 15 (API 35) / U ext 13; backward compat 1.2.0-alpha01",
+      "status": "feature-gated",
+      "pitfalls": [
+        "Stores deltas (-30..30 C) against optional baseline, not absolute temperatures",
+        "Own measurement-location enum (finger/toe/wrist), not BodyTemperatureMeasurementLocation"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "SleepSessionRecord",
+      "category": "sleep",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "notes",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Additional notes for the session. Optional field."
+        },
+        {
+          "name": "stages",
+          "type": "List<SleepSessionRecord.Stage>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "title",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": "Title of the session. Optional field."
+        }
+      ],
+      "samples": {
+        "name": "SleepSessionRecord.Stage",
+        "fields": [
+          {
+            "name": "startTime",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": ""
+          },
+          {
+            "name": "endTime",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": ""
+          },
+          {
+            "name": "stage",
+            "type": "Int",
+            "unit": "",
+            "required": true,
+            "notes": "Value is one of the following:"
+          }
+        ]
+      },
+      "enums": {
+        "STAGE_TYPE": [
+          "STAGE_TYPE_UNKNOWN",
+          "STAGE_TYPE_AWAKE",
+          "STAGE_TYPE_SLEEPING",
+          "STAGE_TYPE_OUT_OF_BED",
+          "STAGE_TYPE_LIGHT",
+          "STAGE_TYPE_DEEP",
+          "STAGE_TYPE_REM",
+          "STAGE_TYPE_AWAKE_IN_BED"
+        ]
+      },
+      "aggregates": [
+        "SLEEP_DURATION_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_SLEEP",
+      "writePermission": "android.permission.health.WRITE_SLEEP",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated; stages moved in 1.1.0-alpha01",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Stages must lie inside session and not overlap; gaps OK",
+        "SleepStageRecord removed (1.1.0-alpha07); stages are nested",
+        "8 stage values incl. AWAKE_IN_BED and OUT_OF_BED"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "SpeedRecord",
+      "category": "activity",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "samples",
+          "type": "List<SpeedRecord.Sample>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": {
+        "name": "SpeedRecord.Sample",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "speed",
+            "type": "Velocity",
+            "unit": "Velocity unit class",
+            "required": true,
+            "notes": "Speed in Velocity unit. Valid range: 0-1000000 meters/sec."
+          }
+        ]
+      },
+      "enums": {},
+      "aggregates": [
+        "SPEED_AVG",
+        "SPEED_MAX",
+        "SPEED_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_SPEED",
+      "writePermission": "android.permission.health.WRITE_SPEED",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Velocity samples; scalar magnitude"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "StepsCadenceRecord",
+      "category": "activity",
+      "kind": "series",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "samples",
+          "type": "List<StepsCadenceRecord.Sample>",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": {
+        "name": "StepsCadenceRecord.Sample",
+        "fields": [
+          {
+            "name": "time",
+            "type": "Instant",
+            "unit": "",
+            "required": true,
+            "notes": "within record interval"
+          },
+          {
+            "name": "rate",
+            "type": "Double",
+            "unit": "",
+            "required": true,
+            "notes": "Rate in steps per minute. Valid range: 0-10000."
+          }
+        ]
+      },
+      "enums": {},
+      "aggregates": [
+        "RATE_AVG",
+        "RATE_MAX",
+        "RATE_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_STEPS",
+      "writePermission": "android.permission.health.WRITE_STEPS",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "No own permission: uses READ/WRITE_STEPS",
+        "Samples in steps/min (0-10000)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "StepsRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "count",
+          "type": "Long",
+          "unit": "",
+          "required": true,
+          "notes": "Count. Required field. Valid range: 1-1000000."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "COUNT_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_STEPS",
+      "writePermission": "android.permission.health.WRITE_STEPS",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "count must be 1-1000000 (0 not allowed)",
+        "Records must not overlap; use COUNT_TOTAL aggregate",
+        "On-device step counting (Android 14 ext 20+) now attributed to a per-app Synthetic Package Name since June 2026, not \"android\""
+      ],
+      "sources": [
+        "s1",
+        "s12",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "TotalCaloriesBurnedRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "energy",
+          "type": "Energy",
+          "unit": "Energy unit class",
+          "required": true,
+          "notes": "Energy in Energy unit. Required field. Valid range: 0-1000000 kcal."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "ENERGY_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+      "writePermission": "android.permission.health.WRITE_TOTAL_CALORIES_BURNED",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Includes BMR + active; HC may derive totals from BMR when absent (not verified on a page)"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "Vo2MaxRecord",
+      "category": "activity",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "measurementMethod",
+          "type": "Int",
+          "unit": "",
+          "required": false,
+          "notes": "VO2 max measurement method. Optional field. Allowed values: MeasurementMethod."
+        },
+        {
+          "name": "vo2MillilitersPerMinuteKilogram",
+          "type": "Double",
+          "unit": "",
+          "required": true,
+          "notes": "Maximal aerobic capacity (VO2 max) in milliliters. Required field. Valid range: 0-100."
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "MEASUREMENT_METHOD": [
+          "MEASUREMENT_METHOD_OTHER",
+          "MEASUREMENT_METHOD_METABOLIC_CART",
+          "MEASUREMENT_METHOD_HEART_RATE_RATIO",
+          "MEASUREMENT_METHOD_COOPER_TEST",
+          "MEASUREMENT_METHOD_MULTISTAGE_FITNESS_TEST",
+          "MEASUREMENT_METHOD_ROCKPORT_FITNESS_TEST"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_VO2_MAX",
+      "writePermission": "android.permission.health.WRITE_VO2_MAX",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Unit mL/min/kg as raw Double (0-100)",
+        "No aggregates"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "WeightRecord",
+      "category": "body",
+      "kind": "instantaneous",
+      "fields": [
+        {
+          "name": "time",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "zoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": "null if unknown"
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "weight",
+          "type": "Mass",
+          "unit": "Mass unit class",
+          "required": true,
+          "notes": "User's weight in kilograms. Required field. Valid range: 0-1000 kilograms."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "WEIGHT_AVG",
+        "WEIGHT_MAX",
+        "WEIGHT_MIN"
+      ],
+      "readPermission": "android.permission.health.READ_WEIGHT",
+      "writePermission": "android.permission.health.WRITE_WEIGHT",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [
+        "Range 0-1000 kg"
+      ],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "WheelchairPushesRecord",
+      "category": "activity",
+      "kind": "interval",
+      "fields": [
+        {
+          "name": "startTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "startZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "endTime",
+          "type": "Instant",
+          "unit": "",
+          "required": true,
+          "notes": "must be after startTime"
+        },
+        {
+          "name": "endZoneOffset",
+          "type": "ZoneOffset?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "metadata",
+          "type": "Metadata",
+          "unit": "",
+          "required": true,
+          "notes": "recordingMethod + device mandatory since 1.1.0-alpha12 (factory methods)"
+        },
+        {
+          "name": "count",
+          "type": "Long",
+          "unit": "",
+          "required": true,
+          "notes": "Count. Required field. Valid range: 1-1000000."
+        }
+      ],
+      "samples": null,
+      "enums": {},
+      "aggregates": [
+        "COUNT_TOTAL"
+      ],
+      "readPermission": "android.permission.health.READ_WHEELCHAIR_PUSHES",
+      "writePermission": "android.permission.health.WRITE_WHEELCHAIR_PUSHES",
+      "minLibraryVersion": "<=1.0.0-alpha03 (androidx.health:health-connect-client); exact first version not stated",
+      "featureFlag": null,
+      "minAndroid": "Android 14 (API 34) / U ext 7 framework; any version via APK on Android 9-13",
+      "status": "stable",
+      "pitfalls": [],
+      "sources": [
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s7"
+      ],
+      "verified": true
+    },
+    {
+      "name": "AlcoholConsumptionRecord",
+      "category": "nutrition",
+      "kind": "interval (also instant or local-date temporal type)",
+      "fields": [
+        {
+          "name": "temporalType",
+          "type": "int",
+          "unit": "",
+          "required": true,
+          "notes": "RECORD_TEMPORAL_TYPE_INSTANT|INTERVAL|LOCAL_DATE (new local-date records)"
+        },
+        {
+          "name": "date",
+          "type": "LocalDate?",
+          "unit": "",
+          "required": false,
+          "notes": "only for local-date records"
+        },
+        {
+          "name": "beverageType",
+          "type": "int",
+          "unit": "",
+          "required": true,
+          "notes": "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_*"
+        },
+        {
+          "name": "servingVolume",
+          "type": "Volume?",
+          "unit": "Volume",
+          "required": false,
+          "notes": "volume of each serving"
+        },
+        {
+          "name": "alcoholByVolume",
+          "type": "Percentage?",
+          "unit": "Percentage",
+          "required": false,
+          "notes": "ABV"
+        },
+        {
+          "name": "notes",
+          "type": "CharSequence?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE": [
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_ABSINTHE",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_BEER",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_BRANDY",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_CHUHAI",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_CIDER",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_COCKTAIL",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_GIN",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_HIGHBALL",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_LAGER",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_MEAD",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_OTHER",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_RUM",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_SAKE",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_SHOCHU",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_SOJU",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_TEQUILA",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_VODKA",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_WHISKEY",
+          "ALCOHOL_CONSUMPTION_BEVERAGE_TYPE_WINE"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_ALCOHOL_CONSUMPTION",
+      "writePermission": "android.permission.health.WRITE_ALCOHOL_CONSUMPTION",
+      "minLibraryVersion": null,
+      "featureFlag": null,
+      "minAndroid": "Android 17 (API 37) / U ext 21",
+      "status": "framework-only",
+      "pitfalls": [
+        "Framework-only (android.health.connect.datatypes); NOT in Jetpack connect-client as of 1.2.0-alpha06",
+        "Introduces local-date temporal type (no Instant) - new for HC",
+        "Play policy treats as high-sensitivity (substance use)",
+        "No aggregate types seen on the framework page",
+        "minLibraryVersion null: no Jetpack class exists"
+      ],
+      "sources": [
+        "s9",
+        "s10",
+        "s15"
+      ],
+      "verified": true
+    },
+    {
+      "name": "SymptomRecord",
+      "category": "wellness",
+      "kind": "interval (also instant or local-date temporal type)",
+      "fields": [
+        {
+          "name": "temporalType",
+          "type": "int",
+          "unit": "",
+          "required": true,
+          "notes": "instant|interval|local date"
+        },
+        {
+          "name": "date",
+          "type": "LocalDate?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        },
+        {
+          "name": "symptomType",
+          "type": "int",
+          "unit": "",
+          "required": true,
+          "notes": "SYMPTOM_TYPE_* (~59 values)"
+        },
+        {
+          "name": "severity",
+          "type": "int",
+          "unit": "",
+          "required": false,
+          "notes": "SEVERITY_UNSPECIFIED|MILD|MODERATE|SEVERE"
+        },
+        {
+          "name": "count",
+          "type": "int",
+          "unit": "occurrences",
+          "required": false,
+          "notes": "number of occurrences"
+        },
+        {
+          "name": "notes",
+          "type": "String?",
+          "unit": "",
+          "required": false,
+          "notes": ""
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "SEVERITY": [
+          "SEVERITY_MILD",
+          "SEVERITY_MODERATE",
+          "SEVERITY_SEVERE",
+          "SEVERITY_UNSPECIFIED"
+        ],
+        "SYMPTOM_TYPE": [
+          "SYMPTOM_TYPE_ABDOMINAL_PAIN",
+          "SYMPTOM_TYPE_ACNE",
+          "SYMPTOM_TYPE_BACK_PAIN",
+          "SYMPTOM_TYPE_BLOATING",
+          "SYMPTOM_TYPE_BRAIN_FOG",
+          "SYMPTOM_TYPE_BREAST_TENDERNESS",
+          "SYMPTOM_TYPE_BRITTLE_NAILS",
+          "SYMPTOM_TYPE_BURNING_MOUTH",
+          "SYMPTOM_TYPE_CHEST_PAIN",
+          "SYMPTOM_TYPE_CHEST_TIGHTNESS",
+          "SYMPTOM_TYPE_CHILLS",
+          "SYMPTOM_TYPE_CONSTIPATION",
+          "SYMPTOM_TYPE_COUGH",
+          "SYMPTOM_TYPE_CRAMPS",
+          "SYMPTOM_TYPE_CRAVINGS",
+          "SYMPTOM_TYPE_DEHYDRATION",
+          "SYMPTOM_TYPE_DIARRHEA",
+          "SYMPTOM_TYPE_DIFFICULTY_SWALLOWING",
+          "SYMPTOM_TYPE_DIZZINESS",
+          "SYMPTOM_TYPE_DRY_SKIN",
+          "SYMPTOM_TYPE_EARACHES",
+          "SYMPTOM_TYPE_FATIGUE",
+          "SYMPTOM_TYPE_FEVER",
+          "SYMPTOM_TYPE_GENERALIZED_BODY_ACHE",
+          "SYMPTOM_TYPE_HAIR_LOSS",
+          "SYMPTOM_TYPE_HEADACHE",
+          "SYMPTOM_TYPE_HEARTBURN",
+          "SYMPTOM_TYPE_HEART_PALPITATIONS",
+          "SYMPTOM_TYPE_HOT_FLASHES",
+          "SYMPTOM_TYPE_INSOMNIA",
+          "SYMPTOM_TYPE_JOINT_PAIN",
+          "SYMPTOM_TYPE_JOINT_STIFFNESS",
+          "SYMPTOM_TYPE_LOSS_OF_APPETITE",
+          "SYMPTOM_TYPE_LOSS_OF_CONSCIOUSNESS",
+          "SYMPTOM_TYPE_LOWER_BACK_PAIN",
+          "SYMPTOM_TYPE_MEMORY_LAPSE",
+          "SYMPTOM_TYPE_MOOD_CHANGE",
+          "SYMPTOM_TYPE_MUSCLE_PAIN",
+          "SYMPTOM_TYPE_NAUSEA",
+          "SYMPTOM_TYPE_NIGHT_SWEATS",
+          "SYMPTOM_TYPE_PELVIC_PAIN",
+          "SYMPTOM_TYPE_RAPID_POUNDING_OR_FLUTTERING_HEARTBEAT",
+          "SYMPTOM_TYPE_REDUCED_CAPACITY_FOR_EXERCISE",
+          "SYMPTOM_TYPE_RUNNY_NOSE",
+          "SYMPTOM_TYPE_SHORTNESS_OF_BREATH",
+          "SYMPTOM_TYPE_SKIPPED_HEARTBEAT",
+          "SYMPTOM_TYPE_SLEEPINESS",
+          "SYMPTOM_TYPE_SLEEP_CHANGES",
+          "SYMPTOM_TYPE_SNEEZING",
+          "SYMPTOM_TYPE_SNORE",
+          "SYMPTOM_TYPE_SORE_THROAT",
+          "SYMPTOM_TYPE_STOMACH_ACHE",
+          "SYMPTOM_TYPE_STUFFY_NOSE",
+          "SYMPTOM_TYPE_UNEXPLAINED_WEIGHT_CHANGES",
+          "SYMPTOM_TYPE_UNKNOWN",
+          "SYMPTOM_TYPE_VAGINAL_DRYNESS",
+          "SYMPTOM_TYPE_VAGINAL_ITCHINESS",
+          "SYMPTOM_TYPE_VOMITING",
+          "SYMPTOM_TYPE_WATER_RETENTION",
+          "SYMPTOM_TYPE_WHEEZING"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_SYMPTOM_<TYPE>",
+      "writePermission": "android.permission.health.WRITE_SYMPTOM_<TYPE>",
+      "minLibraryVersion": null,
+      "featureFlag": null,
+      "minAndroid": "Android 17 (API 37) / U ext 21",
+      "status": "framework-only",
+      "pitfalls": [
+        "Framework-only (android.health.connect.datatypes); NOT in Jetpack connect-client as of 1.2.0-alpha06",
+        "Introduces local-date temporal type (no Instant) - new for HC",
+        "One permission per symptom type (59 read + 59 write); no all-symptoms permission",
+        "Time-range reads silently skip symptom types the app lacks permission for",
+        "Play policy marks these [NEW]",
+        "minLibraryVersion null: no Jetpack class exists"
+      ],
+      "sources": [
+        "s9",
+        "s10",
+        "s15"
+      ],
+      "verified": true
+    },
+    {
+      "name": "MenstrualCyclePhaseRecord",
+      "category": "cycle",
+      "kind": "local-date (one record per day)",
+      "fields": [
+        {
+          "name": "date",
+          "type": "LocalDate",
+          "unit": "",
+          "required": true,
+          "notes": ""
+        },
+        {
+          "name": "phase",
+          "type": "int",
+          "unit": "",
+          "required": true,
+          "notes": "PHASE_FOLLICULAR|PHASE_LUTEAL"
+        },
+        {
+          "name": "dayOfCycle",
+          "type": "int",
+          "unit": "day",
+          "required": false,
+          "notes": "getDayOfCycle throws IllegalStateException if unset; check isDayOfCycleSet"
+        }
+      ],
+      "samples": null,
+      "enums": {
+        "PHASE": [
+          "PHASE_FOLLICULAR",
+          "PHASE_LUTEAL"
+        ]
+      },
+      "aggregates": [],
+      "readPermission": "android.permission.health.READ_MENSTRUAL_CYCLE_PHASE",
+      "writePermission": "android.permission.health.WRITE_MENSTRUAL_CYCLE_PHASE",
+      "minLibraryVersion": null,
+      "featureFlag": null,
+      "minAndroid": "Android 17 (API 37) / U ext 22",
+      "status": "framework-only",
+      "pitfalls": [
+        "Framework-only (android.health.connect.datatypes); NOT in Jetpack connect-client as of 1.2.0-alpha06",
+        "Introduces local-date temporal type (no Instant) - new for HC",
+        "Only two phases (follicular, luteal)",
+        "minLibraryVersion null: no Jetpack class exists"
+      ],
+      "sources": [
+        "s9",
+        "s10",
+        "s15"
+      ],
+      "verified": true
+    }
+  ],
+  "medical": {
+    "summary": "Personal Health Records (PHR): FHIR R4 (4.0.1) and R4B (4.3.0) resources stored as MedicalResource under an app-created MedicalDataSource. Experimental (@ExperimentalPersonalHealthRecordApi).",
+    "classes": {
+      "MedicalDataSource": [
+        "id",
+        "packageName",
+        "fhirBaseUri (<=2000 chars)",
+        "displayName (unique per app)",
+        "fhirVersion",
+        "lastDataUpdateTime?"
+      ],
+      "MedicalResource": [
+        "type",
+        "id: MedicalResourceId(dataSourceId,fhirResourceType,fhirResourceId)",
+        "dataSourceId",
+        "fhirVersion",
+        "fhirResource: FhirResource(type,id,data JSON)"
+      ]
+    },
+    "medicalResourceTypes": {
+      "VACCINES": [
+        "Immunization"
+      ],
+      "ALLERGIES_INTOLERANCES": [
+        "AllergyIntolerance"
+      ],
+      "PREGNANCY": [
+        "Observation (pregnancy LOINC)"
+      ],
+      "SOCIAL_HISTORY": [
+        "Observation (social-history)"
+      ],
+      "VITAL_SIGNS": [
+        "Observation (vital-signs)"
+      ],
+      "LABORATORY_RESULTS": [
+        "Observation (laboratory)"
+      ],
+      "CONDITIONS": [
+        "Condition"
+      ],
+      "PROCEDURES": [
+        "Procedure"
+      ],
+      "MEDICATIONS": [
+        "Medication",
+        "MedicationRequest",
+        "MedicationStatement"
+      ],
+      "PERSONAL_DETAILS": [
+        "Patient"
+      ],
+      "PRACTITIONER_DETAILS": [
+        "Practitioner",
+        "PractitionerRole"
+      ],
+      "VISITS": [
+        "Encounter",
+        "Location",
+        "Organization"
+      ]
+    },
+    "fhirResourceTypes": [
+      "FHIR_RESOURCE_TYPE_IMMUNIZATION",
+      "FHIR_RESOURCE_TYPE_ALLERGY_INTOLERANCE",
+      "FHIR_RESOURCE_TYPE_OBSERVATION",
+      "FHIR_RESOURCE_TYPE_CONDITION",
+      "FHIR_RESOURCE_TYPE_PROCEDURE",
+      "FHIR_RESOURCE_TYPE_MEDICATION",
+      "FHIR_RESOURCE_TYPE_MEDICATION_REQUEST",
+      "FHIR_RESOURCE_TYPE_MEDICATION_STATEMENT",
+      "FHIR_RESOURCE_TYPE_PATIENT",
+      "FHIR_RESOURCE_TYPE_PRACTITIONER",
+      "FHIR_RESOURCE_TYPE_PRACTITIONER_ROLE",
+      "FHIR_RESOURCE_TYPE_ENCOUNTER",
+      "FHIR_RESOURCE_TYPE_LOCATION",
+      "FHIR_RESOURCE_TYPE_ORGANIZATION"
+    ],
+    "readPermissions": [
+      "android.permission.health.READ_MEDICAL_DATA_ALLERGIES_INTOLERANCES",
+      "android.permission.health.READ_MEDICAL_DATA_CONDITIONS",
+      "android.permission.health.READ_MEDICAL_DATA_LABORATORY_RESULTS",
+      "android.permission.health.READ_MEDICAL_DATA_MEDICATIONS",
+      "android.permission.health.READ_MEDICAL_DATA_PERSONAL_DETAILS",
+      "android.permission.health.READ_MEDICAL_DATA_PRACTITIONER_DETAILS",
+      "android.permission.health.READ_MEDICAL_DATA_PREGNANCY",
+      "android.permission.health.READ_MEDICAL_DATA_PROCEDURES",
+      "android.permission.health.READ_MEDICAL_DATA_SOCIAL_HISTORY",
+      "android.permission.health.READ_MEDICAL_DATA_VACCINES",
+      "android.permission.health.READ_MEDICAL_DATA_VISITS",
+      "android.permission.health.READ_MEDICAL_DATA_VITAL_SIGNS"
+    ],
+    "writePermission": "android.permission.health.WRITE_MEDICAL_DATA (single permission for all types)",
+    "featureFlag": "FEATURE_PERSONAL_HEALTH_RECORD",
+    "minLibraryVersion": "1.1.0-beta02 (requires compiling against Android 16 SDK)",
+    "minAndroid": "Android 16 (API 36) / U ext 16 (framework permissions)",
+    "availability": "Experimental; Play policy still being developed; no changelog APIs; Observations outside mapped categories are not stored; single-person store",
+    "sources": [
+      "s11",
+      "s3",
+      "s5",
+      "s9"
+    ]
+  },
+  "permissionsOther": [
+    {
+      "permission": "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
+      "what": "Read any granted type while app is in background",
+      "featureFlag": "FEATURE_READ_HEALTH_DATA_IN_BACKGROUND",
+      "minLibraryVersion": "1.1.0-alpha09 (Android 13 and below support 1.1.0-alpha11)",
+      "minAndroid": "API 35 / U ext 13 framework",
+      "sources": [
+        "s2",
+        "s3",
+        "s4",
+        "s9"
+      ]
+    },
+    {
+      "permission": "android.permission.health.READ_HEALTH_DATA_HISTORY",
+      "what": "Read data older than 30 days before first grant; without it readRecord on old point errors and other reads silently drop old data (applies to aggregate and getChanges too)",
+      "featureFlag": "FEATURE_READ_HEALTH_DATA_HISTORY",
+      "minLibraryVersion": "1.1.0-alpha10",
+      "minAndroid": "API 35 / U ext 13",
+      "sources": [
+        "s2",
+        "s3",
+        "s4",
+        "s9"
+      ]
+    },
+    {
+      "permission": "android.permission.health.WRITE_EXERCISE_ROUTE",
+      "what": "Required to insert/update an ExerciseSessionRecord carrying a route; without it insert is rejected",
+      "featureFlag": null,
+      "minLibraryVersion": "1.1.0-alpha03",
+      "minAndroid": "API 34 / U ext 7",
+      "sources": [
+        "s3",
+        "s4",
+        "s9",
+        "s12"
+      ]
+    },
+    {
+      "permission": "android.permission.health.READ_EXERCISE_ROUTES",
+      "what": "Read other apps routes without per-session prompt; only grantable in Settings or via ExerciseRouteRequestContract; background reads of other apps routes return ConsentRequired",
+      "featureFlag": null,
+      "minLibraryVersion": "1.1.0-alpha03 (contract); constant in 1.1.0",
+      "minAndroid": "API 35 / U ext 12",
+      "sources": [
+        "s3",
+        "s9",
+        "s12"
+      ],
+      "notes": "data-types guide misspells as READ_EXERCISE_ROUTE"
+    },
+    {
+      "permission": "android.permission.health.WRITE_MEDICAL_DATA",
+      "what": "Write any medical resource type",
+      "featureFlag": "FEATURE_PERSONAL_HEALTH_RECORD",
+      "sources": [
+        "s3",
+        "s11"
+      ]
+    },
+    {
+      "permission": "android.permission.health.START_ONBOARDING",
+      "what": "Framework: lets app expose onboarding activities for connecting a data source (matchmaking-related)",
+      "featureFlag": null,
+      "minAndroid": "Android 16 QPR (36.1) / U ext 19",
+      "sources": [
+        "s9"
+      ],
+      "notes": "not in Jetpack HealthPermission"
+    },
+    {
+      "permission": "android.permission.health.WRITE_DEVICE_UDI",
+      "what": "Framework: write a device unique device identifier (UDI)",
+      "featureFlag": null,
+      "minAndroid": "API 37.1 / U ext 23",
+      "sources": [
+        "s9"
+      ],
+      "notes": "not in Jetpack; no guide page found"
+    },
+    {
+      "permission": "FEATURE_EXERCISE_SESSION_IMPROVEMENTS (flag, no permission)",
+      "what": "Gates ExerciseSessionRecord.rateOfPerceivedExertion and ExerciseSegment weight/setIndex/rateOfPerceivedExertion",
+      "featureFlag": "FEATURE_EXERCISE_SESSION_IMPROVEMENTS",
+      "minLibraryVersion": "1.2.0-alpha03 (release notes) / 1.2.0-alpha06 (reference tag)",
+      "sources": [
+        "s4",
+        "s6"
+      ]
+    },
+    {
+      "permission": "FEATURE_EXTENDED_DEVICE_TYPES / FEATURE_MATCHMAKING (flags)",
+      "what": "Extended Device types fall back to TYPE_UNKNOWN if unavailable; matchmaking intents experimental",
+      "featureFlag": "FEATURE_EXTENDED_DEVICE_TYPES, FEATURE_MATCHMAKING",
+      "minLibraryVersion": "1.2.0-alpha02 / 1.2.0-alpha04",
+      "sources": [
+        "s4",
+        "s5",
+        "s6"
+      ]
+    }
+  ],
+  "statusValues": {
+    "stable": "In Jetpack connect-client stable (1.1.0)",
+    "feature-gated": "In Jetpack but must pass HealthConnectFeatures.getFeatureStatus at runtime",
+    "framework-only": "Android framework API only (android.health.connect.datatypes), not yet in Jetpack"
+  }
+}

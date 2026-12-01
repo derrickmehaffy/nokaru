@@ -26,7 +26,7 @@ import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
-import { clearStepUpsOf, recordStepUp } from '../lib/step-up';
+import { INTERNAL_HEADER, clearStepUpsOf, isInternalStepUp, recordStepUp } from '../lib/step-up';
 import { OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
@@ -377,7 +377,9 @@ const clientIp = (headers: Headers | undefined): string => (headers?.get('x-forw
 
 /**
  * POST /api/auth/nokaru/step-up (M7, mcp-write.md §2.2): proves the signed-in user is present before
- * a connector area is raised in the app. A session is required.
+ * a connector area is raised in the app. Internal: only the settings PATCH calls it, in-process,
+ * with the per-process secret header (a direct call is a fixed 404), so the x-forwarded-for it reads
+ * is always the address Koa resolved. A session is required.
  * - **Two-factor on:** `{ code }` only, checked by `spendCode`: the same guard as turning 2FA off
  *   (the TOTP time step claimed once, backup codes by compare-and-swap, wrong codes counting towards
  *   the one shared lockout, so guesses can't be split across step-up, disable and sign-in). A
@@ -390,10 +392,13 @@ const clientIp = (headers: Headers | undefined): string => (headers?.get('x-forw
  * Success records this session's step-up time (lib/step-up.ts).
  */
 const stepUpEndpoint = createAuthEndpoint('/nokaru/step-up', { method: 'POST' }, async (ctx) => {
+  const headers = (ctx as { headers?: Headers }).headers;
+  // Only the settings PATCH's in-process call (lib/step-up.ts): anything else is a fixed 404, as an
+  // unknown route, before any session or body is read
+  if (!isInternalStepUp(headers?.get(INTERNAL_HEADER))) return new Response(null, { status: 404 });
   const engine = strapi().plugin('end-users').service('engine').get() as {
     lookupSession(headers: Headers): Promise<{ session: { id: string; userId: string } | null }>;
   };
-  const headers = (ctx as { headers?: Headers }).headers;
   const { session } = headers ? await engine.lookupSession(headers) : { session: null };
   if (!session) throw refuse('UNAUTHORIZED', 'SESSION_REQUIRED', 'Sign in first.');
   const body = bodyOf(ctx as unknown as HookContext);
