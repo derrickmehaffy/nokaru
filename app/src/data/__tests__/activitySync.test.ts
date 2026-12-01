@@ -10,13 +10,12 @@
 import { eq } from 'drizzle-orm';
 
 import { activitySessions } from '@/features/activity/schema';
-import type { Api } from '../../api/client';
 import { useSession } from '../../state/session';
 import { setClock } from '../clock';
 import { createDb, type Db } from '../db';
 import { enqueue, failedCount } from '../outbox';
 import { outbox } from '../schema';
-import { flush, pull, resetSyncRuntime } from '../sync';
+import { flush, pull, resetSyncRuntime, type Api } from '../sync';
 import { createFakeServer, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-12-01T18:00:00.000Z');
