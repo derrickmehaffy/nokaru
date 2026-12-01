@@ -29,6 +29,7 @@ import {
   Correction,
   DailyStepsInput,
   WaterEntryInput,
+  MyFoodInput,
   DayOffInput,
   EquipmentProfile,
   GymInput,
@@ -60,6 +61,14 @@ const DailyStepsUpdate = DailyStepsInput.pick({ steps: true, source: true, timeZ
 // Water (draft contract): a drink is created and deleted; an update may only correct the amount
 const WaterCreate = WaterEntryInput.strict();
 const WaterUpdate = WaterEntryInput.pick({ amountMl: true }).partial().strict();
+// My foods (docs/contracts/my-foods.md §2): nutrients only on a label food, as the server checks
+const noNutrientsUnlessLabel = (v: { source?: string; nutrients?: unknown }, ctx: z.RefinementCtx) => {
+  if (v.source === 'manual' && v.nutrients != null) {
+    ctx.addIssue({ code: 'custom', path: ['nutrients'], message: 'A food of your own numbers has no label nutrients' });
+  }
+};
+const MyFoodCreate = MyFoodInput.strict().superRefine(noNutrientsUnlessLabel);
+const MyFoodUpdate = MyFoodInput.omit({ clientId: true }).partial().strict().superRefine(noNutrientsUnlessLabel);
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -88,6 +97,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   check_ins: { create: CheckInCreate, update: updateOf(CheckInCreate) },
   daily_steps: { create: DailyStepsCreate, update: DailyStepsUpdate },
   water_entries: { create: WaterCreate, update: WaterUpdate },
+  my_foods: { create: MyFoodCreate, update: MyFoodUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

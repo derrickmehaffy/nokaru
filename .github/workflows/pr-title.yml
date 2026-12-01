@@ -9,17 +9,21 @@ name: pr-title
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  # A title can't change inside the merge queue, so the job is skipped there; a skipped job counts
+  # as passing, so pr-title can be a required check with a queue (docs/ops/merge-queue.md).
+  merge_group:
 
 permissions:
   pull-requests: read
 
 concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}
+  group: pr-title-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   pr-title:
     name: pr-title
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

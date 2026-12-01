@@ -92,6 +92,24 @@ describe('apiFetch', () => {
     off();
   });
 
+  // Found checking #256 against the real server: a raise answers 401 step_up_required, and the
+  // client signed the app out for it. A step-up is "confirm it's you", never a lost session.
+  it.each(['step_up_required', 'step_up_failed'])('401 %s keeps the session: no token delete, no sign-out', async (code) => {
+    const l = jest.fn();
+    const off = onUnauthorized(l);
+    getToken.mockResolvedValue('tok');
+    fetchMock.mockResolvedValue(res(401, { error: { status: 401, message: 'Confirm it’s you first', details: { code } } }));
+    await expect(apiFetch('/api/me/connected-apps/g1', { method: 'PATCH', body: '{}' })).rejects.toMatchObject({ kind: 'unauthorized', status: 401, code });
+    expect(deleteToken).not.toHaveBeenCalled();
+    expect(l).not.toHaveBeenCalled();
+    // Any other 401 still signs out
+    fetchMock.mockResolvedValue(res(401, { error: { details: { code: 'something_else' } } }));
+    await expect(apiFetch('/api/me')).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(deleteToken).toHaveBeenCalled();
+    expect(l).toHaveBeenCalledTimes(1);
+    off();
+  });
+
   it("sends credentials: 'omit' so no cookie jar is ever used", async () => {
     fetchMock.mockResolvedValue(res(200, {}));
     await apiFetch('/api/me');

@@ -42,7 +42,10 @@ const connectorValueOf = (v: unknown): ConnectorUrlValue => (typeof v === 'strin
 interface AppConfigState {
   minVersionCode: number | null;
   connectorUrl: ConnectorUrlValue;
-  /** The server takes My foods and label nutrients (my-foods.md §6): only then are they sent. */
+  /**
+   * The server takes "My foods" and label nutrients (my-foods.md §6). Until it says so, the app
+   * hides My foods and never sends `food` or `nutrients` (an older server refuses unknown keys).
+   */
   myFoods: boolean;
   fetchedAt: number | null;
   snoozedAt: number | null;
@@ -108,6 +111,7 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
     try {
       const body = await apiFetch('/api/app-config', { schema: AppConfigSchema, auth: false, handleAuthErrors: false });
       const connectorUrl = connectorValueOf(body.connectorUrl);
+      // Only a literal true turns it on; absent (an older server) or anything else is off
       const myFoods = body.myFoods === true;
       useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, fetchedAt: t });
       try {

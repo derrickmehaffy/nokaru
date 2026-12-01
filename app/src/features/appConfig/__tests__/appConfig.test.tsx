@@ -114,6 +114,22 @@ describe('refreshAppConfig', () => {
     expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10300, connectorUrl: undefined });
   });
 
+  it('myFoods: on only when the server says true; off for an older server or any other value', async () => {
+    expect(useAppConfig.getState().myFoods).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().myFoods).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ myFoods: true });
+    for (const odd of ['true', 1, null, { on: true }]) {
+      answer = { status: 200, body: { minVersionCode: 10200, myFoods: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, myFoods: false });
+    }
+    answer = { status: 200, body: { minVersionCode: 10200 } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().myFoods).toBe(false);
+  });
+
   it('null means no minimum', async () => {
     answer = { status: 200, body: { minVersionCode: null } };
     await refreshAppConfig();

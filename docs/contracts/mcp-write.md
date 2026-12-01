@@ -111,7 +111,11 @@ least one area is `write`, and the consent screen shows it.
 **Settings › Claude access (the app):**
 - `GET /api/me/connected-apps` adds `areas` and `ceiling` per connection.
 - `PATCH /api/me/connected-apps/:id { areas, preset?, stepUp? }`:
-  - `stepUp` is `{ totp }` or `{ password }`, needed only for a raise outside the 10-minute window;
+  - `stepUp` is `{ code }` when two-factor is on (a 6-digit authenticator code, or a backup code),
+    or `{ password }` when it's off. It's needed only for a raise outside the 10-minute window.
+    These are the only names: any other key (`totp`, for example) is ignored, so the step-up
+    fails with the same fixed 401 `step_up_failed`. Sending the wrong one of the two (a password
+    while two-factor is on) is that same 401;
   - `preset` is `read_only` or `read_write_all`, applied within the ceiling and never to the health
     areas;
   - a level above the ceiling is 400 `reconsent_required`, and nothing is changed;
