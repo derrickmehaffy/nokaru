@@ -172,6 +172,8 @@ function WaterReminderSection() {
   const water = useReminderPrefs((s) => s.prefs.water);
   const [denied, setDenied] = useState(false);
   const [picking, setPicking] = useState<'from' | 'to' | null>(null);
+  // A window that would end before it starts is refused: say so instead of doing nothing (QA 2)
+  const [backwards, setBackwards] = useState(false);
   const toggle = async (on: boolean) => {
     if (!on) {
       setWaterReminderPref({ on: false });
@@ -202,6 +204,11 @@ function WaterReminderSection() {
             <SmallButton testID="water-reminder-to" text={`${reminderCopy['water.to']} ${timeLabel(water.to)}`} onPress={() => setPicking('to')} />
           </View>
         ) : null}
+        {backwards && water.on ? (
+          <Text testID="water-reminder-backwards" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {reminderCopy['water.backwards']}
+          </Text>
+        ) : null}
         <Text style={[caption, { color: t.muted }]}>{reminderCopy.tz}</Text>
       </View>
       <TimeSheet
@@ -209,7 +216,12 @@ function WaterReminderSection() {
         value={picking === 'to' ? water.to : water.from}
         title={picking === 'to' ? reminderCopy['water.to'] : reminderCopy['water.from']}
         onPick={(time) => {
-          if (picking) setWaterReminderPref({ [picking]: time });
+          if (picking) {
+            const next = { ...water, [picking]: time };
+            const bad = next.from >= next.to;
+            setBackwards(bad);
+            if (!bad) setWaterReminderPref({ [picking]: time });
+          }
           setPicking(null);
         }}
         onClose={() => setPicking(null)}

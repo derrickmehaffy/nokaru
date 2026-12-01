@@ -18,7 +18,9 @@ export const reminderCopy = {
   'channel.name': 'Reminders',
   // Water (owner request): no amounts or health values in the notification
   'water.title': 'Water reminder',
-  'water.row': 'Every 2 hours, {from} to {to} · skipped if you just had some',
+  // "Around": Android sends it inexactly (to save battery), so it can come up to an hour late (QA 2)
+  'water.row': 'Around every 2 hours, {from} to {to} · skipped if you just had some',
+  'water.backwards': 'End must be after start.',
   'water.preview': 'Time for some water?',
   'water.from': 'From',
   'water.to': 'To',
