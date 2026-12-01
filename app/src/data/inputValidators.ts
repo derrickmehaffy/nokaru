@@ -39,12 +39,10 @@ import {
   SavedMealInput,
   WeightEntryInput,
   WorkoutSessionInput,
-  ActivityEnrichment,
-  CardioBlock,
-  ExerciseId,
+  CardioEnrichmentPatch,
   MAX_CARDIO,
   MAX_SETS,
-  SetHeartRate,
+  SetHeartRatePatch,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -97,8 +95,6 @@ const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: t
  * onto its stored sets and blocks, so a heart-rate read never resends (and overwrites) `sets` or
  * `cardio`. Never together with them (the server answers 400 `heart_rate_patch_with_arrays`).
  */
-const SetHeartRatePatch = z.object({ exerciseId: ExerciseId, setIndex: z.int().min(0).max(MAX_SETS - 1), hr: SetHeartRate.nullable() }).strict();
-const CardioEnrichmentPatch = z.object({ index: z.int().min(0).max(MAX_CARDIO - 1), kind: CardioBlock.shape.kind, enrichment: ActivityEnrichment.nullable() }).strict();
 const WorkoutSessionUpdate = z.preprocess(
   (raw, ctx) => {
     // On the raw payload: the parsed one always holds `sets`/`cardio` (their schema defaults)
@@ -108,9 +104,10 @@ const WorkoutSessionUpdate = z.preprocess(
     }
     return raw;
   },
+  // The shared shapes (server #356), strict here: an unknown key never goes out
   updateOf(WorkoutSessionCreate).extend({
-    setHeartRates: z.array(SetHeartRatePatch).max(MAX_SETS).optional(),
-    cardioEnrichment: z.array(CardioEnrichmentPatch).max(MAX_CARDIO).optional(),
+    setHeartRates: z.array(SetHeartRatePatch.strict()).max(MAX_SETS).optional(),
+    cardioEnrichment: z.array(CardioEnrichmentPatch.strict()).max(MAX_CARDIO).optional(),
   }),
 );
 

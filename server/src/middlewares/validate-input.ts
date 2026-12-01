@@ -2,8 +2,9 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
+import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { ActivitySessionInput, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -81,6 +82,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     deletedAt: IsoDateTime.nullable().optional(),
     // meal-finetune.md §C: a correction is sent on an update only
     ...(config.uid === MEAL ? { correction: Correction.nullable().optional() } : {}),
+    // activity.md §2: heart-rate patches, write-only, applied to the stored arrays
+    ...(config.uid === SESSION ? WorkoutSessionPatches : {}),
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
@@ -165,6 +168,71 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     }
   };
 
+  /**
+   * activity.md §2 (after #352): heart-rate patches applied to the **stored** `sets` and `cardio`, so
+   * a phone saving heart rate never sends, or overwrites, the arrays another phone may have edited.
+   * A set takes `hr` only while it is still done; a block takes `enrichment` only while its kind
+   * matches; anything with no match is skipped and the rest applies. The patch keys never reach the
+   * row: only the arrays they change do.
+   */
+  const applyHeartRatePatches = async (ctx: Ctx, kept: Record<string, unknown>) => {
+    const sets = kept.setHeartRates as Array<{ exerciseId: string; setIndex: number; hr: unknown }> | undefined;
+    const blocks = kept.cardioEnrichment as Array<{ index: number; kind: string; enrichment: unknown }> | undefined;
+    delete kept.setHeartRates;
+    delete kept.cardioEnrichment;
+    if (!sets?.length && !blocks?.length) return;
+    const row = await ownRow(ctx, ['sets', 'cardio']);
+    if (!row) return;
+    if (sets?.length && Array.isArray(row.sets)) {
+      let changed = false;
+      const next = (row.sets as Array<Record<string, unknown> | null>).map((stored) => {
+        if (!stored || stored.done !== true) return stored;
+        const patch = [...sets].reverse().find((p) => p.exerciseId === stored.exerciseId && p.setIndex === stored.setIndex);
+        if (!patch) return stored;
+        changed = true;
+        const out = { ...stored };
+        if (patch.hr === null) delete out.hr;
+        else out.hr = patch.hr;
+        return out;
+      });
+      if (changed) kept.sets = next;
+    }
+    if (blocks?.length && Array.isArray(row.cardio)) {
+      let changed = false;
+      const next = (row.cardio as Array<Record<string, unknown> | null>).map((stored, i) => {
+        const patch = [...blocks].reverse().find((p) => p.index === i);
+        if (!stored || !patch || stored.kind !== patch.kind) return stored;
+        changed = true;
+        const out = { ...stored };
+        if (patch.enrichment === null) delete out.enrichment;
+        else out.enrichment = patch.enrichment;
+        return out;
+      });
+      if (changed) kept.cardio = next;
+    }
+  };
+
+  /**
+   * `work` for one gym session at a time, on every instance: under the session's lock, in one
+   * transaction that the update joins (lib/owner-lock.ts), so a read of the stored arrays and the
+   * write built from it can't straddle another phone's update (QA 2 on #352).
+   */
+  const lockedSession = async (ctx: Ctx, work: () => Promise<void>): Promise<void> => {
+    // Only the caller's own session takes a lock: another id goes on unlocked to its 404, so no one
+    // can hold up someone else's session (security on #356, as the meal re-estimate since #341)
+    if (!(await ownRow(ctx, ['id']))) return work();
+    const key = `${SESSION}:arrays:${ctx.params?.id ?? ''}`;
+    const release = await acquireLocalLock(key);
+    try {
+      await strapi.db.transaction(async ({ trx }: { trx: never }) => {
+        await sharedLockInTransaction(strapi, trx, key);
+        await work();
+      });
+    } finally {
+      release();
+    }
+  };
+
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
@@ -238,7 +306,18 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
       }
-      if (config.uid === SESSION && (Array.isArray(kept.cardio) || Array.isArray(kept.sets))) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+      // A gym session's arrays (sent whole, or patched): read and written under the session's lock
+      if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment'].some((key) => sent.has(key))) {
+        if ((sent.has('setHeartRates') || sent.has('cardioEnrichment')) && (sent.has('sets') || sent.has('cardio'))) {
+          refuse('heart_rate_patch_with_arrays', 'setHeartRates', 'Heart-rate patches are sent without sets and cardio');
+        }
+        return lockedSession(ctx, async () => {
+          await applyHeartRatePatches(ctx, kept);
+          if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          body.data = kept;
+          await next();
+        });
+      }
       // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
       // sums. Totals the user sends are kept as their edit.
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
