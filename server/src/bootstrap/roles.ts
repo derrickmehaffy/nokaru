@@ -80,6 +80,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.connected-apps.revoke'),
   route('api::me.connected-apps.setAreas'),
   route('api::me.connected-apps.revokeAll'),
+  route('api::me.claude-changes.list'),
+  route('api::me.claude-changes.undo'),
   route('api::me.me.patchProfile'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
