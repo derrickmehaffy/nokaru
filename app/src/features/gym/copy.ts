@@ -405,12 +405,12 @@ export const copy = {
   // App copy, PM-approved: the same at no help, and for a band (no weight to name).
   'plan.today.same.noHelp': 'Same as last time: no help',
   'plan.today.same.band': 'Same band as last time',
-  // App copy, pending PM confirmation: (4b) Today's "Next session" card. Line 2's kind, before
+  // App copy, PM-approved: (4b) Today's "Next session" card. Line 2's kind, before
   // the gym button; line 3 ("6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4").
   'today.next.kind': 'Full body',
   'today.next.line': '{n} {liftWord} · ~{min} min',
   'today.next.more': '+{n}',
-  // App copy, pending PM confirmation: the card as a screen reader says it
+  // App copy, PM-approved: the card as a screen reader says it
   // ("Next session, Session 4 · Week 2. Full body. 6 lifts, about 50 minutes. Leg press 95
   // pounds, Chest press 60 pounds, and 4 more"), and the gym button's hint.
   'today.next.a11y': 'Next session, {title}',

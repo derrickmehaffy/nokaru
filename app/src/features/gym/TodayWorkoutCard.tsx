@@ -4,8 +4,9 @@
  * (4b, owner redesign) Once the readiness check is cleared and no session is open, it is the
  * "Next session" card, three lines and no boxed icon:
  *   1. "Session 4 · Week 2" (the plan preview's header words), one line;
- *   2. "Full body · Big-box gym ▾" (muted), the gym a small inline text button that opens the
- *      gym picker (a 48 dp target by hitSlop) and never the card's tap;
+ *   2. "Full body · Big-box gym ▾" (muted), the gym a small inline text button in its own 48 dp
+ *      row (no vertical hitSlop, so it never overlaps lines 1 and 3) that opens the gym picker and
+ *      never the card's tap;
  *   3. "6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4", from the plan preview (the same
  *      draft Start creates, and the same estimate as the gym day). Above 1.3× text, only
  *      "6 lifts · ~50 min".
@@ -34,7 +35,7 @@ import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
 import { useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
 import { formatWeight, spokenWeight, weekLabel } from './plan';
-import { draftOpen, estimateMinutes, previewPlan, type Preview } from './preview';
+import { draftOpen, estimateMinutes, previewPlan, zeroLoad, type Preview } from './preview';
 import { exerciseInfo } from './library';
 import { useProfileToday } from './profileDate';
 import { isCleared, useReadiness } from './readiness';
@@ -72,7 +73,9 @@ export function nextLine({ draft }: Preview): NextLine {
   const slots = possibleSlots(draft);
   const min = estimateMinutes(draft);
   const summary = fmt('today.next.line', { n: slots.length, liftWord: liftWord(slots.length), min });
-  const named = slots.slice(0, NAMED_LIFTS).map((slot) => {
+  // A loaded lift at 0 isn't named ("Goblet squat 0", QA on #266): it counts in "+N" instead.
+  const nameable = slots.filter((slot) => !zeroLoad(draft.exercises[slot], draft.exercises[slot].exercise ?? slot));
+  const named = nameable.slice(0, NAMED_LIFTS).map((slot) => {
     const x = draft.exercises[slot];
     const variantId = x.exercise ?? slot;
     const info = exerciseInfo(variantId)?.name ?? variantId;
@@ -196,7 +199,10 @@ export function TodayWorkoutCard({
               {n.title}
             </Text>
             {/* One line at normal text, the gym's name cut first; at large text the gym takes its own line. */}
-            <View style={{ flexDirection: 'row', flexWrap: names ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 4 }}>
+            <View
+              testID="today-gym-row"
+              style={{ flexDirection: 'row', flexWrap: names ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 4, minHeight: MIN_TARGET }}
+            >
               <Text style={[label, { color: t.muted, flexShrink: 0 }]}>{`${copy['today.next.kind']} ·`}</Text>
               <Pressable
                 ref={gymRef}
@@ -210,7 +216,14 @@ export function TodayWorkoutCard({
                   measure();
                   setPicker(true);
                 }}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', flexShrink: 1, opacity: pressed ? 0.7 : 1 })}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  flexShrink: 1,
+                  minHeight: MIN_TARGET,
+                  paddingVertical: GYM_ROW_PADDING,
+                  opacity: pressed ? 0.7 : 1,
+                })}
               >
                 <Text testID="today-gym-text" numberOfLines={1} style={[label, { color: t.muted, fontFamily: fonts.body600, flexShrink: 1 }]}>
                   {gymWords}
@@ -275,5 +288,9 @@ export function TodayWorkoutCard({
   );
 }
 
-/** Small inline text, a 48 dp target: 16 dp above and below a 18 dp line, 8 beside it. */
-const GYM_HIT_SLOP = { top: 16, bottom: 16, left: 8, right: 8 };
+/**
+ * The gym button is a real 48 dp row (PM): its own height and padding, no vertical hitSlop, so its
+ * touch area never reaches lines 1 or 3 (a tap on their edges opens the preview). 8 dp beside it.
+ */
+export const GYM_HIT_SLOP = { top: 0, bottom: 0, left: 8, right: 8 };
+const GYM_ROW_PADDING = 8;

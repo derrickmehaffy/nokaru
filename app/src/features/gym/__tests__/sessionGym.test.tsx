@@ -742,9 +742,8 @@ describe('the Today card: the next session (4b) and Resume', () => {
     addGym('Home', { preset: 'bodyweight' });
     await openToday();
     const gymButton = within(card()).getByTestId('today-gym');
-    // A 48 dp target from small text: its hit area reaches 48 by hitSlop.
-    const slop = gymButton.props.hitSlop as { top: number; bottom: number; left: number; right: number };
-    expect(18 + slop.top + slop.bottom).toBeGreaterThanOrEqual(48);
+    // A 48 dp target: its own row height (no vertical hitSlop, see the next test).
+    expect(StyleSheet.flatten(gymButton.props.style).minHeight).toBeGreaterThanOrEqual(48);
     await fireEvent.press(gymButton);
     expect(screen).toHavePathname('/');
     await fireEvent.press(within(picker()).getByText('Home'));
@@ -753,6 +752,52 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(todayGym()).toHaveTextContent('Home');
     // At a bodyweight gym the plan is what's possible there, with no weights (as the preview says).
     expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('3 lifts · ~25 min · Bodyweight box squat · Incline push-up · +1');
+  });
+
+  it('the gym is a real 48 dp row: no vertical hitSlop, so lines 1 and 3 open the preview, not the picker', async () => {
+    addGym('Downtown', { isDefault: true });
+    trainWeek1();
+    await openToday();
+    const row = within(card()).getByTestId('today-gym-row');
+    const gymButton = within(card()).getByTestId('today-gym');
+    const slop = gymButton.props.hitSlop as { top: number; bottom: number; left: number; right: number };
+    expect([slop.top, slop.bottom]).toEqual([0, 0]);
+    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(48);
+    expect(StyleSheet.flatten(gymButton.props.style).minHeight).toBeGreaterThanOrEqual(48);
+    // Lines 1 and 3 are outside the gym row (and so outside the button's touch area).
+    for (const id of ['today-next-title', 'today-next-line']) {
+      expect(row).not.toContainElement(within(card()).getByTestId(id));
+      expect(gymButton).not.toContainElement(within(card()).getByTestId(id));
+    }
+    // A press on line 1 or line 3 is the card's: it opens the preview.
+    await fireEvent.press(within(card()).getByTestId('today-next-title'));
+    expect(screen).toHavePathname('/gym/plan');
+    expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
+    await act(async () => router.back());
+    await fireEvent.press(within(card()).getByTestId('today-next-line'));
+    expect(screen).toHavePathname('/gym/plan');
+  });
+
+  it('a loaded lift at 0 is never named "… 0" on line 3: the next lift is named, it counts in "+N"', async () => {
+    addGym('Big-box gym', { isDefault: true });
+    saveSession(db, {
+      clientId: 'b2000000-0000-4000-8000-000000000001',
+      localDate: '2026-11-21',
+      startedAt: '2026-11-21T18:00:00.000Z',
+      endedAt: '2026-11-21T18:50:00.000Z',
+      sequenceNo: 1,
+      sets: [
+        { exerciseId: 'leg-press', setIndex: 1, warmup: false, weight: 0, unit: 'lb', reps: 10, done: true },
+        { exerciseId: 'chest-press', setIndex: 1, warmup: false, weight: 60, unit: 'lb', reps: 10, done: true },
+      ],
+      cardio: [],
+      gymId: null,
+    });
+    await openToday();
+    const line = within(card()).getByTestId('today-next-line');
+    expect(line).toHaveTextContent('6 lifts · ~40 min · Chest press 60 · Seated row · +4');
+    expect(line).not.toHaveTextContent(/Leg press 0/);
+    expect(card().props.accessibilityLabel).not.toMatch(/\b0 pounds\b/);
   });
 
   it('speaks as one card, plus the gym button\'s own label', async () => {
