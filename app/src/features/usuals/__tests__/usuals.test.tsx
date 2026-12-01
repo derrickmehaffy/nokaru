@@ -223,6 +223,19 @@ describe('My usuals', () => {
     }
   });
 
+  it('the total never breaks mid-number at 2×: capped like the cells, one line, shrinks to fit (QA #239)', async () => {
+    const id = await seedUsual('Big plate', [{ name: 'Big plate', portion: '1 plate', calories: 1054, proteinG: 81.5 }]);
+    await renderRouter(routes, { initialUrl: `/usual/${id}` });
+    for (const testID of ['usual-total-kcal', 'usual-total-protein']) {
+      const el = await screen.findByTestId(testID);
+      expect(el).toHaveProp('maxFontSizeMultiplier', 1.3);
+      expect(el).toHaveProp('numberOfLines', 1);
+      expect(el).toHaveProp('adjustsFontSizeToFit', true);
+    }
+    expect(screen.getByTestId('usual-total-kcal')).toHaveTextContent('1,054');
+    expect(screen.getByTestId('usual-total-protein')).toHaveTextContent('81.5');
+  });
+
   it('the column heads scale like the cells (to 1.3), so "protein g" never breaks mid-word (QA #239)', async () => {
     const id = await seedUsual('Oat bowl');
     await renderRouter(routes, { initialUrl: `/usual/${id}` });

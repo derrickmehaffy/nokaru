@@ -214,10 +214,13 @@ function Editor({ usual }: { usual: UsualRow }) {
             <Text style={[body, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>Total</Text>
             {hasItems ? (
               <>
-                <Text testID="usual-total-kcal" style={[styles.total, { color: t.text }]}>
+                {/* Capped like the cells, one line, shrinking to fit: never "1,0/54" at 200% (QA on #239) */}
+                <Text testID="usual-total-kcal" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.text }]}>
                   {total.calories != null ? groupThousands(total.calories) : '—'}
                 </Text>
-                <Text style={[styles.total, { color: t.protein }]}>{total.proteinG != null ? String(total.proteinG) : '—'}</Text>
+                <Text testID="usual-total-protein" maxFontSizeMultiplier={CELL_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.total, { color: t.protein }]}>
+                  {total.proteinG != null ? String(total.proteinG) : '—'}
+                </Text>
               </>
             ) : (
               <>
