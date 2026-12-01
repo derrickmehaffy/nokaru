@@ -56,7 +56,7 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     setBusy(true);
     setError(null);
     const t0 = now();
-    // Today's slot picker isn't on this screen, so its choice doesn't apply: the recipe's meal tag, else the time of day.
+    // Today's slot picker isn't on this screen, so its choice doesn't apply (see slotForRecipe).
     const slot = slotForRecipe(recipe, defaultSlot(new Date(t0), tz));
     try {
       await madeThis(db, recipe, servings, { slot, tz, at: t0 });

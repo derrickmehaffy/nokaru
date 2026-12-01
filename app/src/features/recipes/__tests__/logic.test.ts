@@ -46,8 +46,14 @@ describe('recipe logic', () => {
     expect(shownRecipes(list, { tags: none, fitsToday: true, left: null })).toHaveLength(3);
   });
 
-  it('picks the slot from the first meal tag', () => {
+  it('picks the slot: the time of day when tagged, else the first meal tag', () => {
+    // Several meal tags: the one for now wins (QA on #346: tacos at 11:23 went to dinner).
+    expect(slotForRecipe(r({ tags: ['dinner', 'lunch'] }), 'lunch')).toBe('lunch');
+    expect(slotForRecipe(r({ tags: ['quick', 'dinner', 'lunch'] }), 'dinner')).toBe('dinner');
+    // Not tagged for now: the first meal tag.
     expect(slotForRecipe(r({ tags: ['quick', 'dinner', 'lunch'] }), 'snack')).toBe('dinner');
+    expect(slotForRecipe(r({ tags: ['breakfast'] }), 'dinner')).toBe('breakfast');
+    // No meal tag: the time of day.
     expect(slotForRecipe(r({ tags: ['meal-prep'] }), 'lunch')).toBe('lunch');
   });
 });
