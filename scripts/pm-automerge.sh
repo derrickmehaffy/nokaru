@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# PM helper: turn on auto-merge for a PR, refusing:
+#   - any PR that touches .github/, counting renames' old paths, or whose file list is cut short
+#     (exit 2). Security condition on #304: commit statuses are
+#     last-write-wins, so a PR adding its own workflow could post qa-gate: success, and the
+#     qa-gate tripwire can't stop auto-merge on an already-green PR (docs/ops/qa-gate.md). Such
+#     PRs are merged by hand after QA and security;
+#   - a PR whose files overlap files changed on main since its merge base (exit 3): the author
+#     merges main and gets a QA re-stamp first. FORCE_OVERLAP=1 overrides.
+# Otherwise: gh pr merge --auto --squash --match-head-commit <head>, so only the head QA and
+# security stamped can merge.
+#
+#   scripts/pm-automerge.sh <PR number>
+#
+# NOKARU_REPO overrides the repository (default derrickmehaffy/nokaru).
+# Tested by scripts/pm-automerge.test.mjs (node --test scripts/pm-automerge.test.mjs).
+set -euo pipefail
+export LC_ALL=C
+R="${NOKARU_REPO:-derrickmehaffy/nokaru}"
+N="${1:?PR number}"
+[[ "$N" =~ ^[0-9]+$ ]] || { echo "usage: pm-automerge.sh <PR number>" >&2; exit 64; }
+# Every changed path, paginated (gh pr view --json files can stop short on a big PR), including a
+# rename's old path, so a .github/ file can't hide past the first page or behind a rename
+PATHS=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
+LISTED=$(gh api --paginate "repos/$R/pulls/$N/files?per_page=100" --jq '.[].filename' | grep -c . || true)
+TOTAL=$(gh api "repos/$R/pulls/$N" --jq .changed_files)
+if [ "$LISTED" -lt "$TOTAL" ]; then
+  echo "REFUSED: #$N has $TOTAL changed files but only $LISTED could be listed. Merge it by hand." >&2
+  exit 2
+fi
+if printf '%s\n' "$PATHS" | grep -q '^\.github/'; then
+  echo "REFUSED: #$N touches .github/. Merge it by hand after QA and security." >&2
+  exit 2
+fi
+B=$(gh pr view "$N" --repo "$R" --json headRefName --jq .headRefName)
+git fetch -q origin main "$B"
+MB=$(git merge-base origin/main "origin/$B")
+OV=$(comm -12 <(git diff --name-only "$MB" "origin/$B"|sort) <(git diff --name-only "$MB" origin/main|sort))
+if [ -n "$OV" ] && [ "${FORCE_OVERLAP:-}" != 1 ]; then
+  echo "REFUSED: #$N overlaps files changed on main since its base. Ask the author to merge main, then get a QA re-stamp:" >&2
+  echo "$OV" >&2
+  exit 3
+fi
+TITLE=$(gh pr view "$N" --repo "$R" --json title --jq .title)
+HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
+gh pr merge "$N" --repo "$R" --auto --squash --match-head-commit "$HEAD" --subject "$TITLE (#$N)"
+echo "auto-merge on for #$N at $HEAD"
