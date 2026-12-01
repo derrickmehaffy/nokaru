@@ -1,8 +1,8 @@
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from 'expo-router';
 
-import { useDb } from "@/data/DbProvider";
-import { isDate, isPeriod } from "@/features/nutrition/logic";
-import { NutritionScreen } from "@/features/nutrition/NutritionScreen";
+import { useDb } from '@/data/DbProvider';
+import { isDate, isPeriod } from '@/features/nutrition/logic';
+import { NutritionScreen } from '@/features/nutrition/NutritionScreen';
 
 /** Nutrition details: `/nutrition?period=day|week|month&date=YYYY-MM-DD` (both optional; bad values fall back). */
 export default function NutritionRoute() {
@@ -11,11 +11,6 @@ export default function NutritionRoute() {
     period?: string;
     date?: string;
   }>();
-  return (
-    <NutritionScreen
-      db={db}
-      initialPeriod={isPeriod(period) ? period : "day"}
-      initialDate={isDate(date) ? date : undefined}
-    />
-  );
+  // Keyed on the link's values: a new link to an open page starts it there
+  return <NutritionScreen key={`${String(period)}|${String(date)}`} db={db} initialPeriod={isPeriod(period) ? period : 'day'} initialDate={isDate(date) ? date : undefined} />;
 }

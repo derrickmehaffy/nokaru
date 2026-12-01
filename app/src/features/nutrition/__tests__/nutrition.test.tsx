@@ -2,8 +2,8 @@
  * Nutrition details (owner request): from Today's total and Progress; Day, Week and Month against
  * the targets; the day's meals; label nutrient rows hidden while no meal carries any.
  */
-import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { router, Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
 import MealRoute from '@/app/meal/[clientId]';
@@ -158,7 +158,7 @@ describe('Nutrition details', () => {
     expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Total 5,480 kcal over 3 counted days/);
     expect(screen.getByTestId('nutrition-protein')).toHaveTextContent(/Avg 120 g a day.*target 145 g/);
     expect(screen.getByTestId('nutrition-protein-days')).toHaveTextContent('Protein days 2 of 3');
-    expect(screen.getByText(/Today, days off and days still being estimated aren’t counted\. 1 day off/)).toBeOnTheScreen();
+    expect(screen.getByText(/Today, days off and days still being estimated aren’t counted\. 1 day off this week\./)).toBeOnTheScreen();
   });
 
   it('Month and back: November, then October before the start date is out of reach', async () => {
@@ -180,6 +180,14 @@ describe('Nutrition details', () => {
     await renderRouter(routes, { initialUrl: '/nutrition?period=week&date=2026-11-02' });
     await screen.findByTestId('nutrition');
     expect(screen.getByTestId('nutrition-kcal')).toHaveTextContent(/Nothing counted yet in this week\./);
+  });
+
+  it('a new link to an open page starts it at the link', async () => {
+    await week();
+    await renderRouter(routes, { initialUrl: '/nutrition?period=day' });
+    await screen.findByTestId('nutrition');
+    await act(async () => router.navigate('/nutrition?period=week&date=2026-11-25'));
+    expect(await screen.findByText('Nov 23 – Nov 29')).toBeOnTheScreen();
   });
 
   it('Progress links to it (the week)', async () => {

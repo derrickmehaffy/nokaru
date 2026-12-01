@@ -4,47 +4,40 @@
  * and every meal's calories known. Label nutrients (fat, carbs, sugar, fibre, sodium) show only
  * when meals carry them, with how many meals did: no goals for them.
  */
-import { proteinDays } from "@nokaru/shared";
+import { proteinDays } from '@nokaru/shared';
 
-import { addDays, mondayOf } from "@/features/history/logic";
-import type { MealDayAggregate } from "@/features/history/queries";
-import { heroState } from "@/features/today/logic";
+import { addDays, mondayOf } from '@/features/history/logic';
+import type { MealDayAggregate } from '@/features/history/queries';
+import { heroState } from '@/features/today/logic';
 
-export type Period = "day" | "week" | "month";
-export const PERIODS: readonly Period[] = ["day", "week", "month"];
+export type Period = 'day' | 'week' | 'month';
+export const PERIODS: readonly Period[] = ['day', 'week', 'month'];
 
-export const isPeriod = (v: unknown): v is Period =>
-  v === "day" || v === "week" || v === "month";
+export const isPeriod = (v: unknown): v is Period => v === 'day' || v === 'week' || v === 'month';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const isDate = (v: unknown): v is string =>
-  typeof v === "string" &&
-  DATE.test(v) &&
-  !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+export const isDate = (v: unknown): v is string => typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 
 /** The first and last date of the period holding `date`. */
-export function periodBounds(
-  period: Period,
-  date: string,
-): { from: string; to: string } {
-  if (period === "day") return { from: date, to: date };
-  if (period === "week") {
+export function periodBounds(period: Period, date: string): { from: string; to: string } {
+  if (period === 'day') return { from: date, to: date };
+  if (period === 'week') {
     const from = mondayOf(date);
     return { from, to: addDays(from, 6) };
   }
-  const [y, m] = date.split("-").map(Number);
-  const from = `${y}-${String(m).padStart(2, "0")}-01`;
+  const [y, m] = date.split('-').map(Number);
+  const from = `${y}-${String(m).padStart(2, '0')}-01`;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return {
     from,
-    to: `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`,
+    to: `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`,
   };
 }
 
 /** The same period one step back (-1) or on (+1). */
 export function shiftPeriod(period: Period, date: string, by: -1 | 1): string {
-  if (period === "day") return addDays(date, by);
-  if (period === "week") return addDays(mondayOf(date), 7 * by);
-  const [y, m] = date.split("-").map(Number);
+  if (period === 'day') return addDays(date, by);
+  if (period === 'week') return addDays(mondayOf(date), 7 * by);
+  const [y, m] = date.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + by, 1));
   return d.toISOString().slice(0, 10);
 }
@@ -53,21 +46,11 @@ export function shiftPeriod(period: Period, date: string, by: -1 | 1): string {
  * The dates of the period that count, from the start date: a week or a month only up to yesterday
  * (today is still going, as in History's "Last 7 days"); a day is itself.
  */
-export function periodDates(
-  period: Period,
-  date: string,
-  today: string,
-  start: string,
-): string[] {
+export function periodDates(period: Period, date: string, today: string, start: string): string[] {
   if (period === 'day') return date >= start && date <= today ? [date] : [];
   const { from, to } = periodBounds(period, date);
   const out: string[] = [];
-  for (
-    let d = from < start ? start : from;
-    d <= to && d < today;
-    d = addDays(d, 1)
-  )
-    out.push(d);
+  for (let d = from < start ? start : from; d <= to && d < today; d = addDays(d, 1)) out.push(d);
   return out;
 }
 
@@ -110,9 +93,7 @@ export function periodStats(
     return !!m && m.meals > 0 && m.kcalKnown && !dayOffs.has(d);
   });
   const kcals = counted.map((d) => (meals.get(d) as MealDayAggregate).kcal);
-  const proteins = counted.map(
-    (d) => (meals.get(d) as MealDayAggregate).proteinG,
-  );
+  const proteins = counted.map((d) => (meals.get(d) as MealDayAggregate).proteinG);
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const avg = (xs: number[]) => (xs.length ? sum(xs) / xs.length : null);
   let at = 0;
@@ -123,12 +104,9 @@ export function periodStats(
     const target = kcalTargetOf(d);
     if (target == null) continue;
     targets.push(target);
-    const s = heroState(
-      Math.round((meals.get(d) as MealDayAggregate).kcal),
-      target,
-    );
-    if (s.kind === "at") at++;
-    else if (s.kind === "over") over++;
+    const s = heroState(Math.round((meals.get(d) as MealDayAggregate).kcal), target);
+    if (s.kind === 'at') at++;
+    else if (s.kind === 'over') over++;
     else under++;
   }
   const pd =
@@ -169,17 +147,17 @@ export function periodStats(
 
 // --- label nutrients -----------------------------------------------------------------------
 
-export type Nutrient = "fatG" | "carbsG" | "sugarG" | "fibreG" | "sodiumMg";
+export type Nutrient = 'fatG' | 'carbsG' | 'sugarG' | 'fibreG' | 'sodiumMg';
 export const NUTRIENTS: readonly {
   key: Nutrient;
   name: string;
-  unit: "g" | "mg";
+  unit: 'g' | 'mg';
 }[] = [
-  { key: "fatG", name: "Fat", unit: "g" },
-  { key: "carbsG", name: "Carbs", unit: "g" },
-  { key: "sugarG", name: "Sugar", unit: "g" },
-  { key: "fibreG", name: "Fibre", unit: "g" },
-  { key: "sodiumMg", name: "Sodium", unit: "mg" },
+  { key: 'fatG', name: 'Fat', unit: 'g' },
+  { key: 'carbsG', name: 'Carbs', unit: 'g' },
+  { key: 'sugarG', name: 'Sugar', unit: 'g' },
+  { key: 'fibreG', name: 'Fibre', unit: 'g' },
+  { key: 'sodiumMg', name: 'Sodium', unit: 'mg' },
 ];
 export type MealNutrients = Partial<Record<Nutrient, number>>;
 
@@ -190,11 +168,11 @@ export type MealNutrients = Partial<Record<Nutrient, number>>;
  */
 export function nutrientsOf(meal: object): MealNutrients | null {
   const raw = (meal as { nutrients?: unknown }).nutrients;
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== 'object') return null;
   const out: MealNutrients = {};
   for (const { key } of NUTRIENTS) {
     const v = (raw as Record<string, unknown>)[key];
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[key] = v;
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[key] = v;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -202,7 +180,7 @@ export function nutrientsOf(meal: object): MealNutrients | null {
 export interface NutrientRow {
   key: Nutrient;
   name: string;
-  unit: "g" | "mg";
+  unit: 'g' | 'mg';
   total: number;
   /** How many of the meals carried this nutrient. */
   from: number;
@@ -210,13 +188,9 @@ export interface NutrientRow {
 }
 
 /** One row per nutrient that at least one meal carries: its total over those meals and the coverage. */
-export function nutrientRows(
-  perMeal: readonly (MealNutrients | null)[],
-): NutrientRow[] {
+export function nutrientRows(perMeal: readonly (MealNutrients | null)[]): NutrientRow[] {
   return NUTRIENTS.flatMap(({ key, name, unit }) => {
-    const have = perMeal
-      .map((n) => n?.[key])
-      .filter((v): v is number => v != null);
+    const have = perMeal.map((n) => n?.[key]).filter((v): v is number => v != null);
     return have.length
       ? [
           {
