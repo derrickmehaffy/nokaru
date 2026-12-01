@@ -70,8 +70,18 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
     expect(res.body.changes.map((c: { documentId: string }) => c.documentId)).toEqual([meal.documentId, weight.documentId]);
     for (const c of res.body.changes) expect(Object.keys(c).sort()).toEqual(ITEM_KEYS);
     expect(res.body.changes[0]).toMatchObject({ tool: 'log_meal', type: 'meal', clientId: meal.clientId, byClient: 'claude.ai', undoable: true, undoneAt: null });
-    // The random parts (ids, UUIDs, times) can contain any digits ('8d29777e-…' failed once), and
-    // they're pinned above: blank them, then no entry text or number may appear anywhere else
+    // The random parts (ids, UUIDs, times) can contain any digits ('8d29777e-…' failed once). Each
+    // must have its own shape, so nothing else can hide in it (QA 3); then they're left out of
+    // the scan, and no entry text or number may appear anywhere else
+    const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    for (const c of res.body.changes) {
+      expect(Number.isInteger(c.id) && c.id > 0).toBe(true);
+      expect(c.at).toMatch(ISO);
+      expect(c.documentId).toMatch(/^[a-z0-9]{24}$/);
+      expect(c.clientId === null || UUID.test(c.clientId)).toBe(true);
+      expect(c.undoneAt === null || ISO.test(c.undoneAt)).toBe(true);
+    }
     const fixedParts = res.body.changes.map((c: Record<string, unknown>) => ({ ...c, id: 0, at: '', documentId: '', clientId: '', undoneAt: null }));
     const text = JSON.stringify({ ...res.body, changes: fixedParts });
     for (const secret of ['secret', 'rice', '777', '83.7', 'snapshot']) expect(text).not.toContain(secret);
