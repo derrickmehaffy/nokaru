@@ -790,6 +790,17 @@ describe('Fix this (meal-finetune §C)', () => {
     await waitFor(() => expect(screen.queryByTestId('fix-failed')).toBeNull());
   });
 
+  it('at large text the button pair wraps whole, never mid-word (QA: "Re-esti/mate" at 200%)', async () => {
+    await estimatedMeal();
+    await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));
+    const holder = screen.getByRole('button', { name: 'Re-estimate' }).parent!;
+    // The button's own container in the pair: grows, wraps past 140 dp, never squeezed to half
+    const styleOf = (n: typeof holder | null): Record<string, unknown> => (n ? StyleSheet.flatten(n.props.style) ?? {} : {});
+    let n: typeof holder | null = holder;
+    while (n && styleOf(n).flexBasis !== 140) n = n.parent;
+    expect(styleOf(n)).toMatchObject({ flexGrow: 1, flexBasis: 140 });
+  });
+
   it('needs some words; Cancel sends nothing', async () => {
     const id = await estimatedMeal();
     await fireEvent.press(screen.getByRole('button', { name: /^Fix this/ }));

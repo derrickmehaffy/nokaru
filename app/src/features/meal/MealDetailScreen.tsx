@@ -756,10 +756,10 @@ function FixCard({
       <Text style={[caption, { color: t.muted }]}>Counts as one of today&apos;s estimates. Rows you changed by hand stay as they are.</Text>
       {unsaved ? <Text style={[caption, { color: t.text }]}>Re-estimating replaces changes you haven&apos;t saved.</Text> : null}
       <View style={styles.confirmButtons}>
-        <View style={{ flex: 1 }}>
+        <View style={styles.pairButton}>
           <Button variant="secondary" title="Cancel" onPress={onCancel} />
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={styles.pairButton}>
           <Button title="Re-estimate" onPress={onSend} />
         </View>
       </View>
@@ -817,10 +817,10 @@ function LabelCard({
         </Text>
         {unsaved ? <Text style={[caption, { color: t.text }]}>Replaces the numbers above, including changes you haven&apos;t saved.</Text> : null}
         <View style={styles.confirmButtons}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.pairButton}>
             <Button variant="secondary" title="Cancel" onPress={onCancel} />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.pairButton}>
             <Button title="Use these numbers" onPress={onUse} />
           </View>
         </View>
@@ -954,10 +954,10 @@ function Confirm({
     <View testID={testID} accessibilityLiveRegion={live} style={[styles.confirm, { backgroundColor: t.surfaceHi, borderColor: t.border }]}>
       <Text style={[body, { color: t.text }]}>{message}</Text>
       <View style={styles.confirmButtons}>
-        <View style={{ flex: 1 }}>
+        <View style={styles.pairButton}>
           <Button variant="secondary" title={cancel} onPress={onCancel} />
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={styles.pairButton}>
           <Button title={confirm} onPress={onConfirm} />
         </View>
       </View>
@@ -1048,6 +1048,9 @@ const styles = StyleSheet.create({
   error: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   confirm: { borderRadius: radii.md, borderWidth: 1, padding: 14, gap: 12, margin: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  // Side by side while both labels fit; at large text the pair wraps to full-width buttons
+  // instead of breaking a label mid-word ("Re-esti/mate" at 200% on the cover)
+  pairButton: { flexGrow: 1, flexBasis: 140 },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
