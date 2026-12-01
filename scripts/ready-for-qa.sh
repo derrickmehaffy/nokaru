@@ -20,6 +20,10 @@
 #      through `npm test --`, so `pretest` builds the plugins (without it every suite fails with
 #      "Metadata for plugin::end-users.user not found").
 #   A Jest step never reports ok having run no suites; the summary says how many ran.
+#   A FULL suite run holds a machine-wide lock (flock), one for the app and one for the server, so
+#   only one full app suite and one full server suite run at a time across all sessions (the
+#   machine-load rule). It waits, up to 30 min (READY_FOR_QA_LOCK_WAIT seconds), printing who holds
+#   it; it never skips. Locks live in READY_FOR_QA_LOCK_DIR (default /tmp/claude-<uid>).
 #   4. Repo hygiene: the tracked-files check and its tests (as the repo-hygiene workflow).
 #   5. Mergeable: the branch merges cleanly with origin/main, and GitHub's mergeable state for its PR
 #      when gh can see one.
@@ -47,6 +51,8 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
 full_timeout_s="${READY_FOR_QA_FULL_TIMEOUT:-1500}"
+lock_dir="${READY_FOR_QA_LOCK_DIR:-/tmp/claude-$(id -u)}"
+lock_wait_s="${READY_FOR_QA_LOCK_WAIT:-1800}"
 summary=()
 note() { summary+=("$1"); }
 joined() { local out="" item; for item in "${summary[@]}"; do out+="${out:+ · }$item"; done; printf '%s' "$out"; }
@@ -95,6 +101,17 @@ changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
 app_files=$(printf '%s\n' "$changed" | grep -E '^(app/|server/src/shared/)' || true)
 server_files=$(printf '%s\n' "$changed" | grep -E '^server/' || true)
 
+# jest_exec <app|server> <timeout> <jest args…>: one Jest run with the resource limits. The server
+# goes through `npm test`, whose `pretest` builds the plugins first.
+jest_exec() {
+  local dir=$1 limit=$2; shift 2
+  if [ "$dir" = server ]; then
+    (cd server && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npm test --silent -- "$@")
+  else
+    (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npx jest "$@")
+  fi
+}
+
 # run_jest <app|server> <absolute files…>: related suites, or the whole suite when --full, when no
 # code files changed, or when Jest finds no related suite. Sets `jest_note`. Never passes on 0 suites.
 jest_note=""
@@ -114,17 +131,42 @@ run_jest() {
   fi
   local args=("${base[@]}")
   [ "$mode" = related ] && args+=(--findRelatedTests "$@")
-  if [ "$dir" = server ]; then
-    # npm test runs `pretest` (build:plugins) first
-    (cd server && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npm test --silent -- "${args[@]}") || return 1
+  if [ "$mode" = related ]; then
+    jest_exec "$dir" "$limit" "${args[@]}" || return 1
   else
-    (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npx jest "${args[@]}") || return 1
+    with_suite_lock "$dir" jest_exec "$dir" "$limit" "${args[@]}" || return 1
   fi
   case "$mode" in
     related) jest_note="${#suites[@]} related suites" ;;
     fallback) jest_note="no related suites found, so the full suite: ${#suites[@]} suites" ;;
     full) jest_note="full suite: ${#suites[@]} suites" ;;
   esac
+}
+
+# with_suite_lock <app|server> <command…>: runs the command holding the machine-wide lock for a full
+# <app|server> suite. Waits for another holder (up to lock_wait_s) and says who holds it; the lock
+# file records the holder (branch, worktree, pid, time). The lock is released when the command ends.
+with_suite_lock() {
+  local kind=$1; shift
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "ready-for-qa: flock not found, running the full $kind suite without the machine lock" >&2
+    "$@"; return
+  fi
+  mkdir -p "$lock_dir"
+  local lock="$lock_dir/nokaru-full-$kind-suite.lock" fd rc=0
+  exec {fd}>>"$lock"
+  if ! flock -n "$fd"; then
+    echo "Waiting for another session's full $kind suite (held by: $(head -c 300 "$lock" 2>/dev/null || echo unknown))…"
+    if ! flock -w "$lock_wait_s" "$fd"; then
+      exec {fd}>&-
+      finish fail "waited ${lock_wait_s}s for the full $kind suite lock ($lock); try again later"
+    fi
+  fi
+  printf '%s in %s, pid %s, since %s\n' "$branch" "$root" "$$" "$(date '+%H:%M:%S')" > "$lock"
+  "$@" || rc=$?
+  : > "$lock"
+  flock -u "$fd"; exec {fd}>&-
+  return "$rc"
 }
 
 need_deps() { [ -d "$1/node_modules" ] || finish fail "$1/node_modules missing: run npm ci in $1 first"; }
