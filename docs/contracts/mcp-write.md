@@ -224,8 +224,29 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
       effect;
     - there's no MCP tool for undo.
 
+21. **The marker comes down on the normal pulls.** `addedBy`, `lastEditedBy` and `byClient` are
+    returned on every per-user read and keyset pull of meal entries, weight entries and days off
+    (`docs/contracts/sync.md`), so the app can show the tags. They are **server-owned**: stripped from
+    every create, update and sync push, as `owner` is (requirement 18).
+22. **`GET /api/me/claude-changes`** lists Claude's changes for the app's history and Undo (App B's
+    gap):
+    - **an app session only:** an MCP access token is refused (401), as on the settings endpoints;
+    - **owner-scoped:** only the caller's own changes, from the `mcp-change` table;
+    - newest first, within the **30-day** window (what the purge keeps);
+    - keyset paging with `?before=<id>`, and **at most 50** per page (`?limit`, capped);
+    - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
+      undoneAt }`:
+      - `type` is `meal`, `weight` or `day_off`;
+      - `documentId` and `clientId` are the entry's, so the app can match its local row;
+      - `byClient` is the host, plain text;
+      - `undoable` is false once undone, when the entry changed since (`changed_since`), or when
+        the entry is gone;
+      - `undoneAt` is a time, or null;
+    - **no entry text or numbers:** no description, calories, weights or snapshot contents. Those
+      stay in the snapshot, reachable only by undo.
+
 **In the app:** "Added by Claude" or "Edited by Claude" (or the `byClient` host), with **Undo**
-while a snapshot exists.
+while a change is `undoable`.
 
 ## 7. Audit, revocation and consent wording (condition 7)
 
@@ -309,7 +330,19 @@ while a snapshot exists.
   - an undone delete comes back with `hasPhoto: false`;
   - the snapshot is in the account export and purged after 30 days by the cron task;
   - `GET /api/mcp-changes` and `/api/mcp-audits` are 403 or 404;
-  - there's no MCP undo tool.
+  - there's no MCP undo tool;
+  - **(21)** the marker fields are present on the meal, weight and day-off pulls, and a create,
+    update or sync push that sends them has them stripped;
+  - **(22)** `GET /api/me/claude-changes`:
+    - an MCP token is 401;
+    - another user's changes never appear;
+    - the order is newest first, and `?before=` pages without gaps or repeats;
+    - `limit` above 50 is capped;
+    - a change older than 30 days isn't listed;
+    - each item has exactly the listed keys, and no entry text or numbers appear anywhere in the
+      body;
+    - `undoable` turns false after an undo (with `undoneAt` set), after a later app edit, and when
+      the entry is gone.
 - **C7:**
   - audit rows carry no text;
   - SEC-054 revocation kills a write grant.
