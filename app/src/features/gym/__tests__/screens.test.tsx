@@ -286,7 +286,8 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 
@@ -505,6 +506,9 @@ describe('swap sheet', () => {
     expect(screen.getByTestId('name-leg-press').props.children).toBe('Goblet squat to a bench');
     await expand('leg-press');
     expect(screen.getByTestId('swapped-leg-press')).toBeTruthy();
+    // How to set up starts closed (task COVER): the swap's own cue is in it.
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    await expand('leg-press');
     expect(screen.getByText('Hold a dumbbell at your chest, feet a bit wider than hips.')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('30');

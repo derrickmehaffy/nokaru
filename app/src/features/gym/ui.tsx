@@ -7,11 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, label, sectionLabel, title } from '@/theme/type';
+import { body, fonts, label, sectionLabel, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt, stopSignKeys, type CopyKey } from './copy';
 
 export const GYM_TARGET = 56;
+/** The smallest touch target anywhere (a dense bar's buttons). */
+export const MIN_TARGET = 48;
 
 export function GymButton({
   label: text,
@@ -27,6 +29,7 @@ export function GymButton({
   disabled,
   iconOnly,
   iconFilled,
+  compact,
 }: {
   label: string;
   onPress?: () => void;
@@ -42,6 +45,11 @@ export function GymButton({
   /** Show only the icon (a square 56 dp target); `label` is still what screen readers hear. */
   iconOnly?: boolean;
   iconFilled?: boolean;
+  /**
+   * A smaller button for a dense bar (the cover's rest bar): Label type and a 48 dp target, the
+   * floor for any touch target, instead of 56.
+   */
+  compact?: boolean;
 }) {
   const { t } = useTheme();
   const fg = primary ? t.onAccent : t.text;
@@ -58,10 +66,10 @@ export function GymButton({
       delayLongPress={600}
       style={({ pressed }) => [
         {
-          minHeight: primary ? 64 : GYM_TARGET,
-          minWidth: GYM_TARGET,
+          minHeight: primary ? 64 : compact ? MIN_TARGET : GYM_TARGET,
+          minWidth: compact ? MIN_TARGET : GYM_TARGET,
           borderRadius: radii.md,
-          paddingHorizontal: iconOnly ? 0 : 16,
+          paddingHorizontal: iconOnly ? 0 : compact ? 10 : 16,
           paddingVertical: 8,
           flexDirection: 'row',
           alignItems: 'center',
@@ -74,7 +82,11 @@ export function GymButton({
       ]}
     >
       {icon ? <Icon name={icon} filled={iconFilled} size={iconOnly ? 26 : 22} color={fg} /> : null}
-      {iconOnly ? null : <Text style={[title, { color: fg, textAlign: 'center', flexShrink: 1 }]}>{text}</Text>}
+      {iconOnly ? null : (
+        <Text style={[compact ? label : title, { color: fg, textAlign: 'center', flexShrink: 1 }, compact ? { fontFamily: fonts.body600 } : null]}>
+          {text}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -84,11 +96,14 @@ export function Card({
   active,
   testID,
   onLayout,
+  dense,
 }: {
   children: ReactNode;
   active?: boolean;
   testID?: string;
   onLayout?: (e: LayoutChangeEvent) => void;
+  /** Tighter padding and gaps (the gym day's open card, task COVER). */
+  dense?: boolean;
 }) {
   const { t } = useTheme();
   return (
@@ -98,8 +113,8 @@ export function Card({
       style={{
         backgroundColor: active ? t.surfaceHi : t.surface,
         borderRadius: radii.lg,
-        padding: 16,
-        gap: 12,
+        padding: dense ? 12 : 16,
+        gap: dense ? 8 : 12,
         borderWidth: active ? 1 : 0,
         borderColor: t.accentSoft,
       }}
@@ -203,7 +218,7 @@ export function StopSignsSheet({ open, onClose }: { open: boolean; onClose: () =
 }
 
 /** Header icon: one tap to the stop signs from any gym screen. */
-export function StopSignsIconButton() {
+export function StopSignsIconButton({ hint }: { hint?: string } = {}) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -212,6 +227,7 @@ export function StopSignsIconButton() {
         testID="stop-signs-button"
         accessibilityRole="button"
         accessibilityLabel={copy['stop.open']}
+        accessibilityHint={hint}
         onPress={() => setOpen(true)}
         style={{
           width: GYM_TARGET,
@@ -257,12 +273,36 @@ export function UrgentLine() {
   );
 }
 
-/** One calm line plus a text button that opens the full list. */
-export function StopSignsRow() {
+/**
+ * One calm line plus a text button that opens the full list. `compact` (the gym day, task COVER):
+ * the shield and the link only, on one short line, the full list still one tap away, unchanged. It
+ * is hidden from screen readers there (QA: two "Stop signs" stops in a row): the top bar's
+ * stop-signs button is the one stop, and it carries the line as its hint.
+ */
+export function StopSignsRow({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   // Large text: stack the link under the line instead of squeezing it.
   const stacked = useWindowDimensions().fontScale > 1.3;
+  if (compact) {
+    return (
+      <View testID="stop-signs-row" style={{ flexShrink: 0 }}>
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <Pressable
+            testID="stop-signs-row-open"
+            accessibilityRole="button"
+            accessibilityLabel={copy['stop.open']}
+            onPress={() => setOpen(true)}
+            style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
+          >
+            <Icon name="health_and_safety" size={20} color={t.accent} />
+            <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['stop.open']}</Text>
+          </Pressable>
+        </View>
+        <StopSignsSheet open={open} onClose={() => setOpen(false)} />
+      </View>
+    );
+  }
   return (
     <View
       testID="stop-signs-row"
