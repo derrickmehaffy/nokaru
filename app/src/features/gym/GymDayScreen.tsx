@@ -917,6 +917,7 @@ function GymDay({
   const warmupRow = (
     <CardioRow
       testID="warmup-card"
+      machine={cardio.warmup.equipment}
       text={cardioRow('warmup', cardio.warmup, PLANNED_MINUTES.warmup, draft.warmup.doneMinutes)}
       lines={warmupLines}
       timer={draft.warmup}
@@ -929,6 +930,7 @@ function GymDay({
   const finisherRow = (
     <CardioRow
       testID="finisher-card"
+      machine={cardio.finisher.equipment}
       text={cardioRow('finisher', cardio.finisher, PLANNED_MINUTES.finisher, draft.finisher.doneMinutes)}
       lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
       timer={draft.finisher}
@@ -1397,6 +1399,7 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
  */
 function CardioRow({
   testID,
+  machine,
   text,
   lines,
   timer,
@@ -1406,6 +1409,8 @@ function CardioRow({
   onDone,
 }: {
   testID: string;
+  /** This gym's machine for the block (shared selectCardio): its "What it looks like ↗" link. */
+  machine: string | null;
   text: string;
   lines: string[];
   timer: CardioTimer;
@@ -1482,6 +1487,7 @@ function CardioRow({
               {l}
             </Text>
           ))}
+          {machine ? <ImageSearchLink machine={machine} name={text} testID={`${testID}-look`} /> : null}
         </View>
       ) : null}
     </View>
