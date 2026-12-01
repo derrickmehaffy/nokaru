@@ -79,7 +79,17 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, fetchedAt: NOW });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, fetchedAt: NOW });
+  });
+
+  it('reads and caches myFoods: true only when the server says exactly true (my-foods.md §6)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().myFoods).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ myFoods: true });
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: 'yes' } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().myFoods).toBe(false);
   });
 
   it('reads and caches the connector address: a string, or null when the connector is off', async () => {
@@ -102,6 +112,22 @@ describe('refreshAppConfig', () => {
     answer = { status: 200, body: { minVersionCode: 10300 } };
     await refreshAppConfig({ force: true });
     expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10300, connectorUrl: undefined });
+  });
+
+  it('myFoods: on only when the server says true; off for an older server or any other value', async () => {
+    expect(useAppConfig.getState().myFoods).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, myFoods: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().myFoods).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ myFoods: true });
+    for (const odd of ['true', 1, null, { on: true }]) {
+      answer = { status: 200, body: { minVersionCode: 10200, myFoods: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, myFoods: false });
+    }
+    answer = { status: 200, body: { minVersionCode: 10200 } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().myFoods).toBe(false);
   });
 
   it('null means no minimum', async () => {

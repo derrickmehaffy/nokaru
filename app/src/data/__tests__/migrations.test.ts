@@ -84,7 +84,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0013 in order, 0013_saved_meal_leftovers last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0014 in order, 0014_my_foods last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -101,8 +101,9 @@ describe('migrations (append-only)', () => {
       '0011_water_entries',
       '0012_saved_meal_use',
       '0013_saved_meal_leftovers',
+      '0014_my_foods',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -111,7 +112,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -197,6 +198,24 @@ describe('migrations (append-only)', () => {
       'ALTER TABLE `saved_meals` ADD `kind` text;',
       'ALTER TABLE `saved_meals` ADD `expiresAt` text;',
     ]);
+  });
+
+  it('0014 only creates my_foods and its indexes', () => {
+    expect(statements('0014_my_foods.sql').map((st) => st.split('(')[0].trim())).toEqual([
+      'CREATE TABLE `my_foods`',
+      'CREATE UNIQUE INDEX `my_foods_documentId_unique` ON `my_foods`',
+      'CREATE INDEX `my_foods_name_idx` ON `my_foods`',
+    ]);
+  });
+
+  it('upgrading a 0013 database to 0014 keeps saved meals and starts with no foods', () => {
+    const h = memoryDbUpTo('0013_saved_meal_leftovers');
+    h.db.run(sql`insert into saved_meals (clientId, documentId, updatedAt, name, description, items, calories, proteinG, useCount, kind)
+      values ('a4000000-0000-4000-8000-000000000001', 'sdoc', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30, 3, 'usual')`);
+    const before = h.db.all(sql`select * from saved_meals`);
+    h.upgrade();
+    expect(h.db.all(sql`select * from saved_meals`)).toEqual(before);
+    expect(h.db.all(sql`select * from my_foods`)).toEqual([]);
   });
 
   it('upgrading a 0012 database to 0013 keeps every saved meal, as a usual', () => {

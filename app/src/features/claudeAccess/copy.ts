@@ -7,6 +7,8 @@ export const claudeCopy = {
   'sharing.sub': 'Turning this off disconnects every app at once.',
   // The same list as the consent screen (server end-users-mcp copy 'consent.read') and docs/mcp-connect.md
   'readOnly': 'Apps you connect can read your food log, calories and protein, weight and trend, gym sessions, steps and targets. They can’t change anything.',
+  // M7: once the server sends per-area access, apps may write where the user allowed it
+  'perArea': 'Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.',
   'apps.title': 'Connected apps',
   'app.connected': 'Connected {date}',
   'app.lastUsed': 'Last used {when}',
@@ -53,6 +55,12 @@ export function shortDay(iso: string): string {
 }
 
 /** "just now", "5 min ago", "2 h ago", "3 days ago", or the date past a week. */
+/**
+ * A host as shown on screen: a zero-width space after each "." and "-" so a long host wraps there
+ * at large text, not mid-word ("mcp-inspector.exampl/e"). Display only: labels for TalkBack keep the plain host.
+ */
+export const breakableHost = (host: string): string => host.replace(/([.-])/g, '$1\u200B');
+
 export function relativeWhen(iso: string, now: number): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '—';

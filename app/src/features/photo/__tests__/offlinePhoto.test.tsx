@@ -21,6 +21,8 @@ import { enqueue, listOps } from '@/data/outbox';
 import { mealEntries } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
+import { writeQueuedPhoto } from '@/data/photoFiles';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { QUEUED_DESCRIPTION, queueMealPhoto } from '@/features/photo/mealPhoto';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -183,6 +185,48 @@ describe('queue and send', () => {
     expect(server.requests.some((r) => r.path === '/api/meal-entries/photo')).toBe(false);
     expect(mockFiles.get(outside)).toEqual(new Uint8Array([1, 2, 3]));
     expect(row(id)).toMatchObject({ calories: 480 });
+  });
+
+  it.each([
+    [false, { name: 'Granola bar', portion: '1 × 1 bar (40 g)', calories: 190, proteinG: 10, quantity: 1, unit: 'serving', fixed: 'label' }],
+    [true, { name: 'Granola bar', portion: '1 × 1 bar (40 g)', calories: 190, proteinG: 10, quantity: 1, unit: 'serving', fixed: 'label', food: 'food-1', nutrients: { fatG: 7 } }],
+  ])("a photo create's data is a push's (myFoods %s): never perServing; food and nutrients only with myFoods (#319)", async (myFoods, sentItem) => {
+    useAppConfig.setState({ myFoods });
+    const id = globalThis.crypto.randomUUID();
+    writeQueuedPhoto(id, JPEG);
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: id,
+      op: 'create',
+      payload: {
+        eatenAt: meal().eatenAt,
+        localDate: '2026-11-28',
+        slot: 'lunch',
+        description: 'Granola bar',
+        items: [
+          {
+            name: 'Granola bar',
+            portion: '1 × 1 bar (40 g)',
+            calories: 190,
+            proteinG: 10,
+            quantity: 1,
+            unit: 'serving',
+            fixed: 'label',
+            food: 'food-1',
+            nutrients: { fatG: 7 },
+            perServing: { kcal: 190, proteinG: 10, nutrients: { fatG: 7 } },
+          },
+        ],
+        calories: 190,
+        proteinG: 10,
+        source: 'photo',
+        photoFile: `file:///doc/meal-photos/${id}.jpg`,
+      },
+    });
+    await syncAll(db, server.api);
+    const sent = server.requests.find((r) => r.path === '/api/meal-entries/photo')!;
+    expect(sent.body?.data.items).toEqual([sentItem]);
+    useAppConfig.setState({ myFoods: false });
   });
 
   it('a wipe (sign-out, server switch) deletes queued photos with the outbox', async () => {

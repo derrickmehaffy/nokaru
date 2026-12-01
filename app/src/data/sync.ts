@@ -16,6 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
+import { serverHasMyFoods } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -39,6 +40,8 @@ import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { applyPendingRekeys, recordRekey } from './rekeyMap';
 import { deleteQueuedPhoto, readQueuedPhoto, sweepQueuedPhotos } from './photoFiles';
 import { hasPulled } from './syncMarks';
+import Storage from 'expo-sqlite/kv-store';
+
 import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
 import { dailyStepsCarryOver } from '../features/health/merge';
@@ -62,6 +65,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   check_ins: 'check-ins',
   daily_steps: 'daily-steps',
   water_entries: 'water-entries',
+  my_foods: 'my-foods',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -76,6 +80,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'workout_sessions',
   'daily_steps',
   'water_entries',
+  'my_foods',
   'check_ins',
 ];
 /**
@@ -131,6 +136,23 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
 }
 
 /**
+ * What goes out for a push: serverData, plus meal items' My foods fields (my-foods.md §3, §6):
+ * `perServing` is server-owned and never sent; `food` and `nutrients` only to a server that
+ * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
+ */
+function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+  const out = serverData(entity, data);
+  if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
+  const myFoods = serverHasMyFoods();
+  out.items = (out.items as Record<string, unknown>[]).map((it) => {
+    if (!it || typeof it !== 'object') return it;
+    const { perServing: _p, food, nutrients, ...rest } = it;
+    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}) } : rest;
+  });
+  return out;
+}
+
+/**
  * A meal queued with its photo while offline (camera contract): the create's payload holds the
  * photo's local file (data/photoFiles.ts), and is sent as `POST /api/meal-entries/photo`
  * (multipart, `mode=meal`), so the server estimates it from the photo and keeps a thumbnail.
@@ -142,7 +164,8 @@ const PHOTO_TIMEOUT_MS = 60_000;
 function photoCreateBody(o: OpRow, jpeg: Uint8Array): FormData {
   const form = new FormData();
   form.append('mode', 'meal');
-  form.append('data', json({ clientId: o.clientId, ...serverData('meal_entries', o.payload) }));
+  // As a JSON push would send it (#319's pushData: no perServing; food and nutrients only with myFoods)
+  form.append('data', json({ clientId: o.clientId, ...pushData('meal_entries', o.payload) }));
   // expo/fetch sends a part with name, type and bytes() as a file (#277)
   form.append('image', { name: 'meal.jpg', type: 'image/jpeg', bytes: async () => jpeg } as unknown as Blob);
   return form;
@@ -777,7 +800,7 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
           ? await call<One>(run, api, '/api/meal-entries/photo', { method: 'POST', body: photoCreateBody(o, photo), timeoutMs: PHOTO_TIMEOUT_MS } as RequestInit)
           : await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
               method: 'POST',
-              body: json({ data: serverData(entity, o.payload) }),
+              body: json({ data: pushData(entity, o.payload) }),
             });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
@@ -795,7 +818,7 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
     const res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
       method: 'PUT',
-      body: json({ data: serverData(entity, data) }),
+      body: json({ data: pushData(entity, data) }),
     });
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {
@@ -1208,8 +1231,38 @@ export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {
 }
 
 /** Throws SyncAborted when the run is cancelled or the gate closes. */
+/** Where the `fields[]` an entity was last pulled with is kept (see resetCursorIfFieldsChanged). */
+export const pulledFieldsKey = (entity: EntityName) => `sync.pulledFields.${entity}`;
+
+/**
+ * A newer app may store columns an older one didn't pull (a saved meal's `kind`, added with
+ * leftovers): rows pulled before then keep those columns empty, and the keyset cursor is past
+ * them, so they would never be read again (QA 2: a "(½)" leftover shown as a usual). When an
+ * entity's `fields[]` differ from the ones it was last pulled with (or were never recorded), its
+ * cursor is reset once, so the next pull reads every row again. `pulledAt` is kept.
+ */
+function resetCursorIfFieldsChanged(db: Db, entity: EntityName): void {
+  const fields = ENTITY_FIELDS[entity].join(',');
+  let pulledWith: string | null = null;
+  try {
+    pulledWith = Storage.getItemSync(pulledFieldsKey(entity));
+  } catch {
+    // Unknown: treated as changed (one extra full pull at most)
+  }
+  if (pulledWith === fields) return;
+  if (readCursor(db, entity)) {
+    db.update(syncState).set({ cursorUpdatedAt: null, cursorDocumentId: null }).where(eq(syncState.entity, entity)).run();
+  }
+  try {
+    Storage.setItemSync(pulledFieldsKey(entity), fields);
+  } catch {
+    // Not kept: the reset may happen again next time, which is only an extra full pull
+  }
+}
+
 async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, run: Run): Promise<void> {
   checkpoint(run);
+  resetCursorIfFieldsChanged(db, entity);
   const base = `/api/${ENTITY_PATHS[entity]}`;
   for (let pages = 0; ; pages++) {
     if (pages >= loopLimits.pull) throw new SyncLoopGuardError(`pull ${entity}`, loopLimits.pull);

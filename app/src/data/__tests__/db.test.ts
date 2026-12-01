@@ -40,6 +40,7 @@ describe('local database', () => {
         'gyms',
         'incline_feedback',
         'meal_entries',
+        'my_foods',
         'outbox',
         'rekey_map',
         'saved_meals',

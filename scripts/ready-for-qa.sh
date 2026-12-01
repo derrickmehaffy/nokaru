@@ -152,8 +152,16 @@ with_suite_lock() {
     echo "ready-for-qa: flock not found, running the full $kind suite without the machine lock" >&2
     "$@"; return
   fi
-  mkdir -p "$lock_dir"
+  # The lock directory is in /tmp: create it private (700), and refuse one that another user (or a
+  # symlink) put there first, so the lock file can't be redirected or truncated (security nit, #307)
+  [ -L "$lock_dir" ] && finish fail "lock directory $lock_dir is a symlink: remove it, or set READY_FOR_QA_LOCK_DIR"
+  mkdir -p "$(dirname "$lock_dir")"
+  [ -d "$lock_dir" ] || mkdir -m 700 "$lock_dir"
+  if [ "$(stat -c %u "$lock_dir")" != "$(id -u)" ]; then
+    finish fail "lock directory $lock_dir isn't owned by you: set READY_FOR_QA_LOCK_DIR to a directory you own"
+  fi
   local lock="$lock_dir/nokaru-full-$kind-suite.lock" fd rc=0
+  [ -L "$lock" ] && finish fail "lock file $lock is a symlink: remove it"
   exec {fd}>>"$lock"
   if ! flock -n "$fd"; then
     echo "Waiting for another session's full $kind suite (held by: $(head -c 300 "$lock" 2>/dev/null || echo unknown))…"

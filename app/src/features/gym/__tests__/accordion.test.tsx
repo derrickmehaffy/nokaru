@@ -430,10 +430,10 @@ describe('screen-reader labels after a swap', () => {
     // The weight buttons show their step, so they can't be mistaken for the reps buttons (owner)
     expect(screen.getByLabelText(`${shown} weight up 5 pounds`)).toHaveTextContent('+5');
     expect(screen.getByLabelText(`${shown} weight down 5 pounds`)).toHaveTextContent('−5');
-    // Collapsed, the row says both too.
+    // Collapsed, the row says both too: "Start {shown} now, instead of Leg press. 1 set." (QA nit on #217).
     await expand('chest-press');
     expect(screen.getByTestId('row-leg-press').props.accessibilityLabel).toBe(
-      fmt('lift.row.start.a11y', { machine: `${shown}, ${instead}`, status: '1 set' }),
+      fmt('lift.row.start.swap.a11y', { machine: shown, planned: 'Leg press', status: '1 set' }),
     );
     expect(within(screen.getByTestId('row-leg-press')).getByText(fmt('lift.row.next', { machine: shown, sets: 1, setsWord: 'set' }))).toBeOnTheScreen();
   });

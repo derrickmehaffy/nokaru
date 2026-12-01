@@ -129,6 +129,9 @@ food is an ordinary meal-entry create or update.
       servings. The app needn't scale them, and anything it sent for them is replaced.
     - **Either outside: a hand edit.** The row becomes `fixed: "hand"`, and its `nutrients` and
       `perServing` are dropped.
+    - **Either way, the numbers stay as sent.** A rescale doesn't snap calories or protein back to
+      the per-serving values: a 1 kcal hand edit inside the tolerance keeps the 1 kcal and stays a
+      label row (QA 2).
   - **A row that was never a label row** (no stored `perServing`) follows §E as before. Nutrients
     sent on it are 400 (§1).
 - **Meal entries have no nutrient totals.** The app sums the items it shows. Nothing is summed per
