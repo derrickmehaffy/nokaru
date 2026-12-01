@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { defaultSlot } from '@nokaru/shared';
+import { defaultSlot, type Recipe } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -20,12 +20,17 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
 import { useLeftToday } from './RecipesScreen';
+import { deleteMyRecipe, isMine, reestimateMyRecipe } from './mine/data';
+import { useMyRecipe } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
 
 /** Route `/recipe/[documentId]` (REC-01, REC-02): one recipe, and "I made this". */
 export function RecipeDetailScreen({ documentId }: { documentId: string }) {
   const { t } = useTheme();
-  const recipe = useRecipes((s) => s.recipes.find((r) => r.documentId === documentId));
+  const fromLibrary = useRecipes((s) => s.recipes.find((r) => r.documentId === documentId));
+  // One of your own (user-recipes.md): a documentId, or `local:<clientId>` before it syncs
+  const mine = useMyRecipe(documentId);
+  const recipe = fromLibrary ?? mine ?? undefined;
   const loading = useRecipes((s) => s.loading);
   useEffect(() => {
     if (!recipe) void refreshRecipes();
@@ -41,7 +46,7 @@ export function RecipeDetailScreen({ documentId }: { documentId: string }) {
   return <Detail key={recipe.documentId} recipe={recipe} />;
 }
 
-function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.getState>['recipes'][number]> }) {
+function Detail({ recipe }: { recipe: Recipe }) {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
@@ -54,6 +59,11 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const favorite = useFavoriteIds().includes(recipe.documentId);
+  const own = isMine(recipe) ? recipe.mine : null;
+  // Your recipe before it syncs can't be a favorite or logged yet; without numbers it can't be logged (§4, §5)
+  const canStar = !own || own.synced;
+  const canLog = !own || (own.synced && own.numbers);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const at = recipeAt(recipe, servings);
   const fit = left ? fitOf(recipe, left, servings) : null;
 
@@ -73,7 +83,30 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     }
   };
 
+  const remove = async () => {
+    if (!isMine(recipe)) return;
+    try {
+      await deleteMyRecipe(db, recipe);
+      AccessibilityInfo.announceForAccessibility(`${recipe.title} deleted`);
+      if (router.canGoBack()) router.back();
+      else router.replace('/recipes');
+    } catch (e) {
+      console.warn('recipes: could not delete', e instanceof Error ? e.message : e);
+      setError("Couldn't delete that. Try again.");
+    }
+  };
+  const estimateAgain = async () => {
+    if (!own) return;
+    try {
+      await reestimateMyRecipe(db, own.clientId);
+      AccessibilityInfo.announceForAccessibility('Estimating again. The numbers show when it is done.');
+    } catch {
+      setError("Couldn't ask for an estimate. Try again.");
+    }
+  };
+
   const star = () => {
+    if (!canStar) return;
     if (!toggleFavorite(recipe.documentId)) {
       setError("Couldn't save that. Try again.");
       return;
@@ -94,13 +127,14 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     <View testID="recipe-detail" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader
         title={recipe.title}
-        eyebrow="Recipe"
+        eyebrow={own ? 'Your recipe' : 'Recipe'}
         back
         right={
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="Favorite"
-            accessibilityState={{ checked: favorite }}
+            accessibilityState={{ checked: favorite, disabled: !canStar }}
+            disabled={!canStar}
             onPress={star}
             style={styles.headerBtn}
           >
@@ -120,15 +154,29 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
         ) : null}
         {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
 
-        <View
-          accessible
-          accessibilityLabel={`A serving: ${recipe.caloriesPerServing} kcal, ${recipe.proteinPerServing} g protein, ${recipe.prepMinutes} minutes`}
-          style={[styles.stats, { backgroundColor: t.surface }]}
-        >
-          <Stat value={groupThousands(recipe.caloriesPerServing)} unit="kcal" />
-          <Stat value={String(Math.round(recipe.proteinPerServing))} unit="g protein" color={t.protein} />
-          <Stat value={String(recipe.prepMinutes)} unit="min prep" />
-        </View>
+        {own && !own.numbers ? (
+          <View testID="recipe-no-numbers" style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text style={[body, { color: t.text }]}>
+              {!own.synced
+                ? 'Calories come when your phone is online.'
+                : own.estimate?.status === 'failed'
+                  ? "Couldn't estimate the calories. Add them yourself, or try again."
+                  : 'No calories yet.'}
+            </Text>
+            <Button variant="secondary" icon="edit" title="Add calories" onPress={() => router.push(`/recipe/edit/${own.clientId}` as Href)} />
+            {own.synced ? <Button variant="plain" icon="refresh" title="Estimate again" onPress={() => void estimateAgain()} /> : null}
+          </View>
+        ) : (
+          <View
+            accessible
+            accessibilityLabel={`A serving: ${recipe.caloriesPerServing} kcal, ${recipe.proteinPerServing} g protein, ${recipe.prepMinutes} minutes`}
+            style={[styles.stats, { backgroundColor: t.surface }]}
+          >
+            <Stat value={groupThousands(recipe.caloriesPerServing)} unit="kcal" />
+            <Stat value={String(Math.round(recipe.proteinPerServing))} unit="g protein" color={t.protein} />
+            <Stat value={String(recipe.prepMinutes)} unit="min prep" />
+          </View>
+        )}
 
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
@@ -154,12 +202,30 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
           ))}
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Not for me. Hide this recipe" onPress={hide} style={styles.hide}>
-          <Icon name="visibility_off" size={20} color={t.muted} />
-          <Text style={[body, { color: t.muted, flexShrink: 1 }]}>Not for me. Hide this recipe</Text>
-        </Pressable>
+        {own ? (
+          <View style={{ gap: 8 }}>
+            <Button variant="secondary" icon="edit" title="Edit recipe" onPress={() => router.push(`/recipe/edit/${own.clientId}` as Href)} />
+            {confirmDelete ? (
+              <View testID="recipe-delete-confirm" style={[styles.card, { backgroundColor: t.surface }]}>
+                <Text accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+                  Delete this recipe? Meals you logged from it stay.
+                </Text>
+                <Button title="Delete recipe" onPress={() => void remove()} />
+                <Button variant="plain" title="Keep it" onPress={() => setConfirmDelete(false)} />
+              </View>
+            ) : (
+              <Button variant="plain" icon="delete" title="Delete recipe" onPress={() => setConfirmDelete(true)} />
+            )}
+          </View>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Not for me. Hide this recipe" onPress={hide} style={styles.hide}>
+            <Icon name="visibility_off" size={20} color={t.muted} />
+            <Text style={[body, { color: t.muted, flexShrink: 1 }]}>Not for me. Hide this recipe</Text>
+          </Pressable>
+        )}
       </ScrollView>
 
+      {canLog ? (
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
           {SLOTS.map((s) => {
@@ -219,6 +285,18 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
         ) : null}
         <Button title="I made this" busy={busy} onPress={() => void made()} />
       </View>
+      ) : (
+        <View testID="recipe-cant-log" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+          <Text style={[caption, { color: t.muted }]}>
+            {own && !own.synced ? 'Saving your recipe… You can log it once it has synced.' : 'Add calories to log this recipe.'}
+          </Text>
+          {error ? (
+            <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+              {error}
+            </Text>
+          ) : null}
+        </View>
+      )}
     </View>
   );
 }
