@@ -10,15 +10,17 @@ name: qa-gate-evaluate
 #   can't edit the workflow that judges it. Neither trigger checks out or runs PR code: the job
 #   takes .github/scripts from the DEFAULT BRANCH, on every trigger. (Not the PR's base sha: a
 #   branch cut before the gate existed has no scripts at its base, and every push failed.)
-# - A PR that changes anything under .github/ is always failure (the script checks its file list):
-#   such PRs are merged by hand after review, never by auto-merge (docs/ops/qa-gate.md).
+# - A PR that changes anything under .github/ is judged normally, but is failure while auto-merge is
+#   enabled on it: such PRs are merged by hand after review (docs/ops/qa-gate.md). The status links
+#   to this run (target_url), so the hand merge can check it came from this workflow.
 # - Comment text never reaches a shell. The script reads comments from the API as JSON and calls gh
 #   with an argv array. Only the PR number (digits) is passed in through env.
 # - Only the owner account's comments run the job (numeric user id, not login); the script checks
 #   the id again. Fork PRs are skipped.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    # auto_merge_*: the .github/ tripwire re-evaluates when auto-merge is turned on or off
+    types: [opened, synchronize, reopened, auto_merge_enabled, auto_merge_disabled]
   issue_comment:
     types: [created, edited, deleted]
 

@@ -14,8 +14,10 @@
  * `derrickmehaffy`; ids never change, unlike logins) and is a User. The repository is public and
  * anyone can comment; every session posts as the owner's account, so no other author ever counts.
  *
- * A PR that changes anything under `.github/` is always failure: a PR could change the workflows
- * that judge it, so those PRs are merged by hand after review (docs/ops/qa-gate.md).
+ * A PR that changes anything under `.github/` is judged like any other (both verdicts on its head),
+ * with one tripwire: while auto-merge is enabled on it, the gate is failure. A PR could change the
+ * workflows that judge it, so `.github/` PRs are merged by hand after review (docs/ops/qa-gate.md),
+ * never by auto-merge. A PR with more changed files than the API listed fails closed.
  *
  * Security: this script never runs PR code (the workflow checks out the base branch's scripts
  * only), never passes comment text to a shell (gh is called with execFileSync and an argv array),
@@ -64,16 +66,19 @@ const latestVerdict = (comments, prefix, trusted) =>
 /**
  * Evaluates the gate. `comments` are GitHub issue comments as the REST API returns them
  * ({ id, body, created_at, updated_at, user: { id, login, type } }); `headSha` is the PR's head (40 hex);
+ * `autoMerge` is whether auto-merge is enabled on the PR (`pull.auto_merge != null`).
  * `files` are the PR's changed files ({ filename, previous_filename }); `changedFiles` is the PR's
  * `changed_files` count, so a list cut short by the API's cap fails closed.
  * Returns { state: 'success' | 'pending' | 'failure', description } with a fixed description.
  */
-export function evaluate({ comments = [], headSha, files = [], changedFiles, trusted = TRUSTED_ID }) {
+export function evaluate({ comments = [], headSha, files = [], changedFiles, autoMerge = false, trusted = TRUSTED_ID }) {
   // The files API lists at most 3,000 files: a bigger PR could hide a .github/ change past the cap
   if (typeof changedFiles === 'number' && changedFiles > files.length) {
     return { state: 'failure', description: 'Too many files to check: merge by hand after review' };
   }
-  if (touchesGithub(files)) return { state: 'failure', description: 'Changes .github/: merge by hand after review' };
+  if (touchesGithub(files) && autoMerge) {
+    return { state: 'failure', description: '.github PRs are merged by hand: turn off auto-merge' };
+  }
 
   const qa = latestVerdict(comments, 'QA:', trusted);
   const sec = latestVerdict(comments, 'SECURITY:', trusted);
@@ -106,6 +111,15 @@ export function evaluate({ comments = [], headSha, files = [], changedFiles, tru
   return { state: 'success', description: 'QA approved and security go for this commit' };
 }
 
+/**
+ * The status's `target_url`: this workflow run, so a reviewer can check that a `qa-gate` status came
+ * from a `qa-gate-evaluate` run of .github/workflows/qa-gate.yml (docs/ops/qa-gate.md).
+ */
+const targetUrl = () => {
+  const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: r, GITHUB_RUN_ID: id } = process.env;
+  return server && r && /^\d+$/.test(String(id)) ? ['-f', `target_url=${server}/${r}/actions/runs/${id}`] : [];
+};
+
 /** Reads `--key value` pairs and bare flags. */
 const args = (argv) => {
   const out = {};
@@ -136,7 +150,7 @@ async function main(argv) {
     console.log(`PR #${pr} comes from a fork: qa-gate stays pending.`);
     if (!opts['dry-run']) {
       gh(['api', '-X', 'POST', `repos/${repo}/statuses/${headSha}`,
-        '-f', 'state=pending', '-f', `context=${CONTEXT}`, '-f', 'description=Fork PRs are not gated: merge by hand']);
+        '-f', 'state=pending', '-f', `context=${CONTEXT}`, '-f', 'description=Fork PRs are not gated: merge by hand', ...targetUrl()]);
     }
     return;
   }
@@ -144,11 +158,13 @@ async function main(argv) {
   const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments?per_page=100`]));
   const comments = pages.flat();
   const files = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr}/files?per_page=100`])).flat();
-  const { state, description } = evaluate({ comments, headSha, files, changedFiles: pull.changed_files });
+  const { state, description } = evaluate({
+    comments, headSha, files, changedFiles: pull.changed_files, autoMerge: pull.auto_merge != null,
+  });
   console.log(`PR #${pr} at ${String(headSha).slice(0, 7)}: ${CONTEXT} = ${state} (${description})`);
   if (opts['dry-run']) return;
   gh(['api', '-X', 'POST', `repos/${repo}/statuses/${headSha}`,
-    '-f', `state=${state}`, '-f', `context=${CONTEXT}`, '-f', `description=${description}`]);
+    '-f', `state=${state}`, '-f', `context=${CONTEXT}`, '-f', `description=${description}`, ...targetUrl()]);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
