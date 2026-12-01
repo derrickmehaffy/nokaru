@@ -12,6 +12,7 @@ import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import {
   APP_CONFIG_KEY,
+  cacheFromOtherBuild,
   LATEST_RELEASE_URL,
   needsUpdate,
   refreshAppConfig,
@@ -79,7 +80,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, fetchedAt: NOW });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('reads and caches myFoods: true only when the server says exactly true (my-foods.md §6)', async () => {
@@ -147,6 +148,70 @@ describe('refreshAppConfig', () => {
     answer = { status: 200, body: { minVersionCode: 1 } };
     await refreshAppConfig();
     expect(requests).toHaveLength(n);
+  });
+});
+
+describe('after an upgrade', () => {
+  it('cacheFromOtherBuild: another build, or an older cache without the field; never for an unknown build', () => {
+    expect(cacheFromOtherBuild(10300, 10400)).toBe(true);
+    expect(cacheFromOtherBuild(null, 10400)).toBe(true);
+    expect(cacheFromOtherBuild(10400, 10400)).toBe(false);
+    expect(cacheFromOtherBuild(10300, null)).toBe(false);
+    expect(cacheFromOtherBuild(null, null)).toBe(false);
+  });
+
+  it('a cache written by the previous build is read again at once, not after 15 minutes, and then throttles as usual', async () => {
+    mockApp.nativeBuildVersion = '10300';
+    answer = { status: 200, body: { minVersionCode: 10200 } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState()).toMatchObject({ activities: false, cachedFor: 10300 });
+    expect(requests).toHaveLength(1);
+
+    // The upgrade: a minute later, same cache, new build; the server now announces a flag
+    mockApp.nativeBuildVersion = '10400';
+    nowMs = NOW + 60_000;
+    answer = { status: 200, body: { minVersionCode: 10200, activities: true } };
+    await refreshAppConfig();
+    expect(requests).toHaveLength(2);
+    expect(useAppConfig.getState()).toMatchObject({ activities: true, cachedFor: 10400 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ activities: true, cachedFor: 10400 });
+
+    // Now the cache is this build's: the 15-minute throttle applies again
+    nowMs = NOW + 2 * 60_000;
+    await refreshAppConfig();
+    expect(requests).toHaveLength(2);
+  });
+
+  it('a cache from before this change (no cachedFor) is read again at once', async () => {
+    Storage.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, myFoods: false, activities: false, fetchedAt: NOW }));
+    useAppConfig.setState({ fetchedAt: NOW, cachedFor: null });
+    mockApp.nativeBuildVersion = '10400';
+    nowMs = NOW + 60_000;
+    await refreshAppConfig();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('offline after an upgrade keeps the old cache and tries again on the next refresh', async () => {
+    mockApp.nativeBuildVersion = '10300';
+    await refreshAppConfig();
+    mockApp.nativeBuildVersion = '10400';
+    nowMs = NOW + 60_000;
+    answer = 'offline';
+    await refreshAppConfig();
+    expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, cachedFor: 10300 });
+    answer = { status: 200, body: { minVersionCode: 10200, activities: true } };
+    nowMs = NOW + 2 * 60_000;
+    await refreshAppConfig();
+    expect(useAppConfig.getState()).toMatchObject({ activities: true, cachedFor: 10400 });
+    expect(requests).toHaveLength(3);
+  });
+
+  it('an unknown build keeps the usual throttle', async () => {
+    mockApp.nativeBuildVersion = null;
+    await refreshAppConfig();
+    nowMs = NOW + 60_000;
+    await refreshAppConfig();
+    expect(requests).toHaveLength(1);
   });
 });
 
