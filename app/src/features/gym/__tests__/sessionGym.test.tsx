@@ -13,6 +13,7 @@ import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import Today from '@/app/(tabs)/index';
 import GymDayRoute from '@/app/gym/day';
+import GymPlanRoute from '@/app/gym/plan';
 import SessionReviewRoute from '@/app/history/session/[clientId]';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
@@ -127,6 +128,7 @@ const routes = {
   '(tabs)/index': Today,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
+  'gym/plan': GymPlanRoute,
   'history/session/[clientId]': SessionReviewRoute,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
@@ -642,41 +644,132 @@ describe('the logger', () => {
   });
 });
 
-describe('the Today card (PM carry-in, PR 11)', () => {
+describe('the Today card: the next session (4b) and Resume', () => {
   const card = () => screen.getByTestId('today-workout');
+  /** The gym button's words on the next-session card (line 2). */
+  const todayGym = () => within(card()).getByTestId('today-gym-text');
+  /** Resume: the open session's gym, read-only. */
   const todayChip = () => within(card()).getByTestId('today-gym-chip-text');
   async function openToday() {
     await renderRouter(routes, { initialUrl: '/' });
     expect(screen.getByTestId('today')).toBeOnTheScreen();
   }
+  /** Three sessions of every lift (the next is Session 4 · Week 2): leg press 90 × 12, 12 goes up
+   * to 95, chest press 60 × 12, 10 stays at 60. */
+  function trainWeek1() {
+    const lift = (exerciseId: string, weight: number, reps: number[]) =>
+      reps.map((r, i) => ({ exerciseId, setIndex: i + 1, warmup: false, weight, unit: 'lb' as const, reps: r, done: true }));
+    for (let n = 1; n <= 3; n++)
+      saveSession(db, {
+        clientId: `b1000000-0000-4000-8000-00000000000${n}`,
+        localDate: `2026-11-2${n}`,
+        startedAt: `2026-11-2${n}T18:00:00.000Z`,
+        endedAt: `2026-11-2${n}T18:50:00.000Z`,
+        sequenceNo: n,
+        sets: [
+          ...lift('leg-press', 90, [12, 12]),
+          ...lift('chest-press', 60, [12, 10]),
+          ...lift('seated-row', 70, [12, 12]),
+          ...lift('lat-pulldown', 70, [12, 12]),
+          ...lift('seated-leg-curl', 50, [12, 12]),
+          ...lift('shoulder-press', 40, [12, 12]),
+        ],
+        cardio: [],
+        gymId: null,
+      });
+  }
 
-  it('shows the next session and its gym, in the same words as the Move card', async () => {
-    withHours(addGym('Downtown', { isDefault: true }));
+  it('three lines: the session, "Full body · {gym}", and the lifts, minutes and first weights', async () => {
+    withHours(addGym('Big-box gym', { isDefault: true }));
+    trainWeek1();
     await openToday();
-    expect(within(card()).getByText('Next: Session 1 · Week 1 · Full body')).toBeOnTheScreen();
-    expect(todayChip()).toHaveTextContent('At Downtown · Open until 10 pm');
-    // Read-only here: the chip is not a button and has no chevron; the card opens Move.
-    expect(within(card()).queryByTestId('today-gym-chip')?.props.accessibilityRole).toBeUndefined();
-    expect(within(card()).queryByText('expand_more')).toBeNull();
+    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Session 4 · Week 2');
+    expect(within(card()).getByText('Full body ·')).toBeOnTheScreen();
+    expect(todayGym()).toHaveTextContent('Big-box gym');
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4');
+    // One line each for the title, the gym and line 3 (cut, never wrapped); no boxed icon tile.
+    for (const id of ['today-next-title', 'today-gym-text', 'today-next-line']) expect(within(card()).getByTestId(id).props.numberOfLines).toBe(1);
+    expect(within(card()).queryByText('fitness_center')).toBeNull();
+    // 16 dp padding like the other Today cards, the chevron centred on the card.
+    expect(StyleSheet.flatten(card().props.style)).toMatchObject({ padding: 16, alignItems: 'center' });
+  });
+
+  it('uses the same estimate as the gym day, and week 1 says so', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openToday();
+    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Session 1 · Week 1 · Easy start');
+    // A first time has no starting weight: the lifts are named without one.
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~40 min · Leg press · Chest press · +4');
+  });
+
+  it.each([
+    [1, true],
+    [1.3, true],
+    [1.31, false],
+    [2, false],
+  ])('at %s× text the names are %s', async (fontScale, names) => {
+    setDims({ width: 360, fontScale });
+    addGym('Big-box gym', { isDefault: true });
+    trainWeek1();
+    await openToday();
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent(names ? '6 lifts · ~50 min · Leg press 95 · Chest press 60 · +4' : /^6 lifts · ~50 min$/);
+  });
+
+  it('a tap on the card opens the plan preview', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openToday();
     await fireEvent.press(card());
-    expect(screen).toHavePathname('/move');
-    expect(chipText()).toHaveTextContent('At Downtown · Open until 10 pm');
+    expect(screen).toHavePathname('/gym/plan');
+    expect(loadDraft()).toBeNull();
+  });
+
+  it('the gym is its own small button: it opens the picker, never the preview, and a pick re-runs the card', async () => {
+    addGym('Downtown', { isDefault: true });
+    addGym('Home', { preset: 'bodyweight' });
+    await openToday();
+    const gymButton = within(card()).getByTestId('today-gym');
+    // A 48 dp target from small text: its hit area reaches 48 by hitSlop.
+    const slop = gymButton.props.hitSlop as { top: number; bottom: number; left: number; right: number };
+    expect(18 + slop.top + slop.bottom).toBeGreaterThanOrEqual(48);
+    await fireEvent.press(gymButton);
+    expect(screen).toHavePathname('/');
+    await fireEvent.press(within(picker()).getByText('Home'));
+    await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
+    expect(screen).toHavePathname('/');
+    expect(todayGym()).toHaveTextContent('Home');
+    // At a bodyweight gym the plan is what's possible there, with no weights (as the preview says).
+    expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('3 lifts · ~25 min · Bodyweight box squat · Incline push-up · +1');
+  });
+
+  it('speaks as one card, plus the gym button\'s own label', async () => {
+    withHours(addGym('Big-box gym', { isDefault: true }));
+    trainWeek1();
+    await openToday();
+    expect(card().props.accessibilityLabel).toBe(
+      'Next session, Session 4 · Week 2. Full body. 6 lifts, about 50 minutes. Leg press 95 pounds, Chest press 60 pounds, and 4 more',
+    );
+    const gymButton = within(card()).getByTestId('today-gym');
+    expect(gymButton.props.accessibilityRole).toBe('button');
+    expect(gymButton.props.accessibilityLabel).toBe('At Big-box gym · Open until 10 pm');
+    expect(gymButton.props.accessibilityHint).toBe('Choose the gym');
+    // Never "lb" or "kg" in what the card says.
+    expect(card().props.accessibilityLabel).not.toMatch(/\b(lb|kg)\b/);
   });
 
   it('follows a trip and a "This session" pick like the Move card, and "Add your gym" with none', async () => {
     await openToday();
-    expect(todayChip()).toHaveTextContent('Add your gym');
+    expect(todayGym()).toHaveTextContent('Add your gym');
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     const o = addGym('Office', { preset: 'bodyweight' });
     saveTrip({ gymClientId: h.clientId, until: '2026-12-06' });
     await act(async () => useGymChoice.getState().set(null, '2026-11-29'));
     // "No gym set" for this session wins over the trip, as on Move.
-    expect(todayChip()).toHaveTextContent('No gym set');
+    expect(todayGym()).toHaveTextContent('No gym set');
     await act(async () => useGymChoice.getState().clear());
-    expect(todayChip()).toHaveTextContent('At Hotel');
+    expect(todayGym()).toHaveTextContent('Hotel');
     await act(async () => useGymChoice.getState().set(o.clientId, '2026-11-29'));
-    expect(todayChip()).toHaveTextContent('At Office');
+    expect(todayGym()).toHaveTextContent('Office');
   });
 
   it('uses the same date handling: across midnight it re-reads the new day on return to the app', async () => {
@@ -690,13 +783,13 @@ describe('the Today card (PM carry-in, PR 11)', () => {
     clockMs = new Date(2026, 10, 29, 23, 50).getTime();
     saveTrip({ gymClientId: h.clientId, until: '2026-11-29' });
     await openToday();
-    expect(todayChip()).toHaveTextContent('At Hotel');
+    expect(todayGym()).toHaveTextContent('Hotel');
     clockMs = new Date(2026, 10, 30, 7, 0).getTime();
     await act(async () => handlers.forEach((fn) => fn('active')));
-    expect(todayChip()).toHaveTextContent('At Downtown');
+    expect(todayGym()).toHaveTextContent('Downtown');
   });
 
-  it("while a session is open it reads Resume and that session's gym", async () => {
+  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens Move", async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -707,25 +800,40 @@ describe('the Today card (PM carry-in, PR 11)', () => {
     await act(async () => router.replace('/'));
     expect(within(card()).getByText('Resume session 1')).toBeOnTheScreen();
     expect(todayChip()).toHaveTextContent('At Hotel');
+    expect(within(card()).queryByTestId('today-next-line')).toBeNull();
+    expect(within(card()).queryByTestId('today-gym')).toBeNull();
+    await fireEvent.press(card());
+    expect(screen).toHavePathname('/move');
   });
 
-  it('before the readiness check there is no chip, only the way in', async () => {
+  it('before the readiness check, or while the plan is held, only the way in: no next-session line, no gym', async () => {
     resetReadinessCache();
     setReadiness(null);
     addGym('Downtown', { isDefault: true });
     await openToday();
     expect(within(card()).getByText('Start with a quick readiness check')).toBeOnTheScreen();
-    expect(within(card()).queryByTestId('today-gym-chip')).toBeNull();
+    expect(within(card()).queryByTestId('today-next-line')).toBeNull();
+    expect(within(card()).queryByTestId('today-gym')).toBeNull();
+    expect(within(card()).queryByTestId('today-gym-chip-text')).toBeNull();
+    await fireEvent.press(card());
+    expect(screen).toHavePathname('/move');
+    await act(async () => screen.unmount());
+    resetReadinessCache();
+    setReadiness({ tier: 'hold', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    await openToday();
+    expect(within(card()).queryByTestId('today-next-line')).toBeNull();
+    expect(within(card()).queryByTestId('today-gym')).toBeNull();
   });
 
-  it('wraps without clipping at 360 dp and fontScale 2', async () => {
+  it('at 360 dp and fontScale 2 nothing is clipped: only the three one-line ids are cut', async () => {
     setDims({ width: 360, fontScale: 2 });
     withHours(addGym('A gym with a rather long name', { isDefault: true }));
     await openToday();
     const style = StyleSheet.flatten(card().props.style);
     expect(style.height).toBeUndefined();
     expect(style.minHeight).toBeGreaterThanOrEqual(48);
-    for (const t of within(card()).getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
+    const oneLine = /^(today-next-title|today-gym-text|today-next-line)$/;
+    for (const t of within(card()).getAllByText(/./)) if (!oneLine.test(String(t.props.testID ?? ''))) expect(t.props.numberOfLines).toBeUndefined();
   });
 });
 
