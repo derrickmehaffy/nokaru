@@ -13,7 +13,9 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
 import { ensurePermission } from '@/features/gym/notify';
+import { askWorkoutReadsOnce, enrichmentEmpty, readEnrichment, sourceNames } from './enrichment';
 import { clearWorkoutNotification } from './notification';
+import type { ActivityEnrichment } from './schema';
 import {
   ACTIVITY_TYPES,
   clearActivityDraft,
@@ -179,6 +181,30 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
   );
 }
 
+/** "Avg 128 bpm · max 151 · 220 kcal" and "from Zepp", or "Waiting for strap data" while it's empty. */
+export function EnrichmentLine({ e, units }: { e: ActivityEnrichment; units: 'imperial' | 'metric' }) {
+  const { t } = useTheme();
+  if (enrichmentEmpty(e)) {
+    return (
+      <Text testID="activity-enrichment-waiting" style={[caption, { color: t.muted }]}>
+        {activityCopy.waitingForStrap}
+      </Text>
+    );
+  }
+  const parts: string[] = [];
+  if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
+  if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
+  if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
+  if (e.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(e.distanceM / 1000) : activityCopy.mi(e.distanceM / 1609.344));
+  const from = sourceNames(e.from);
+  return (
+    <View testID="activity-enrichment" style={{ gap: 2 }}>
+      <Text style={[body, { color: t.text }]}>{parts.join(' · ')}</Text>
+      {from ? <Text style={[caption, { color: t.muted }]}>{activityCopy.fromApp(from)}</Text> : null}
+    </View>
+  );
+}
+
 const FEELS: { key: Feel; label: string }[] = [
   { key: 'easy', label: activityCopy.feelEasy },
   { key: 'ok', label: activityCopy.feelOk },
@@ -191,10 +217,24 @@ function Summary({
   onDiscard,
 }: {
   draft: ActivityDraft;
-  onSave: (extras: { distanceText: string; feel: Feel | null; notes: string }) => Promise<void>;
+  onSave: (extras: { distanceText: string; feel: Feel | null; notes: string; enrichment: ActivityEnrichment | null }) => Promise<void>;
   onDiscard: () => void;
 }) {
   const { t } = useTheme();
+  // Health Connect's numbers for the window (asked for the first time here, §4). null: none granted.
+  const [enrichment, setEnrichment] = useState<ActivityEnrichment | null>(null);
+  useEffect(() => {
+    let live = true;
+    const endedAt = draft.endedAt ?? clockNow();
+    void (async () => {
+      await askWorkoutReadsOnce();
+      const e = await readEnrichment(draft.startedAt, endedAt, clockNow());
+      if (live) setEnrichment(e);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [draft.startedAt, draft.endedAt]);
   const [distanceText, setDistanceText] = useState('');
   const [feel, setFeel] = useState<Feel | null>(null);
   const [notes, setNotes] = useState('');
@@ -213,6 +253,7 @@ function Summary({
           <Text testID="activity-summary-time" style={[styles.time, { color: t.text }]}>
             {clockText(movingMs(draft, draft.endedAt ?? clockNow()))}
           </Text>
+          {enrichment ? <EnrichmentLine e={enrichment} units={units} /> : null}
         </View>
 
         <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{distanceLabel}</Text>
@@ -269,7 +310,7 @@ function Summary({
           onPress={() => {
             setBusy(true);
             setError(null);
-            onSave({ distanceText, feel, notes }).catch((e: unknown) => {
+            onSave({ distanceText, feel, notes, enrichment }).catch((e: unknown) => {
               setError(
                 e instanceof BadDistanceError
                   ? activityCopy.badDistance

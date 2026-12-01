@@ -10,7 +10,9 @@ import { setClock } from '@/data/clock';
 import { createMemoryDb } from '@/data/db.memory';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ActivityScreen, HOLD_MS } from '../ActivityScreen';
-import { clearActivityDraft, loadActivityDraft, saveActivityDraft, start } from '../timer';
+import { outbox } from '@/data/schema';
+import { setHcForTests, type WindowTotals, type WorkoutRead } from '@/features/health/hc';
+import { clearActivityDraft, finish, loadActivityDraft, saveActivityDraft, start } from '../timer';
 
 const mockEnsurePermission = jest.fn(async () => true);
 jest.mock('@/features/gym/notify', () => ({ ensurePermission: () => mockEnsurePermission() }));
@@ -29,11 +31,11 @@ const holdToFinish = async () => {
   await fireEvent(screen.getByTestId('activity-finish'), 'longPress');
   await fireEvent(screen.getByTestId('activity-finish'), 'pressOut');
 };
-const renderIt = (onDone = jest.fn()) =>
+const renderIt = (onDone = jest.fn(), db = createMemoryDb()) =>
   render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>
-        <ActivityScreen db={createMemoryDb()} onDone={onDone} />
+        <ActivityScreen db={db} onDone={onDone} />
       </ThemeProvider>
     </SafeAreaProvider>,
   );
@@ -193,3 +195,60 @@ describe('hold to finish and the first-use ask', () => {
     expect(mockEnsurePermission).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Health Connect numbers on the summary', () => {
+  const ZEPP = 'com.huami.watch.hmwatchmanager';
+  const hcWith = (t: Partial<WindowTotals>) =>
+    setHcForTests({
+      hcStatus: async () => 'available',
+      grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate', 'ActiveCaloriesBurned', 'Distance']),
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [], ...t }),
+    });
+  afterEach(() => setHcForTests(null));
+
+  it('shows the window’s numbers and their app, and the save carries them', async () => {
+    hcWith({ avgHr: 131.2, maxHr: 150, activeKcal: 212.6, origins: [ZEPP] });
+    saveActivityDraft(finish(start('run', '0b9d1c2e-3f4a-4b5c-8d6e-7f8091a2b3c4', t - 1_800_000), t));
+    const db = createMemoryDb();
+    const onDone = jest.fn();
+    await renderIt(onDone, db);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Avg 131 bpm · max 150 · 213 kcal')).toBeOnTheScreen();
+    expect(screen.getByText('from Zepp')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(onDone).toHaveBeenCalled();
+    const [op] = db.select().from(outbox).all();
+    expect(op.payload.enrichment).toMatchObject({
+      avgHr: 131,
+      maxHr: 150,
+      activeKcal: 212.6,
+      from: [ZEPP],
+    });
+  });
+
+  it('read but nothing there yet: "Waiting for strap data", and the save still works', async () => {
+    hcWith({});
+    saveActivityDraft(finish(start('walk', '1c0e2d3f-4a5b-4c6d-9e7f-8091a2b3c4d5', t - 600_000), t));
+    const onDone = jest.fn();
+    await renderIt(onDone);
+    expect(await screen.findByTestId('activity-enrichment-waiting')).toHaveTextContent('Waiting for strap data');
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it('no Health Connect reads granted: no line at all', async () => {
+    setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set() });
+    saveActivityDraft(finish(start('walk', 'c7', t - 600_000), t));
+    await renderIt();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('activity-enrichment')).toBeNull();
+    expect(screen.queryByTestId('activity-enrichment-waiting')).toBeNull();
+  });
+});
+

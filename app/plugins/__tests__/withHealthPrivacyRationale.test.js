@@ -4,7 +4,7 @@ const path = require('path');
 
 const withHealthConnect = require('react-native-health-connect/app.plugin');
 const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
-const { allowDevWrite, applyDebugManifest, buildActivitySource, PRIVACY_POLICY_URL, READ_STEPS, WRITE_STEPS } =
+const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_STEPS } =
   withHealthPrivacyRationale;
 
 const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
@@ -123,7 +123,7 @@ describe('withHealthPrivacyRationale', () => {
     const app = twice.manifest.application[0];
     expect(app.activity.filter((a) => a.$['android:name'] === '.HealthPrivacyActivity')).toHaveLength(1);
     expect(app['activity-alias']).toHaveLength(1);
-    expect(perms(twice).filter((p) => p === READ_STEPS)).toHaveLength(1);
+    for (const p of HEALTH_READS) expect(perms(twice).filter((x) => x === p)).toHaveLength(1);
   });
 
   it('writes the rationale activity, which opens the privacy policy URL', async () => {
@@ -140,7 +140,17 @@ describe('withHealthPrivacyRationale', () => {
     expect(PRIVACY_POLICY_URL).toBe('https://nokaru.app/privacy/#health-connect');
   });
 
-  describe('the plugin adds READ_STEPS and adds WRITE_STEPS only when NOKARU_HC_DEV_WRITE is set', () => {
+  it('declares exactly these Health Connect reads (the privacy page and docs/contracts/activity.md §4 name them)', () => {
+    expect(HEALTH_READS).toEqual([
+      'android.permission.health.READ_STEPS',
+      'android.permission.health.READ_HEART_RATE',
+      'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+      'android.permission.health.READ_DISTANCE',
+    ]);
+    expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
+  });
+
+  describe('the plugin adds the reads and adds WRITE_STEPS only when NOKARU_HC_DEV_WRITE is set', () => {
     const debugManifest = () => fs.readFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), 'utf8');
 
     it('opt-in is exactly NOKARU_HC_DEV_WRITE=1', () => {
@@ -149,9 +159,9 @@ describe('withHealthPrivacyRationale', () => {
       expect(allowDevWrite({ NOKARU_HC_DEV_WRITE: '1' })).toBe(true);
     });
 
-    it('without the flag: READ_STEPS is the only health permission, anywhere', async () => {
+    it('without the flag: the reads are the only health permissions, anywhere', async () => {
       const out = await runMods(root);
-      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual([READ_STEPS]);
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual(HEALTH_READS);
       expect(perms(out)).toContain('android.permission.INTERNET');
       expect(debugManifest()).toBe(DEBUG_TEMPLATE);
       expect(debugManifest()).not.toContain(WRITE_STEPS);
@@ -160,7 +170,7 @@ describe('withHealthPrivacyRationale', () => {
     it('with NOKARU_HC_DEV_WRITE=1: WRITE_STEPS goes into the debug manifest only', async () => {
       process.env.NOKARU_HC_DEV_WRITE = '1';
       const out = await runMods(root);
-      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual([READ_STEPS]);
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual(HEALTH_READS);
       expect(debugManifest().match(new RegExp(WRITE_STEPS.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
     });
