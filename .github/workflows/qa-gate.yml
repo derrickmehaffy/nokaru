@@ -5,16 +5,18 @@ name: qa-gate
 # both naming the current head (docs/ops/qa-gate.md). A push resets it to pending, because the new
 # head has no verdicts yet.
 #
-# Security:
-# - `pull_request` and `issue_comment`, never `pull_request_target`. No PR code is checked out or
-#   run: the job checks out .github/scripts from the BASE commit (pull_request) or the default branch
-#   (issue_comment, which always runs the default branch's workflow).
+# Security (security review of #304):
+# - `pull_request_target` and `issue_comment`, so this YAML always comes from the BASE branch: a PR
+#   can't edit the workflow that judges it. Neither trigger checks out or runs PR code: the job
+#   takes .github/scripts from the base commit (or the default branch, for comments).
+# - A PR that changes anything under .github/ is always failure (the script checks its file list):
+#   such PRs are merged by hand after review, never by auto-merge (docs/ops/qa-gate.md).
 # - Comment text never reaches a shell. The script reads comments from the API as JSON and calls gh
 #   with an argv array. Only the PR number (digits) is passed in through env.
-# - Fork PRs get a read-only token on `pull_request`, so the job skips them (the repository takes no
-#   fork PRs today).
+# - Only the owner account's comments run the job (numeric user id, not login); the script checks
+#   the id again. Fork PRs are skipped.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created, edited, deleted]
@@ -32,8 +34,8 @@ jobs:
   qa-gate:
     name: qa-gate
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.id == 8593673)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

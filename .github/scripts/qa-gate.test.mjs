@@ -1,35 +1,42 @@
 // Run with: node --test .github/scripts/*.test.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, namesSha, TRUSTED_AUTHOR } from './qa-gate.mjs';
+import { evaluate, namesSha, touchesGithub, TRUSTED_AUTHOR, TRUSTED_ID } from './qa-gate.mjs';
 
 const HEAD = 'a439c0ca6bf16ea589e34f986a3de3b0e7b4fdc1';
 const OLD = '576a4b3d60ce0fd2d5f78029ef4465449460e679';
 
 let n = 0;
 /** A REST-shaped issue comment; `at` orders them. */
-const c = (body, { login = TRUSTED_AUTHOR, type = 'User', at, edited = false } = {}) => {
+const c = (body, { login = TRUSTED_AUTHOR, id = TRUSTED_ID, type = 'User', at, edited = false } = {}) => {
   n += 1;
   const created = at ?? `2026-12-01T00:${String(n).padStart(2, '0')}:00Z`;
-  return { id: n, body, created_at: created, updated_at: edited ? '2026-12-02T00:00:00Z' : created, user: { login, type } };
+  return { id: n, body, created_at: created, updated_at: edited ? '2026-12-02T00:00:00Z' : created, user: { id, login, type } };
 };
-const gate = (...comments) => evaluate({ comments, headSha: HEAD });
+const gate = (...comments) => evaluate({ comments, headSha: HEAD, files: [{ filename: 'docs/x.md' }] });
 
 describe('namesSha', () => {
-  it('accepts 7 to 40 hex characters of the head, and nothing else', () => {
-    assert.ok(namesSha(`QA: APPROVED ${HEAD.slice(0, 7)}`, HEAD));
-    assert.ok(namesSha(`QA: APPROVED ${HEAD}`, HEAD));
-    assert.ok(!namesSha(`QA: APPROVED ${HEAD.slice(0, 6)}`, HEAD), 'six is too short');
-    assert.ok(!namesSha(`QA: APPROVED ${HEAD.slice(0, 7)}0000`, HEAD), 'a right prefix with a wrong tail');
-    assert.ok(!namesSha(`QA: APPROVED ${OLD}`, HEAD));
-    assert.ok(!namesSha('QA: APPROVED', HEAD));
-    assert.ok(!namesSha(`QA: APPROVED ${HEAD}`, 'not-a-sha'));
+  const A = 'QA: APPROVED';
+  it('needs the full 40-character head, right after the verdict words', () => {
+    assert.ok(namesSha(`QA: APPROVED ${HEAD}`, HEAD, A));
+    assert.ok(namesSha(`QA: APPROVED ${HEAD.toUpperCase()} looks good`, HEAD, A), 'case-insensitive, text may follow');
+  });
+  it('refuses short shas, even a correct prefix (a crafted commit could share it)', () => {
+    assert.ok(!namesSha(`QA: APPROVED ${HEAD.slice(0, 7)}`, HEAD, A));
+    assert.ok(!namesSha(`QA: APPROVED ${HEAD.slice(0, 39)}`, HEAD, A));
+  });
+  it('refuses a sha that is not the first token, a longer token, or another head', () => {
+    assert.ok(!namesSha(`QA: APPROVED see ${HEAD}`, HEAD, A));
+    assert.ok(!namesSha(`QA: APPROVED ${HEAD}0`, HEAD, A));
+    assert.ok(!namesSha(`QA: APPROVED ${OLD}`, HEAD, A));
+    assert.ok(!namesSha('QA: APPROVED', HEAD, A));
+    assert.ok(!namesSha(`QA: APPROVED ${HEAD}`, 'not-a-sha', A));
   });
 });
 
 describe('qa-gate', () => {
   it('is success with QA: APPROVED and SECURITY: GO for the head, from the owner', () => {
-    const r = gate(c(`QA: APPROVED ${HEAD}\n\nNotes…`), c(`SECURITY: GO ${HEAD.slice(0, 7)}`));
+    const r = gate(c(`QA: APPROVED ${HEAD}\n\nNotes…`), c(`SECURITY: GO ${HEAD}`));
     assert.equal(r.state, 'success');
   });
 
@@ -37,16 +44,21 @@ describe('qa-gate', () => {
     assert.equal(gate().state, 'pending');
   });
 
-  it('ignores spoofed authors: another login, or a bot with the owner-like name', () => {
-    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { login: 'someone-else' }), c(`SECURITY: GO ${HEAD}`, { login: 'someone-else' })).state, 'pending');
-    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { login: 'derrickmehaffy-bot' }), c(`SECURITY: GO ${HEAD}`)).state, 'pending');
-    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { type: 'Bot' }), c(`SECURITY: GO ${HEAD}`)).state, 'pending');
-    assert.equal(gate(c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`, { login: 'DerrickMehaffy ' })).state, 'pending');
+  it('trusts the owner by numeric id, not by login: spoofed authors never count', () => {
+    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { id: 1, login: 'someone-else' }), c(`SECURITY: GO ${HEAD}`, { id: 1, login: 'someone-else' })).state, 'pending');
+    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { id: 2 }), c(`SECURITY: GO ${HEAD}`)).state, 'pending', 'the owner login on another id');
+    assert.equal(gate(c(`QA: APPROVED ${HEAD}`, { type: 'Bot' }), c(`SECURITY: GO ${HEAD}`)).state, 'pending', 'a bot');
+    assert.equal(gate(c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`, { id: String(TRUSTED_ID) })).state, 'pending', 'an id as a string');
   });
 
   it('a spoofed CHANGES REQUESTED after the owner approval changes nothing', () => {
-    const r = gate(c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`), c(`QA: CHANGES REQUESTED ${HEAD}`, { login: 'troll' }));
+    const r = gate(c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`), c(`QA: CHANGES REQUESTED ${HEAD}`, { id: 3, login: 'troll' }));
     assert.equal(r.state, 'success');
+  });
+
+  it('is pending when a verdict names only a short sha', () => {
+    assert.equal(gate(c(`QA: APPROVED ${HEAD.slice(0, 7)}`), c(`SECURITY: GO ${HEAD}`)).state, 'pending');
+    assert.equal(gate(c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD.slice(0, 12)}`)).state, 'pending');
   });
 
   it('is pending when the approval names a stale sha (a push after QA)', () => {
@@ -108,5 +120,23 @@ describe('qa-gate', () => {
       assert.ok(!r.description.includes('rm -rf'));
       assert.ok(!r.description.includes('<script>'));
     }
+  });
+
+  it('a PR that changes .github/ is always failure, even fully approved', () => {
+    const comments = [c(`QA: APPROVED ${HEAD}`), c(`SECURITY: GO ${HEAD}`)];
+    for (const files of [
+      [{ filename: '.github/workflows/qa-gate.yml' }],
+      [{ filename: 'docs/a.md' }, { filename: '.github/scripts/qa-gate.mjs' }],
+      [{ filename: 'docs/moved.yml', previous_filename: '.github/workflows/x.yml' }],
+    ]) {
+      assert.equal(evaluate({ comments, headSha: HEAD, files }).state, 'failure');
+    }
+    assert.equal(evaluate({ comments, headSha: HEAD, files: [{ filename: 'app/.github-notes.md' }] }).state, 'success');
+  });
+
+  it('touchesGithub reads filename and previous_filename only', () => {
+    assert.ok(touchesGithub([{ filename: '.github/x' }]));
+    assert.ok(!touchesGithub([{ filename: 'x/.github/y' }]));
+    assert.ok(!touchesGithub([]));
   });
 });

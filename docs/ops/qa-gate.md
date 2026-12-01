@@ -4,11 +4,11 @@
 
 ## Comment formats
 
-Every session posts as the owner's GitHub account. **Only comments by that account (`derrickmehaffy`, a User account) count.** The repository is public and anyone can comment, so comments from any other login are ignored, whatever they say.
+Every session posts as the owner's GitHub account. **Only comments by that account count**, matched by its numeric user id (`8593673`, `derrickmehaffy`), not by login. The repository is public and anyone can comment, so comments from any other account are ignored, whatever they say.
 
 The rules for both formats:
 - **The verdict is the first line** of a new comment, at its very start: no quote mark, no "Re:".
-- **Name the sha** in that first line: the current head's first 7 or more hex characters, or all 40. Take it from `gh pr view N --json headRefOid -q .headRefOid`, never typed by hand.
+- **Name the full 40-character head sha, right after the verdict words** (`QA: APPROVED <sha>`). Short shas don't count: a 7-character prefix could be matched by a crafted later commit. Take it from `gh pr view N --json headRefOid -q .headRefOid`, never typed by hand. Text may follow after a space.
 - **Never edit a verdict** (SEC-047). Post a new comment. An edited latest verdict makes the gate **fail** until a new one is posted.
 - **The latest one wins.** The gate looks at the newest QA comment and the newest security comment separately.
 
@@ -34,26 +34,35 @@ Details may follow on the next lines; only the first line is read.
 | State | When |
 |---|---|
 | `pending` | A verdict is missing, or the latest one names an older commit (for example, a push after QA). **Every push starts here**, because the new head has no verdicts yet. |
-| `failure` | The latest QA verdict is CHANGES REQUESTED or BLOCKED on the head, the latest security verdict is NO-GO on the head, or a latest verdict was edited. |
+| `failure` | The PR changes anything under `.github/`; or the latest QA verdict is CHANGES REQUESTED or BLOCKED on the head; or the latest security verdict is NO-GO on the head; or a latest verdict was edited. |
 | `success` | The latest QA verdict is `QA: APPROVED <head>` **and** the latest security verdict is `SECURITY: GO <head>`. |
 
 **When it's evaluated:**
 - on PR opened, synchronize (every push) and reopened;
-- on every PR comment created, edited or deleted.
+- on every owner-account PR comment created, edited or deleted.
+
+## PRs that change `.github/`
+
+These always get **failure**, whatever the verdicts say. A PR can add or change workflows, and a workflow running on that PR can post statuses, so a PR touching `.github/` could approve itself. The rule:
+- **Merge them by hand**, after QA and security, with `gh pr merge N --squash` from the owner account. This works while `qa-gate` is required only if the merger bypasses required checks.
+- **Never use auto-merge on them.**
+
+This one is no exception: it changes `.github/`.
 
 Each run reads **all** the PR's comments again, so the order of events doesn't matter.
 
 ## Why it's safe on a public repository
 
-- **No privileged trigger:** it uses `pull_request` and `issue_comment`, never `pull_request_target`.
-- **No PR code:** the job checks out only `.github/scripts` from the **base** commit (or the default branch, for comments) and never builds or runs anything from the PR.
+- **The judge comes from `main`:** the triggers are `pull_request_target` and `issue_comment`, so the workflow YAML always comes from the base branch, and a PR can't edit the gate that judges it.
+- **No PR code:** the job checks out only `.github/scripts` from the **base** commit (or the default branch, for comments) and never builds or runs anything from the PR. That keeps `pull_request_target` safe here.
 - **No comment text in shell or statuses:**
   - the script fetches comments as JSON through the API and calls `gh` with an argument array;
   - only the PR number (digits) passes through the environment;
   - status descriptions are fixed strings.
 - **Minimal permissions:** `contents: read`, `pull-requests: read`, `statuses: write`.
-- **Fork PRs are skipped:** their `pull_request` token is read-only. The repository takes no fork PRs today.
-- **Tested:** the rules are covered by `.github/scripts/qa-gate.test.mjs`. The cases include spoofed authors (another login, a look-alike login, a bot), a stale sha, CHANGES REQUESTED after APPROVED, a missing security comment, edited verdicts, quoted verdicts and injection text. The tests run in `pr-title` (all script tests) and again inside the job before it sets the status.
+- **Forks and strangers:** fork PRs are skipped, and comments from other accounts don't even start the job.
+- **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session, and the `.github/` rule keeps such PRs out of auto-merge. Also set **Settings › Actions › Workflow permissions** to read-only by default (PM).
+- **Tested:** the rules are covered by `.github/scripts/qa-gate.test.mjs`. The cases include spoofed authors (another id, the owner's login on another id, a bot), short and stale shas, CHANGES REQUESTED after APPROVED, a missing security comment, edited verdicts, quoted verdicts, `.github/` changes and injection text. The tests run in `pr-title` (all script tests) and again inside the job before it sets the status.
 
 ## Turning on auto-merge (PM, after this merges)
 
@@ -82,6 +91,6 @@ Repository settings, applied by the PM. Read [repo-rulesets.md](../repo-rulesets
    gh pr merge <N> --auto --squash
    ```
 
-   GitHub merges it when every required check is green, including `qa-gate`. A later push resets `qa-gate` to pending, so a commit QA hasn't seen can't merge. **Release PRs are the exception:** they merge with a merge commit by hand (`gh pr merge <N> --merge`) per [release-github.md](../release-github.md), never `--auto --squash`.
+   GitHub merges it when every required check is green, including `qa-gate`. A later push resets `qa-gate` to pending, so a commit QA hasn't seen can't merge. **`.github/` PRs never auto-merge** (above). **Release PRs are the other exception:** they merge with a merge commit by hand (`gh pr merge <N> --merge`) per [release-github.md](../release-github.md), never `--auto --squash`.
 
 **Before step 2:** an open PR's head only gets a `qa-gate` status on its next push or comment. Post a comment, or push, on any PR that was already approved, or it will wait.
