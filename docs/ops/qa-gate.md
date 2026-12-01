@@ -46,10 +46,10 @@ Details may follow on the next lines; only the first line is read.
 These are **judged like any other PR**: QA and security post their verdicts on the head, and `qa-gate` turns green when both name it. But a PR can add or change workflows, and a workflow running on that PR can post statuses. So a PR touching `.github/` could post its own `qa-gate: success`, and **auto-merge would trust it.**
 
 **The rules:**
-- **Never enable auto-merge on them, not even briefly. This is a process rule, and it and check 2 below are the real controls.**
+- **Never enable auto-merge on them, not even briefly.** The PM's local auto-merge helper (`pm-automerge.sh`) refuses any PR that touches `.github/`. **That rule and the workflow review (check 2 below) are the real controls.**
   - **What the tripwire catches:** while auto-merge is enabled on a PR that touches `.github/` (`pull.auto_merge != null`), the gate is **failure** ("`.github` PRs are merged by hand"), and turning auto-merge on or off re-runs it. So it fails a `.github/` PR whose auto-merge was turned on **before** its verdicts landed.
   - **What it can't catch:** if the gate is **already green**, `gh pr merge --auto` merges at once. Either gh sees a clean PR and merges directly, or GitHub merges as soon as auto-merge is enabled, in both cases before the `auto_merge_enabled` run can post failure.
-  - **So the tripwire is a backstop, not a lock.**
+  - **So the tripwire is a best-effort speed bump, not a lock.**
 - **The PM merges them by hand**, after QA and security, with `gh pr merge N --squash`. Before merging, the PM does two checks.
 
 **Check 1: the green `qa-gate` came from this workflow.** Its `target_url` must point at a `qa-gate-evaluate` run of `.github/workflows/qa-gate.yml`:
@@ -98,10 +98,10 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 - **Minimal permissions:** `contents: read`, `pull-requests: read`, `statuses: write`.
 - **Forks and strangers:** fork PRs are skipped, and comments from other accounts don't even start the job.
 - **Remaining risk:** a same-repo PR that adds a new `pull_request` workflow with `statuses: write` could post `qa-gate: success` on itself after this gate posted failure. Only the owner account can push branches here, so this needs a compromised session. Read-only default workflow permissions **don't** stop it: an explicit `permissions:` block in the PR's workflow overrides the default. **The controls:**
-  - the process rule that `.github/` PRs are never auto-merged;
+  - the process rule that `.github/` PRs are never auto-merged (the PM's `pm-automerge.sh` refuses them);
   - a hand merge only after the workflow review (check 2) and the `target_url` check (above).
 
-  The tripwire is a backstop: it can't stop an auto-merge enabled on an already-green PR.
+  The tripwire is a best-effort speed bump: it can't stop an auto-merge enabled on an already-green PR.
 - **Tested:** the rules are covered by `.github/scripts/qa-gate.test.mjs`. The cases include spoofed authors (another id, the owner's login on another id, a bot), short and stale shas, CHANGES REQUESTED after APPROVED, a missing security comment, edited verdicts, quoted verdicts, `.github/` changes with and without auto-merge (the tripwire), the file-count cap, and injection text. The tests run in `pr-title` (all script tests) and again inside the job before it sets the status.
 
 ## Turning on auto-merge (PM, after this merges)
