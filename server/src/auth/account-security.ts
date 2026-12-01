@@ -26,6 +26,7 @@ import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { withSharedLock } from '../lib/owner-lock';
 import { createSharedLimiter, type SharedLimiter } from '../lib/shared-attempts';
 import { INTERNAL_HEADER, clearStepUpsOf, isInternalStepUp, recordStepUp } from '../lib/step-up';
 import { OPEN_IN_APP_URL } from '../lib/site';
@@ -285,6 +286,14 @@ const spendApproval = async (ctx: HookContext): Promise<void> => {
   // same bytes, and every spelling would verify
   const claims = JSON.stringify([payload.email, payload.updateTo ?? null, payload.iat ?? null, payload.exp ?? null]);
   const identifier = prefix + createHash('sha256').update(claims).digest('hex');
+  // One tap of a link at a time, from the check to the spent row written, on every instance
+  // (lib/owner-lock.ts, SEC-064). The id-order check below alone let two taps through on Postgres:
+  // the tap that drew the lower id could commit after the other had already looked (#337's CI)
+  await withSharedLock(strapi(), `spend-approval:${identifier}`, () => spendOnce(ctx, payload as { email: string; exp?: unknown }, identifier));
+};
+
+/** Inside the link's lock: refuse a spent link, check the signed-in user, then write the spent row. */
+const spendOnce = async (ctx: HookContext, payload: { email: string; exp?: unknown }, identifier: string): Promise<void> => {
   // The same answer as an expired link (email-verification.mjs, redirectOnError)
   if (await ctx.context.internalAdapter.findVerificationValue(identifier)) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
 
@@ -294,8 +303,8 @@ const spendApproval = async (ctx: HookContext): Promise<void> => {
   if (!user || user.email.toLowerCase() !== payload.email.toLowerCase()) refuseApproval(ctx, 'INVALID_USER', 'Invalid user');
 
   const expiresAt = new Date(typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000);
-  // The adapter's id is the row's documentId; the database id orders the rows. Two at once both
-  // write one; only the first row's request goes on
+  // A second guard, should a row ever be written outside this lock: the adapter's id is the row's
+  // documentId, and only the request whose row has the lowest database id goes on
   const mine = (await ctx.context.internalAdapter.createVerificationValue({ identifier, value: 'spent', expiresAt })) as { id: string };
   const rows = (await strapi().db.query(VERIFICATION_UID).findMany({ where: { identifier }, select: ['id', 'documentId'], orderBy: { id: 'asc' } })) as Array<{ documentId: string }>;
   if (rows[0]?.documentId !== mine.id) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
