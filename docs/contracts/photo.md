@@ -211,15 +211,19 @@ change is additive. Nothing else in the answers above changes:
   unchanged for now. The totals stay the sums of the items.
 - **Follow-up, before protein is ever scaled:** measure the protein bias offline, on the existing
   golden-set results, with no new paid calls.
-  - **Result (2026-12-01): not measurable from what is stored.** Step 1's Nutrition5k protein
-    predictions were never written: run 1 crashed before its JSON, and its log printed only kcal
-    (PR #22). The stored `golden-photo.json` and its progress file hold only the resume run
-    (labels, scales, injections).
-  - The only stored protein figures are the 2 open Commons meals: a croissant at 5 vs 5.5 g
-    (−9 %) and 4 fried eggs at 25 vs 25.2 g (−1 %). Two cases are too few for a bias estimate or a
-    95 % CI.
-  - Nothing was re-run. Measuring it needs the 30 Nutrition5k calls again (about $0.24, the PM's
-    OK); the runner now records protein. Until then, protein stays unscaled.
+  - **Result (2026-12-01), from the owner-approved re-run:**
+    - **Method:** 10 Nutrition5k dishes × 3 runs, median per dish, Sonnet 5.5 at effort low,
+      $0.2312.
+    - **Protein:** MAPE **45.9 %** (95 % t-CI 17.1–74.8 %; bootstrap 25.9–71.8 %). Mean signed bias
+      **−10.4 %** (t-CI −54.8 … +34.0 %), which is noisy at n = 10: one low-protein dish (13.1 g
+      reference) was read at 32 g (+144 %).
+    - **Totals over the set:** 304 g against 443 g, **−31 %**, about the same under-read as kcal.
+      Without the hidden-oil dish: MAPE 41.7 %, bias −2.3 %.
+    - **kcal in the same run:** MAPE 31.5 %, bias −25.9 %, matching run 1.
+    - The per-dish table is in the photo session's results note.
+  - **Decision:** the factor stays on **kcal only**. Protein's per-dish error is too wide to
+    calibrate from 10 dishes. The summed −31 % is a **known limit**: the app shows photo protein as
+    "check this" (or a range), and protein is revisited with more dishes before any scaling.
 - **When it's skipped:** when the `note` states an amount, meaning the shared `parsePortion`
   finds a quantity in it, **or** it contains a digit. It's one tested parser, with no word list.
 - **What the meal `PhotoEstimate` gains:**
