@@ -125,9 +125,9 @@ function changes(): ClaudeChange[] {
   ];
   return demoList;
 }
-export async function demoChanges(before?: string): Promise<{ changes: ClaudeChange[]; more: boolean }> {
+export async function demoChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   refuseOutsideDev();
-  return { changes: before ? [] : [...changes()], more: false };
+  return { changes: before ? [] : [...changes()], nextBefore: null };
 }
 export async function demoUndo(id: string): Promise<UndoResult> {
   refuseOutsideDev();

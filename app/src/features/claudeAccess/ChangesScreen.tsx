@@ -32,6 +32,7 @@ export const changesCopy = {
   undone: 'Undone',
   changedSince: 'You’ve changed this since, so it can’t be undone here.',
   already: 'Already undone.',
+  gone: 'This can’t be undone any more: the entry is gone.',
   failed: 'That didn’t go through. Try again.',
   more: 'Show older',
   load: 'Can’t load the changes right now.',
@@ -79,7 +80,7 @@ export function ChangesScreen() {
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
   const offline = useNetwork((s) => s.online === false);
   const [changes, setChanges] = useState<ClaudeChange[] | null>(null);
-  const [more, setMore] = useState(false);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -90,7 +91,7 @@ export function ChangesScreen() {
       const page = await fetchClaudeChanges(before);
       setFailed(false);
       setChanges((cur) => (before && cur ? [...cur, ...page.changes] : page.changes));
-      setMore(page.more);
+      setNextBefore(page.nextBefore);
     } catch {
       setFailed(true);
     }
@@ -102,7 +103,7 @@ export function ChangesScreen() {
       .then((page) => {
         if (!alive) return;
         setChanges(page.changes);
-        setMore(page.more);
+        setNextBefore(page.nextBefore);
       })
       .catch(() => {
         if (alive) setFailed(true);
@@ -116,7 +117,7 @@ export function ChangesScreen() {
     setBusy(c.id);
     try {
       const r = await undoClaudeChange(c.id);
-      setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : changesCopy.already }));
+      setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
       setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
     } catch {
       setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
@@ -179,8 +180,8 @@ export function ChangesScreen() {
         </Section>
       )}
       {offline && changes?.some((c) => c.undoable) ? <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{changesCopy.offline}</Text> : null}
-      {more ? (
-        <Pressable testID="claude-changes-more" accessibilityRole="button" onPress={() => void load(changes?.at(-1)?.id)} style={styles.button}>
+      {nextBefore ? (
+        <Pressable testID="claude-changes-more" accessibilityRole="button" onPress={() => void load(nextBefore)} style={styles.button}>
           <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{changesCopy.more}</Text>
         </Pressable>
       ) : null}

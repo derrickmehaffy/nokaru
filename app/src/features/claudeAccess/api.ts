@@ -137,31 +137,25 @@ export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
 export const CHANGES_PAGE = 50;
 
-/** The list in the body: a bare array, or under `changes`, `items` or `data`. */
-function listOf(body: unknown): unknown[] {
-  if (Array.isArray(body)) return body;
-  const o = (body ?? {}) as Record<string, unknown>;
-  for (const k of ['changes', 'items', 'data']) if (Array.isArray(o[k])) return o[k] as unknown[];
-  return [];
-}
+/** The answer (server, #129 at 99e6d00): `{ changes, nextBefore }`, nextBefore null after the last page. */
+const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.union([z.string(), z.number()]).transform(String).nullable() });
 
 /** GET /api/me/claude-changes?before=: newest first, 50 a page. No entry text or numbers: the app looks those up locally. */
-export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; more: boolean }> {
+export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   if (demo && inDemo()) return demo.demoChanges(before);
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}) });
-  const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: z.unknown() });
-  const raw = listOf(body);
+  const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
   const changes: ClaudeChange[] = [];
-  for (const c of raw) {
+  for (const c of body.changes) {
     const r = ChangeSchema.safeParse(c);
     if (r.success) changes.push(r.data);
   }
-  return { changes, more: raw.length >= CHANGES_PAGE };
+  return { changes, nextBefore: body.nextBefore };
 }
 
-export type UndoResult = 'undone' | 'changed_since' | 'already';
+export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone';
 
-/** POST /api/me/claude-changes/:id/undo. 409 changed_since: edited since; a second undo is 409 or 404. */
+/** POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409 already_undone; 404 (no such change, or its entry is gone). */
 export async function undoClaudeChange(id: string): Promise<UndoResult> {
   if (demo && inDemo()) return demo.demoUndo(id);
   try {
@@ -169,7 +163,8 @@ export async function undoClaudeChange(id: string): Promise<UndoResult> {
     return 'undone';
   } catch (e) {
     if (e instanceof ApiError && e.code === 'changed_since') return 'changed_since';
-    if (e instanceof ApiError && (e.status === 409 || e.status === 404)) return 'already';
+    if (e instanceof ApiError && e.status === 409) return 'already';
+    if (e instanceof ApiError && e.status === 404) return 'gone';
     throw e;
   }
 }

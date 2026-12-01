@@ -69,10 +69,12 @@ beforeEach(() => {
     if (method === 'GET' && url.pathname === '/api/me/claude-changes') {
       const before = url.searchParams.get('before');
       const from = before ? list.findIndex((c) => c.id === before) + 1 : 0;
-      return json(200, { changes: list.slice(from, from + Number(url.searchParams.get('limit'))) });
+      const page = list.slice(from, from + Number(url.searchParams.get('limit')));
+      const last = from + page.length < list.length ? page.at(-1)!.id : null;
+      return json(200, { changes: page, nextBefore: last });
     }
     if (method === 'POST' && /\/undo$/.test(url.pathname)) {
-      return undoAnswer.status === 200 ? json(200, {}) : json(undoAnswer.status, { error: { status: undoAnswer.status, details: undoAnswer.code ? { code: undoAnswer.code } : {} } });
+      return undoAnswer.status === 200 ? json(200, { change: {} }) : json(undoAnswer.status, { error: { status: undoAnswer.status, details: undoAnswer.code ? { code: undoAnswer.code } : {} } });
     }
     return json(404, {});
   });
@@ -126,18 +128,21 @@ it('Undo: "Undone"; edited since: in words; a second undo: "Already undone."', a
   expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('You’ve changed this since, so it can’t be undone here.');
 });
 
-it('a second undo (404) says already undone; offline, Undo is disabled', async () => {
-  list = [change('c3'), change('c2')];
-  undoAnswer = { status: 404 };
+it('409 already_undone and 404 (the entry is gone) each say so; offline, Undo is disabled', async () => {
+  list = [change('c4'), change('c3'), change('c2')];
+  undoAnswer = { status: 409, code: 'already_undone' };
   await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
-  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Already undone.');
+  await fireEvent.press(await screen.findByTestId('claude-change-undo-c4'));
+  expect(await screen.findByTestId('claude-change-note-c4')).toHaveTextContent('Already undone.');
+  undoAnswer = { status: 404 };
+  await fireEvent.press(screen.getByTestId('claude-change-undo-c3'));
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('This can’t be undone any more: the entry is gone.');
   useNetwork.setState({ online: false });
   expect(await screen.findByText('Needs a connection')).toBeOnTheScreen();
   expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
 });
 
-it('pages of 50 with before=; nothing in 30 days says so', async () => {
+it('pages of 50, following nextBefore until it is null', async () => {
   list = Array.from({ length: 60 }, (_, i) => change(`c${100 - i}`));
   await renderIt();
   expect(await screen.findAllByTestId(/^claude-change-c\d+$/)).toHaveLength(50);
