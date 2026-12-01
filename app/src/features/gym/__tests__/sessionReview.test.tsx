@@ -121,8 +121,8 @@ it('a gym day in History lists its sessions in start order, and one opens its re
   expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
   expect(screen.getByText('At Iron Works')).toBeTruthy();
   expect(screen.getByTestId('session-review-time')).toHaveTextContent('18:02 – 18:54 · 52 min');
-  expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · Warm-up 5 min`);
-  expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Warm-up45 lb × 10Set 190 lb × 10Set 290 lb × 9/);
+  expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · Warm‑up 5 min`);
+  expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Warm‑up45 lb × 10Set 190 lb × 10Set 290 lb × 9/);
   expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(new RegExp(`^2${exerciseInfo(SWAP)!.name}`));
   // Each exercise's header is one screen-reader stop, "2 of 3" not "2/3" (QA on #216)
   const head = screen.getByTestId(`review-head-${B}`);
