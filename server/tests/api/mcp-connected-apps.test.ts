@@ -96,7 +96,7 @@ const me = (path: string) => request().get(path).set(as(member.token));
 const apps = async () => (await me('/api/me/connected-apps')).body as { sharing: boolean; apps: Array<{ id: string; clientHost: string; lastUsedAt: string | null; verified: boolean }> };
 
 describe('the consent screen (Draft A) and the sharing consent', () => {
-  it('Draft A, read-only: no write opt-in, Health Connect off with its disclosure, equal Allow and Don’t allow', async () => {
+  it('Draft A, per area (M7a): no write opt-in, Health Connect off with its disclosure, equal Allow and Don’t allow', async () => {
     const { consent } = await toConsent(params(pkce().challenge));
     expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
     expect(consent.text).toContain('It can’t change anything.');
@@ -107,7 +107,14 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     expect(consent.text).toContain('Steps and workouts that Nokaru reads from Health Connect will also be available to Claude');
     expect(consent.text).toMatch(/<input type="checkbox" name="include_health_connect" value="1">/);
     expect(consent.text).toMatch(/value="deny">Don’t allow<\/button>/);
-    expect(consent.text).toMatch(/value="allow">Allow<\/button>/);
+    expect(consent.text).toMatch(/value="allow">Allow \(read only\)<\/button>/);
+    // Advanced: a choice per non-health area, read by default; the health areas are checkboxes only
+    expect(consent.text).toMatch(/<input type="radio" name="area_meals" value="read" checked>/);
+    expect(consent.text).toMatch(/<input type="radio" name="area_meals" value="none">/);
+    expect(consent.text).not.toMatch(/name="area_health_connect"|name="area_hurt_reports" value="read"/);
+    expect(consent.text).toMatch(/<input type="checkbox" name="area_hurt_reports" value="1">/);
+    expect(consent.text).not.toMatch(/value="write"/);
+    expect(consent.text).toMatch(/value="allow_custom">Allow my choices<\/button>/);
   });
 
   it('sharing is off at first; Allow on this screen turns it on and logs the consent with its wording version', async () => {
@@ -115,7 +122,7 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     await connect();
     expect((await apps()).sharing).toBe(true);
     const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null } });
-    expect(grant.consentVersion).toBe('draft-A-2026-11-29');
+    expect(grant.consentVersion).toBe('draft-A-areas-2026-12-01');
     expect(grant.consentedAt).toBeTruthy();
   });
 
@@ -127,6 +134,63 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     } finally {
       getStrapi().config.set('plugin::end-users-mcp.copy', {});
     }
+  });
+});
+
+describe('per-area consent (M7a slice 1b): the grant stores exactly what was picked', () => {
+  const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
+  const consentWith = async (fields: Record<string, string>) => {
+    const { verifier, challenge } = pkce();
+    const p = params(challenge);
+    const { jar, consent } = await toConsent(p);
+    const res = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), ...fields });
+    expect(res.status).toBe(302);
+    void verifier;
+    return res;
+  };
+  const NON_HEALTH = ['checkins', 'days_off', 'gym', 'meals', 'steps', 'targets', 'water', 'weights'];
+
+  it('"Allow (read only)": every non-health area at read, health areas none; the ceiling is the same; Advanced fields are ignored', async () => {
+    await consentWith({ decision: 'allow', area_meals: 'none', area_gym: 'none' });
+    const g = await grantNow();
+    expect(Object.keys(g.areas).sort()).toEqual([...NON_HEALTH, 'health_connect', 'hurt_reports'].sort());
+    for (const a of NON_HEALTH) expect(g.areas[a]).toBe('read');
+    expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
+    expect(g.ceiling).toEqual(g.areas);
+    expect(g.includeHealthConnect).toBe(false);
+  });
+
+  it('"Allow my choices": each area as picked; health areas only by their own checkbox', async () => {
+    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'none', area_gym: 'read', include_health_connect: '1' });
+    const g = await grantNow();
+    expect(g.areas).toMatchObject({ meals: 'read', weights: 'none', gym: 'read', health_connect: 'read', hurt_reports: 'none' });
+    // An area missing from the form is none, not read
+    expect(g.areas.steps).toBe('none');
+    expect(g.includeHealthConnect).toBe(true);
+    expect(g.ceiling).toEqual(g.areas);
+  });
+
+  it('fail closed: write (not offered yet), an unknown level, or a made-up area never widen anything', async () => {
+    await consentWith({ decision: 'allow_custom', area_meals: 'write', area_weights: 'admin', area_made_up: 'read', area_health_connect: 'read' });
+    const g = await grantNow();
+    expect(g.areas).toMatchObject({ meals: 'none', weights: 'none', health_connect: 'none' });
+    expect(g.areas).not.toHaveProperty('made_up');
+    expect(JSON.stringify(g.areas)).not.toContain('write');
+  });
+
+  it('a re-consent replaces the levels: nothing from before is kept', async () => {
+    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'read' });
+    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'none' });
+    const g = await grantNow();
+    expect(g.areas).toMatchObject({ meals: 'read', weights: 'none' });
+    expect(g.ceiling).toMatchObject({ meals: 'read', weights: 'none' });
+  });
+
+  it('deny stores nothing new', async () => {
+    const before = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id } } });
+    const res = await consentWith({ decision: 'deny' });
+    expect(new URL(res.headers.location).searchParams.get('error')).toBe('access_denied');
+    expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id } } })).toBe(before);
   });
 });
 

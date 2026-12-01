@@ -121,7 +121,8 @@ describe('input edges on screens', () => {
   it.each([
     ['features/today/LogBox.tsx', 1],
     ['features/history/HistoryDayScreen.tsx', 2],
-    ['features/meal/MealDetailScreen.tsx', 1],
+    // The number cells, and the "Fix this" text field (meal-finetune §C).
+    ['features/meal/MealDetailScreen.tsx', 2],
   ])('%s gives its inputs the inputBorder edge', (file, count) => {
     const fs = jest.requireActual<typeof import('fs')>('fs');
     const path = jest.requireActual<typeof import('path')>('path');

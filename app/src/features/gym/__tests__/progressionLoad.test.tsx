@@ -209,8 +209,11 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
     train(g, [set('seated-row', 'band-row', 0, 12, 1), set('seated-row', 'band-row', 0, 12, 2)]);
     await openDay();
     await expand('seated-row');
+    // How to set up starts closed (task COVER): the note is in it.
+    await fireEvent.press(screen.getByTestId('howto-seated-row'));
     expect(screen.getByTestId('warmup-note-seated-row')).toHaveTextContent(copy['lift.warmup.easy']);
     await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup.easy']);
     await expand('seated-row');
     expect(screen.getByTestId('hint-seated-row')).toHaveTextContent('Next time: a stronger band, or sit further back');
@@ -223,6 +226,7 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     await openDay();
     await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup']);
   });
 });
