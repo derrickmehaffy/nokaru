@@ -9,7 +9,6 @@ import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { groupThousands, SLOT_LABEL } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
-import { useLogDraft } from '@/state/draft';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -57,7 +56,8 @@ function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.g
     setBusy(true);
     setError(null);
     const t0 = now();
-    const slot = useLogDraft.getState().slot ?? slotForRecipe(recipe, defaultSlot(new Date(t0), tz));
+    // Today's slot picker isn't on this screen, so its choice doesn't apply: the recipe's meal tag, else the time of day.
+    const slot = slotForRecipe(recipe, defaultSlot(new Date(t0), tz));
     try {
       await madeThis(db, recipe, servings, { slot, tz, at: t0 });
       AccessibilityInfo.announceForAccessibility(`Added ${recipe.title} to ${SLOT_LABEL[slot]}`);
