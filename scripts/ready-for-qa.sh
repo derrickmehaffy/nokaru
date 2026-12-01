@@ -13,9 +13,10 @@
 #   2. App, when the branch touches app/ or server/src/shared/ (the app imports @nokaru/shared):
 #      typecheck, lint, and Jest on the related tests (the whole app suite if none are found).
 #   3. Server, when it touches server/: typecheck (app, tests and admin, as `npm run typecheck`),
-#      lint, and Jest. The server's API suites reach src/ through dist/ over HTTP, so Jest's import
-#      graph finds no related tests for most middleware, service, route or schema changes: when it
-#      finds none (or only non-code files changed), the WHOLE server suite runs. Server Jest runs
+#      lint, and Jest. The server's jest.config has `roots: ['<rootDir>/tests']`, so src/ files are
+#      never in Jest's module map and --findRelatedTests can only match test files; the API suites
+#      also reach src/ through dist/ over HTTP. So when ANYTHING outside server/tests/ changed, the
+#      WHOLE server suite runs; only a tests-only branch runs just its changed test files. Server Jest runs
 #      through `npm test --`, so `pretest` builds the plugins (without it every suite fails with
 #      "Metadata for plugin::end-users.user not found").
 #   A Jest step never reports ok having run no suites; the summary says how many ran.
@@ -152,8 +153,11 @@ if [ -n "$server_files" ]; then
   step "Server: lint"; (cd server && npm run --silent lint) || finish fail "server lint"
   step "Server: Jest"
   mapfile -t rel < <(printf '%s\n' "$server_files" | grep -E '\.(ts|tsx|js|mjs)$' | while IFS= read -r f; do printf '%s/%s\n' "$root" "$f"; done || true)
-  # Non-code server changes (schemas, config) still change behaviour: with no code files, run_jest
-  # gets no files and runs the whole suite
+  # Anything outside server/tests/ (src, config, schemas, scripts): the whole suite, because Jest
+  # can't map src/ to tests (roots is tests/ only). A tests-only branch: just those test files.
+  if printf '%s\n' "$server_files" | grep -qvE '^server/tests/'; then
+    rel=()
+  fi
   run_jest server "${rel[@]}" || finish fail "server Jest"
   note "server: ok ($jest_note)"
 else
