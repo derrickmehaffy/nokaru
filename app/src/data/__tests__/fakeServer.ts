@@ -140,6 +140,8 @@ const NATURAL_KEYS: Record<string, string> = {
   'check-ins': 'weekOf',
   // The server has no unique index for daily steps today; enforced only when a test asks.
   'daily-steps': 'localDate',
+  // activity.md §1: one live row per owner and hcRecordId, on POST and on PUT
+  'activity-sessions': 'hcRecordId',
 };
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
@@ -366,6 +368,17 @@ export function createFakeServer() {
       }
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
+      // activity.md §1: a PUT that would make a second live row hold an hcRecordId is 409 too
+      if (server.enforceNaturalKeys && type === 'activity-sessions') {
+        const next = { ...row, ...data };
+        const taken = next.hcRecordId != null && !next.deletedAt
+          ? rows.find((r) => r !== row && r.owner === server.user && !r.deletedAt && r.hcRecordId === next.hcRecordId)
+          : undefined;
+        if (taken) {
+          const details = { code: 'already_exists', field: 'hcRecordId', documentId: taken.documentId, clientId: taken.clientId };
+          throw new ApiError('conflict', { status: 409, message: 'already_exists', body: { error: { status: 409, name: 'ConflictError', message: 'already_exists', details } } });
+        }
+      }
       if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
       const wasLive = !row.deletedAt;
       Object.assign(row, data, { updatedAt: stamp() });

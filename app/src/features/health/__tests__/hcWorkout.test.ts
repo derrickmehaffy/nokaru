@@ -5,7 +5,16 @@
  */
 import * as lib from 'react-native-health-connect';
 
-import { grantedWorkoutReads, requestWorkoutReads, setHcForTests, WORKOUT_READS, workoutWindowTotals } from '../hc';
+import {
+  exerciseSessions,
+  grantedImportReads,
+  grantedWorkoutReads,
+  requestImportReads,
+  requestWorkoutReads,
+  setHcForTests,
+  WORKOUT_READS,
+  workoutWindowTotals,
+} from '../hc';
 
 jest.mock('react-native-health-connect', () => ({
   SdkAvailabilityStatus: { SDK_UNAVAILABLE: 1, SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED: 2, SDK_AVAILABLE: 3 },
@@ -16,6 +25,7 @@ jest.mock('react-native-health-connect', () => ({
   openHealthConnectSettings: jest.fn(),
   aggregateGroupByPeriod: jest.fn(),
   aggregateRecord: jest.fn(),
+  readRecords: jest.fn(),
 }));
 
 const m = lib as jest.Mocked<typeof lib>;
@@ -118,5 +128,73 @@ describe('a window’s totals', () => {
     m.getSdkStatus.mockResolvedValue(1);
     await expect(workoutWindowTotals(START, END, ALL)).resolves.toMatchObject({ avgHr: null, activeKcal: null });
     expect(m.aggregateRecord).not.toHaveBeenCalled();
+  });
+});
+
+describe('imports: exercise sessions and their permissions', () => {
+  const page = (records: unknown[], pageToken?: string) => ({ records, pageToken }) as never;
+  const session = (id: string | undefined, origin: string | undefined, start: string, end: string, segments: unknown[] = []) => ({
+    recordType: 'ExerciseSession',
+    exerciseType: 56,
+    startTime: start,
+    endTime: end,
+    segments,
+    metadata: { id, dataOrigin: origin },
+  });
+
+  it('reads every page, oldest first, keeping paused and rest segments only', async () => {
+    m.readRecords
+      .mockResolvedValueOnce(
+        page(
+          [
+            session('a', ZEPP, START, END, [
+              { startTime: START, endTime: END, segmentType: 39, repetitions: 0 },
+              { startTime: START, endTime: END, segmentType: 58, repetitions: 0 },
+            ]),
+          ],
+          'next',
+        ),
+      )
+      .mockResolvedValueOnce(page([session('b', 'com.strava', START, END)]));
+    const out = await exerciseSessions(START, END);
+    expect(out.map((r) => [r.id, r.origin, r.paused.length])).toEqual([
+      ['a', ZEPP, 1],
+      ['b', 'com.strava', 0],
+    ]);
+    expect(m.readRecords).toHaveBeenNthCalledWith(1, 'ExerciseSession', {
+      timeRangeFilter: { operator: 'between', startTime: START, endTime: END },
+      ascendingOrder: true,
+      pageSize: 100,
+    });
+    expect(m.readRecords).toHaveBeenNthCalledWith(2, 'ExerciseSession', expect.objectContaining({ pageToken: 'next' }));
+  });
+
+  it('skips records without an id, an origin or a positive span; rethrows a native error', async () => {
+    m.readRecords.mockResolvedValueOnce(
+      page([session(undefined, ZEPP, START, END), session('x', undefined, START, END), session('y', ZEPP, END, START), session('ok', ZEPP, START, END)]),
+    );
+    expect((await exerciseSessions(START, END)).map((r) => r.id)).toEqual(['ok']);
+    m.readRecords.mockRejectedValueOnce(new Error('SecurityException'));
+    await expect(exerciseSessions(START, END)).rejects.toThrow('SecurityException');
+  });
+
+  it('the import sheet asks for exercise with the workout reads, and history only when asked', async () => {
+    m.requestPermission.mockResolvedValue([] as never);
+    m.getGrantedPermissions.mockResolvedValue([{ accessType: 'read', recordType: 'ExerciseSession' }] as never);
+    await expect(requestImportReads(false)).resolves.toEqual({ exercise: true, history: false });
+    expect(m.requestPermission).toHaveBeenLastCalledWith([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'HeartRate' },
+      { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
+      { accessType: 'read', recordType: 'Distance' },
+    ]);
+    m.getGrantedPermissions.mockResolvedValue([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'ReadHealthDataHistory' },
+    ] as never);
+    await expect(requestImportReads(true)).resolves.toEqual({ exercise: true, history: true });
+    expect(m.requestPermission).toHaveBeenLastCalledWith(expect.arrayContaining([{ accessType: 'read', recordType: 'ReadHealthDataHistory' }]));
+    m.getSdkStatus.mockResolvedValue(1);
+    await expect(grantedImportReads()).resolves.toEqual({ exercise: false, history: false });
   });
 });

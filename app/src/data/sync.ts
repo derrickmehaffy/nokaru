@@ -45,6 +45,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
 import { dailyStepsCarryOver } from '../features/health/merge';
+import { activitySessions } from '../features/activity/schema';
 
 /** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
 export { onRekey, type RekeyHook } from './rekeyMap';
@@ -405,11 +406,13 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
  * features/checkin/schema.ts). A live server row can clash with a different live local
  * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf'>> = {
+const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId'>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
   daily_steps: 'localDate',
+  // One live row per Health Connect record (docs/contracts/activity.md §1); merges: activityClash
+  activity_sessions: 'hcRecordId',
 };
 
 type Row = Record<string, unknown>;
@@ -476,6 +479,11 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
+  if (entity === 'activity_sessions') {
+    const decided = activityClash(db, srv, rival, value as string);
+    if (decided) return decided;
+  }
+
   // Both rows are on the server: keep the lower documentId, the same choice on every device,
   // so two devices pulling each other's row in crossed order can't each delete the one they
   // keep (docs/contracts/sync.md; the clash is otherwise decided by which row is local).
@@ -483,6 +491,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: CLASH_CARRY[entity]?.(srv, rival) ?? null };
   }
 
+  removeRival(db, entity, rival);
+  return { kind: 'serverKept', carry: CLASH_CARRY[entity]?.(rival, srv) ?? null };
+}
+
+/** The losing local row goes: dropped with its ops if it never reached the server, else tombstoned everywhere. */
+function removeRival(db: Db, entity: EntityName, rival: { clientId: string; documentId: string | null }): void {
+  const table = ENTITY_TABLES[entity] as typeof dayOffs;
   const rivalOps = db
     .select()
     .from(outbox)
@@ -497,7 +512,54 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
   }
-  return { kind: 'serverKept', carry: CLASH_CARRY[entity]?.(rival, srv) ?? null };
+}
+
+/**
+ * Two live activity rows hold one Health Connect record (docs/contracts/activity.md §3). A Nokaru
+ * workout always beats an import (never the documentId tiebreak, which could delete a workout):
+ *  - a local Nokaru workout (merging the record) and a pulled import row: the import row is
+ *    stored tombstoned with its delete queued, and the merge goes ahead;
+ *  - a pulled Nokaru workout (another phone merged the record into it) and a local Nokaru
+ *    workout merging it too: ours drops the merge (its hcRecordId and hcOrigin), keeping its
+ *    own numbers, and both workouts stay;
+ *  - a pulled Nokaru workout and a local import row: the import row goes;
+ * Two imports fall through to the generic rule (one kept on every device).
+ */
+function activityClash(db: Db, srv: ServerEntity, rival: Row & { clientId: string; documentId: string | null }, recordId: string): Clash | null {
+  const ours = rival.source;
+  const theirs = srv.source;
+  if (ours === 'nokaru' && theirs === 'health_connect') return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: null };
+  if (ours === 'nokaru' && theirs === 'nokaru') {
+    dropActivityMerge(db, rival.clientId, recordId);
+    return { kind: 'none' };
+  }
+  if (ours === 'health_connect' && theirs === 'nokaru') {
+    removeRival(db, 'activity_sessions', rival);
+    return { kind: 'serverKept', carry: null };
+  }
+  return null;
+}
+
+const MERGE_KEYS = ['hcRecordId', 'hcOrigin'] as const;
+
+/** Takes a merge back on one Nokaru workout: its hcRecordId/hcOrigin locally and in its queued ops. */
+function dropActivityMerge(db: Db, clientId: string, recordId: string): void {
+  db.update(activitySessions)
+    .set({ hcRecordId: null, hcOrigin: null })
+    .where(and(eq(activitySessions.clientId, clientId), eq(activitySessions.hcRecordId, recordId)))
+    .run();
+  const ops = db
+    .select()
+    .from(outbox)
+    .where(and(eq(outbox.entity, 'activity_sessions'), eq(outbox.clientId, clientId)))
+    .all();
+  for (const o of ops) {
+    if (o.op === 'delete' || o.payload?.hcRecordId !== recordId) continue;
+    const payload = { ...o.payload };
+    for (const k of MERGE_KEYS) delete payload[k];
+    if (o.op === 'update' && Object.keys(payload).length === 0) db.delete(outbox).where(eq(outbox.id, o.id)).run();
+    else db.update(outbox).set({ payload }).where(eq(outbox.id, o.id)).run();
+  }
 }
 
 /**
@@ -818,10 +880,17 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
     const documentId = localDocumentId(db, entity, o.clientId);
     if (!documentId) return 'wait'; // its create hasn't been acked yet
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
-    const res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
-      method: 'PUT',
-      body: json({ data: pushData(entity, data) }),
-    });
+    let res: One;
+    try {
+      res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
+        method: 'PUT',
+        body: json({ data: pushData(entity, data) }),
+      });
+    } catch (e) {
+      const taken = entity === 'activity_sessions' && o.op === 'update' && e instanceof ApiError && e.kind === 'conflict' ? alreadyExists(entity, e) : null;
+      if (taken?.field === 'hcRecordId' && typeof o.payload.hcRecordId === 'string') return await resolveActivityMerge(db, api, o, base, run, taken.documentId);
+      throw e;
+    }
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {
     return failOp(db, o, e, opts);
@@ -834,10 +903,50 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
  * `details: { code: 'already_exists', field, documentId, clientId }`. Only for an entity
  * with a NATURAL_KEY; any other 409 keeps the clientId path (resolveConflict).
  */
-function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string } | null {
+function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string; field: unknown } | null {
   if (!NATURAL_KEY[entity]) return null;
   const d = (e.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
-  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId } : null;
+  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId, field: d.field } : null;
+}
+
+/** Merge ops already retried once after tombstoning an import row (a second 409 drops the merge). */
+const mergeRetried = new Set<number>();
+
+/**
+ * A merge PUT (an activity session taking a Health Connect record) got 409 `already_exists`: the
+ * server already has a live row holding that record, which this phone hasn't pulled yet
+ * (docs/contracts/activity.md §3):
+ *  - an import row: tombstone it on the server, then send the merge again, once;
+ *  - a Nokaru workout (another phone merged the record into it), or a second 409: drop this
+ *    merge (hcRecordId and hcOrigin); the workout keeps its own numbers, sent without them.
+ */
+async function resolveActivityMerge(db: Db, api: Api, o: OpRow, base: string, run: Run, documentId: string): Promise<Outcome> {
+  const recordId = o.payload.hcRecordId as string;
+  if (!mergeRetried.has(o.id)) {
+    const q = encode([
+      ['filters[documentId][$eq]', documentId],
+      ['pagination[start]', '0'],
+      ['pagination[limit]', '1'],
+      ['pagination[withCount]', 'false'],
+      ...fieldParams('activity_sessions'),
+    ]);
+    const found = (await call<Many>(run, api, `${base}?${q}`)).data[0];
+    if (!found || found.deletedAt) return 'retry'; // gone meanwhile: the merge can go now
+    if (found.source === 'health_connect') {
+      mergeRetried.add(o.id);
+      const gone = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams('activity_sessions'))}`, {
+        method: 'PUT',
+        body: json({ data: { deletedAt: nowIso() } }),
+      });
+      db.transaction((tx) => {
+        applyServerRow(tx as unknown as Db, 'activity_sessions', gone.data);
+      });
+      return 'retry';
+    }
+  }
+  mergeRetried.delete(o.id);
+  db.transaction((tx) => dropActivityMerge(tx as unknown as Db, o.clientId, recordId));
+  return 'retry';
 }
 
 /**
