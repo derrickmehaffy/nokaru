@@ -23,6 +23,7 @@ import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
+import { waterCapMiddleware } from './middlewares/document/water-cap';
 import { effortFrom } from './services/estimator';
 import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
@@ -50,6 +51,7 @@ export default {
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    strapi.documents.use(waterCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
     strapi.documents.use(approvedEmailMiddleware(strapi) as never);
