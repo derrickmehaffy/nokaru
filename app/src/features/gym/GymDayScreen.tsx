@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -51,7 +51,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural, type CopyKey } from './copy';
+import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
@@ -107,7 +107,7 @@ import {
   weightStep,
   weightStepText,
 } from './plan';
-import { hintFor, raisesWeight } from './progress';
+import { hintFor, nextTimeText, raisesWeight } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -917,6 +917,7 @@ function GymDay({
   const warmupRow = (
     <CardioRow
       testID="warmup-card"
+      machine={cardio.warmup.equipment}
       text={cardioRow('warmup', cardio.warmup, PLANNED_MINUTES.warmup, draft.warmup.doneMinutes)}
       lines={warmupLines}
       timer={draft.warmup}
@@ -929,6 +930,7 @@ function GymDay({
   const finisherRow = (
     <CardioRow
       testID="finisher-card"
+      machine={cardio.finisher.equipment}
       text={cardioRow('finisher', cardio.finisher, PLANNED_MINUTES.finisher, draft.finisher.doneMinutes)}
       lines={[copy['cardio.talk.easy'], copy['cardio.talk.moderate']]}
       timer={draft.finisher}
@@ -1397,6 +1399,7 @@ function RestBar({ rest, onAdd, onSkip, inPane = false }: { rest: RestState; onA
  */
 function CardioRow({
   testID,
+  machine,
   text,
   lines,
   timer,
@@ -1406,6 +1409,8 @@ function CardioRow({
   onDone,
 }: {
   testID: string;
+  /** This gym's machine for the block (shared selectCardio): its "What it looks like ↗" link. */
+  machine: string | null;
   text: string;
   lines: string[];
   timer: CardioTimer;
@@ -1482,6 +1487,7 @@ function CardioRow({
               {l}
             </Text>
           ))}
+          {machine ? <ImageSearchLink machine={machine} name={text} testID={`${testID}-look`} /> : null}
         </View>
       ) : null}
     </View>
@@ -1635,26 +1641,8 @@ function ExerciseRow({
   );
 }
 
-export { hintFor } from './progress';
-
-/**
- * The copy key for a hint on this variant (copy deck "By load"). The shared rule returns
- * hint.holdWeight / hint.backOff for every load: an assisted move says "help", not a weight, and
- * "no help again" at 0. A bodyweight or band "harder" uses the exercise's own step when the deck
- * has one, else the generic line.
- */
-export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  if (assisted && hint.copyKey === 'hint.holdWeight') {
-    return 'nextWeight' in hint && hint.nextWeight === 0 ? 'hint.holdWeight.assistZero' : 'hint.holdWeight.assist';
-  }
-  if (assisted && hint.copyKey === 'hint.backOff') return 'hint.backOff.assist';
-  if (hint.copyKey === 'hint.harder') {
-    const own = `harder.${variantId}`;
-    if (own in copy) return own as CopyKey;
-  }
-  return hint.copyKey as CopyKey;
-}
+// The hint helpers live in progress.ts (shared with the session review); re-exported for existing imports
+export { hintCopyKey, hintFor } from './progress';
 
 /**
  * "Last time" for this variant, by its load: a weight for external moves, help for assisted
@@ -1761,8 +1749,7 @@ function MachineCard({
       if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
       return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
     }
-    const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
-    return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
+    return nextTimeText(hint, variantId, spoken);
   };
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });

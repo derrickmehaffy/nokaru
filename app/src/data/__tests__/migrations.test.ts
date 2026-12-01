@@ -39,6 +39,9 @@ const PINNED = {
   // origin/main at #89 (f98e133): shipped in the 1.1.0 APK, so pinned too (frozen).
   '0007_daily_steps.sql': '2c93730052ddc1e8cf9976df7ecd24c9f32882049d7e38610962288a683e687a',
   'meta/0007_snapshot.json': 'ab6518e7cbbe0ad76cea50de94a61ed73252154d1ef0640b78c07b60a067dc90',
+  // origin/main at #104 (1234de3): shipped in 1.2.x, so pinned too (frozen).
+  '0008_daily_steps_time_zone.sql': 'f71182e3192d847a7722d63a365053e2ece4ea9aa822163d54a656e91bf9a954',
+  'meta/0008_snapshot.json': '87310fff97ca34776933c81b34aa2745aa8eba0f5a7ef575b7058a40e10a431e',
 };
 const PINNED_JOURNAL = [
   { idx: 0, version: '6', when: 1795923282279, tag: '0000_sour_terrax', breakpoints: true },
@@ -49,6 +52,7 @@ const PINNED_JOURNAL = [
   { idx: 5, version: '6', when: 1795982422015, tag: '0005_incline_feedback', breakpoints: true },
   { idx: 6, version: '6', when: 1795985246329, tag: '0006_check_ins', breakpoints: true },
   { idx: 7, version: '6', when: 1795995136007, tag: '0007_daily_steps', breakpoints: true },
+  { idx: 8, version: '6', when: 1796004694247, tag: '0008_daily_steps_time_zone', breakpoints: true },
 ];
 
 const statements = (file: string) =>
@@ -75,12 +79,12 @@ function phase1Db() {
 }
 
 describe('migrations (append-only)', () => {
-  it('0000 to 0007 are unchanged (sha256 pinned)', () => {
+  it('0000 to 0008 are unchanged (sha256 pinned)', () => {
     for (const [file, digest] of Object.entries(PINNED)) expect([file, sha256(file)]).toEqual([file, digest]);
-    expect(readJournal().entries.slice(0, 8)).toEqual(PINNED_JOURNAL);
+    expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0008 in order, 0008_daily_steps_time_zone last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0009 in order, 0009_meal_estimate_exact last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -92,8 +96,9 @@ describe('migrations (append-only)', () => {
       '0006_check_ins',
       '0007_daily_steps',
       '0008_daily_steps_time_zone',
+      '0009_meal_estimate_exact',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -102,7 +107,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -151,6 +156,25 @@ describe('migrations (append-only)', () => {
     expect(statements('0008_daily_steps_time_zone.sql')).toEqual(['ALTER TABLE `daily_steps` ADD `timeZone` text;']);
   });
 
+  it('0009 only adds estimateExact to meal_entries, not null with a false default', () => {
+    expect(statements('0009_meal_estimate_exact.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `estimateExact` integer DEFAULT false NOT NULL;']);
+  });
+
+  it('upgrading a 0008 database (the 1.2.x APK) to 0009 keeps every meal, its label, op and cursor, with estimateExact false', () => {
+    const h = memoryDbUpTo('0008_daily_steps_time_zone');
+    h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, label, calories, proteinG, source)
+      values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[]', null, 420, 24, 'text'),
+             ('a2000000-0000-4000-8000-000000000002', null, ${T}, ${T}, '2026-11-28', 'snack', 'Cereal bar', null, '{"servingSize":"1 bar","kcalPerServing":190,"proteinPerServing":10,"servingsEaten":1}', null, null, 'manual')`);
+    h.db.run(sql`insert into sync_state (entity, cursorUpdatedAt, cursorDocumentId, pulledAt) values ('meal_entries', ${T}, 'mdoc', ${T})`);
+    h.db.run(sql`insert into outbox (entity, clientId, op, payload, attempts, status, createdAt)
+      values ('meal_entries', 'a2000000-0000-4000-8000-000000000001', 'update', '{"restaurantPortion":true}', 0, 'pending', ${T})`);
+    const before = ['meal_entries', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
+    h.upgrade();
+    const after = ['meal_entries', 'sync_state', 'outbox'].map((t) => h.db.all(sql.raw(`select * from ${t} order by rowid`)));
+    expect(after[0]).toEqual((before[0] as Record<string, unknown>[]).map((r) => ({ ...r, estimateExact: 0 })));
+    expect(after.slice(1)).toEqual(before.slice(1));
+  });
+
   it('upgrading a 0007 database (the 1.1.0 APK) to 0008 keeps every daily_steps row, its op and cursor, with a null zone', () => {
     const h = memoryDbUpTo('0007_daily_steps');
     h.db.run(sql`insert into daily_steps (clientId, documentId, updatedAt, deletedAt, localDate, steps, source)
@@ -192,7 +216,7 @@ describe('migrations (append-only)', () => {
     const tables = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'gyms', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'sync_state', 'outbox'];
     const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
     for (const rows of before) expect(rows.length).toBeGreaterThan(0);
-    h.upgrade();
+    h.upgradeTo('0007_daily_steps');
     expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
     expect(h.db.all(sql`select * from daily_steps`)).toEqual([]);
   });
@@ -224,7 +248,7 @@ describe('migrations (append-only)', () => {
     const tables = ['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'gyms', 'workout_sessions', 'rekey_map', 'sync_state', 'outbox', 'incline_feedback'];
     const before = tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)));
     for (const rows of before) expect(rows.length).toBeGreaterThan(0);
-    h.upgrade();
+    h.upgradeTo('0006_check_ins');
     expect(tables.map((t) => h.db.all(sql.raw(`select * from ${t}`)))).toEqual(before);
     expect(h.db.all(sql`select * from check_ins`)).toEqual([]);
   });
