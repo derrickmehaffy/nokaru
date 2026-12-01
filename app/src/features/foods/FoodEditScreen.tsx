@@ -326,7 +326,8 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 12 },
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  photoActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
+  // The meal's label sheet's spacing: both fit one row on the cover (360 dp)
+  photoActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   photoAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
   reading: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.md, borderWidth: 1 },
