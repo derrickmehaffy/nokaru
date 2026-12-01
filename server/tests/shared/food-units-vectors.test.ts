@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { convertQuantity, FOOD_UNITS, formatQuantity, parsePortion, scalePortion, type FoodUnitName, type MeasuredItem } from '../../src/shared';
+
 /**
- * The food-units vectors (docs/contracts/meal-finetune.md §B): one JSON file, run by the server and
- * the app against `parsePortion`, `convertQuantity`, `scalePortion` and `formatQuantity` in
- * `@nokaru/shared`. This file pins the fixture itself until those functions land; their own tests
- * then run every case below.
+ * The food-units vectors (docs/contracts/meal-finetune.md §B): one JSON file, run by the server
+ * (here) and the app (app/src/features/meal/__tests__/portion-vectors.test.ts) against
+ * `parsePortion`, `convertQuantity`, `scalePortion` and `formatQuantity` in `@nokaru/shared`.
  */
 
 const UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'cup', 'tbsp', 'tsp', 'scoop', 'serving', 'slice', 'piece'];
@@ -54,5 +55,26 @@ describe('food-units vectors', () => {
     const ozToCup = vectors.scale.find((c) => c.input.item.unit === 'oz' && c.input.unit === 'cup');
     expect(ozToCup?.expected).toBeNull();
     expect(vectors.scale.some((c) => c.input.item.unit === 'oz' && c.input.unit === 'oz' && c.expected)).toBe(true);
+  });
+});
+
+describe('the shared food-unit helpers pass every vector', () => {
+  it('FOOD_UNITS is the contract list', () => {
+    expect([...FOOD_UNITS]).toEqual(UNITS);
+  });
+  it.each(vectors.parse.map((c) => [JSON.stringify(c.input), c] as const))('parsePortion(%s)', (_, c) => {
+    expect(parsePortion(c.input)).toEqual(c.expected);
+  });
+  it.each(vectors.convert.map((c) => [JSON.stringify(c.input), c] as const))('convertQuantity(%s)', (_, c) => {
+    expect(convertQuantity(c.input.quantity, c.input.from as FoodUnitName, c.input.to as FoodUnitName)).toEqual(c.expected);
+  });
+  it.each(vectors.scale.map((c) => [`${c.input.item.name} ${c.input.item.portion} → ${c.input.quantity} ${c.input.unit}`, c] as const))(
+    'scalePortion(%s)',
+    (_, c) => {
+      expect(scalePortion(c.input.item as MeasuredItem, c.input.quantity, c.input.unit as FoodUnitName)).toEqual(c.expected);
+    },
+  );
+  it.each(vectors.format.map((c) => [JSON.stringify(c.input), c] as const))('formatQuantity(%s)', (_, c) => {
+    expect(formatQuantity(c.input.quantity, c.input.unit as FoodUnitName)).toBe(c.expected);
   });
 });

@@ -84,6 +84,14 @@ export const PULL_ENTITIES: readonly EntityName[] = [
  */
 export const AHEAD_OF_SERVER: ReadonlySet<EntityName> = new Set<EntityName>(['water_entries']);
 
+/**
+ * A server without the type's route: Strapi answers 404, or 405 when another route shares the
+ * path (seen on a real server: POST → 405, Allow: HEAD, GET), and a proxy may say 501.
+ */
+const NOT_ON_SERVER: ReadonlySet<number> = new Set([404, 405, 501]);
+export const notOnServer = (entity: string, e: unknown): boolean =>
+  AHEAD_OF_SERVER.has(entity as EntityName) && e instanceof ApiError && e.status !== undefined && NOT_ON_SERVER.has(e.status);
+
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
 
@@ -611,6 +619,8 @@ export function resetSyncRuntime(): void {
  *    reconnect trigger retries at once)
  *  - server (5xx): stop; op kept with attempts+1 and backoff
  *  - 404 on PUT (the row is gone or not the caller's): the op moves to 'failed'; continue
+ *  - any server answer (404/405/5xx…) for an AHEAD_OF_SERVER type: op kept pending with
+ *    backoff and skipped; the flush continues (it can never block the other ops)
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
  *  - invalid (400) / unexpected conflict on PUT: the op moves to 'failed' (lastError,
@@ -1021,14 +1031,16 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
       return { stop: 'offline' };
     case 'server':
+      // A type ahead of the server never blocks the queue: whatever the server says about it
+      // (404/405/501: not built yet; 5xx or anything else), the op stays pending with backoff,
+      // is skipped for this pass, and the other ops carry on.
+      if (AHEAD_OF_SERVER.has(o.entity as EntityName)) {
+        bump(describe());
+        return 'skip';
+      }
       // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
       // stopping would block the whole queue behind it: fail this op, carry on.
       if (e.status === 404) {
-        // A type the server doesn't have yet (AHEAD_OF_SERVER): keep the create pending, with backoff
-        if (o.op === 'create' && AHEAD_OF_SERVER.has(o.entity as EntityName)) {
-          bump(describe());
-          return 'skip';
-        }
         fail();
         return 'skip';
       }
@@ -1237,7 +1249,7 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
     } catch (e) {
       if (e instanceof SyncAborted) return { ...result, stoppedBy: e.reason };
       // Not on the server yet (AHEAD_OF_SERVER): nothing to pull, nothing to report
-      if (AHEAD_OF_SERVER.has(entity) && e instanceof ApiError && e.status === 404) {
+      if (notOnServer(entity, e)) {
         pullErrors.delete(entity);
         continue;
       }

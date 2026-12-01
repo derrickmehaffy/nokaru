@@ -12,6 +12,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { EQUIPMENT_DATA, EXERCISE_LIBRARY } from '@nokaru/shared';
+import { MACHINE_NAMES } from '../imageSearch';
 import { IMAGE_QUERIES, IMAGE_SEARCH_HOST, imageSearchUrl, MACHINE_QUERIES, machineSearchUrl, openImageSearch, openMachineSearch, searchUrl } from '../imageSearch';
 import { ImageSearchLink } from '../ImageSearchLink';
 
@@ -120,4 +121,21 @@ it("the cardio cards' machines: every machine in the shared cardio preference ha
   } finally {
     open.mockRestore();
   }
+});
+
+it("a cardio link is spoken by its machine's name, never the card's whole line (QA on #243)", async () => {
+  expect(Object.keys(MACHINE_NAMES).sort()).toEqual(Object.keys(MACHINE_QUERIES).sort());
+  await render(
+    <ThemeProvider>
+      <ImageSearchLink machine="brisk-walk-or-march" name="Warm-up · 5 min brisk walk, marching or seated marching" testID="look" />
+    </ThemeProvider>,
+  );
+  expect(screen.getByTestId('look').props.accessibilityLabel).toBe('Search images of brisk walking, opens browser');
+  await screen.unmount();
+  await render(
+    <ThemeProvider>
+      <ImageSearchLink machine="bike" name="Warm-up · 5 min easy bike" testID="look" />
+    </ThemeProvider>,
+  );
+  expect(screen.getByTestId('look').props.accessibilityLabel).toBe('Search images of exercise bike, opens browser');
 });
