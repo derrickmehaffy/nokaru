@@ -773,6 +773,46 @@ export type WeeklyHours = z.infer<typeof WeeklyHours>;
 /** How the member gets in. The method only: never a code, barcode or membership number. */
 export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
 
+/** The plate-loaded machine families (gym.md "Plates"): the `EquipmentProfile` keys a sled or carriage can carry plates on. */
+export const PLATE_FAMILIES = ['leg-press', 'chest-press', 'seated-row', 'shoulder-press', 'lat-pulldown', 'leg-curl'] as const;
+export type PlateFamily = (typeof PLATE_FAMILIES)[number];
+const multipleOf = (step: number) => (n: number) => Math.abs(Math.round(n / step) * step - n) < 1e-9;
+
+/** One plate-loaded machine: its empty sled or carriage weight. */
+const MachineBase = z.object({ base: z.number().min(0).max(500).refine(multipleOf(0.5), 'A multiple of 0.5') }).strict();
+
+/**
+ * A gym's plates and plate-loaded machines (gym.md "Plates", v1.5): every number in `unit`. Strict at
+ * every level, so no other key (`__proto__` and `constructor` included) is ever stored.
+ */
+export const GymPlates = z
+  .object({
+    unit: z.enum(['lb', 'kg']),
+    /** Plate sizes on hand (pairs assumed), each > 0, ≤ 100, a multiple of 0.25; at most 12, unique. */
+    available: z
+      .array(z.number().positive().max(100).refine(multipleOf(0.25), 'A multiple of 0.25'))
+      .max(12)
+      .refine((a) => new Set(a).size === a.length, 'Each size once'),
+    /** The empty sled or carriage weight of each plate-loaded machine: 0–500, a multiple of 0.5; 0 = unknown or none. */
+    machines: z
+      .object({
+        'leg-press': MachineBase,
+        'chest-press': MachineBase,
+        'seated-row': MachineBase,
+        'shoulder-press': MachineBase,
+        'lat-pulldown': MachineBase,
+        'leg-curl': MachineBase,
+      })
+      .partial()
+      .strict()
+      .default({}),
+  })
+  .strict();
+export type GymPlates = z.infer<typeof GymPlates>;
+
+/** `available`, as the server stores it: high to low. */
+export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
+
 /**
  * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
  * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
@@ -793,6 +833,8 @@ export const GymInput = z.object({
   preset: Nullable(z.enum(PRESET_IDS as [string, ...string[]])),
   isDefault: z.boolean().default(false),
   notes: Nullable(z.string().trim().max(500)),
+  /** v1.5, additive: plates and plate-loaded machines (gym.md "Plates"); a PUT without it leaves it as is. */
+  plates: Nullable(GymPlates),
 });
 export type GymInput = z.input<typeof GymInput>;
 

@@ -22,6 +22,7 @@ const INPUTS: Record<string, z.ZodObject> = {
 };
 
 const MY_FOOD = 'api::my-food.my-food';
+const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 const SESSION = 'api::workout-session.workout-session';
 /** The activity fields its cross-field rules read (activity.md §1). */
@@ -261,6 +262,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
+      // plates is in the shared schema ahead of the server (gym.md "Plates"): dropped, as an unknown
+      // key was, until the plates server PR stores it
+      if (config.uid === GYM_UID) delete created.plates;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
@@ -276,6 +280,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
+      if (config.uid === GYM_UID && parsed.data) delete (parsed.data as Record<string, unknown>).plates;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
