@@ -155,6 +155,11 @@
     "removedItems": {
       "type": "json",
       "private": true
+    },
+    "fromLeftoverId": {
+      "type": "string",
+      "maxLength": 64,
+      "private": true
     }
   },
   "indexes": [

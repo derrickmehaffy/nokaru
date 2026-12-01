@@ -68,6 +68,12 @@ export default {
           { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
         ],
       } },
+    { method: 'PATCH', path: '/me/connected-apps/:id', handler: 'connected-apps.setAreas', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
     { method: 'DELETE', path: '/me/connected-apps/:id', handler: 'connected-apps.revoke', config: {
         policies: [
           'plugin::end-users.is-authenticated',

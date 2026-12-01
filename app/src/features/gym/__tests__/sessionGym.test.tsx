@@ -33,6 +33,7 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
+import { estimateMinutes } from '../preview';
 import { TRIP_COPY } from '../MoveSummary';
 import { loadTrip, saveTrip, TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -546,13 +547,14 @@ describe('the logger', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openMove();
     await startSession();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): it counts the lifts possible here.
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 3 lifts`)).toBeOnTheScreen();
   });
 
   it('a big-box session still shows 6 lifts', async () => {
     await openMove();
     await startSession();
-    expect(screen.getByText('Full body · ~50 min · 6 lifts')).toBeOnTheScreen();
+    expect(screen.getByText('Full body · ~40 min · 6 lifts')).toBeOnTheScreen();
   });
 
   it('finish confirm counts sets in non-skipped slots only', async () => {

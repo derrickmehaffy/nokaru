@@ -101,8 +101,11 @@ export function StatsCard({
   stats,
   showSteps,
   targets,
+  water,
 }: {
   stats: CheckInStats;
+  /** The week's water (device-local, read-only); the row shows only in a week with some logged. */
+  water?: { avgMl: number | null; daily: readonly (number | null)[]; goalMl: number; amount: (ml: number) => string } | null;
   /** Only with a steps source (PR ruling: hidden while there is none). */
   showSteps: boolean;
   targets: { calories: number; proteinDayG: number };
@@ -132,6 +135,15 @@ export function StatsCard({
           name={checkinCopy['checkin.stat.name.steps']}
           color={t.steps}
           line={stats.avgSteps === null ? none : cfmt('checkin.stat.steps', { n: groupThousands(stats.avgSteps) })}
+        />
+      ) : null}
+      {water && water.avgMl != null ? (
+        <StatRow
+          icon="water_drop"
+          name={checkinCopy['checkin.stat.name.water']}
+          color={t.steps}
+          line={cfmt('checkin.stat.water', { amount: water.amount(water.avgMl) })}
+          bars={<MiniBars values={water.daily} target={water.goalMl} color={t.steps} />}
         />
       ) : null}
       <StatRow

@@ -103,6 +103,90 @@ export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
 }
 
 /**
+ * "Last time" for this variant, by its load: a weight for external moves, help for assisted
+ * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ */
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
+  const reps = last.reps.map((r) => r ?? '–').join('/');
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight' || load === 'band') {
+    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
+  }
+  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
+  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
+  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
+}
+
+/**
+ * The line that explains today's starting weight, when there is one to explain (the gym card and
+ * the plan preview share it). Null with no history, and when nothing about today's weight needs
+ * explaining (the gym card then says what to aim for next time; the preview says it's the same).
+ *  - A held increase (start light): says the weight stayed, and why.
+ *  - A draft that started at the suggestion (`suggested`): explains today's number. The normal
+ *    step (5 lb, 2.5 kg, one help step) says the change; a snap to the grid that makes it another
+ *    amount names today's weight ("Up to 42.5 kg", never "Up 1.5 kg"); no change at all (the
+ *    2000 cap) says the same weight. A back-off always names the weight.
+ * `spoken`: the screen reader's words ("pounds", never "lb").
+ */
+export function todayHint(a: {
+  last: LastWeight | undefined;
+  variantId: string;
+  holdIncrease?: boolean;
+  suggested?: boolean;
+  spoken?: boolean;
+}): string | null {
+  const { last, variantId, spoken = false } = a;
+  if (!last) return null;
+  const hint = hintFor(last, variantId);
+  const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
+  const assisted = exerciseLoad(variantId) === 'assisted';
+  // The weight field started at last time's weight instead of this increase: say so, in its place.
+  if (a.holdIncrease && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  // The field started at this suggestion: say why today's number is what it is.
+  if (a.suggested && (raisesWeight(hint) || hint.type === 'backOff')) {
+    const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
+    const step = weight(change, hint.unit);
+    const today = weight(hint.nextWeight, hint.unit);
+    // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
+    // today's weight instead (PM: never "Up 1.5 kg").
+    const normal = hint.unit === last.unit && change === weightStep(hint.unit);
+    // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
+    if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
+    if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
+    if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
+    return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
+  }
+  return null;
+}
+
+/**
+ * The line under "Last time" on the gym card: todayHint when today's weight needs explaining, else
+ * the "Next time" hint. Null with no history (the first-time copy shows instead).
+ */
+export function hintLine(a: Parameters<typeof todayHint>[0]): string | null {
+  if (!a.last) return null;
+  return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId), a.variantId, a.spoken === true);
+}
+
+/**
+ * A first time with no history, by the exercise's load (PM): a loaded move picks a weight, an
+ * assisted one picks its help, a band picks a band, and bodyweight aims for the rep range.
+ * `spoken`: "10 to 12" for "10–12".
+ */
+export function firstTimeLine(variantId: string, repRange: readonly [number, number], spoken = false): string {
+  const load = exerciseLoad(variantId);
+  if (load === 'bodyweight') {
+    const [lo, hi] = repRange;
+    const line = fmt('lift.firstTime.bodyweight', { lo, hi });
+    return spoken ? line.replace(`${lo}–${hi}`, `${lo} to ${hi}`) : line;
+  }
+  if (load === 'assisted') return copy['lift.firstTime.assisted'];
+  if (load === 'band') return copy['lift.firstTime.band'];
+  return copy['lift.firstTime.loaded'];
+}
+
+/**
  * The hint's "Next time…" line (the card's words, and the session review's): `spoken` names the
  * unit for a screen reader ("95 pounds"), else "95 lb".
  */

@@ -193,6 +193,9 @@ corrected item's removal sticks").
   ordinary `items` edit.
 - **Brought back by hand only.** A later `PUT` whose items include that name again takes it off
   the list.
+- **A rename counts as a removal.** Names are compared, not rows, so renaming a row by hand
+  ("Chips" to "Crisps") records the old name as removed. A re-estimate then won't bring back a
+  "Chips" row, which is what the user's edit implies (QA 1).
 - **Cleared by a label.** A label (§A) replaces the items and clears the list.
 - **Limits.** At most 50 names, the newest kept, each at most 200 characters.
 - **On any re-estimate** (a correction or a restaurant portion):
@@ -313,6 +316,22 @@ can't run past 72 h from the first meal.
 
 A 409 duplicate, another user's id and a tombstoned id change nothing, as in §D.
 
+**Undo of a logged leftover** (QA 2 on #263). The meal that used a leftover up keeps a link to it,
+`fromLeftoverId`:
+- the link is **server-owned**: never client-writable (stripped like `owner`) and never returned in
+  reads;
+- when that meal is **tombstoned** (the app's delete, or Undo right after logging), the leftover
+  comes back in the same transaction: untombstoned, with `updatedAt` moved so the next pull carries
+  it;
+- **only** if it is still the meal owner's, still a leftover, and **not expired**. An expired one
+  stays used up;
+- the link is then cleared, so a second delete of the same meal restores nothing. Logging the
+  leftover again with a new meal links that meal instead;
+- restoring creates nothing, so it never counts against the 20-leftover cap.
+
+So the app's Undo just deletes the meal and pulls. If "Save the rest" created a new leftover
+alongside, Undo deletes that one too: the restored original covers the whole rest again.
+
 **"My usuals"** lists `kind` usual (or null) only. Leftovers get their own short list, soonest
 `expiresAt` first.
 
@@ -336,6 +355,10 @@ is tombstoned. This is accepted, since 1.3.0 replaces 1.2.x.
    that one's `expiresAt` (or an earlier one sent), never later. A chain of three stays within the
    first one's expiry. A foreign or unknown `fromLeftover` is ignored, giving the default +72 h.
    `fromLeftover` with `usual` is 400.
+9. Undo: a logged leftover's meal, tombstoned, brings the leftover back (the pull carries it), once.
+   An expired one isn't restored. Another owner's is never touched. A client can't set
+   `fromLeftoverId`, and reads never return it.
+
 ## H. Amount eaten (app only, no server change)
 
 "Amount eaten" sets the meal entry's existing **`servings`** to the amount eaten, as a multiple of the

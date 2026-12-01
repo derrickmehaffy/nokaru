@@ -37,6 +37,7 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
+import { estimateMinutes } from '../preview';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -368,10 +369,13 @@ describe('no options left', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     finishOnConfirm();
     await openDay();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
+    const before = estimateMinutes(loadDraft()!);
+    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText('Full body · ~50 min · 2 lifts')).toBeOnTheScreen();
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
     await expand('chest-press');
