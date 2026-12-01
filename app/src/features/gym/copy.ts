@@ -154,6 +154,10 @@ export const copy = {
   // App copy, PM-approved: that row's spoken label; {status} is the row's own words
   // after the name ("3 sets", "1 of 2 · 90 lb", "later").
   'lift.row.start.a11y': 'Start {machine} now. {status}.',
+  // App copy, PM-approved (QA nit on #217): the same for a swapped row, {machine} the exercise
+  // shown and {planned} the plan's ("Start One-arm dumbbell row now, instead of Seated row. 1 set.",
+  // moved: "… instead of Seated row. Moved to later.").
+  'lift.row.start.swap.a11y': 'Start {machine} now, instead of {planned}. {status}.',
   // App copy, PM-approved: a moved row's status for screen readers (the visible row says "later")
   'lift.row.later.spoken': 'Moved to later',
   // App copy, PM-approved: the current card's title, spoken ({machine} is its name,

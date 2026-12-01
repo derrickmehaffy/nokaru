@@ -1992,7 +1992,11 @@ function ExerciseRow({
       <Pressable
         testID={`row-${e.id}`}
         accessibilityRole="button"
-        accessibilityLabel={fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })}
+        accessibilityLabel={
+          startable && swap
+            ? fmt('lift.row.start.swap.a11y', { machine: name, planned: e.name, status: spokenStatus })
+            : fmt(startable ? 'lift.row.start.a11y' : 'lift.row.a11y', { machine, status: spokenStatus })
+        }
         accessibilityState={twoPane ? { selected } : { expanded: false }}
         onPress={onOpen}
         style={({ pressed }) => ({
