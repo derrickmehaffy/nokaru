@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
@@ -16,7 +16,10 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
-import { logUsual, usesText } from './logic';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+
+import { deleteUsual, logUsual, usesText } from './logic';
+import { usePendingUsualDelete } from './pendingDelete';
 
 /** The Recipes tab: "My usuals" (meal-finetune.md §D), then a line about recipes to come. */
 export function UsualsScreen() {
@@ -27,6 +30,35 @@ export function UsualsScreen() {
   const usuals = useLive(() => usualsList(db), [db], ['saved_meals']);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A Delete from a usual's edit screen: hide the row, "Usual deleted · Undo", tombstone when the toast goes
+  const { toast, show: showToast, undo } = useUndoToast();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const remove = (id: string) => {
+    const unhide = () =>
+      setHidden((h) => {
+        const next = new Set(h);
+        next.delete(id);
+        return next;
+      });
+    setHidden((h) => new Set(h).add(id));
+    showToast('Usual deleted', unhide, () => {
+      deleteUsual(db, id)
+        .catch((e: unknown) => console.warn('usuals: could not delete', e))
+        .finally(unhide);
+    });
+  };
+  // Called through a ref, as Today does for a meal's Delete from its detail
+  const removeRef = useRef(remove);
+  useEffect(() => {
+    removeRef.current = remove;
+  });
+  const pending = usePendingUsualDelete((s) => s.clientId);
+  useEffect(() => {
+    if (!pending) return;
+    const id = usePendingUsualDelete.getState().take();
+    if (id) removeRef.current(id);
+  }, [pending]);
+  const shown = usuals.filter((u) => !hidden.has(u.clientId));
 
   const log = (u: UsualRow) => {
     setError(null);
@@ -53,12 +85,12 @@ export function UsualsScreen() {
           <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
             Meals you have often
           </Text>
-          {usuals.length === 0 ? (
+          {shown.length === 0 ? (
             <Text style={[label, { color: t.muted }]}>
               Nothing here yet. Open a meal you have often, tick &quot;Save as quick-log&quot; and save: it shows here, ready to log again.
             </Text>
           ) : null}
-          {usuals.map((u) => {
+          {shown.map((u) => {
             const numbers = `${groupThousands(u.calories)} kcal · ${Math.round(u.proteinG)} g protein`;
             return (
               <View key={u.clientId} style={styles.row}>
@@ -84,6 +116,7 @@ export function UsualsScreen() {
 
         <Text style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>Recipes arrive in a later release.</Text>
       </ScrollView>
+      <UndoToast toast={toast} onUndo={undo} />
     </View>
   );
 }
