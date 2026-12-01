@@ -314,6 +314,21 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 
+  it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    const intro = screen.getByTestId('ready-intro');
+    // Walk up from the check's text: a SafeAreaProvider sits between it and the Modal, so the
+    // check reads the Modal window's insets, not the outer provider's.
+    const chain: string[] = [];
+    for (let n = intro.parent; n; n = n.parent) chain.push(typeof n.type === 'string' ? n.type : (n.type as { displayName?: string; name?: string }).displayName ?? (n.type as { name?: string }).name ?? '');
+    const provider = chain.indexOf('RNCSafeAreaProvider');
+    const modal = chain.findIndex((t) => /Modal/.test(t));
+    expect(provider).toBeGreaterThanOrEqual(0);
+    expect(modal).toBeGreaterThan(provider);
+    expect(screen.getByTestId('readiness-modal-safe-area')).toContainElement(intro);
+  });
+
   it('offers the re-check after a year', async () => {
     setReadiness({ ...CLEARED, date: '2025-11-01' });
     await render(wrap(<GymDayScreen db={createDb('memory')} />));

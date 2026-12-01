@@ -27,7 +27,7 @@ import {
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -1343,8 +1343,12 @@ function GymDay({
         onPick={pickGym}
         onAdd={addGym}
       />
+      {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
+          check's title clears the status bar (the outer provider's insets read 0 in here; QA 1, as #302). */}
       <Modal visible={readinessOpen} animationType="slide" onRequestClose={() => setReadinessOpen(false)}>
-        <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+        <SafeAreaProvider testID="readiness-modal-safe-area">
+          <ReadinessFlow onDone={() => setReadinessOpen(false)} />
+        </SafeAreaProvider>
       </Modal>
     </View>
   );
