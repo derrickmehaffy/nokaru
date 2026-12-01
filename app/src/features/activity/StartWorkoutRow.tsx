@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
@@ -14,12 +15,15 @@ import { loadActivityDraft } from './timer';
  * (app-config). With a workout in progress (or finished but not saved) it leads back to it.
  * `refreshKey` re-reads the draft (the screens pass their focus).
  */
-export function StartWorkoutRow({ refreshKey: _refreshKey }: { refreshKey?: unknown }) {
+export function StartWorkoutRow({ refreshKey }: { refreshKey?: unknown }) {
   const { t } = useTheme();
   const router = useRouter();
   const on = useAppConfig((s) => s.activities);
+  // Read again on each refresh (focus). A bare read in render is cached by the React Compiler,
+  // so Today, which stays mounted, kept "Start a workout" during a workout (found on #343).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey is the re-read trigger
+  const draft = useMemo(() => loadActivityDraft(), [refreshKey]);
   if (!on) return null;
-  const draft = loadActivityDraft();
   const title = draft ? `${activityCopy.inProgress} · ${typeName(draft.type)}` : activityCopy.start;
   const sub = draft ? activityCopy.backToIt : activityCopy.startSub;
   return (
