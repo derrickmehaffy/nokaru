@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { allows, areaOfUid, effectiveAreas, type Area, type Areas } from './mcp-areas';
+import { CONSENT_GATED_UIDS, allows, areaOfUid, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { isPerUser, type PerUserUid } from './per-user';
 
 /**
@@ -17,6 +17,8 @@ export type Where = Record<string, unknown>;
 export interface Reader {
   userId: number;
   areas: Areas;
+  /** The grant's stored consent wording version (activity.md §5); null when none was stored. */
+  consentVersion?: string | null;
 }
 
 /**
@@ -35,7 +37,23 @@ export class AreaDenied extends Error {
 const assertArea = (uid: string, reader: Reader) => {
   const area = areaOfUid(uid);
   if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+  // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
+  const versions = CONSENT_GATED_UIDS[uid as PerUserUid];
+  if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
 };
+
+/**
+ * Health Connect numbers on a row (activity.md §2, §5): `enrichment` on an activity session and on
+ * each cardio block of a gym session. Without the `health_connect` area they are null: the field is
+ * filtered, not the row. Applied here on every read, so no tool can forget it.
+ */
+const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
+  'api::activity-session.activity-session': (row) => ('enrichment' in row ? { ...row, enrichment: null } : row),
+  'api::workout-session.workout-session': (row) =>
+    Array.isArray(row.cardio) ? { ...row, cardio: row.cardio.map((b: unknown) => (b && typeof b === 'object' ? { ...(b as object), enrichment: null } : b)) } : row,
+};
+const redact = <T extends Record<string, unknown>>(uid: string, reader: Reader, row: T): T =>
+  allows(reader.areas, 'health_connect', 'read') || !ENRICHED[uid] ? row : (ENRICHED[uid](row) as T);
 
 /**
  * Health Connect rows are left out unless the grant has the `health_connect` area (SEC-031), for
@@ -101,7 +119,7 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
     limit: limit + 1,
   })) as T[];
   const more = rows.length > limit;
-  const page = more ? rows.slice(0, limit) : rows;
+  const page = (more ? rows.slice(0, limit) : rows).map((row) => redact(uid, reader, row));
   const last = page[page.length - 1] as T | undefined;
   return { rows: page, next: more && last ? { value: last[orderBy], id: last.id as number } : null };
 }
@@ -109,10 +127,11 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
 export async function getOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, documentId: string, fields: string[]): Promise<T | null> {
   assertUid(uid);
   assertArea(uid, reader);
-  return (await strapi.db.query(uid).findOne({
+  const row = (await strapi.db.query(uid).findOne({
     select: fieldsOf(fields, 'id'),
     where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
   })) as T | null;
+  return row ? redact(uid, reader, row) : null;
 }
 
 /** Every matching row, page by page, up to `max` (a guard, not a page size). */
@@ -184,9 +203,9 @@ export interface MealAnswer {
 
 export const ownedReaders =
   (strapi: Core.Strapi) =>
-  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown }): OwnedReaders => {
+  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null }): OwnedReaders => {
     // The levels as stored on the grant this call verified (a change in the app applies at once)
-    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect) };
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect), consentVersion: grant.consentVersion ?? null };
     return Object.freeze({
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),

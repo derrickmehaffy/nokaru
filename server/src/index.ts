@@ -27,7 +27,7 @@ import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cl
 import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
 import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
-import { waterCapMiddleware } from './middlewares/document/water-cap';
+import { activityCapMiddleware, waterCapMiddleware } from './middlewares/document/water-cap';
 import { effortFrom } from './services/estimator';
 import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
@@ -60,6 +60,7 @@ export default {
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
     strapi.documents.use(waterCapMiddleware(strapi) as never);
+    strapi.documents.use(activityCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
     strapi.documents.use(myFoodsMiddleware(strapi) as never);

@@ -198,7 +198,7 @@ describe('the registry', () => {
       // Nothing reachable in the context is strapi or a query handle
       const reachable = [ctx, read, ctx.grant];
       for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
-      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'consentVersion', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
     } finally {
       registry().unregisterTool('test_context');
     }

@@ -8,7 +8,9 @@ import { connectorUrl } from '../../../lib/connector-url';
  * - `connectorUrl`: the Claude connector's address, or null while it's off (src/lib/connector-url.ts),
  *   so moving it needs no app release. From the server's config only, never the request;
  * - `myFoods`: this server takes "My foods" and label nutrients (my-foods.md §6), so the app may
- *   send `food` and `nutrients`.
+ *   send `food` and `nutrients`;
+ * - `activities`: this server takes activity sessions and the gym-session `enrichment`, `startedAt`
+ *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -17,6 +19,7 @@ export default {
     ctx.body = {
       minVersionCode: typeof min === 'number' ? min : null,
       myFoods: true,
+      activities: true,
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
