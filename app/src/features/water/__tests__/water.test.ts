@@ -123,7 +123,7 @@ describe('entries', () => {
   });
 });
 
-describe('before the server has water-entries (404)', () => {
+describe('before the server has water-entries (404, 405 or any error)', () => {
   let db: Db;
   beforeEach(() => {
     setClock(() => T0);
@@ -154,6 +154,56 @@ describe('before the server has water-entries (404)', () => {
     expect(ops[0].nextAttemptAt).not.toBeNull();
     expect(server.rows('day-offs')).toHaveLength(1);
     expect(getPullErrors().has('water_entries')).toBe(false);
+  });
+
+  /** `water-entries` answers `status` to everything; the rest of the server works. */
+  function serverAnswering(status: number) {
+    const server = createFakeServer();
+    const api = (async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/api/water-entries')) throw new ApiError('server', { status });
+      return server.api(path, init);
+    }) as typeof server.api;
+    return { server, api };
+  }
+
+  // QA 2 on #240: a real Strapi without the route answered the POST 405 (Allow: HEAD, GET), and the
+  // pass stopped at the water op: the meal behind it never went up. A type ahead of the server must
+  // never block the queue, whatever the server answers.
+  it.each([404, 405, 501, 500, 502])('a pending water op ahead of a meal (water answers %i): the meal still uploads', async (status) => {
+    const { server, api } = serverAnswering(status);
+    await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: 'a3000000-0000-4000-8000-000000000001',
+      op: 'create',
+      payload: { eatenAt: '2026-12-01T17:00:00.000Z', localDate: '2026-12-01', slot: 'breakfast', description: 'Oatmeal', source: 'ai', calories: null },
+    });
+    const ops0 = db.select().from(outbox).all();
+    expect(ops0.map((o) => o.entity)).toEqual(['water_entries', 'meal_entries']); // water first in the queue
+    const result = await flush(db, api);
+    expect(result.stoppedBy).toBeUndefined();
+    expect(server.rows('meal-entries')).toHaveLength(1);
+    const ops = db.select().from(outbox).all();
+    expect(ops.map((o) => [o.entity, o.status])).toEqual([['water_entries', 'pending']]);
+    expect(ops[0].nextAttemptAt).not.toBeNull();
+  });
+
+  it.each([404, 405, 501])('the pull says nothing when water-entries answers %i, and the pass is not stopped', async (status) => {
+    const { api } = serverAnswering(status);
+    const result = await syncAll(db, api);
+    expect(result.stoppedBy).toBeUndefined();
+    expect(getPullErrors().has('water_entries')).toBe(false);
+  });
+
+  it('an update or delete of a drink the server lacks is kept pending too, never blocking', async () => {
+    const { server, api } = serverAnswering(405);
+    const id = await logWater(db, { ml: 236.6, tz: TZ, at: T0 });
+    await removeWater(db, id);
+    await enqueue(db, { entity: 'day_offs', clientId: 'a2000000-0000-4000-8000-000000000002', op: 'create', payload: { localDate: '2026-12-01', note: null } });
+    const result = await flush(db, api);
+    expect(result.stoppedBy).toBeUndefined();
+    expect(server.rows('day-offs')).toHaveLength(1);
+    expect(db.select().from(outbox).all().every((o) => o.entity !== 'water_entries' || o.status === 'pending')).toBe(true);
   });
 
   it('once the server has it, the pending drink goes up', async () => {
