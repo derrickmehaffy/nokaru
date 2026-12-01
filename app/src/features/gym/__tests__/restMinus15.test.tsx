@@ -1,6 +1,6 @@
 /**
- * Task MINUS15: −15 s beside +30 s on the cover's one-row bar, the cover's full bar and the inner
- * screen's dock. It moves the rest's end 15 s sooner and reschedules "Rest done" to it, as +30 s
+ * Task MINUS15: −15 s beside +30 s on the cover's opened (full) bar and the inner screen's dock; the
+ * cover's one-row bar keeps +30 s and Skip only, so the next name stays readable (PM). It moves the rest's end 15 s sooner and reschedules "Rest done" to it, as +30 s
  * does; a cut that reaches or passes now ends the rest as when it runs out (the vibration, the
  * cancelled alert, the advance and the one row next time). Never an alert in the past.
  *
@@ -156,6 +156,12 @@ const textOf = (el: El): string =>
   ((el.children ?? []) as (El | string)[]).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 const left = () => screen.getByTestId('rest-remaining').props.children as string;
 
+/** −15 s as a user reaches it on the cover: open the bar from its one row first (PM). */
+async function pressSub() {
+  if (!screen.queryByTestId('rest-sub')) await fireEvent.press(screen.getByTestId('rest-expand'));
+  await fireEvent.press(screen.getByTestId('rest-sub'));
+}
+
 describe('shortenRest', () => {
   it('moves the end 15 s sooner and keeps the start, as +30 s keeps it', () => {
     const r = newRest(0, 'x');
@@ -183,7 +189,7 @@ describe('−15 s on the gym day', () => {
     expect(scheduled).toEqual([{ at: T, date: T + 90_000 }]);
 
     await advance(10_000);
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await flush();
     expect(left()).toBe('1:05');
     expect(loadDraft()?.rest?.endAt).toBe(T + 75_000);
@@ -199,8 +205,11 @@ describe('−15 s on the gym day', () => {
     expect(scheduled.at(-1)).toEqual({ at: T + 10_000, date: T + 105_000 });
 
     // The live region says the new time and length, as after +30 s.
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await flush();
+    // The opened bar is a live region as a whole, as after +30 s; the one row's countdown is one too.
+    expect(screen.getByTestId('rest-panel').props.accessibilityLiveRegion).toBe('polite');
+    await fireEvent.press(screen.getByTestId('rest-remaining'));
     const remaining = screen.getByTestId('rest-remaining');
     expect(remaining.props.accessibilityLiveRegion).toBe('polite');
     expect(remaining.props.accessibilityLabel).toMatch(/^Rest, 1:20 left of 1:30\. Next: /);
@@ -243,7 +252,7 @@ describe('−15 s on the gym day', () => {
     expect(left()).toBe('0:10');
     const before = scheduled.length;
     notif.cancelScheduledNotificationAsync.mockClear();
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await flush();
     expect(endState()).toEqual(ENDED);
     // The pending "Rest done" is cancelled and nothing is scheduled for a time already past.
@@ -258,7 +267,7 @@ describe('−15 s on the gym day', () => {
     await startRest();
     await advance(75_000);
     const before = scheduled.length;
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await flush();
     expect(screen.queryByTestId('rest-panel')).toBeNull();
     expect(Vibration.vibrate).toHaveBeenCalledTimes(1);
@@ -275,8 +284,9 @@ describe('−15 s on the gym day', () => {
       [10_000, 'rest-sub'],
     ] as const) {
       await advance(wait);
-      if (!screen.queryByTestId(id)) break;
-      await fireEvent.press(screen.getByTestId(id));
+      if (!screen.queryByTestId('rest-panel')) break;
+      if (id === 'rest-sub') await pressSub();
+      else await fireEvent.press(screen.getByTestId(id));
       await flush();
     }
     // The last cut went past the end: the rest is over.
@@ -287,7 +297,7 @@ describe('−15 s on the gym day', () => {
     // Backgrounded mid-rest: the reschedule is for the shortened end, still in the future.
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await flush();
     await act(async () => appStateHandler?.('background'));
     await flush();
@@ -301,7 +311,7 @@ describe('−15 s on the gym day', () => {
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     const warmup = loadDraft()!.warmup;
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     await fireEvent.press(screen.getByTestId('rest-add'));
     expect(loadDraft()!.warmup).toEqual(warmup);
   });
@@ -313,16 +323,20 @@ describe.each([
 ] as const)('cover 360 at %s', (_n, fontScale) => {
   beforeEach(() => setDims({ ...COVER, fontScale }));
 
-  it('the one-row bar: −15 s, +30 s and Skip, each at least 48 × 48, the name the only thing that shrinks', async () => {
+  it('the one-row bar: +30 s and Skip only (no −15 s), 48 × 48 with their 10 dp sides, the name the only thing that shrinks', async () => {
     await startRest();
     const buttons = screen.getByTestId('rest-buttons');
-    const ids = ['rest-sub', 'rest-add', 'rest-skip'];
-    // −15 s is beside +30 s, in the same row of buttons.
+    const ids = ['rest-add', 'rest-skip'];
+    // PM: −15 s only once the bar is opened, so "Next: {name}" stays readable on the one row.
     expect((buttons.children as El[]).map((c) => c.props.testID)).toEqual(ids);
+    expect(screen.queryByTestId('rest-sub')).toBeNull();
+    expect(screen.queryByLabelText(copy['rest.bar.sub.a11y'])).toBeNull();
     for (const id of ids) {
       const s = flat(screen.getByTestId(id));
       expect(s.minHeight).toBeGreaterThanOrEqual(48);
       expect(s.minWidth).toBeGreaterThanOrEqual(48);
+      // The compact buttons' own padding again (task COVER), not MINUS15's tighter 6.
+      expect(s.paddingHorizontal).toBe(10);
     }
     // The buttons never shrink; the words do, and of the words only the name (one line, an ellipsis).
     expect(flat(buttons).flexShrink).toBe(0);
@@ -347,7 +361,7 @@ describe.each([
     expect(isInside(screen.getByTestId('rest-meta'), kids[kids.length - 1])).toBe(true);
     expect(flat(screen.getByTestId('rest-buttons')).width).toBe('100%');
     // −15 s here keeps the full bar open (the rest's start is kept) and takes the time off.
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(88);
     expect(left()).toBe('1:15');
     // The same spot as the row's words: the time. It closes the bar; the rest is unchanged.
@@ -360,22 +374,29 @@ describe.each([
     await startRest();
     await fireEvent.press(screen.getByTestId('rest-expand'));
     await advance(80_000);
-    await fireEvent.press(screen.getByTestId('rest-sub'));
+    await pressSub();
     expect(screen.queryByTestId('rest-panel')).toBeNull();
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     expect(screen.getByTestId('rest-expand')).toBeOnTheScreen();
   });
 
-  it('the spoken labels: "Take 15 seconds off the rest"; the visible text uses a real minus sign', async () => {
+  it('the spoken labels: "Add 30 seconds to the rest" on both bars, "Take 15 seconds off the rest" on the opened one', async () => {
     await startRest();
+    // The one row: +30 s says what it does.
+    const addRow = screen.getByTestId('rest-add');
+    expect(addRow.props.accessibilityLabel).toBe('Add 30 seconds to the rest');
+    expect(addRow).toHaveTextContent('+30 s');
+    expect(screen.getByLabelText('Add 30 seconds to the rest')).toBe(addRow);
+    await fireEvent.press(screen.getByTestId('rest-expand'));
     const sub = screen.getByTestId('rest-sub');
     expect(sub.props.accessibilityLabel).toBe('Take 15 seconds off the rest');
     expect(sub.props.accessibilityRole).toBe('button');
     expect(sub).toHaveTextContent(copy['rest.bar.sub']);
     expect(copy['rest.bar.sub']).toBe('−15 s');
     expect(screen.getByLabelText('Take 15 seconds off the rest')).toBe(sub);
-    // +30 s and Skip keep theirs.
-    expect(screen.getByTestId('rest-add').props.accessibilityLabel).toBe(copy['rest.bar.add']);
+    expect(screen.getByTestId('rest-add').props.accessibilityLabel).toBe('Add 30 seconds to the rest');
+    expect(screen.getByTestId('rest-add')).toHaveTextContent('+30 s');
+    // Skip keeps its own.
     expect(screen.getByTestId('rest-skip').props.accessibilityLabel).toBe('Skip rest. Press and hold.');
   });
 });
@@ -403,6 +424,7 @@ describe.each([
     }
     expect(sub.props.accessibilityLabel).toBe('Take 15 seconds off the rest');
     expect(sub).toHaveTextContent('−15 s');
+    expect(add.props.accessibilityLabel).toBe('Add 30 seconds to the rest');
     await fireEvent.press(sub);
     expect(left()).toBe('1:15');
   });
