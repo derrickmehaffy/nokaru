@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { emaTrend } from '../shared/trend';
-import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, daysBetween, round1, type Ctx } from './common';
+import { ClientIdArg, LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, ToolError, WRITE_SCOPE, daysBetween, round1, type Ctx } from './common';
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 /** Weigh-ins before `from` that seed the trend, so it matches the app's at `from`. */
@@ -36,6 +36,22 @@ export const weightTools = () => [
           .filter((p) => p.localDate >= args.from)
           .map((p) => ({ date: p.localDate, trendKg: round1(p.trendKg) })),
       };
+    },
+  },
+  {
+    name: 'log_weight',
+    title: 'Log a weigh-in',
+    description:
+      'Adds a weigh-in, in kg (convert pounds first: 1 lb = 0.45359237 kg). `localDate` is the user’s own date, today by default; at most 30 days back, never in the future. Insert-only: it never changes or deletes a weigh-in, and it refuses a date that already has one (Nokaru shows one per day). The user can see and undo it in the app. Resending the same `clientId` returns the first result.',
+    scope: WRITE_SCOPE,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: z.object({ clientId: ClientIdArg, kg: z.number().describe('The weight in kg.'), localDate: LocalDateArg.optional() }),
+    outputSchema: z.object({ documentId: z.string(), clientId: z.string(), date: z.string(), status: z.enum(['created', 'existing']) }),
+    handler: async (args: { clientId: string; kg: number; localDate?: string }, ctx: Ctx) => {
+      const write = ctx.write?.logWeight;
+      if (!write) throw new ToolError('Not allowed.', 'not_allowed');
+      const done = await write({ clientId: args.clientId, kg: args.kg, localDate: args.localDate });
+      return { documentId: done.documentId, clientId: done.clientId, date: done.localDate, status: done.status };
     },
   },
 ];

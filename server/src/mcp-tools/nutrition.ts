@@ -9,9 +9,11 @@ const DAY_OFF = 'api::day-off.day-off';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const SESSION = 'api::workout-session.workout-session';
 const STEPS = 'api::daily-step.daily-step';
-const MEAL_FIELDS = ['localDate', 'eatenAt', 'slot', 'description', 'calories', 'proteinG', 'source', 'estimateStatus'];
+const MEAL_FIELDS = ['documentId', 'localDate', 'eatenAt', 'slot', 'description', 'calories', 'proteinG', 'source', 'estimateStatus'];
 
 const Meal = z.object({
+  /** The meal's id: what update_meal and delete_meal take (M7b). */
+  documentId: z.string(),
   date: z.string(),
   time: z.string().nullable(),
   slot: z.string().nullable(),
@@ -63,6 +65,7 @@ const stepsByDay = async (ctx: Ctx, where: Record<string, unknown>, max: number)
 };
 
 const mealOut = (r: Record<string, unknown>, tz: string) => ({
+  documentId: r.documentId as string,
   date: r.localDate as string,
   time: localTime(r.eatenAt, tz),
   slot: (r.slot as string) ?? null,

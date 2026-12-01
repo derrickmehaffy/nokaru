@@ -236,6 +236,24 @@ describe('the preview is the draft Start creates', () => {
     expect(r.label).toBe(`Chest press, 1 set of 10 to 12. ${said}`);
   });
 
+  it('a loaded lift last done at 0: the first-time line, no "0 lb", in the row and the inner detail', async () => {
+    train([...sets('leg-press', 0, [10]), ...sets('chest-press', 60, [10])]);
+    const r = lift(previewRows(previewPlan(db)), 'leg-press');
+    expect(r).toMatchObject({ weight: null, weightSaid: null, why: 'Pick a weight you could lift about 15 times', whyNamesWeight: false });
+    expect(`${r.why} ${r.label}`).not.toMatch(/\b0 (lb|pounds)\b/);
+    // Chest press at 60 is unchanged.
+    expect(lift(previewRows(previewPlan(db)), 'chest-press')).toMatchObject({ weight: '60 lb', why: 'Same as last time: 60 lb' });
+    setDims({ ...INNER, fontScale: 1 });
+    await openPreview();
+    // Leg press is the first lift, so it is the detail shown: no "Start at 0 lb".
+    expect(screen.getByTestId('plan-detail-leg-press')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plan-detail-start')).toBeNull();
+    expect(screen.getByTestId('plan-detail-why')).toHaveTextContent('Pick a weight you could lift about 15 times');
+    // Only last time's record may say 0 ("Last time: 0 lb × 10" is what was logged).
+    expect(screen.queryAllByText(/\b0 lb\b/).map((t) => t.props.testID)).toEqual(['plan-detail-last']);
+    expect(spokenWords().filter((w) => /\b0 pounds\b/.test(w) && !w.startsWith('Last time'))).toEqual([]);
+  });
+
   it.each<[WeightUnit, number, string]>([
     ['lb', 30, 'Same as last time: 30 lb of help'],
     ['kg', 15, 'Same as last time: 15 kg of help'],
@@ -309,6 +327,31 @@ describe('estimateMinutes', () => {
     const { GymDayScreen } = jest.requireActual<typeof import('../GymDayScreen')>('../GymDayScreen');
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(/^Full body · ~40 min · 6 lifts/);
+  });
+});
+
+describe('the gym card\'s first-time line is the preview\'s', () => {
+  // PM: the card and the preview can't disagree. Every load in a fixture: the default (no gym)
+  // is all loaded machines; a gym with only bands and an assisted machine gives bodyweight
+  // (box squat, incline push-up), band (band row) and assisted (assisted pull-up).
+  it.each<[string, Record<string, object> | null]>([
+    ['loaded', null],
+    ['bodyweight, band and assisted', { bands: {}, 'assisted-pullup': {} }],
+  ])('%s', async (_name, equipment) => {
+    if (equipment) createGym(db, { name: 'Home', preset: null, equipment, isDefault: true });
+    const rows = lifts(previewRows(previewPlan(db)));
+    const loads = new Set(rows.map((r) => exerciseLoad(r.variantId)));
+    if (equipment) expect([...loads].sort()).toEqual(['assisted', 'band', 'bodyweight']);
+    else expect([...loads]).toEqual(['external']);
+    const { GymDayScreen } = jest.requireActual<typeof import('../GymDayScreen')>('../GymDayScreen');
+    await render(wrap(<GymDayScreen db={db} />));
+    for (const r of rows) {
+      const row = screen.queryByTestId(`row-${r.slot}`);
+      if (row) await fireEvent.press(row);
+      const line = screen.getByTestId(`first-time-${r.slot}`);
+      expect(line).toHaveTextContent(r.why);
+      expect(line.props.accessibilityLabel).toBe(r.whySaid);
+    }
   });
 });
 

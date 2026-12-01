@@ -41,7 +41,7 @@ export function authorizationServerMetadata(config: McpPluginConfig, requestOrig
 /** The `WWW-Authenticate` challenge that sends a client to the metadata (RFC 9728 §5.1). */
 export function bearerChallenge(config: McpPluginConfig, requestOrigin: string | undefined, error?: 'invalid_token' | 'insufficient_scope') {
   const { issuer } = endpoints(config, requestOrigin);
-  const parts = [`resource_metadata="${issuer}${PRM_PATH}"`, `scope="${config.scope}"`];
+  const parts = [`resource_metadata="${issuer}${PRM_PATH}"`, `scope="${allScopes(config).join(' ')}"`];
   if (error) parts.push(`error="${error}"`);
   return `Bearer ${parts.join(', ')}`;
 }

@@ -310,7 +310,7 @@ describe('authorize request errors', () => {
     ['plain PKCE', { code_challenge_method: 'plain' }, 'invalid_request'],
     ['no resource', { resource: undefined }, 'invalid_target'],
     ['another resource', { resource: 'https://other.example.test/mcp' }, 'invalid_target'],
-    ['an unknown scope', { scope: 'nokaru.write' }, 'invalid_scope'],
+    ['an unknown scope', { scope: 'nokaru.admin' }, 'invalid_scope'],
     ['a token response type', { response_type: 'token' }, 'unsupported_response_type'],
   ])('%s: redirected with the error, state and iss', async (_name, over, error) => {
     const res = await get(`${BASE}/authorize?${new URLSearchParams(authorizeParams(pkce().challenge, over))}`);
