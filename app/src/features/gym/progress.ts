@@ -157,6 +157,14 @@ export function hintLine(a: {
     if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
     return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
   }
-  const w = 'nextWeight' in hint ? weight(hint.nextWeight, hint.unit) : '';
+  return nextTimeText(hint, variantId, spoken);
+}
+
+/**
+ * The hint's "Next time…" line (the card's words, and the session review's): `spoken` names the
+ * unit for a screen reader ("95 pounds"), else "95 lb".
+ */
+export function nextTimeText(hint: ProgressionHint, variantId: string, spoken = false): string {
+  const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
   return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
 }

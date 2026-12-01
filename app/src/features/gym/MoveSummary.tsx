@@ -39,6 +39,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
+import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { loadDraft } from './draft';
@@ -52,7 +53,8 @@ import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { WalkingCard } from './ReadinessGate';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
-const done = (s: { sets: readonly { done?: boolean }[] }) => s.sets.filter((x) => x.done).length;
+// Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
+const done = (s: { sets: readonly CountedSet[] }) => doneWorkingSets(s.sets);
 
 /** A bonus walk (or its no-treadmill finisher): a session with cardio and no sets. */
 const walkMinutes = (s: WorkoutSessionRow): number | null =>

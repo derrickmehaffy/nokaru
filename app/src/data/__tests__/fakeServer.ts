@@ -33,12 +33,16 @@
  * `weekOf` (two rows for one week can coexist; the app merges them on pull). Daily steps
  * (`daily-steps`) are the same: no uniqueness on `localDate`.
  *
+ * Meal labels (docs/contracts/photo.md, meal-finetune.md §A), as the server's meal-label.ts: a
+ * write with a `label` sets the one exact item and totals, `source: 'label'` and
+ * `estimateExact: true`; `label: null`, or a hand edit of the totals or items, sets
+ * `estimateExact: false` and keeps the label. A label entry is never estimated.
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
  * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
  * plants such rows; rows()/liveRows() show only the caller's rows (allRows() shows all).
  */
-import { MAX_GYMS } from '@nokaru/shared';
+import { labelTotals, MAX_GYMS, type LabelValues } from '@nokaru/shared';
 
 import { ApiError, type ApiErrorKind } from '../../api/client';
 import type { Api } from '../sync';
@@ -174,8 +178,9 @@ export function createFakeServer() {
       owner,
       deletedAt: (data.deletedAt as string | null | undefined) ?? null,
     };
+    if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
     // Server-side meal estimate (§3.4): calories null + description → estimate inline.
-    if (type === 'meal-entries' && row.calories == null && row.description) {
+    if (type === 'meal-entries' && row.calories == null && row.description && !row.label) {
       Object.assign(row, {
         calories: 480,
         proteinG: 32,
@@ -187,6 +192,21 @@ export function createFakeServer() {
     table(type).push(row);
     applyGymDefault(type, row);
     return row;
+  }
+
+  /** meal-label.ts: a label sets exact numbers; removing it or editing the numbers makes it inexact. */
+  function applyMealLabel(row: ServerRow, data: Record<string, unknown>, name: string): void {
+    row.estimateExact ??= false;
+    if (data.label) {
+      Object.assign(row, labelTotals(data.label as LabelValues, name), {
+        source: 'label',
+        estimateExact: true,
+        estimateStatus: 'done',
+        estimateError: null,
+      });
+    } else if ('label' in data || ['calories', 'proteinG', 'items'].some((k) => k in data)) {
+      row.estimateExact = false;
+    }
   }
 
   /** Gyms: a tombstone is never default; a default clears the owner's other live defaults. */
@@ -300,6 +320,7 @@ export function createFakeServer() {
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
       Object.assign(row, data, { updatedAt: stamp() });
+      if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
       applyGymDefault(type, row);
       return respond(row);
     }

@@ -6,16 +6,20 @@
  *  - a PUT may send `calories`, `proteinG` and `items` as the user's hand edit;
  *  - `restaurantPortion: true` on an update makes the server re-estimate;
  *  - `notes` is server-owned (the assumptions note): shown, never sent;
- *  - `clientId` and `owner` are never in a PUT (outbox strips them too).
+ *  - `clientId` and `owner` are never in a PUT (outbox strips them too);
+ *  - `label` on a PUT makes the meal label-exact (docs/contracts/meal-finetune.md §A): the
+ *    server sets one exact item, `source: 'label'` and `estimateExact`, and never estimates it.
  */
+import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
+import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { MAX_ITEMS } from '@/data/inputValidators';
 import { enqueue } from '@/data/outbox';
 import type { MealRow } from '@/data/queries';
-import type { MealItem, Slot } from '@/data/schema';
+import { mealEntries, type MealItem, type MealLabel, type Slot } from '@/data/schema';
 import { mealStatus } from '@/features/today/logic';
 
 /** Item numbers are typed as text; parsed on save. */
@@ -166,8 +170,12 @@ export function buildUpdate(
   return out;
 }
 
-export function saveMealEdit(db: Db, clientId: string, update: Record<string, unknown>): Promise<void> {
-  return enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: update });
+export async function saveMealEdit(db: Db, clientId: string, update: Record<string, unknown>): Promise<void> {
+  await enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: update });
+  // A hand edit of the numbers is no longer label-exact (the server does the same; the label stays).
+  if (['calories', 'proteinG', 'items'].some((k) => k in update)) {
+    db.update(mealEntries).set({ estimateExact: false }).where(eq(mealEntries.clientId, clientId)).run();
+  }
 }
 
 /** The toggle: the server re-estimates when it's turned on. Sends only this field. */
@@ -258,3 +266,133 @@ export function detailStatus(
       return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// "Use the label numbers" (docs/contracts/meal-finetune.md §A). No model call: the server and
+// the app compute the totals the same way (`labelTotals`), so the device shows them at once.
+
+/** The serving the label sheet sends: its numbers are per serving, or the totals at 1 serving. */
+export const LABEL_SERVING = 'serving';
+/** LabelValues caps (shared schema). */
+export const MAX_LABEL_KCAL = 5000;
+export const MAX_LABEL_PROTEIN_G = 500;
+export const MAX_SERVINGS = 20;
+
+export interface LabelDraft {
+  kcal: string;
+  protein: string;
+  servings: string;
+}
+
+export function labelDraftFrom(label: MealLabel | null | undefined): LabelDraft {
+  if (!label) return { kcal: '', protein: '', servings: '1' };
+  return {
+    kcal: String(label.kcalPerServing),
+    protein: proteinText(label.proteinPerServing),
+    servings: servingsText(label.servingsEaten),
+  };
+}
+
+/** Servings as typed: digits and one decimal point, two decimal places ("1.5", "0.25"). */
+export function servingsInput(s: string): string {
+  const clean = s.replace(',', '.').replace(/[^0-9.]/g, '');
+  const [whole, ...rest] = clean.split('.');
+  if (rest.length === 0) return whole.slice(0, 2);
+  return `${whole.slice(0, 2)}.${rest.join('').slice(0, 2)}`;
+}
+const servingsText = (n: number) => String(Math.round(n * 100) / 100);
+
+export type ParsedLabel = { ok: true; label: LabelValues } | { ok: false; message: string };
+
+/** The sheet as a label: calories and protein per serving (or the totals), and servings eaten. */
+export function parseLabelDraft(d: LabelDraft, servingSize: string = LABEL_SERVING): ParsedLabel {
+  const kcal = d.kcal.trim() === '' ? null : Number.parseInt(d.kcal, 10);
+  const protein = d.protein.trim() === '' || d.protein === '.' ? null : Number.parseFloat(d.protein);
+  const servings = d.servings.trim() === '' || d.servings === '.' ? null : Number.parseFloat(d.servings);
+  if (kcal == null || !Number.isFinite(kcal)) return { ok: false, message: 'Add the calories from the label.' };
+  if (protein == null || !Number.isFinite(protein)) return { ok: false, message: 'Add the protein from the label (0 if none).' };
+  if (kcal > MAX_LABEL_KCAL || protein > MAX_LABEL_PROTEIN_G) {
+    return { ok: false, message: `A label serving holds up to ${groupK(MAX_LABEL_KCAL)} kcal and ${MAX_LABEL_PROTEIN_G} g protein.` };
+  }
+  if (servings == null || !Number.isFinite(servings) || servings <= 0 || servings > MAX_SERVINGS) {
+    return { ok: false, message: `Servings eaten: more than 0, up to ${MAX_SERVINGS}.` };
+  }
+  const parsed = LabelValues.safeParse({
+    servingSize,
+    kcalPerServing: kcal,
+    proteinPerServing: Math.round(protein * 10) / 10,
+    servingsEaten: Math.round(servings * 100) / 100,
+  });
+  return parsed.success ? { ok: true, label: parsed.data } : { ok: false, message: "Couldn't read that · check the numbers" };
+}
+const groupK = (n: number) => n.toLocaleString('en-US');
+
+/** What the meal shows with this label: the server's numbers, computed on the device. */
+export const labelPreview = (label: LabelValues, description: string) => labelTotals(label, description);
+
+/**
+ * Sends the label (one update, `{ label }` only) and shows its exact numbers locally at once.
+ * The local numbers are what the server computes too; its answer replaces them on sync.
+ */
+export async function applyLabel(db: Db, meal: { clientId: string; description: string }, label: LabelValues): Promise<void> {
+  await enqueue(db, { entity: 'meal_entries', clientId: meal.clientId, op: 'update', payload: { label } });
+  const t = labelTotals(label, meal.description);
+  db.update(mealEntries)
+    .set({ items: t.items, calories: t.calories, proteinG: t.proteinG, source: 'label', estimateExact: true, estimateStatus: 'done', estimateError: null })
+    .where(eq(mealEntries.clientId, meal.clientId))
+    .run();
+  clearStash(meal.clientId);
+}
+
+/** "Clear label": `label: null`. The numbers stay; the meal is no longer exact. */
+export async function clearLabel(db: Db, clientId: string): Promise<void> {
+  await enqueue(db, { entity: 'meal_entries', clientId, op: 'update', payload: { label: null } });
+  db.update(mealEntries).set({ estimateExact: false }).where(eq(mealEntries.clientId, clientId)).run();
+}
+
+/** A label-exact meal: its numbers came from the label and no re-estimate replaces them. */
+export const isLabelExact = (m: Pick<MealRow, 'label' | 'estimateExact'>) => m.label != null && m.estimateExact;
+
+// ---------------------------------------------------------------------------
+// Change an item's amount (docs/contracts/meal-finetune.md §B): no network. When the old and the
+// new portion both read as amounts of the same kind (mass, volume, or the same label or count
+// unit), the row's numbers scale by the ratio. Anything else leaves the numbers alone.
+
+/** Outside this ratio a rescale asks first (PM ruling U4). */
+export const RESCALE_CONFIRM_ABOVE = 10;
+export const RESCALE_CONFIRM_BELOW = 0.1;
+
+export type Rescale =
+  | { kind: 'scaled'; calories: string; proteinG: string; ratio: number; from: string }
+  | { kind: 'mismatch' }
+  | null;
+
+/**
+ * The row's numbers at the new portion, from the portion and numbers it had before the edit.
+ * `null`: nothing to do (the portion didn't change, either one isn't an amount, or the row has
+ * no numbers yet). `mismatch`: both are amounts, of different kinds (e.g. a scoop and grams).
+ */
+export function rescaleItem(before: { portion: string; calories: string; proteinG: string }, portion: string): Rescale {
+  if (portion.trim() === before.portion.trim()) return null;
+  const was = parsePortion(before.portion);
+  const now = parsePortion(portion);
+  if (!was || !now) return null;
+  const calories = kcalOf(before.calories);
+  const proteinG = before.proteinG.trim() === '' ? 0 : gramsOf(before.proteinG);
+  if (calories == null || proteinG == null) return null;
+  const scaled = scalePortion({ name: '', portion: before.portion, calories, proteinG, ...was }, now.quantity, now.unit);
+  if (!scaled) return { kind: 'mismatch' };
+  const inOld = convertQuantity(now.quantity, now.unit, was.unit) ?? now.quantity;
+  return {
+    kind: 'scaled',
+    calories: String(scaled.calories),
+    proteinG: proteinText(scaled.proteinG),
+    ratio: inOld / was.quantity,
+    from: before.portion.trim(),
+  };
+}
+
+export const needsRescaleConfirm = (ratio: number) => ratio > RESCALE_CONFIRM_ABOVE || ratio < RESCALE_CONFIRM_BELOW;
+
+/** "12×" or "0.05×", for the confirm message. */
+export const ratioText = (ratio: number) => `${ratio >= 1 ? Math.round(ratio * 10) / 10 : Math.round(ratio * 100) / 100}×`;

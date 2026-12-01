@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
@@ -472,6 +472,244 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: /^Protein shake/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
     await waitFor(() => expect(screen).toHavePathname(`/meal/${other}`));
+  });
+});
+
+describe('Use the label numbers (meal-finetune §A)', () => {
+  /** An estimated meal, on the server, opened. */
+  async function estimatedMeal() {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync(); // the fake estimates it: 480 kcal, 32 g
+    await openMeal(id);
+    return id;
+  }
+  async function typeLabel(kcal: string, protein: string, servings?: string) {
+    await fireEvent.press(screen.getByRole('button', { name: /^Use the label numbers/ }));
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), kcal);
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), protein);
+    if (servings != null) await fireEvent.changeText(screen.getByLabelText('Servings eaten'), servings);
+  }
+
+  it('replaces the estimate with exact label numbers, sends only the label, and the server agrees', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('250', '12', '1.5');
+    expect(screen.getByTestId('label-preview')).toHaveTextContent('= 375 kcal · 18 g protein');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+
+    // Shown at once, before any sync: one exact item, "From label", no restaurant switch.
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 375, proteinG: 18, source: 'label', estimateExact: true }));
+    expect(row(id).items).toEqual([{ name: 'Granola bar', portion: '1.5 × serving', calories: 375, proteinG: 18 }]);
+    expect(await screen.findByText('From label')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByTestId('total-kcal')).toHaveTextContent('375'));
+    expect(screen.queryByRole('switch', { name: /^Restaurant portion/ })).toBeNull();
+
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toEqual([{ label: { servingSize: 'serving', kcalPerServing: 250, proteinPerServing: 12, servingsEaten: 1.5 } }]);
+    expect(server.rows('meal-entries')[0]).toMatchObject({ calories: 375, proteinG: 18, source: 'label', estimateExact: true });
+    expect(row(id)).toMatchObject({ calories: 375, estimateExact: true });
+    expect(server.violations).toEqual([]);
+  });
+
+  it('only the totals: keep 1 serving', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('610', '41');
+    expect(screen.getByLabelText('Servings eaten')).toHaveDisplayValue('1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 610, proteinG: 41, estimateExact: true }));
+  });
+
+  it('servings − / + rescale exactly with no estimate', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('200', '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await screen.findByTestId('label-card');
+    await fireEvent.press(screen.getByRole('button', { name: 'More servings' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 300, proteinG: 15 }));
+    await waitFor(() => expect(screen.getByTestId('label-servings')).toHaveTextContent('1.5'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Fewer servings' }));
+    await waitFor(() => expect(screen.getByTestId('label-servings')).toHaveTextContent(/^1$/));
+    await fireEvent.press(screen.getByRole('button', { name: 'Fewer servings' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 100, proteinG: 5 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fewer servings' })).toBeDisabled());
+    server.clearRequests();
+    await sync();
+    // The outbox coalesces the edits into one PUT: the last label.
+    expect(mealPuts()).toEqual([{ label: { servingSize: 'serving', kcalPerServing: 200, proteinPerServing: 10, servingsEaten: 0.5 } }]);
+  });
+
+  it('works offline: saved locally, sent on sync', async () => {
+    const id = await seedMeal({ calories: null, description: 'Granola bar' });
+    await sync();
+    // Offline before the screen opens (the app's own state), and the server unreachable.
+    useNetwork.setState({ online: false });
+    server.offline = true;
+    await openMeal(id);
+    await typeLabel('180', '6');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 180, proteinG: 6, estimateExact: true }));
+    server.offline = false;
+    server.clearRequests();
+    await sync();
+    expect(mealPuts()).toHaveLength(1);
+    expect(server.rows('meal-entries')[0]).toMatchObject({ calories: 180, estimateExact: true });
+  });
+
+  it('a hand edit makes it an ordinary hand edit; the label stays', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('200', '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await sync();
+    expect(await screen.findByText('Changing a number makes it a hand edit')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Granola bar, calories'), '220');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 220, estimateExact: false }));
+    await sync();
+    expect(server.rows('meal-entries')[0]).toMatchObject({ calories: 220, estimateExact: false });
+    expect(server.rows('meal-entries')[0].label).toMatchObject({ kcalPerServing: 200 });
+  });
+
+  it('Clear label keeps the numbers and offers the label again', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('200', '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    await sync();
+    server.clearRequests();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Clear label' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 200, estimateExact: false }));
+    expect(await screen.findByRole('button', { name: /^Use the label numbers/ })).toBeOnTheScreen();
+    expect(screen.queryByText('From label')).toBeNull();
+    await sync();
+    expect(mealPuts()).toEqual([{ label: null }]);
+  });
+
+  it('refuses a missing number or too many servings, and Cancel changes nothing', async () => {
+    const id = await estimatedMeal();
+    await typeLabel('', '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    expect(screen.getByText('Add the calories from the label.')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Calories per serving'), '200');
+    await fireEvent.changeText(screen.getByLabelText('Servings eaten'), '25');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use these numbers' }));
+    expect(screen.getByText('Servings eaten: more than 0, up to 20.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(row(id)).toMatchObject({ calories: 480, source: 'ai', estimateExact: false });
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all()).toEqual([]);
+  });
+});
+
+describe("Change an item's amount (meal-finetune §B)", () => {
+  async function mealWith(item: { name: string; portion: string; calories: number; proteinG: number }) {
+    const id = await seedMeal({ items: [item], calories: item.calories, proteinG: item.proteinG, description: item.name });
+    await openMeal(id);
+    return id;
+  }
+  async function setPortion(name: string, portion: string) {
+    const input = screen.getByLabelText(`${name}, portion`);
+    await fireEvent(input, 'focus');
+    await fireEvent.changeText(input, portion);
+    await fireEvent(input, 'blur');
+  }
+
+  it('the same unit scales by the ratio, with no network, and Save sends the new row', async () => {
+    const id = await mealWith({ name: 'Milk', portion: '8 fl oz', calories: 150, proteinG: 8 });
+    server.clearRequests();
+    await setPortion('Milk', '12 fl oz');
+    expect(screen.getByLabelText('Milk, calories')).toHaveDisplayValue('225');
+    expect(screen.getByLabelText('Milk, protein in grams')).toHaveDisplayValue('12');
+    expect(screen.getByTestId('row-note-0')).toHaveTextContent('Numbers follow the amount (was 8 fl oz)');
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('225');
+    expect(server.requests).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id).items).toEqual([{ name: 'Milk', portion: '12 fl oz', calories: 225, proteinG: 12 }]));
+  });
+
+  it('oz to oz is a plain ratio; oz to g converts (vector numbers)', async () => {
+    await mealWith({ name: 'Chicken breast', portion: '4 oz', calories: 187, proteinG: 35.2 });
+    await setPortion('Chicken breast', '6 oz');
+    expect(screen.getByLabelText('Chicken breast, calories')).toHaveDisplayValue('281');
+    expect(screen.getByLabelText('Chicken breast, protein in grams')).toHaveDisplayValue('52.8');
+    // Chained: the next edit scales from what the row shows now.
+    await setPortion('Chicken breast', '170 g');
+    expect(screen.getByLabelText('Chicken breast, calories')).toHaveDisplayValue('281');
+  });
+
+  it('a different kind of amount leaves the numbers and says so', async () => {
+    await mealWith({ name: 'Protein powder', portion: '1 scoop', calories: 110, proteinG: 22 });
+    await setPortion('Protein powder', '30 g');
+    expect(screen.getByLabelText('Protein powder, calories')).toHaveDisplayValue('110');
+    expect(screen.getByTestId('row-note-0')).toHaveTextContent('A different kind of amount · numbers not changed');
+  });
+
+  it('an amount it cannot read stays free text: no rescale, no note', async () => {
+    await mealWith({ name: 'Salad', portion: 'a bowl', calories: 150, proteinG: 3 });
+    await setPortion('Salad', 'large bowl');
+    expect(screen.getByLabelText('Salad, calories')).toHaveDisplayValue('150');
+    expect(screen.queryByTestId('row-note-0')).toBeNull();
+  });
+
+  it('more than 10× asks first: Keep numbers, then Change numbers', async () => {
+    await mealWith({ name: 'Almonds', portion: '1 oz', calories: 164, proteinG: 6 });
+    await setPortion('Almonds', '1 lb');
+    expect(screen.getByText("That's 16× the amount it was. Change the numbers to match?")).toBeOnTheScreen();
+    expect(screen.getByLabelText('Almonds, calories')).toHaveDisplayValue('164');
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep numbers' }));
+    expect(screen.getByTestId('row-note-0')).toHaveTextContent('Numbers not changed');
+    expect(screen.getByLabelText('Almonds, calories')).toHaveDisplayValue('164');
+
+    // Kept: the numbers now belong to "1 lb", so the next edit scales from there.
+    await setPortion('Almonds', '2 lb');
+    expect(screen.getByLabelText('Almonds, calories')).toHaveDisplayValue('328');
+  });
+
+  it('Change numbers applies the large rescale', async () => {
+    await mealWith({ name: 'Almonds', portion: '1 oz', calories: 164, proteinG: 6 });
+    await setPortion('Almonds', '1 lb');
+    await fireEvent.press(screen.getByRole('button', { name: 'Change numbers' }));
+    expect(screen.getByLabelText('Almonds, calories')).toHaveDisplayValue('2624');
+    expect(screen.getByLabelText('Almonds, protein in grams')).toHaveDisplayValue('96');
+    expect(screen.getByTestId('row-note-0')).toHaveTextContent('Numbers follow the amount (was 1 oz)');
+  });
+
+  it('QA #228: the question shows under its row, is announced, and Save waits for an answer', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    const id = await mealWith({ name: 'Chicken breast', portion: '6 oz', calories: 281, proteinG: 52.8 });
+    await setPortion('Chicken breast', '5 lb');
+    const question = "That's 13.3× the amount it was. Change the numbers to match?";
+    // In the item list, right after the row (not at the bottom of the screen).
+    const confirm = screen.getByTestId('rescale-confirm');
+    expect(within(confirm).getByText(question)).toBeOnTheScreen();
+    expect(confirm).toHaveProp('accessibilityLiveRegion', 'assertive');
+    expect(announce).toHaveBeenCalledWith(question);
+    // Save is held: pressing it stores nothing.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    expect(db.select().from(outbox).where(eq(outbox.clientId, id)).all().filter((o) => o.op === 'update')).toEqual([]);
+    expect(row(id).items?.[0]).toMatchObject({ portion: '6 oz', calories: 281 });
+    // Answered: Save works again, with the numbers that were chosen.
+    await fireEvent.press(within(confirm).getByRole('button', { name: 'Change numbers' }));
+    expect(screen.queryByTestId('rescale-confirm')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id).items?.[0]).toMatchObject({ portion: '5 lb', calories: 3747, proteinG: 704 }));
+    announce.mockRestore();
+  });
+
+  it('Enter rescales too, once (the blur after it does nothing more)', async () => {
+    await mealWith({ name: 'Milk', portion: '8 fl oz', calories: 150, proteinG: 8 });
+    const input = screen.getByLabelText('Milk, portion');
+    await fireEvent(input, 'focus');
+    await fireEvent.changeText(input, '12 fl oz');
+    await fireEvent(input, 'submitEditing');
+    expect(screen.getByLabelText('Milk, calories')).toHaveDisplayValue('225');
+    await fireEvent(input, 'blur');
+    expect(screen.getByLabelText('Milk, calories')).toHaveDisplayValue('225');
+  });
+
+  it('less than 0.1× asks first too', async () => {
+    await mealWith({ name: 'Rice, cooked', portion: '2 cups', calories: 410, proteinG: 8.4 });
+    await setPortion('Rice, cooked', '1 tbsp');
+    expect(screen.getByText("That's 0.03× the amount it was. Change the numbers to match?")).toBeOnTheScreen();
   });
 });
 

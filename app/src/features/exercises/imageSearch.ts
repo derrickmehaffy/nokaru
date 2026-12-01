@@ -63,11 +63,38 @@ export function imageSearchUrl(exerciseId: string): string | null {
   return searchUrl(IMAGE_QUERIES[exerciseId]);
 }
 
-/** Opens the exercise's image search in the browser: only ever an https URL on IMAGE_SEARCH_HOST. */
-export function openImageSearch(exerciseId: string): void {
-  const url = imageSearchUrl(exerciseId);
+/**
+ * The cardio cards show the gym's machine (shared selectCardio: bike, elliptical, treadmill, or a
+ * brisk walk with no machine), so their link searches for that machine. Fixed strings, keyed by
+ * the shared cardio equipment ids (a test checks they cover the cardio preference).
+ */
+export const MACHINE_QUERIES: Readonly<Record<string, string>> = Object.freeze({
+  bike: 'stationary exercise bike',
+  elliptical: 'elliptical trainer machine',
+  treadmill: 'incline treadmill walking',
+  'brisk-walk-or-march': 'marching in place exercise',
+});
+
+/** The image search URL for a cardio machine id, or null for one without a query. */
+export function machineSearchUrl(machine: string): string | null {
+  if (!Object.prototype.hasOwnProperty.call(MACHINE_QUERIES, machine)) return null;
+  return searchUrl(MACHINE_QUERIES[machine]);
+}
+
+/** Opens a URL from searchUrl in the browser: only ever https on IMAGE_SEARCH_HOST. */
+function openSearch(url: string | null): void {
   if (!url) return;
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.host !== IMAGE_SEARCH_HOST) return;
   void Linking.openURL(url).catch(() => undefined);
+}
+
+/** Opens a cardio machine's image search. */
+export function openMachineSearch(machine: string): void {
+  openSearch(machineSearchUrl(machine));
+}
+
+/** Opens the exercise's image search in the browser: only ever an https URL on IMAGE_SEARCH_HOST. */
+export function openImageSearch(exerciseId: string): void {
+  openSearch(imageSearchUrl(exerciseId));
 }
