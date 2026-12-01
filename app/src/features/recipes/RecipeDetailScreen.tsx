@@ -1,0 +1,192 @@
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { defaultSlot } from '@nokaru/shared';
+
+import { Button } from '@/auth/ui/kit';
+import { now } from '@/data/clock';
+import { useDb } from '@/data/DbProvider';
+import { groupThousands, SLOT_LABEL } from '@/features/today/logic';
+import { deviceTimeZone } from '@/setup/profile';
+import { useLogDraft } from '@/state/draft';
+import { useProfile } from '@/state/profile';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radii } from '@/theme/tokens';
+import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { Icon } from '@/ui/Icon';
+import { ScreenHeader } from '@/ui/ScreenHeader';
+
+import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, slotForRecipe, TAG_LABEL } from './logic';
+import { useLeftToday } from './RecipesScreen';
+import { refreshRecipes, useRecipes } from './store';
+
+/** Route `/recipe/[documentId]` (REC-01, REC-02): one recipe, and "I made this". */
+export function RecipeDetailScreen({ documentId }: { documentId: string }) {
+  const { t } = useTheme();
+  const recipe = useRecipes((s) => s.recipes.find((r) => r.documentId === documentId));
+  const loading = useRecipes((s) => s.loading);
+  useEffect(() => {
+    if (!recipe) void refreshRecipes();
+  }, [recipe]);
+  if (!recipe) {
+    return (
+      <View testID="recipe-detail" style={{ flex: 1, backgroundColor: t.bg }}>
+        <ScreenHeader title="Recipe" back />
+        <Text style={[body, { color: t.muted, padding: 20 }]}>{loading ? 'Loading…' : "This recipe isn't available."}</Text>
+      </View>
+    );
+  }
+  return <Detail key={recipe.documentId} recipe={recipe} />;
+}
+
+function Detail({ recipe }: { recipe: NonNullable<ReturnType<typeof useRecipes.getState>['recipes'][number]> }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
+  const left = useLeftToday();
+  const [servings, setServings] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const at = recipeAt(recipe, servings);
+  const fit = left ? fitOf(recipe, left, servings) : null;
+
+  const made = async () => {
+    setBusy(true);
+    setError(null);
+    const t0 = now();
+    const slot = useLogDraft.getState().slot ?? slotForRecipe(recipe, defaultSlot(new Date(t0), tz));
+    try {
+      await madeThis(db, recipe, servings, { slot, tz, at: t0 });
+      AccessibilityInfo.announceForAccessibility(`Added ${recipe.title} to ${SLOT_LABEL[slot]}`);
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    } catch (e) {
+      console.warn('recipes: could not log it', e instanceof Error ? e.message : e);
+      setError("Couldn't log that. Try again.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View testID="recipe-detail" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title={recipe.title} eyebrow="Recipe" back />
+      <ScrollView contentContainerStyle={styles.content}>
+        {recipe.tags.length > 0 ? (
+          <View style={styles.tags}>
+            {recipe.tags.map((tag) => (
+              <View key={tag} style={[styles.tag, { backgroundColor: t.surface2 }]}>
+                <Text style={[caption, { color: t.text }]}>{TAG_LABEL[tag]}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
+
+        <View
+          accessible
+          accessibilityLabel={`A serving: ${recipe.caloriesPerServing} kcal, ${recipe.proteinPerServing} g protein, ${recipe.prepMinutes} minutes`}
+          style={[styles.stats, { backgroundColor: t.surface }]}
+        >
+          <Stat value={groupThousands(recipe.caloriesPerServing)} unit="kcal" />
+          <Stat value={String(Math.round(recipe.proteinPerServing))} unit="g protein" color={t.protein} />
+          <Stat value={String(recipe.prepMinutes)} unit="min prep" />
+        </View>
+
+        <View style={[styles.card, { backgroundColor: t.surface }]}>
+          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+            {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
+          </Text>
+          {recipe.ingredients.map((i, n) => (
+            <View key={n} style={styles.ingredient}>
+              <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
+              <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={[styles.card, { backgroundColor: t.surface }]}>
+          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+            Steps
+          </Text>
+          {recipe.steps.map((step, n) => (
+            <View key={n} style={styles.step}>
+              <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
+              <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
+        <View style={styles.stepperRow}>
+          <Text style={[body, { color: t.text, flex: 1 }]}>Servings eaten</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fewer servings"
+            disabled={servings <= RECIPE_SERVING_STEP}
+            onPress={() => setServings((s) => Math.max(RECIPE_SERVING_STEP, s - RECIPE_SERVING_STEP))}
+            style={styles.stepper}
+          >
+            <Icon name="remove" color={servings <= RECIPE_SERVING_STEP ? t.muted : t.accent} />
+          </Pressable>
+          <Text testID="recipe-servings" accessibilityLabel={`${servingsText(servings)} servings`} style={[styles.count, { color: t.text }]}>
+            {servingsText(servings)}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="More servings"
+            disabled={servings >= MAX_RECIPE_SERVINGS}
+            onPress={() => setServings((s) => Math.min(MAX_RECIPE_SERVINGS, s + RECIPE_SERVING_STEP))}
+            style={styles.stepper}
+          >
+            <Icon name="add" color={servings >= MAX_RECIPE_SERVINGS ? t.muted : t.accent} />
+          </Pressable>
+        </View>
+        <Text testID="recipe-total" accessibilityLiveRegion="polite" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+          {`= ${groupThousands(at.calories)} kcal · ${at.proteinG} g protein${fit ? ` · ${fitText(fit)}` : ''}`}
+        </Text>
+        {error ? (
+          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+            {error}
+          </Text>
+        ) : null}
+        <Button title="I made this" busy={busy} onPress={() => void made()} />
+      </View>
+    </View>
+  );
+}
+
+function Stat({ value, unit, color }: { value: string; unit: string; color?: string }) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.stat}>
+      <Text maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit style={[styles.statValue, { color: color ?? t.text }]}>
+        {value}
+      </Text>
+      <Text maxFontSizeMultiplier={1.3} style={[caption, { color: t.muted, textAlign: 'center' }]}>
+        {unit}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 12, paddingBottom: 24 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
+  stats: { flexDirection: 'row', borderRadius: radii.lg, padding: 12 },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statValue: { fontFamily: fonts.numeral700, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
+  card: { borderRadius: radii.lg, padding: 16, gap: 8 },
+  ingredient: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  qty: { width: 88 },
+  step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  stepN: { width: 20 },
+  footer: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },
+  stepper: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  count: { width: 48, textAlign: 'center', fontFamily: fonts.numeral700, fontSize: 18, fontVariant: ['tabular-nums'] },
+});
