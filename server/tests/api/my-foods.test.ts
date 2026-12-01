@@ -260,3 +260,37 @@ describe('a label row: a rescale or a hand edit (§3, the PM’s rule on #273)',
     expect((await rowOf(m.documentId)).perServing).toMatchObject({ kcal: 190, proteinG: 20 });
   });
 });
+
+describe('a new label row’s per-serving values are exact (QA 2 on #327)', () => {
+  const put = (id: string, data: Record<string, unknown>) => request().put(`${MEALS}/${id}`).set(as(A.token)).send({ data });
+  const row = (foodId: string | null, servings: number, sodiumMg: number, over: Record<string, unknown> = {}) => ({
+    name: 'Soup',
+    portion: `${servings} × 1 cup`,
+    quantity: servings,
+    unit: 'serving',
+    calories: Math.round(120 * servings),
+    proteinG: Math.round(6 * servings * 10) / 10,
+    fixed: 'label',
+    nutrients: { sodiumMg },
+    ...(foodId ? { food: foodId } : {}),
+    ...over,
+  });
+
+  it('from the user’s own food: the food’s own values, so a rescale never drifts', async () => {
+    const soup = await food({ name: 'Soup', servingSize: '1 cup', kcalPerServing: 120, proteinPerServing: 6, nutrients: { sodiumMg: 95 } });
+    // 95 mg × 1.5 = 142.5, sent rounded as 143
+    const m = await logMeal([row(soup.documentId, 1.5, 143)]);
+    expect((await stored(MEAL, m.documentId)).items[0].perServing).toEqual({ kcal: 120, proteinG: 6, nutrients: { sodiumMg: 95 } });
+    // ×3 from the food is 285, not 286 (from 95.333)
+    const res = await put(m.documentId, { items: [row(null, 3, 0)] });
+    expect(res.body.data.items[0]).toMatchObject({ fixed: 'label', nutrients: { sodiumMg: 285 } });
+  });
+
+  it('without a food (or with another user’s): derived from the row, rounded as scaleNutrients rounds', async () => {
+    const theirs = await food({ nutrients: { sodiumMg: 1 } }, B);
+    for (const ref of [null, theirs.documentId]) {
+      const m = await logMeal([row(ref, 1.5, 143)]);
+      expect((await stored(MEAL, m.documentId)).items[0].perServing.nutrients).toEqual({ sodiumMg: 95 });
+    }
+  });
+});

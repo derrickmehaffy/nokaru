@@ -112,10 +112,13 @@ food is an ordinary meal-entry create or update.
   row's calories and protein change both when the servings change (the row's stepper, or §H's
   "Amount eaten") and when the user edits them by hand. Only the first keeps the label.
   - **The server keeps the label's per-serving values.** A `fixed: "label"` row stores, server-side,
-    `perServing: { kcal, proteinG, nutrients? }`. It's set from the row when the row is created, or
-    from the label on a label entry (or derived from the stored row, for a row from before). It
-    comes back with the item in reads, and older apps drop it. A client never sets it: anything
-    sent for it is ignored.
+    `perServing: { kcal, proteinG, nutrients? }`.
+    - **On a new row:** the user's own live label food's values when the row names one, exactly as
+      printed. Otherwise it's derived from the row itself, rounded as `scaleNutrients` rounds
+      (grams to 0.1, sodium to the mg; QA 2 on #327).
+    - **On a label entry's row, or a row from before:** derived from the stored row.
+    - **In reads:** it comes back with the item, and older apps drop it. A client never sets it:
+      anything sent for it is ignored.
   - **A row's servings** are its `quantity` when its `unit` is `serving` (else 1), times the meal
     entry's `servings` (§H's amount eaten, default 1). For example, 2 bars of a ½-eaten meal are 1
     serving.

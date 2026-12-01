@@ -99,7 +99,9 @@ const perServingOf = (item: Item, n: number): PerServing => {
     const per: Nutrients = {};
     for (const key of NUTRIENT_KEYS) {
       const v = item.nutrients[key];
-      if (typeof v === 'number') per[key] = v / n;
+      // Rounded as scaleNutrients rounds (grams to 0.1, sodium to the mg), so a stored per-serving
+      // value is one a label could print: 143 mg over 1.5 servings is 95, not 95.333 (QA 2 on #327)
+      if (typeof v === 'number') per[key] = key === 'sodiumMg' ? Math.round(v / n + Number.EPSILON) : round1(v / n);
     }
     out.nutrients = per;
   }
@@ -118,10 +120,11 @@ const nameKey = (n: string) => n.trim().toLowerCase();
  *   servings, within ±1 kcal and ±0.1 g protein, it's a **rescale**: `fixed: "label"`, the
  *   per-serving values kept, the nutrients the server's scaling of them. Otherwise it's a **hand
  *   edit**: `fixed: "hand"`, no nutrients, no per-serving values;
- * - any other `fixed: "label"` row (a new one) gets its per-serving values from itself;
+ * - any other `fixed: "label"` row (a new one) gets its per-serving values from its food (the
+ *   caller's own live label food, in `opts.foods`), else from itself, rounded as scaleNutrients;
  * - a client's `perServing` never survives: it's always the server's or nothing.
  */
-export function labelRows(items: Item[], opts: { servings: number; stored?: Item[] | null; storedServings?: number }): Item[] {
+export function labelRows(items: Item[], opts: { servings: number; stored?: Item[] | null; storedServings?: number; foods?: ReadonlyMap<string, PerServing> }): Item[] {
   const pool = (Array.isArray(opts.stored) ? opts.stored : []).filter((r) => r.fixed === 'label').map((item) => ({ item, used: false }));
   return items.map((row) => {
     const out: Item = { ...row };
@@ -148,7 +151,9 @@ export function labelRows(items: Item[], opts: { servings: number; stored?: Item
       }
       return out;
     }
-    if (out.fixed === 'label') out.perServing = perServingOf(out, n);
+    // A new label row from one of the user's own foods takes the food's own per-serving values,
+    // exactly as printed; any other new label row derives them from itself
+    if (out.fixed === 'label') out.perServing = (out.food && opts.foods?.get(out.food)) || perServingOf(out, n);
     return out;
   });
 }
