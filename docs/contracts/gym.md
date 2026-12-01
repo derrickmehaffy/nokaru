@@ -114,7 +114,7 @@ slot.
 | Field | Type | Rules |
 |---|---|---|
 | `exerciseId` | string 1–64 | the **planned** exercise (a library id). Unique within `slots`. What was done instead is still each set's `swapId` |
-| `order` | integer 1–20, or null/absent | the position it was done in (1 = first). Unique within `slots` when set; null for a slot not done at all |
+| `order` | integer 1–20, or null/absent | the position it was done in (1 = first). **Required** for `done`, `done_later` and `swapped`; **must be null** (or absent) for `skipped`. Unique within `slots` when set |
 | `outcome` | `done`, `skipped`, `done_later` or `swapped` | `done_later`: done after its planned place. It keeps its real `order`, so the review can show "moved later" from the order alone |
 | `reason` | see below, or null/absent | **required** for `skipped` and `swapped`; **refused** for `done` and `done_later` |
 
@@ -123,6 +123,12 @@ slot.
 - for `swapped`: `equipment_busy`, `equipment_missing`, `pain`, `preference` or `other`.
 
 There is no free text on a slot: `other` is enough for v1.3.
+
+**Decided with QA 1 (2026-12-01):**
+- a slot that was swapped **and** done later has the outcome `swapped`; its `order` shows the move;
+- unknown keys inside a slot or `somethingHurt` are **stripped**, not refused, as everywhere else on
+  the wire (the 1.2.x compatibility approach);
+- a `note` that is empty after trimming is **400**.
 
 **`somethingHurt`**: an object, or null/absent (not asked).
 
@@ -142,7 +148,8 @@ reports. At most they record its length. The same rule applies to `notes`.
 - a duplicate `exerciseId` or `order`;
 - 21 slots;
 - an `area` or `note` with `none`;
-- a `note` over 100 characters.
+- a missing `order` on a done, done-later or swapped slot, or an `order` on a skipped one;
+- a `note` over 100 characters, or one that is blank after trimming.
 
 Messages name the field, never the value.
 

@@ -379,8 +379,10 @@ export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain',
 
 /**
  * How one planned slot went. `reason` is required for `skipped` (a {@link SkipReason}) and
- * `swapped` (a {@link SwapReason}), and refused for `done` and `done_later`. Messages name the
- * field, never the value.
+ * `swapped` (a {@link SwapReason}), and refused for `done` and `done_later`. `order` is required for
+ * every slot that was done (`done`, `done_later`, `swapped`) and must be null for `skipped`. A slot
+ * swapped and done later is `swapped`: its `order` shows the move. Unknown keys are stripped.
+ * Messages name the field, never the value.
  */
 export const SlotOutcome = z
   .object({
@@ -395,6 +397,8 @@ export const SlotOutcome = z
       ctx.addIssue({ code: 'custom', path: ['reason'], message: `A ${slot.outcome} slot needs a reason: ${reasons.options.join(', ')}` });
     }
     if (!reasons && slot.reason != null) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Only a skipped or swapped slot has a reason' });
+    if (slot.outcome === 'skipped' && slot.order != null) ctx.addIssue({ code: 'custom', path: ['order'], message: 'A skipped slot has no order' });
+    if (slot.outcome !== 'skipped' && slot.order == null) ctx.addIssue({ code: 'custom', path: ['order'], message: `A ${slot.outcome} slot needs its order` });
   });
 export type SlotOutcome = z.infer<typeof SlotOutcome>;
 

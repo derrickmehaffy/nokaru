@@ -93,7 +93,12 @@ describe('4. refused (400), nothing stored', () => {
     ['a duplicate exerciseId', { slots: [slot({}), slot({ order: 2 })] }, 'slots.1.exerciseId'],
     ['a duplicate order', { slots: [slot({}), slot({ exerciseId: 'db-row' })] }, 'slots.1.order'],
     ['order 0', { slots: [slot({ order: 0 })] }, 'slots.0.order'],
-    [`${MAX_SLOTS + 1} slots`, { slots: Array.from({ length: MAX_SLOTS + 1 }, (_, i) => slot({ exerciseId: `ex-${i}`, order: null })) }, 'slots'],
+    ['done without an order', { slots: [slot({ order: null })] }, 'slots.0.order'],
+    ['done_later without an order', { slots: [slot({ outcome: 'done_later', order: undefined })] }, 'slots.0.order'],
+    ['swapped without an order', { slots: [slot({ outcome: 'swapped', reason: 'pain', order: null })] }, 'slots.0.order'],
+    ['skipped with an order', { slots: [slot({ outcome: 'skipped', reason: 'time', order: 2 })] }, 'slots.0.order'],
+    ['a note that is blank after trimming', { somethingHurt: { answer: 'yes', note: '   ' } }, 'somethingHurt.note'],
+    [`${MAX_SLOTS + 1} slots`, { slots: Array.from({ length: MAX_SLOTS + 1 }, (_, i) => slot({ exerciseId: `ex-${i}`, outcome: 'skipped', reason: 'time', order: null })) }, 'slots'],
     ['an unknown answer', { somethingHurt: { answer: 'maybe' } }, 'somethingHurt.answer'],
     ['an unknown area', { somethingHurt: { answer: 'yes', area: 'elbow' } }, 'somethingHurt.area'],
     ['an area with none', { somethingHurt: { answer: 'none', area: 'knee' } }, 'somethingHurt.area'],
@@ -108,6 +113,18 @@ describe('4. refused (400), nothing stored', () => {
     expect(updated.status).toBe(400);
     const row = await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId } });
     expect(row).toMatchObject({ slots: null, somethingHurt: null });
+  });
+});
+
+describe('unknown keys inside slots and somethingHurt are stripped, not refused (as for 1.2.x)', () => {
+  it('stored without them', async () => {
+    const res = await create({
+      slots: [{ exerciseId: 'goblet-squat', order: 1, outcome: 'done', rpe: 8, freeText: 'nope' }],
+      somethingHurt: { answer: 'yes', area: 'back', severity: 7 },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.slots).toEqual([{ exerciseId: 'goblet-squat', order: 1, outcome: 'done' }]);
+    expect(res.body.data.somethingHurt).toEqual({ answer: 'yes', area: 'back' });
   });
 });
 
