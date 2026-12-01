@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 
-import type { AccessResult, ConnectedApp, ConnectedApps, StepUp } from './api';
+import type { AccessResult, ClaudeChange, ConnectedApp, ConnectedApps, StepUp, UndoResult } from './api';
 import { above, AREAS, levelOf, raisesBetween, type Levels, type Preset } from './areas';
 
 const READ_ALL: Levels = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', checkins: 'read', steps: 'read', water: 'read', targets: 'read' };
@@ -112,4 +112,28 @@ export async function demoSetAccess(
 /** Tests: forget the demo's step-up. */
 export function resetDemoStepUp(): void {
   steppedUp = false;
+}
+
+/** The demo's changes by Claude: a logged meal (undoable), an edited one changed since, and a day off already undone. */
+let demoList: ClaudeChange[] | null = null;
+function changes(): ClaudeChange[] {
+  const now = Date.now();
+  demoList ??= [
+    { id: 'c3', at: new Date(now - 20 * 60_000).toISOString(), tool: 'log_meal', type: 'meal', documentId: 'd1', clientId: null, byClient: 'claude.ai', undoable: true, undoneAt: null },
+    { id: 'c2', at: new Date(now - 26 * 3_600_000).toISOString(), tool: 'update_meal', type: 'meal', documentId: 'd2', clientId: null, byClient: 'claude.ai', undoable: false, undoneAt: null },
+    { id: 'c1', at: new Date(now - 3 * 86_400_000).toISOString(), tool: 'mark_day_off', type: 'day_off', documentId: 'd3', clientId: null, byClient: 'claude.ai', undoable: false, undoneAt: new Date(now - 2 * 86_400_000).toISOString() },
+  ];
+  return demoList;
+}
+export async function demoChanges(before?: string): Promise<{ changes: ClaudeChange[]; more: boolean }> {
+  refuseOutsideDev();
+  return { changes: before ? [] : [...changes()], more: false };
+}
+export async function demoUndo(id: string): Promise<UndoResult> {
+  refuseOutsideDev();
+  const c = changes().find((x) => x.id === id);
+  if (!c) return 'already';
+  if (!c.undoable) return c.undoneAt ? 'already' : 'changed_since';
+  demoList = changes().map((x) => (x.id === id ? { ...x, undoable: false, undoneAt: new Date().toISOString() } : x));
+  return 'undone';
 }

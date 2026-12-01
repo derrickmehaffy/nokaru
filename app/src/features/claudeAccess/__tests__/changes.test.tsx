@@ -1,0 +1,153 @@
+/**
+ * Changes by Claude (spec §6, requirements 20 and 22): the list (newest first, 50 a page, `before`
+ * paging, no entry text from the server: the app looks it up on the phone), each with Undo while
+ * undoable; undo's answers in words; the app's host as plain text.
+ */
+import * as SecureStore from 'expo-secure-store';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { Profile } from '@nokaru/shared';
+
+import { setClock } from '@/data/clock';
+import { createMemoryDb } from '@/data/db.memory';
+import type { Db } from '@/data/db';
+import { DbProvider } from '@/data/DbProvider';
+import { dayOffs, mealEntries } from '@/data/schema';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { setServerUrl } from '@/state/serverUrl';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { ChangesScreen } from '../ChangesScreen';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+const NOW = Date.parse('2026-12-01T12:00:00.000Z');
+type Change = { id: string; at: string; tool: string; type: string; documentId: string | null; clientId: string | null; byClient: string | null; undoable: boolean; undoneAt: string | null };
+let db: Db;
+let list: Change[];
+let undoAnswer: { status: number; code?: string };
+const calls: string[] = [];
+const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const change = (id: string, p: Partial<Change> = {}): Change => ({
+  id,
+  at: '2026-12-01T11:40:00.000Z',
+  tool: 'log_meal',
+  type: 'meal',
+  documentId: `doc-${id}`,
+  clientId: null,
+  byClient: 'claude.ai',
+  undoable: true,
+  undoneAt: null,
+  ...p,
+});
+
+beforeEach(() => {
+  setClock(() => NOW);
+  secure.__store.clear();
+  secure.__store.set('auth.token', 'test-token');
+  setServerUrl('https://api.example.test');
+  useNetwork.setState({ online: true });
+  useProfile.setState({ profile: { timezone: 'UTC', units: 'imperial', theme: 'dark' } as unknown as Profile });
+  db = createMemoryDb();
+  list = [];
+  undoAnswer = { status: 200 };
+  calls.length = 0;
+  (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    const method = (init.method ?? 'GET').toUpperCase();
+    calls.push(`${method} ${url.pathname}${url.search}`);
+    if (method === 'GET' && url.pathname === '/api/me/claude-changes') {
+      const before = url.searchParams.get('before');
+      const from = before ? list.findIndex((c) => c.id === before) + 1 : 0;
+      return json(200, { changes: list.slice(from, from + Number(url.searchParams.get('limit'))) });
+    }
+    if (method === 'POST' && /\/undo$/.test(url.pathname)) {
+      return undoAnswer.status === 200 ? json(200, {}) : json(undoAnswer.status, { error: { status: undoAnswer.status, details: undoAnswer.code ? { code: undoAnswer.code } : {} } });
+    }
+    return json(404, {});
+  });
+});
+afterEach(() => setClock(null));
+
+const renderIt = () =>
+  render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <ThemeProvider>
+        <DbProvider db={db}>
+          <ChangesScreen />
+        </DbProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+
+it("lists what Claude did with the phone's own words for the entry, when, and the app's host as plain text", async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-c3', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Chicken salad', source: 'ai' } as never)
+    .run();
+  db.insert(dayOffs).values({ clientId: 'o1', documentId: 'doc-c1', updatedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+  list = [
+    change('c3'),
+    change('c2', { tool: 'update_meal', documentId: 'gone', undoable: false }),
+    change('c1', { tool: 'mark_day_off', type: 'day_off', undoable: false, undoneAt: '2026-11-30T09:00:00.000Z', byClient: 'evil<script>.example' }),
+    { bad: true } as unknown as Change,
+  ];
+  await renderIt();
+  expect(await screen.findByTestId('claude-change-c3')).toHaveTextContent(/^Logged a meal · Chicken salad20 min ago · claude\.ai/);
+  // Not on this phone: just what was done
+  expect(screen.getByTestId('claude-change-c2')).toHaveTextContent(/^Edited a meal/);
+  expect(screen.getByTestId('claude-change-c1')).toHaveTextContent(/Marked a day off · Nov 28.*evil<script>\.example.*Undone/);
+  // Undo only while undoable; a malformed item is dropped
+  expect(screen.getByTestId('claude-change-undo-c3')).toBeOnTheScreen();
+  expect(screen.queryByTestId('claude-change-undo-c2')).toBeNull();
+  expect(screen.queryByTestId('claude-change-undo-c1')).toBeNull();
+  expect(screen.queryAllByTestId(/^claude-change-c/)).toHaveLength(3);
+  expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50');
+});
+
+it('Undo: "Undone"; edited since: in words; a second undo: "Already undone."', async () => {
+  list = [change('c3'), change('c2')];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Undone');
+  expect(screen.queryByTestId('claude-change-undo-c3')).toBeNull();
+  expect(calls).toContain('POST /api/me/claude-changes/c3/undo');
+  undoAnswer = { status: 409, code: 'changed_since' };
+  await fireEvent.press(screen.getByTestId('claude-change-undo-c2'));
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('You’ve changed this since, so it can’t be undone here.');
+});
+
+it('a second undo (404) says already undone; offline, Undo is disabled', async () => {
+  list = [change('c3'), change('c2')];
+  undoAnswer = { status: 404 };
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Already undone.');
+  useNetwork.setState({ online: false });
+  expect(await screen.findByText('Needs a connection')).toBeOnTheScreen();
+  expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+it('pages of 50 with before=; nothing in 30 days says so', async () => {
+  list = Array.from({ length: 60 }, (_, i) => change(`c${100 - i}`));
+  await renderIt();
+  expect(await screen.findAllByTestId(/^claude-change-c\d+$/)).toHaveLength(50);
+  await fireEvent.press(screen.getByTestId('claude-changes-more'));
+  expect(await screen.findByTestId('claude-change-c41')).toBeOnTheScreen();
+  expect(calls).toContain('GET /api/me/claude-changes?limit=50&before=c51');
+  expect(screen.queryByTestId('claude-changes-more')).toBeNull();
+});
+
+it('empty', async () => {
+  await renderIt();
+  expect(await screen.findByTestId('claude-changes-empty')).toHaveTextContent('No changes by Claude in the last 30 days.');
+});

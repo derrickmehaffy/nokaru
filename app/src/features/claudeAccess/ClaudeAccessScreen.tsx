@@ -1,9 +1,10 @@
+import { useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
-import { Section, SettingsScreen, Sheet } from '@/features/settings/ui';
+import { Row, Section, SettingsScreen, Sheet } from '@/features/settings/ui';
 import { resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -11,6 +12,7 @@ import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { refreshAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 
+import { changesCopy } from './ChangesScreen';
 import { AccessControls } from './AccessControls';
 import type { Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
@@ -28,6 +30,7 @@ type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: 
  */
 export function ClaudeAccessScreen() {
   const { t } = useTheme();
+  const router = useRouter();
   const stored = useServerUrl((s) => s.serverUrl);
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -183,6 +186,19 @@ export function ClaudeAccessScreen() {
               ))}
             </Section>
           )}
+          {/* M7: its own row, so the cover screen stays short (PM) */}
+          {data.apps.some((x) => x.areas) ? (
+            <Section>
+              <Row
+                icon="history"
+                title={changesCopy.row}
+                sub={changesCopy.rowSub}
+                testID="claude-changes-row"
+                onPress={() => router.push('/settings/claude-changes' as Href)}
+                last
+              />
+            </Section>
+          ) : null}
           {data.apps.length > 1 ? (
             <Button variant="secondary" title={claudeCopy['all.disconnect']} disabled={busy} onPress={() => setConfirm({ kind: 'all' })} />
           ) : null}

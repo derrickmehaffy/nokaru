@@ -239,4 +239,11 @@ it('an older server without levels: the app is listed as before, with no control
   await renderIt();
   expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
   expect(screen.queryByTestId('claude-access-g1')).toBeNull();
+  expect(screen.queryByTestId('claude-changes-row')).toBeNull();
+});
+
+it('"Changes by Claude ›" is its own row (the cover screen stays short), with M7 servers', async () => {
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  await renderIt();
+  expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
 });

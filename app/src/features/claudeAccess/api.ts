@@ -119,3 +119,57 @@ export async function setAccess(
     throw e;
   }
 }
+
+// --- Changes by Claude (spec §6 requirements 20 and 22) ------------------------------------------
+
+const ChangeSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  at: z.string(),
+  tool: z.string(),
+  type: z.enum(['meal', 'weight', 'day_off']),
+  documentId: z.string().nullable(),
+  clientId: z.string().nullable(),
+  byClient: z.string().max(255).nullable(),
+  undoable: z.boolean(),
+  undoneAt: z.string().nullable(),
+});
+export type ClaudeChange = z.infer<typeof ChangeSchema>;
+/** The server's page size cap (requirement 22). */
+export const CHANGES_PAGE = 50;
+
+/** The list in the body: a bare array, or under `changes`, `items` or `data`. */
+function listOf(body: unknown): unknown[] {
+  if (Array.isArray(body)) return body;
+  const o = (body ?? {}) as Record<string, unknown>;
+  for (const k of ['changes', 'items', 'data']) if (Array.isArray(o[k])) return o[k] as unknown[];
+  return [];
+}
+
+/** GET /api/me/claude-changes?before=: newest first, 50 a page. No entry text or numbers: the app looks those up locally. */
+export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; more: boolean }> {
+  if (demo && inDemo()) return demo.demoChanges(before);
+  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}) });
+  const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: z.unknown() });
+  const raw = listOf(body);
+  const changes: ClaudeChange[] = [];
+  for (const c of raw) {
+    const r = ChangeSchema.safeParse(c);
+    if (r.success) changes.push(r.data);
+  }
+  return { changes, more: raw.length >= CHANGES_PAGE };
+}
+
+export type UndoResult = 'undone' | 'changed_since' | 'already';
+
+/** POST /api/me/claude-changes/:id/undo. 409 changed_since: edited since; a second undo is 409 or 404. */
+export async function undoClaudeChange(id: string): Promise<UndoResult> {
+  if (demo && inDemo()) return demo.demoUndo(id);
+  try {
+    await apiFetch(`/api/me/claude-changes/${encodeURIComponent(id)}/undo`, { method: 'POST' });
+    return 'undone';
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'changed_since') return 'changed_since';
+    if (e instanceof ApiError && (e.status === 409 || e.status === 404)) return 'already';
+    throw e;
+  }
+}
