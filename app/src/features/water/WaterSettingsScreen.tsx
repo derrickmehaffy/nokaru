@@ -7,6 +7,9 @@ import { askReminderPermission } from '@/features/reminders/notify';
 import { setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
 import { TimeSheet } from '@/features/reminders/RemindersRows';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { useDb } from '@/data/DbProvider';
+import { flushProfileNow } from '@/features/checkin/profileSync';
+import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -75,6 +78,19 @@ export function WaterSettingsScreen() {
   const s = useWaterSettings(unit);
   const [goalText, setGoalText] = useState(amountNumber(s.goalMl, unit).replace(/,/g, ''));
   const [goalNote, setGoalNote] = useState<string | null>(null);
+  const db = useDb();
+  const online = useNetwork((n) => n.online !== false);
+  // Saved on the device and queued on the profile; sent at once when online, as Targets does (QA 2 on #296)
+  const saveGoal = (amount: number) => {
+    if (!setGoal(unit, amount)) {
+      setGoalNote(sfmt(waterSettingsCopy.goalBad, goalBounds(unit)));
+      return;
+    }
+    setGoalNote(waterSettingsCopy.goalSaved);
+    if (online && useProfile.getState().profile) {
+      flushProfileNow(db).catch((e: unknown) => console.warn('water: could not send the goal now; sync will', e));
+    }
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -98,7 +114,7 @@ export function WaterSettingsScreen() {
             <SmallButton
               testID="water-goal-save"
               text={waterSettingsCopy.save}
-              onPress={() => setGoalNote(setGoal(unit, parse(goalText)) ? waterSettingsCopy.goalSaved : sfmt(waterSettingsCopy.goalBad, goalBounds(unit)))}
+              onPress={() => saveGoal(parse(goalText))}
             />
           </View>
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>

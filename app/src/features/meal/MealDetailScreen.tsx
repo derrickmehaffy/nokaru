@@ -26,6 +26,7 @@ import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import type { LabelPhotoSource } from '@/features/meal/labelPhoto';
 import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
 import { now } from '@/data/clock';
 import {
@@ -69,6 +70,8 @@ import {
   stashNumbers,
   type ItemDraft,
   type MealDraft,
+  withItemBack,
+  withoutItem,
 } from './logic';
 
 /** Number cells: 64 dp wide (task D2), 48 dp tall. */
@@ -264,6 +267,21 @@ function MealEditor({
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
     change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
 
+  // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
+  const { toast, show: showToast, undo } = useUndoToast();
+  const removeItem = (i: number) => {
+    const item = draft.items[i];
+    if (!item) return;
+    const name = item.name.trim() || `Item ${i + 1}`;
+    setError(null);
+    setRowNotes({});
+    setPendingRescale(null);
+    setEdit(withoutItem(draft, i));
+    showToast(`Removed ${name}`, () => {
+      setEdit((d) => withItemBack(d ?? draftFrom(base), item, i));
+    });
+  };
+
   const note = (i: number, text: string | null) =>
     setRowNotes((n) => {
       const next = { ...n };
@@ -306,6 +324,12 @@ function MealEditor({
   // Item rows are shown while any exist; totals are the sum only while one has content.
   const hasRows = draft.items.length > 0;
   const hasItems = draft.items.some((it) => !blankItem(it));
+  // "From label" only while the numbers on screen are still the label's (QA 1 on #268: a removed
+  // row or a changed number makes it a hand edit at once, not only after Save)
+  const exactShown =
+    labelExact &&
+    (edit === null ||
+      (edit.items.length === (base.items?.length ?? 0) && total.calories === base.calories && total.proteinG === base.proteinG));
   const atCap = draft.items.length >= MAX_ITEMS;
   const hasNumbers = meal.calories != null;
 
@@ -460,6 +484,8 @@ function MealEditor({
 
   return (
     <View style={{ flex: 1 }}>
+      {/* The content area: the toast sits at its bottom, above the Save bar */}
+      <View style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
         testID="meal-scroll"
@@ -509,7 +535,7 @@ function MealEditor({
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexGrow: 1, flexShrink: 0 }]}>
               {meal.source === 'ai' ? 'Estimate' : 'Numbers'}
             </Text>
-            {labelExact ? (
+            {exactShown ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
                 <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>From label</Text>
               </View>
@@ -529,6 +555,8 @@ function MealEditor({
             <Text maxFontSizeMultiplier={CELL_MAX_SCALE} style={[caption, styles.colHead, { color: t.muted }]}>
               protein g
             </Text>
+            {/* Lines the heads up with the cells when rows have a remove button */}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {hasRows ? (
             <>
@@ -570,6 +598,14 @@ function MealEditor({
                     </View>
                     <NumberCell label={`${name}, calories`} value={it.calories} onChange={(v) => changeItem(i, { calories: kcalInput(v), fixed: 'hand' })} integer />
                     <NumberCell label={`${name}, protein in grams`} value={it.proteinG} onChange={(v) => changeItem(i, { proteinG: gramsInput(v), fixed: 'hand' })} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${name}`}
+                      onPress={() => removeItem(i)}
+                      style={styles.removeItem}
+                    >
+                      <Icon name="close" size={20} color={t.muted} />
+                    </Pressable>
                   </View>
                   {pendingRescale?.i === i ? (
                     // Right under the row it asks about, so it's on screen where the edit was made.
@@ -619,7 +655,8 @@ function MealEditor({
                 ? `Total ${total.calories != null ? `${groupThousands(total.calories)} kcal` : 'kcal not set'}, ${
                     total.proteinG != null ? `${total.proteinG} g protein` : 'protein not set'
                   }`
-                : undefined
+                : // Empty, not undefined: Android keeps the last label otherwise (QA 1 on #268)
+                  ''
             }
             style={[styles.totalRow, { borderTopColor: t.border }]}
           >
@@ -639,6 +676,7 @@ function MealEditor({
                 <NumberCell label="Protein in grams" value={draft.proteinG} onChange={(v) => change({ proteinG: gramsInput(v) })} />
               </>
             )}
+            {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
           {restored && edit === null ? (
             <View style={styles.error} accessibilityLiveRegion="polite">
@@ -647,7 +685,7 @@ function MealEditor({
             </View>
           ) : null}
           <Text style={[caption, { color: t.muted }]}>
-            {labelExact ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
+            {exactShown ? 'Changing a number makes it a hand edit' : 'Tap a number to change it'}
           </Text>
         </View>
 
@@ -706,7 +744,7 @@ function MealEditor({
         ) : null}
 
         <LabelCard
-          exact={labelExact}
+          exact={exactShown}
           servings={meal.label?.servingsEaten ?? 1}
           sheet={labelSheet}
           description={meal.description}
@@ -773,6 +811,8 @@ function MealEditor({
           </View>
         ) : null}
       </ScrollView>
+      <UndoToast toast={toast} onUndo={undo} />
+      </View>
 
       <View testID="meal-footer" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Delete meal" onPress={onDelete} style={styles.delete}>
@@ -1258,6 +1298,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
+  // 48 dp target for an item's remove button, and the same space in the head and total rows
+  removeItem: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  removeItemSpace: { width: 48 },
   addItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start' },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   total: { width: CELL, textAlign: 'right', fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },

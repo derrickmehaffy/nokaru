@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
-import { mergeItems, nutrientsOffLabel, tidyItem, type Item } from '../lib/item-merge';
+import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item } from '../lib/item-merge';
 import { MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
@@ -74,15 +74,16 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
-  /** The stored items of the caller's own row, for the §E merge; none when it isn't theirs. */
-  const storedItems = async (ctx: Ctx): Promise<Item[] | null> => {
+  /** The stored items (and a meal's servings and removed names) of the caller's own row, for the §E merge; none when it isn't theirs. */
+  const storedRow = async (ctx: Ctx): Promise<{ items: Item[] | null; servings: number; removedItems?: unknown } | null> => {
     const id = ctx.params?.id;
     const user = ctx.state?.user?.documentId;
     if (!id || typeof user !== 'string') return null;
-    const row = (await strapi.db.query(config.uid).findOne({ where: { documentId: id, owner: { documentId: user } }, select: ['items'] })) as {
-      items?: Item[] | null;
-    } | null;
-    return row?.items ?? null;
+    const row = (await strapi.db.query(config.uid).findOne({
+      where: { documentId: id, owner: { documentId: user } },
+      select: config.uid === MEAL ? ['items', 'servings', 'removedItems'] : ['items'],
+    })) as { items?: Item[] | null; servings?: number | string | null; removedItems?: unknown } | null;
+    return row ? { items: row.items ?? null, servings: Number(row.servings ?? 1) || 1, removedItems: row.removedItems } : null;
   };
 
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
@@ -114,7 +115,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
       if (hasItems && Array.isArray(created.items)) {
-        created.items = (created.items as Item[]).map(tidyItem);
+        created.items = labelRows((created.items as Item[]).map(tidyItem), { servings: Number(created.servings ?? 1) || 1 });
         checkItemNutrients(created.items);
       }
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
@@ -136,8 +137,17 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       // Items sent without the new fields keep what the stored ones had (meal-finetune.md §E)
       if (hasItems && Array.isArray(kept.items)) {
-        kept.items = mergeItems(kept.items as Item[], await storedItems(ctx));
+        const stored = await storedRow(ctx);
+        // §E, then a label row's rescale or hand edit (my-foods.md §3)
+        kept.items = labelRows(mergeItems(kept.items as Item[], stored?.items), {
+          servings: 'servings' in kept ? Number(kept.servings) || 1 : (stored?.servings ?? 1),
+          stored: stored?.items,
+          storedServings: stored?.servings ?? 1,
+        });
         checkItemNutrients(kept.items);
+        // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
+        // §C addendum). Server-owned, never sent back in reads
+        if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
       if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
       // A meal or saved meal edited by hand: items sent without totals → the totals are the items'
