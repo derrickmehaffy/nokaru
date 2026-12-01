@@ -91,22 +91,49 @@ afterEach(() => {
   setDbChangeSource(null);
 });
 
-it('shows its photo from the owner-only endpoint, with the Bearer token', async () => {
+const jpegResponse = (bytes: number[], type = 'image/jpeg', status = 200) =>
+  ({ ok: status === 200, status, headers: { get: () => type }, arrayBuffer: async () => new Uint8Array(bytes).buffer }) as unknown as Response;
+
+it('shows its photo, fetched into memory from the owner-only endpoint with the Bearer token (no disk cache)', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(jpegResponse([0xff, 0xd8, 0xff, 0xd9]));
   const documentId = await photoMeal();
   const photo = await screen.findByTestId('meal-thumbnail');
-  expect(photo.props.source).toEqual({
-    uri: expect.stringMatching(new RegExp(`/api/meal-entries/${documentId}/photo$`)),
-    headers: { Authorization: 'Bearer tok-1' },
-  });
-  // A failed load (offline, gone) shows nothing
-  await act(async () => photo.props.onError());
+  expect(photo.props.source).toEqual({ uri: 'data:image/jpeg;base64,/9j/2Q==' });
+  const [url, init] = fetchMock.mock.calls[0];
+  expect(String(url)).toMatch(new RegExp(`/api/meal-entries/${documentId}/photo$`));
+  expect(init).toMatchObject({ headers: { Authorization: 'Bearer tok-1' }, credentials: 'omit' });
+  fetchMock.mockRestore();
+});
+
+it.each([
+  ['a 404', jpegResponse([], 'application/json', 404)],
+  ['not a JPEG', jpegResponse([1, 2, 3], 'text/html')],
+  ['an answer from a moved URL', { ...jpegResponse([0xff, 0xd8]), url: 'https://elsewhere.example/x.jpg' } as unknown as Response],
+])('%s shows no photo', async (_name, res) => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(res);
+  await photoMeal();
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  await act(async () => undefined);
   expect(screen.queryByTestId('meal-thumbnail')).toBeNull();
+  fetchMock.mockRestore();
+});
+
+it('offline (a failed fetch) shows no photo', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'));
+  await photoMeal();
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  await act(async () => undefined);
+  expect(screen.queryByTestId('meal-thumbnail')).toBeNull();
+  fetchMock.mockRestore();
 });
 
 it('no photo kept: no thumbnail, and no request for one', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch');
   await photoMeal({ hasPhoto: false });
   await act(async () => undefined);
   expect(screen.queryByTestId('meal-thumbnail')).toBeNull();
+  expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/photo'))).toEqual([]);
+  fetchMock.mockRestore();
 });
 
 it('"adjusted +20 %" while the numbers are the estimate\'s own; gone once a number is edited', async () => {
