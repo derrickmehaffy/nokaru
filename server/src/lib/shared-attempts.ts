@@ -11,7 +11,7 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  *   IP, a user id): `keyHash`. Keyed, so the IPv4 space can't be hashed to find one (security, #341).
  * - A check and its count run in one transaction under the key's lock (lib/owner-lock.ts), so
  *   concurrent attempts can't all pass the check before any is counted, on any instance.
- * - Rows carry `expiresAt`; the daily purge (config/cron-tasks.ts) deletes the expired ones, and
+ * - Rows carry `expiresAt`; the hourly purge (config/cron-tasks.ts) deletes the expired ones, and
  *   nothing reads them after that.
  */
 export const ATTEMPT = 'api::attempt.attempt';
@@ -160,7 +160,7 @@ export const stepUps = {
   },
 };
 
-/** The daily purge: every row past its `expiresAt`. */
+/** The hourly purge (config/cron-tasks.ts): every row past its `expiresAt`. */
 export async function purgeAttempts(strapi: Core.Strapi, now = Date.now()): Promise<number> {
   const { count } = (await query(strapi).deleteMany({ where: { expiresAt: { $lt: now } } })) as { count: number };
   return count;
