@@ -110,10 +110,10 @@ it("lists what Claude did with the phone's own words for the entry, when, and th
     { bad: true } as unknown as Change,
   ];
   await renderIt();
-  expect(await screen.findByTestId('claude-change-c3')).toHaveTextContent(/^Logged a meal · Chicken salad20 min ago · claude\.ai/);
+  expect(await screen.findByTestId('claude-change-c3')).toHaveTextContent(/^Logged a meal · Chicken salad20 min ago · claude\.\u200Bai/);
   // Not on this phone: just what was done
   expect(screen.getByTestId('claude-change-c2')).toHaveTextContent(/^Edited a meal/);
-  expect(screen.getByTestId('claude-change-c1')).toHaveTextContent(/Marked a day off · Nov 28.*evil<script>\.example.*Undone/);
+  expect(screen.getByTestId('claude-change-c1')).toHaveTextContent(/Marked a day off · Nov 28.*evil<script>\.\u200Bexample.*Undone/);
   // Undo only while undoable; a malformed item is dropped
   expect(screen.getByTestId('claude-change-undo-c3')).toBeOnTheScreen();
   expect(screen.queryByTestId('claude-change-undo-c2')).toBeNull();

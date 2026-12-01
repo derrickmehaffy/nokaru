@@ -55,6 +55,12 @@ export function shortDay(iso: string): string {
 }
 
 /** "just now", "5 min ago", "2 h ago", "3 days ago", or the date past a week. */
+/**
+ * A host as shown on screen: a zero-width space after each "." and "-" so a long host wraps there
+ * at large text, not mid-word ("mcp-inspector.exampl/e"). Display only: labels for TalkBack keep the plain host.
+ */
+export const breakableHost = (host: string): string => host.replace(/([.-])/g, '$1\u200B');
+
 export function relativeWhen(iso: string, now: number): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '—';

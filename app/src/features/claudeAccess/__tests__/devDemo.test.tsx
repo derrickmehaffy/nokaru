@@ -3,6 +3,7 @@
  * for screenshots and QA before the server's endpoints are on a local server. It never touches
  * the network, kv storage or the outbox, and it can't exist in a release build.
  */
+import { breakableHost } from '../copy';
 import Storage from 'expo-sqlite/kv-store';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -55,11 +56,11 @@ describe('in development', () => {
   it('the switch shows two sample apps; Disconnect and sharing work in memory only', async () => {
     setClaudeDemo(true, NOW);
     await renderAll();
-    expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
-    expect(screen.getByText('mcp-inspector.example')).toBeOnTheScreen();
+    expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
+    expect(screen.getByText(breakableHost('mcp-inspector.example'))).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Disconnect mcp-inspector.example' }));
     await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect' }).pop()!);
-    await waitFor(() => expect(screen.queryByText('mcp-inspector.example')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(breakableHost('mcp-inspector.example'))).toBeNull());
     await fireEvent.press(screen.getByRole('switch', { name: /^Let apps I connect/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Stop sharing' }));
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();

@@ -5,6 +5,7 @@
  * password); presets never touch health areas; a health raise carries its disclosure; offline,
  * nothing changes.
  */
+import { breakableHost } from '../copy';
 import * as SecureStore from 'expo-secure-store';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -271,7 +272,7 @@ it('above the ceiling the server refuses: "Reconnect in Claude"; offline: no cha
 it('an older server without levels: the app is listed as before, with no controls', async () => {
   server.apps = [{ ...app('g1', {}, {}), areas: undefined, ceiling: undefined }];
   await renderIt();
-  expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
+  expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
   expect(screen.queryByTestId('claude-access-g1')).toBeNull();
   expect(screen.queryByTestId('claude-changes-row')).toBeNull();
   expect(screen.getByTestId('claude-intro')).toHaveTextContent(/They can’t change anything\.$/);
@@ -283,4 +284,13 @@ it('"Changes by Claude ›" is its own row (the cover screen stays short), with 
   expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
   // With per-area access the intro no longer says apps can't change anything
   expect(screen.getByTestId('claude-intro')).toHaveTextContent(/only where you allow it below\.$/);
+});
+
+// QA 1 on #256: at 200% the bare host wrapped as "mcp-inspector.exampl/e"
+it('a shown host may wrap after "." and "-"; the spoken label keeps the plain host', async () => {
+  expect(breakableHost('mcp-inspector.example')).toBe('mcp-​inspector.​example');
+  server.apps = [{ ...app('g1', { ...READ_ALL }, WRITE_CEILING), clientHost: 'mcp-inspector.example' }];
+  await renderIt();
+  expect(await screen.findByText('mcp-​inspector.​example')).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^mcp-inspector\.example\. Connected/)).toBeOnTheScreen();
 });

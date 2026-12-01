@@ -17,7 +17,7 @@ import { AccessControls } from './AccessControls';
 import type { Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
 import { connectorAddress } from './connector';
-import { cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
+import { breakableHost, cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
 
 /** From this text size on a narrow screen, an app row puts Disconnect under its text (QA: 200% broke words). */
 export const APP_STACK_FONT_SCALE = 1.5;
@@ -240,7 +240,7 @@ function AppRow({
       {/* Large text on the narrow cover: Disconnect goes under the text, so the host and dates keep the whole width */}
       <View testID={`claude-app-${app.id}`} style={[styles.app, stacked && styles.appStacked]}>
         <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
-          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{breakableHost(app.clientHost)}</Text>
           <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
           {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
         </View>

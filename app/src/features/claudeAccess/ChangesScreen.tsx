@@ -14,7 +14,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
 import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
-import { relativeWhen, shortDay } from './copy';
+import { breakableHost, relativeWhen, shortDay } from './copy';
 
 export const changesCopy = {
   title: 'Changes by Claude',
@@ -182,13 +182,14 @@ export function ChangesScreen() {
             const { detail, state } = localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');
+            const metaShown = [when, c.byClient ? breakableHost(c.byClient) : null].filter(Boolean).join(' · ');
             const note = notes[c.id] ?? (c.undoneAt ? changesCopy.undone : !c.undoable ? whyNoUndo(c.tool, state) : null);
             return (
               <View key={c.id} testID={`claude-change-${c.id}`} style={[styles.row, i < changes.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
                 <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[what, detail, meta, note].filter(Boolean).join('. ')}>
                   <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{detail ? `${what} · ${detail}` : what}</Text>
                   {/* The app's host as plain text, never a link (security C) */}
-                  <Text style={[caption, { color: t.muted }]}>{meta}</Text>
+                  <Text style={[caption, { color: t.muted }]}>{metaShown}</Text>
                   {note ? (
                     <Text testID={`claude-change-note-${c.id}`} accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
                       {note}
