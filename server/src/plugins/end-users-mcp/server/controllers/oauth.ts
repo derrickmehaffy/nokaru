@@ -6,6 +6,7 @@ import { PLUGIN_PATH, allScopes, endpoints } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
 import { translator, type CopyKey } from '../lib/copy';
+import { levelsFromForm, type ConsentArea } from '../lib/consent-areas';
 import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
 import { createRateLimiter } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
@@ -212,6 +213,7 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
       loopbackOnly: toLoopback,
       redirectOrigin: redirect.origin,
       privacyPolicyUrl: config.privacyPolicyUrl,
+      areas: svc('registry').consentAreas(),
     })
   );
 }
@@ -295,9 +297,13 @@ export default () => ({
     if (!user || user.needsSecondFactor) return showStep(ctx, req);
     if (!user.mayGrant) return send(ctx, pendingPage(tr(), pluginConfig().resourceName));
     ctx.set('Cache-Control', 'no-store');
-    if (form.decision !== 'allow') {
+    if (form.decision !== 'allow' && form.decision !== 'allow_custom') {
       return ctx.redirect(redirectWith(req.redirectUri, { error: 'access_denied', error_description: 'The user did not allow access', state: req.state }, issuer));
     }
+    // Per-area levels (M7a): exactly what this screen offered and the user picked; none registered
+    // means the old screen and the legacy grant
+    const consentAreas = svc('registry').consentAreas() as ConsentArea[];
+    const areas = consentAreas.length > 0 ? levelsFromForm(form, consentAreas, form.decision === 'allow_custom' ? 'allow_custom' : 'allow') : undefined;
     // D7 / memo 23: this dedicated screen is the separate sharing consent; Allow is its clear
     // affirmative act, so it turns sharing on (logged on the grant with the wording version)
     if (!(await svc('sharing').isOn(user.documentId))) await svc('sharing').turnOn(user.documentId);
@@ -306,7 +312,8 @@ export default () => ({
       clientId: req.client.clientId,
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : new URL(req.redirectUri).hostname,
       scope: req.scope,
-      includeHealthConnect: form.include_health_connect === '1',
+      includeHealthConnect: areas ? areas.health_connect === 'read' : form.include_health_connect === '1',
+      areas,
     });
     await svc('clients').touch(req.client.clientId);
     const code = await svc('oauth').createCode({

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { CardioBlock, WorkoutSet } from '../shared/schemas';
-import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userSetup, userText, type Ctx } from './common';
+import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
@@ -121,7 +121,7 @@ export const workoutTools = () => [
       ),
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
-      const setup = await userSetup(ctx);
+      const setup = await userPrefs(ctx);
       const sessions = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 });
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
