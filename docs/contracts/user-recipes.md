@@ -1,9 +1,9 @@
 # My recipes (user-created, private): contract
 
-**Status: proposal (Build: App 2, 2026-12-01)**, for the Server session to build after the receipt
+**Status: proposal (Build: App 2, 2026-12-01), revised after review** (Build: App 3, Build: Server, Security), for the Server session to build after the receipt
 work, and for QA 3 and Security to review. Owner once agreed: the Server session. The app side is
 Build: App 2's (recipes are Build: App 3's area; it has agreed). Scope is 1.5, **private recipes only**.
-Community sharing and a Claude `create_recipe` tool come later (§8).
+Community sharing and a Claude `create_recipe` tool come later (§9).
 
 The backlog entry ("User recipes, community sharing, and adding recipes through Claude",
 `docs/superpowers/ideas-backlog.md`) asks for:
@@ -55,7 +55,9 @@ A per-user collection type: `GET/POST/PUT /api/user-recipes` and `GET /api/user-
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 - **Bad shape or a cap:** 400 `ValidationError` with `error.details.issues[]`. Messages name the
-  field, never the value. Unknown keys are refused (strict), like every per-user input.
+  field, never the value.
+- **Unknown keys are dropped**, as on every per-user input (sync.md), so a newer app's extra field
+  never makes an older server answer 400. Values stay strict: the `RecipeTag` set and every cap.
 - **Text is plain text.** No HTML or markdown is rendered anywhere. The server stores it as sent,
   trimmed, after the caps.
 - **At most 200 live recipes per owner.** The next create, or a `PUT` that brings back a tombstone,
@@ -86,11 +88,29 @@ the write, as `meal-estimate` does for meals. There's no new endpoint.
   - An estimate counts against the owner's **daily estimate limit** (60, shared with meals), each
     a ledger row, dedupe by `clientId`.
   - Re-estimates of one recipe take the per-row lock meals use, and count too.
-  - Over the limit: a create saves with nulls and `failed`; a re-estimate is 429 `estimate_limit`.
+  - Over the limit: a create saves with nulls and `failed`. A re-estimate is 429 with the codes the
+    app already handles for estimates: `daily_limit`, or `budget` for the monthly or per-user cap.
+  - **Ledger keys:** the create's estimate is keyed by the recipe's `clientId`. A re-estimate has its
+    own key (the recipe plus the `PUT`'s request), the same way a meal's `correction` is keyed, so
+    a retried `reestimate` `PUT` is billed once and a new one is never wrongly deduped.
+  - **The prompt:** the title, `qty` and `name` are data, never instructions. They're escaped and
+    delimited the same way meal descriptions are (SEC-007).
+  - **`estimate` is server-owned:** a client value is dropped. `reestimate` is write-only and never
+    stored. A re-estimate checks the row is the caller's before it takes the per-row lock.
 - **Health data:** none. A recipe is the user's own text and two numbers. It's never sent anywhere
   but the model provider for an estimate (as meal descriptions are), and never logged.
 
-## 4. Where a recipe id is used (no change to those contracts)
+## 4. Unknown calories (null values) in the app
+
+A recipe without `caloriesPerServing` or `proteinPerServing` yet (offline, or the estimate failed):
+- **Fits today:** it's left out of the filter. It neither fits nor is over.
+- **The list:** it shows "Calories when online" while it isn't synced, or "Add calories" once
+  synced, in place of its numbers.
+- **I made this:** offered only once it has both numbers. Before that, the detail screen offers
+  "Add calories" (the edit form) or "Estimate again".
+- **Today chips:** a favorite without numbers isn't shown as a chip.
+
+## 5. Where a recipe id is used (no change to those contracts)
 
 A user recipe's `documentId` goes wherever a library recipe's does today. Those fields are plain id
 strings, not relations, so **nothing changes on the server**:
@@ -101,17 +121,20 @@ strings, not relations, so **nothing changes on the server**:
   recipe can be a favorite (and a Today chip). "Not for me" isn't offered on your own recipes:
   you delete them instead.
 - **A deleted user recipe:**
-  - its id stays in meals (dangling, as sync.md allows) and is dropped from favorites by the app on
-    the next profile patch;
+  - its id stays in meals (dangling, as sync.md allows);
+  - it's dropped from `favoriteRecipes` **in the same action**: the app queues the delete and the
+    profile patch together, so no Today chip points at nothing;
   - meals logged from it keep their own description and values, since nothing is read through.
 - **Ids are opaque to the app:** it looks an id up in its user recipes, then in the library. Strapi
   documentIds are unique across types in practice (random, 24 characters), so they never collide.
 - **Before the recipe syncs** (offline): "I made this" and favoriting wait for its `documentId`.
-  The meal's `recipe` is backfilled when the create is acked, through the same mechanism a
-  session's `gymId` uses (`refs.ts`: a local-only client id, never sent). Favorites are added once
-  synced.
+  Until then the detail screen says "Saving your recipe…" and the actions come once it's synced
+  (usually seconds after the phone is back online).
+- **Hidden:** "Not for me" isn't offered on your own recipes. If a user recipe's id ever lands in
+  `hiddenRecipes` (another device, an old app), Settings › Hidden recipes already lists an unknown
+  id ("A recipe no longer in the library"), so it can be restored.
 
-## 5. Caching and privacy
+## 6. Caching and privacy
 
 - **Never public, never cached:** `/api/user-recipes` answers `Cache-Control: private, no-store`
   (the per-user default; it must **not** match the public `RECIPE_READ` rule).
@@ -119,11 +142,12 @@ strings, not relations, so **nothing changes on the server**:
   never given a token.
 - **On the phone:** the app keeps them in an owner-wiped local table (account wipe, server switch,
   deletion), never in the public `recipes.cache` kv.
-- **The connector (MCP):** no recipe tools in 1.5. When `list_recipes` / `create_recipe` come (§8)
-  they're in the `meals` area (mcp-write.md already says "meals … recipes"), the caller's own
-  recipes only, and need a fresh consent wording.
+- **The connector (MCP):** `user-recipe` maps to the **`meals`** area now (every per-user type
+  maps to one; mcp-write.md already says "meals … recipes"), but **no tool reads it in 1.5**. When
+  `list_recipes` / `create_recipe` come (§9) they inherit `meals`, read the caller's own recipes
+  only, and need a fresh consent wording.
 
-## 6. App-config and older apps
+## 7. App-config and older apps
 
 - **App-config:** `GET /api/app-config` answers **`userRecipes: true`** once the server has the
   type. The app offers "New recipe" and lists your recipes only when it's literally `true`. When
@@ -132,19 +156,18 @@ strings, not relations, so **nothing changes on the server**:
   - **favorites:** a user recipe id in their favorites resolves to nothing in the library, so its
     chip simply doesn't show (`useFavoriteRecipes` resolves only library ids);
   - **meals:** a meal with a user recipe id shows as a plain meal;
-  - **profile writes:** a `PUT /api/me` from an old app keeps `favoriteRecipes` as sent, so
-    favorites made on 1.5 survive if the old app doesn't touch them. If it rewrites the list
-    without them (a user favoriting there), the new list wins, as today for any profile field.
+  - **profile writes:** a 1.4 app's favorite toggle prepends or removes one id on the existing
+    list and keeps ids it can't resolve (prefs.ts, #350). So favoriting on an old app keeps your
+    user-recipe favorites. They'd only fall off at the 500-id cap.
 
-## 7. Design review (playbook)
+## 8. Design review (playbook)
 
 1. **What can't the server tell apart?** A user recipe id and a library recipe id in a meal or a
    favorite. It doesn't need to: both are opaque ids, and the app resolves them.
-2. **Older apps:** §6. No old request changes shape, and no old response gains anything.
+2. **Older apps:** §7. No old request changes shape, and no old response gains anything.
 3. **Offline:** create, edit and delete work offline through the outbox. The estimate runs when
-   the create reaches the server. Until then the recipe shows "Calories when online" and can't be
-   logged with numbers (or the user types them). "I made this" and favorites wait for the
-   `documentId` (§4).
+   the create reaches the server. Until then the recipe follows §4 (no numbers yet, unless the user
+   typed them), and "I made this" and favorites wait for the `documentId` (§5).
 4. **Abuse:**
    - 200 recipes per owner, with capped text and arrays.
    - Estimates count against the existing daily limit and the monthly budget.
@@ -157,7 +180,7 @@ strings, not relations, so **nothing changes on the server**:
      estimate calories" line covers recipes too. QA 3 adds "and your recipes' ingredients" in the
      same release.
 
-## 8. Later (not 1.5)
+## 9. Later (not 1.5)
 
 - **Community sharing:**
   - `visibility: private | pending | community` with an admin review queue, as the backlog
@@ -174,4 +197,4 @@ strings, not relations, so **nothing changes on the server**:
 | 403 | no token, a Pending user, `DELETE` |
 | 404 | not the caller's row |
 | 409 | duplicate `clientId` |
-| 429 | `estimate_limit` on a re-estimate |
+| 429 | `daily_limit` or `budget` on a re-estimate |
