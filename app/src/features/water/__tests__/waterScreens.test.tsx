@@ -13,6 +13,8 @@ import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
+import { reminderCopy } from '@/features/reminders/copy';
+import { resetReminderPrefs, setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -134,6 +136,23 @@ it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
   expect(screen.getByTestId('water-total')).toHaveTextContent(/0 \/ 1,900 ml/);
   await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 500 millilitres' }));
   expect(total()).toBe(500);
+});
+
+// QA 2 on #252: a window that ends before it starts was refused with no word
+it('Settings › Water reminder: an end before the start is refused and says so; a good end clears it', async () => {
+  resetReminderPrefs();
+  setWaterReminderPref({ on: true, from: '20:45', to: '21:00' });
+  await renderRouter(routes(), { initialUrl: '/settings/water' });
+  expect(screen.getByText(/^Around every 2 hours/)).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('water-reminder-to'));
+  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('20:30') }));
+  expect(await screen.findByTestId('water-reminder-backwards')).toHaveTextContent(reminderCopy['water.backwards']);
+  expect(useReminderPrefs.getState().prefs.water).toMatchObject({ from: '20:45', to: '21:00' });
+  await fireEvent.press(screen.getByTestId('water-reminder-to'));
+  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('22:00') }));
+  expect(screen.queryByTestId('water-reminder-backwards')).toBeNull();
+  expect(useReminderPrefs.getState().prefs.water.to).toBe('22:00');
+  resetReminderPrefs();
 });
 
 it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
