@@ -280,12 +280,32 @@ describe('6. never published', () => {
       .map((l) => ({ name: w.name, line: l.trim() })),
   );
 
-  it('the release builds (release-apk, and the launch gate that mirrors it) are exactly assembleRelease, and no workflow runs Gradle otherwise', () => {
+  // The only other Gradle run allowed: android-ci's app-native-tests job (#335), which runs the
+  // native modules' JVM unit tests and nothing else. Its task list is built in one line, which can
+  // only ever produce ':<module>:testDebugUnitTest' (debug variant, unit tests: never an assemble,
+  // bundle, publish, install or the qa variant), and passed to exactly one gradlew line.
+  const NATIVE_TESTS_GRADLEW = './gradlew --no-daemon --no-configuration-cache "${tasks[@]}"';
+  const NATIVE_TESTS_TASK = 'tasks+=(":$name:testDebugUnitTest")';
+
+  it('the release builds (release-apk, and the launch gate that mirrors it) are exactly assembleRelease, android-ci runs only module unit tests, and no workflow runs Gradle otherwise', () => {
     const line = 'run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true';
     expect(gradlewLines).toEqual([
+      { name: 'android-ci.yml', line: NATIVE_TESTS_GRADLEW },
       { name: 'release-apk.yml', line },
       { name: 'release-launch-gate.yml', line },
     ]);
+  });
+
+  it("android-ci's Gradle tasks can only be testDebugUnitTest: one task line, no other task names", () => {
+    const ci = workflows.find((w) => w.name === 'android-ci.yml').text;
+    const taskLines = ci.split('\n').map((l) => l.trim()).filter((l) => /tasks\+?=/.test(l));
+    // the array is declared empty once and filled by exactly the one fixed line
+    expect(taskLines).toEqual(['tasks=()', NATIVE_TESTS_TASK]);
+    // the gradlew line passes only that array: no extra tasks, flags or init scripts on it
+    expect(ci.split('\n').filter((l) => /gradlew/.test(l)).map((l) => l.trim())).toEqual([NATIVE_TESTS_GRADLEW]);
+    for (const banned of [/assemble/i, /bundle(Release|Debug|Qa)/i, /publish/i, /install(Debug|Release|Qa)/i, /\bQa[A-Z]\w*UnitTest/, /testQa/i, /-PNOKARU_QA/, /--init-script|-I\s/]) {
+      expect({ banned: String(banned), match: banned.test(ci) }).toEqual({ banned: String(banned), match: false });
+    }
   });
 
   it('no workflow builds, uploads or attaches a qa APK', () => {

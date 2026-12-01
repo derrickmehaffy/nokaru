@@ -35,6 +35,13 @@ const CASES: Array<[string, string, string, () => string, (key: string) => Recor
     (externalId) => ({ ...input('weight-entry'), source: 'health_connect', externalId }),
   ],
   ['check-in', '/api/check-ins', 'weekOf', freshMonday, (weekOf) => ({ ...input('check-in'), weekOf })],
+  [
+    'activity-session',
+    '/api/activity-sessions',
+    'hcRecordId',
+    () => `hc-${uuid()}`,
+    (hcRecordId) => ({ ...input('activity-session'), source: 'health_connect', hcRecordId, hcOrigin: 'com.huami.watch.hmwatchmanager' }),
+  ],
 ];
 
 const conflict = (res: { status: number; body: { error?: { details?: Record<string, unknown> } } }, field: string, existing: { documentId: string; clientId: string }) => {
@@ -49,7 +56,7 @@ describe.each(CASES)('%s: one live row per owner and %s', (type, path, field, fr
     const key = fresh();
     const first = await create(A, body(key));
     expect(first.status).toBe(201);
-    const uidTable = { 'day-off': 'api::day-off.day-off', 'weight-entry': 'api::weight-entry.weight-entry', 'check-in': 'api::check-in.check-in' }[type]!;
+    const uidTable = { 'day-off': 'api::day-off.day-off', 'weight-entry': 'api::weight-entry.weight-entry', 'check-in': 'api::check-in.check-in', 'activity-session': 'api::activity-session.activity-session' }[type]!;
     const before = await getStrapi().db.query(uidTable).count({ where: { [field]: key } });
     conflict(await create(A, body(key)), field, first.body.data);
     expect(await getStrapi().db.query(uidTable).count({ where: { [field]: key } })).toBe(before);
