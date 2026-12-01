@@ -155,16 +155,17 @@ function Editor({ food }: { food: MyFoodRow | null }) {
           </View>
         ) : null}
 
-        {error ? (
-          <View accessibilityLiveRegion="polite" style={styles.message}>
-            <Icon name="error" size={16} color={t.text} />
-            <Text testID="food-error" style={[caption, { color: t.text, flex: 1 }]}>
-              {error.message}
-            </Text>
-          </View>
-        ) : null}
       </ScrollView>
 
+      {/* Above the button, always in sight: the field it names may be scrolled away (cover screen) */}
+      {error ? (
+        <View accessibilityLiveRegion="polite" style={[styles.message, { borderTopColor: t.border }]}>
+          <Icon name="error" size={18} color={t.text} />
+          <Text testID="food-error" style={[body, { color: t.text, flex: 1 }]}>
+            {error.message}
+          </Text>
+        </View>
+      ) : null}
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
         {food ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Delete food" onPress={remove} style={styles.delete}>
@@ -217,6 +218,8 @@ function TextField({
       <Text style={[label, { color: t.muted }]}>{name}</Text>
       <TextInput
         accessibilityLabel={name}
+        // Its problem, read with the field by TalkBack
+        accessibilityHint={error ?? undefined}
         value={value}
         onChangeText={onChange}
         maxLength={maxLength}
@@ -249,6 +252,7 @@ function NumberRow({
       <Text style={[body, { color: t.text, flex: 1 }]}>{name}</Text>
       <TextInput
         accessibilityLabel={`${name}, ${unit}`}
+        accessibilityHint={error ?? undefined}
         value={value}
         onChangeText={onChange}
         keyboardType={integer ? 'number-pad' : 'decimal-pad'}
@@ -285,7 +289,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   unit: { width: 28 },
-  message: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  message: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, minWidth: 48, paddingHorizontal: 8 },
 });
