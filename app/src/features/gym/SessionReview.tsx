@@ -156,7 +156,8 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
       ) : null}
       {item.sets.map((s, i) => (
         <View key={i} accessible accessibilityLabel={`${s.label}: ${s.text}`} style={[styles.row, { paddingLeft: 22 }]}>
-          <Text style={[body, { color: t.muted, width: 84 }]}>{s.label}</Text>
+          {/* A minimum, not a fixed width: at large text the word stays whole ("Warm‑up") and the value wraps under it */}
+          <Text style={[body, { color: t.muted, minWidth: 84, flexShrink: 0 }]}>{s.label}</Text>
           <Text style={[body, { color: s.done ? t.text : t.muted, fontFamily: s.done ? fonts.numeral600 : undefined }]}>{s.text}</Text>
         </View>
       ))}
