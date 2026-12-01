@@ -25,6 +25,7 @@ import { goalDateRange } from './goalDate';
 import { HistoryPreview } from './HistoryPreview';
 import { Staircase } from './Staircase';
 import { staircase } from './staircase';
+import { StepsProgress } from './StepsProgress';
 import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
@@ -212,6 +213,7 @@ export function ProgressScreen() {
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
   const liftsEl = <LiftChart db={db} units={units} />;
   const waterEl = <WaterProgress db={db} today={today} start={start} unit={unitFor(units)} />;
+  const stepsEl = <StepsProgress db={db} today={today} start={start} target={profile?.stepsTarget ?? null} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -260,6 +262,7 @@ export function ProgressScreen() {
             <View style={styles.column}>
               {chart}
               {waterEl}
+              {stepsEl}
               {liftsEl}
               {historyEl}
             </View>
@@ -270,6 +273,7 @@ export function ProgressScreen() {
             {chart}
             {stairsEl}
             {waterEl}
+            {stepsEl}
             {liftsEl}
             {historyEl}
             {list}
