@@ -8,7 +8,8 @@ name: qa-gate-evaluate
 # Security (security review of #304):
 # - `pull_request_target` and `issue_comment`, so this YAML always comes from the BASE branch: a PR
 #   can't edit the workflow that judges it. Neither trigger checks out or runs PR code: the job
-#   takes .github/scripts from the base commit (or the default branch, for comments).
+#   takes .github/scripts from the DEFAULT BRANCH, on every trigger. (Not the PR's base sha: a
+#   branch cut before the gate existed has no scripts at its base, and every push failed.)
 # - A PR that changes anything under .github/ is always failure (the script checks its file list):
 #   such PRs are merged by hand after review, never by auto-merge (docs/ops/qa-gate.md).
 # - Comment text never reaches a shell. The script reads comments from the API as JSON and calls gh
@@ -43,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
