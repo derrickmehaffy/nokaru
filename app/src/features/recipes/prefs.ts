@@ -13,8 +13,8 @@ import { refreshRecipes, useRecipes } from './store';
 
 /** The server's cap on each list. */
 export const MAX_RECIPE_IDS = 500;
-/** At most this many favorites as quick chips on Today (the newest first). */
-export const MAX_FAVORITE_CHIPS = 6;
+/** At most this many favorites as quick chips on Today (the newest first): the chip row wraps, so more would push the gym rows down on the cover. */
+export const MAX_FAVORITE_CHIPS = 3;
 
 const EMPTY: readonly string[] = [];
 
