@@ -239,8 +239,9 @@ describe('one documentId, owner-only (C2, req. 9 and 10)', () => {
     const old = await mealOf(alice, { localDate: shift(today(), -31) });
     const recent = await mealOf(alice, { localDate: shift(today(), -30) });
     const { raw } = await issueGrant(alice, WRITE_ALL);
-    expect(errorOf(await callTool(raw, 'update_meal', { documentId: old.documentId, calories: 1 }))).toMatch(/30 days old/);
-    expect(errorOf(await callTool(raw, 'delete_meal', { documentId: old.documentId }))).toMatch(/30 days old/);
+    // The same 404 as for any meal it can't change (the PM)
+    expect(errorOf(await callTool(raw, 'update_meal', { documentId: old.documentId, calories: 1 }))).toBe('No such meal.');
+    expect(errorOf(await callTool(raw, 'delete_meal', { documentId: old.documentId }))).toBe('No such meal.');
     expect(await q(MEAL).findOne({ where: { id: old.id } })).toMatchObject({ calories: 300, deletedAt: null });
     okOf(await callTool(raw, 'update_meal', { documentId: recent.documentId, calories: 1 }));
   });

@@ -343,9 +343,8 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   async function liveMeal(documentId: string, timezone: string): Promise<Record<string, unknown>> {
     const row = await getOwned(strapi, MEAL, { userId: grant.userId, areas }, documentId, ['documentId', 'clientId', ...MEAL_SNAPSHOT]);
     if (!row) throw new ToolError(NO_SUCH_MEAL, 'not_found');
-    if (String(row.localDate) < shiftDate(localDateOf(now(), timezone), -MAX_DAYS_BACK)) {
-      throw new ToolError(`That meal is more than ${MAX_DAYS_BACK} days old. The user can change it in the app. Nothing was changed.`);
-    }
+    // Older: the same 404 as any other meal it can't change (the PM), so the answer is no oracle
+    if (String(row.localDate) < shiftDate(localDateOf(now(), timezone), -MAX_DAYS_BACK)) throw new ToolError(NO_SUCH_MEAL, 'not_found');
     return row;
   }
 
