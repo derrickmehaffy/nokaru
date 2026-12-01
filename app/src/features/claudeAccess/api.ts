@@ -5,7 +5,9 @@
  */
 import { z } from 'zod';
 
-import { apiFetch } from '@/api/client';
+import { ApiError, apiFetch } from '@/api/client';
+
+import { parseLevels, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
 const demo: typeof import('./devDemo') | null = __DEV__
@@ -22,8 +24,13 @@ const ConnectedAppSchema = z.object({
   includeHealthConnect: z.boolean(),
   connectedAt: z.string(),
   lastUsedAt: z.string().nullable(),
+  // M7 (docs/contracts/mcp-write.md): the levels in effect and the consented ceiling. Optional, so
+  // a server from before M7 still lists its apps (they read as read-only, with no controls).
+  areas: z.unknown().optional(),
+  ceiling: z.unknown().optional(),
 });
-export type ConnectedApp = z.infer<typeof ConnectedAppSchema>;
+type ConnectedAppWire = z.infer<typeof ConnectedAppSchema>;
+export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'ceiling'> & { areas: Levels | null; ceiling: Levels | null };
 
 const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()) });
 
@@ -39,7 +46,10 @@ export async function fetchConnectedApps(): Promise<ConnectedApps> {
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
-    if (r.success) apps.push(r.data);
+    if (r.success) {
+      const { areas, ceiling, ...rest } = r.data;
+      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), ceiling: ceiling === undefined ? null : parseLevels(ceiling) });
+    }
   }
   return { sharing: body.sharing, apps };
 }
@@ -67,4 +77,45 @@ export async function disconnectAll(): Promise<{ revoked: number }> {
     method: 'POST',
     schema: z.object({ revoked: z.number().int().nonnegative() }),
   });
+}
+
+/** Proof of a recent sign-in for a raise (spec §2): never logged, stored or shown back. */
+export type StepUp = { totp: string } | { password: string };
+
+export type AccessResult =
+  | { ok: true; areas: Levels }
+  /** A raise and the session is older than 10 minutes: ask for the code or password, then send again. */
+  | { ok: false; reason: 'step_up_required' }
+  /** The step-up was wrong (one fixed answer: it never says which part). */
+  | { ok: false; reason: 'step_up_failed' }
+  /** Above the consented ceiling: reconnect in Claude. */
+  | { ok: false; reason: 'reconsent_required' }
+  | { ok: false; reason: 'too_many_tries' };
+
+/**
+ * PATCH /api/me/connected-apps/:id { areas, preset?, stepUp?, healthConnectDisclosureShown? }:
+ * all of its areas or none. A lower never needs step-up; a raise within the ceiling may.
+ */
+export async function setAccess(
+  id: string,
+  body: { areas: Levels; preset?: Preset; stepUp?: StepUp; healthConnectDisclosureShown?: boolean },
+): Promise<AccessResult> {
+  if (demo && inDemo()) return demo.demoSetAccess(id, body);
+  try {
+    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      schema: z.object({ areas: z.unknown() }).passthrough(),
+    });
+    return { ok: true, areas: parseLevels(res.areas) };
+  } catch (e) {
+    if (e instanceof ApiError) {
+      if (e.code === 'step_up_required') return { ok: false, reason: body.stepUp ? 'step_up_failed' : 'step_up_required' };
+      if (e.code === 'reconsent_required') return { ok: false, reason: 'reconsent_required' };
+      if (e.status === 429) return { ok: false, reason: 'too_many_tries' };
+      // A wrong step-up is one fixed 401 without a code
+      if (e.status === 401 && body.stepUp) return { ok: false, reason: 'step_up_failed' };
+    }
+    throw e;
+  }
 }

@@ -1,0 +1,242 @@
+/**
+ * M7, the app side of per-area access (docs/contracts/mcp-write.md §1–2, security's rules):
+ * presets and Advanced move areas up to the consented ceiling only; a raise is confirmed in plain
+ * words and asks for step-up when the server says so (the code with two-step on, else the
+ * password); presets never touch health areas; a health raise carries its disclosure; offline,
+ * nothing changes.
+ */
+import * as SecureStore from 'expo-secure-store';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { setClock } from '@/data/clock';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { useNetwork } from '@/state/network';
+import { setServerUrl } from '@/state/serverUrl';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { applyPreset, choicesFor, currentOption, presetReachable, raisesBetween, raiseWords, type Levels } from '../areas';
+import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
+let mockTwoStep = false;
+jest.mock('@/auth/twoStep', () => ({ ...jest.requireActual('@/auth/twoStep'), twoStepEnabled: jest.fn(async () => mockTwoStep) }));
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+const READ_ALL: Levels = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', checkins: 'read', steps: 'read', water: 'read', targets: 'read' };
+const WRITE_CEILING: Levels = { ...READ_ALL, meals: 'write', weights: 'write', days_off: 'write', health_connect: 'read', hurt_reports: 'read' };
+
+describe('the rules (areas.ts)', () => {
+  it('presets stay within the ceiling and never touch the health areas', () => {
+    const cur: Levels = { ...READ_ALL, health_connect: 'read', hurt_reports: 'none' };
+    expect(applyPreset('read_write_all', cur, WRITE_CEILING)).toEqual({ ...cur, meals: 'write', weights: 'write', days_off: 'write' });
+    // A read-only ceiling: Read & write all can't write anything
+    expect(applyPreset('read_write_all', cur, { ...READ_ALL })).toEqual(cur);
+    expect(presetReachable('read_write_all', { ...READ_ALL })).toBe(false);
+    expect(presetReachable('read_write_all', WRITE_CEILING)).toBe(true);
+    // Health areas untouched both ways
+    const writing: Levels = { ...cur, meals: 'write', health_connect: 'read' };
+    expect(applyPreset('read_only', writing, WRITE_CEILING).health_connect).toBe('read');
+    expect(applyPreset('read_write_all', { ...cur, health_connect: 'none' }, WRITE_CEILING).health_connect).toBe('none');
+  });
+
+  it("an area's choices stop at its highest; above the ceiling they're disabled", () => {
+    expect(choicesFor('gym', WRITE_CEILING)).toEqual([
+      { level: 'none', allowed: true },
+      { level: 'read', allowed: true },
+    ]);
+    expect(choicesFor('meals', { ...READ_ALL })).toEqual([
+      { level: 'none', allowed: true },
+      { level: 'read', allowed: true },
+      { level: 'write', allowed: false },
+    ]);
+    expect(choicesFor('hurt_reports', {}).map((c) => c.allowed)).toEqual([true, false]);
+  });
+
+  it('raises and their plain words; the current option', () => {
+    const cur = { ...READ_ALL };
+    const next = applyPreset('read_write_all', cur, WRITE_CEILING);
+    expect(raisesBetween(cur, next).map((r) => r.id)).toEqual(['meals', 'weights', 'days_off']);
+    expect(raiseWords(raisesBetween(cur, next), 'claude.ai')).toBe(
+      'claude.ai will be able to log meals, and change or delete them, log weigh-ins and mark days off.',
+    );
+    expect(raisesBetween(next, cur)).toEqual([]);
+    expect(currentOption(cur, WRITE_CEILING)).toBe('read_only');
+    expect(currentOption(next, WRITE_CEILING)).toBe('read_write_all');
+    expect(currentOption({ ...cur, meals: 'write' }, WRITE_CEILING)).toBe('custom');
+  });
+});
+
+// --- the screen, against a fake server that follows the spec ---------------------------------
+type App = Record<string, unknown>;
+let server: { apps: App[]; recent: boolean; wrongs: number; calls: { method: string; path: string; body: Record<string, unknown> | undefined }[] };
+const RANK = { none: 0, read: 1, write: 2 } as const;
+const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const app = (id: string, areas: Levels, ceiling: Levels, p: Partial<App> = {}): App => ({
+  id,
+  clientHost: 'claude.ai',
+  verified: true,
+  scopes: ['read'],
+  includeHealthConnect: false,
+  connectedAt: '2026-11-28T10:00:00.000Z',
+  lastUsedAt: null,
+  areas,
+  ceiling,
+  ...p,
+});
+
+beforeEach(() => {
+  setClock(() => Date.parse('2026-11-30T12:00:00.000Z'));
+  secure.__store.clear();
+  secure.__store.set('auth.token', 'test-token');
+  setServerUrl('https://api.example.test');
+  resetAppConfig();
+  useAppConfig.setState({ fetchedAt: Date.parse('2026-11-30T12:00:00.000Z') });
+  useNetwork.setState({ online: true });
+  mockTwoStep = false;
+  server = { apps: [], recent: false, wrongs: 0, calls: [] };
+  (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    const method = (init.method ?? 'GET').toUpperCase();
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+    server.calls.push({ method, path: url.pathname, body });
+    if (method === 'GET' && url.pathname === '/api/me/connected-apps') return json(200, { sharing: true, apps: server.apps });
+    const one = /^\/api\/me\/connected-apps\/([^/]+)$/.exec(url.pathname);
+    if (method === 'PATCH' && one) {
+      const a = server.apps.find((x) => x.id === one[1])!;
+      const next = body!.areas as Levels;
+      const ceiling = a.ceiling as Levels;
+      const cur = a.areas as Levels;
+      if (Object.entries(next).some(([k, l]) => RANK[l] > RANK[ceiling[k] ?? 'none'])) {
+        return json(400, { error: { status: 400, details: { code: 'reconsent_required' } } });
+      }
+      const raise = Object.entries(next).some(([k, l]) => RANK[l] > RANK[cur[k] ?? 'none']);
+      if (raise && !server.recent) {
+        const step = body!.stepUp as { totp?: string; password?: string } | undefined;
+        if (!step) return json(401, { error: { status: 401, details: { code: 'step_up_required' } } });
+        if (server.wrongs >= 3) return json(429, { error: { status: 429 } });
+        const good = mockTwoStep ? step.totp === '123456' : step.password === 'right horse';
+        if (!good) {
+          server.wrongs++;
+          return json(401, { error: { status: 401 } });
+        }
+      }
+      if (next.health_connect === 'read' && cur.health_connect !== 'read' && body!.healthConnectDisclosureShown !== true) return json(400, {});
+      a.areas = next;
+      return json(200, { areas: next });
+    }
+    return json(404, {});
+  });
+});
+afterEach(() => setClock(null));
+
+const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } };
+const renderIt = () =>
+  render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <ThemeProvider>
+        <ClaudeAccessScreen />
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+const patches = () => server.calls.filter((c) => c.method === 'PATCH');
+
+it('"Read & write all": a plain-words confirm, then step-up (password, two-step off); a wrong one says so; the health areas are never sent changed', async () => {
+  server.apps = [app('g1', { ...READ_ALL, health_connect: 'read', hurt_reports: 'none' }, WRITE_CEILING)];
+  await renderIt();
+  expect((await screen.findByTestId('claude-option-read_only')).props.accessibilityState).toMatchObject({ checked: true });
+  await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
+  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(
+    'claude.ai will be able to log meals, and change or delete them, log weigh-ins and mark days off.',
+  );
+  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+  // Signed in over 10 minutes ago: the server asks; two-step is off, so the password
+  expect(await screen.findByTestId('claude-dialog-stepUp')).toHaveTextContent(/Enter your password/);
+  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), 'nope');
+  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
+  expect(await screen.findByTestId('claude-stepup-wrong')).toHaveTextContent('That didn’t match. Try again.');
+  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), 'right horse');
+  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
+  await waitFor(() => expect(screen.getByTestId('claude-option-read_write_all').props.accessibilityState).toMatchObject({ checked: true }));
+  const last = patches().at(-1)!.body!;
+  expect(last).toMatchObject({ preset: 'read_write_all', stepUp: { password: 'right horse' } });
+  expect((last.areas as Levels).health_connect).toBe('read');
+  expect((last.areas as Levels).hurt_reports).toBe('none');
+  // The first try carried no step-up at all
+  expect(patches()[0].body!.stepUp).toBeUndefined();
+});
+
+it('two-step on: the 6-digit code; within 10 minutes of signing in, no step-up at all', async () => {
+  mockTwoStep = true;
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-option-read_write_all'));
+  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+  expect(await screen.findByTestId('claude-dialog-stepUp')).toHaveTextContent(/6-digit code/);
+  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), '12a3456');
+  expect(screen.getByTestId('claude-stepup-input').props.value).toBe('123456');
+  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
+  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ stepUp: { totp: '123456' } }));
+});
+
+it('a lower needs no step-up (Read only confirms in words); a migrated grant needs a reconnect to write', async () => {
+  server.recent = false;
+  server.apps = [
+    app('g1', { ...READ_ALL, meals: 'write', weights: 'write', days_off: 'write' }, WRITE_CEILING),
+    app('g2', { ...READ_ALL }, { ...READ_ALL }, { clientHost: 'old.example' }),
+  ];
+  await renderIt();
+  const [rw, rw2] = await screen.findAllByTestId('claude-option-read_write_all');
+  expect(rw.props.accessibilityState).toMatchObject({ checked: true });
+  expect(rw2.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByText('Reconnect in Claude to allow writing')).toBeOnTheScreen();
+  await fireEvent.press(screen.getAllByTestId('claude-option-read_only')[0]);
+  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(/^claude\.ai won't be able to log or change anything\./);
+  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+  await waitFor(() => expect(patches()).toHaveLength(1));
+  expect(patches()[0].body).toEqual({ areas: { ...READ_ALL }, preset: 'read_only' });
+});
+
+it('Advanced: above the ceiling is disabled with "Reconnect in Claude to allow"; a health raise shows its disclosure and sends the flag', async () => {
+  server.recent = true;
+  server.apps = [app('g1', { ...READ_ALL, health_connect: 'none' }, { ...WRITE_CEILING, meals: 'read' })];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+  expect(screen.getByTestId('claude-area-meals-write').props.accessibilityState).toMatchObject({ disabled: true });
+  expect(screen.getByTestId('claude-area-meals-write').props.accessibilityLabel).toBe('Meals: Write, Reconnect in Claude to allow');
+  await fireEvent.press(screen.getByTestId('claude-area-health_connect-read'));
+  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(/Health Connect will also be available to claude\.ai/);
+  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ healthConnectDisclosureShown: true }));
+  expect((patches().at(-1)!.body!.areas as Levels).health_connect).toBe('read');
+});
+
+it('above the ceiling the server refuses: "Reconnect in Claude"; offline: no changes', async () => {
+  server.recent = true;
+  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+  // The server's ceiling moved down since the list was read
+  await renderIt();
+  await screen.findByTestId('claude-option-read_write_all');
+  server.apps[0].ceiling = { ...READ_ALL };
+  await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
+  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+  expect(await screen.findByTestId('claude-access-note')).toHaveTextContent(/Reconnect in Claude to allow more\.$/);
+  useNetwork.setState({ online: false });
+  await waitFor(() => expect(screen.getByTestId('claude-option-read_write_all').props.accessibilityState).toMatchObject({ disabled: true }));
+  expect(screen.getByText('Needs a connection')).toBeOnTheScreen();
+});
+
+it('an older server without levels: the app is listed as before, with no controls', async () => {
+  server.apps = [{ ...app('g1', {}, {}), areas: undefined, ceiling: undefined }];
+  await renderIt();
+  expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
+  expect(screen.queryByTestId('claude-access-g1')).toBeNull();
+});

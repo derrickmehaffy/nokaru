@@ -11,6 +11,8 @@ import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { refreshAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 
+import { AccessControls } from './AccessControls';
+import type { Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
 import { connectorAddress } from './connector';
 import { cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
@@ -174,6 +176,9 @@ export function ClaudeAccessScreen() {
                   last={i === data.apps.length - 1}
                   disabled={busy}
                   onDisconnect={() => setConfirm({ kind: 'one', app })}
+                  onAreas={(areas) =>
+                    setLoad((l) => (l.state === 'ready' ? { ...l, data: { ...l.data, apps: l.data.apps.map((a) => (a.id === app.id ? { ...a, areas } : a)) } } : l))
+                  }
                 />
               ))}
             </Section>
@@ -187,7 +192,19 @@ export function ClaudeAccessScreen() {
   );
 }
 
-function AppRow({ app, last, disabled, onDisconnect }: { app: ConnectedApp; last: boolean; disabled: boolean; onDisconnect: () => void }) {
+function AppRow({
+  app,
+  last,
+  disabled,
+  onDisconnect,
+  onAreas,
+}: {
+  app: ConnectedApp;
+  last: boolean;
+  disabled: boolean;
+  onDisconnect: () => void;
+  onAreas: (areas: Levels) => void;
+}) {
   const { t } = useTheme();
   const lines = [
     cfmt('app.connected', { date: shortDay(app.connectedAt) }),
@@ -196,22 +213,31 @@ function AppRow({ app, last, disabled, onDisconnect }: { app: ConnectedApp; last
   const extras: string[] = [];
   if (app.verified) extras.push(claudeCopy['app.verified']);
   if (app.includeHealthConnect) extras.push(claudeCopy['app.health']);
+  const { areas, ceiling } = app;
   return (
-    <View testID={`claude-app-${app.id}`} style={[styles.app, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
-      <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
-        <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
-        <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
-        {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
+    <View style={[!last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
+      <View testID={`claude-app-${app.id}`} style={styles.app}>
+        <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{app.clientHost}</Text>
+          <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
+          {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
+          disabled={disabled}
+          onPress={onDisconnect}
+          style={styles.disconnect}
+        >
+          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
+        </Pressable>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
-        disabled={disabled}
-        onPress={onDisconnect}
-        style={styles.disconnect}
-      >
-        <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
-      </Pressable>
+      {/* M7: per-area access, when the server sends the levels (an older server: read-only, no controls) */}
+      {areas && ceiling ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+          <AccessControls app={{ ...app, areas, ceiling }} onChanged={onAreas} />
+        </View>
+      ) : null}
     </View>
   );
 }
