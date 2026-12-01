@@ -59,6 +59,26 @@ export function savedMealChips(db: Db, limit = 6) {
 }
 export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
 
+/** "My usuals": live saved meals, most logged first, then most recently logged, then newest. */
+export function usualsList(db: Db) {
+  return db
+    .select()
+    .from(savedMeals)
+    .where(isNull(savedMeals.deletedAt))
+    .orderBy(desc(savedMeals.useCount), sql`${savedMeals.lastUsedAt} IS NULL`, desc(savedMeals.lastUsedAt), desc(savedMeals.updatedAt))
+    .all();
+}
+export type UsualRow = ReturnType<typeof usualsList>[number];
+
+/** One live saved meal, or undefined. */
+export function usualById(db: Db, clientId: string) {
+  return db
+    .select()
+    .from(savedMeals)
+    .where(and(eq(savedMeals.clientId, clientId), isNull(savedMeals.deletedAt)))
+    .get();
+}
+
 /** The live day off on `localDate`, or undefined (one row: the live-unique index allows no more). */
 export function dayOffOn(db: Db, localDate: string) {
   return db

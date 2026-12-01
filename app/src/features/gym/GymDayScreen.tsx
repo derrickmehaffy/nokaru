@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -86,7 +86,7 @@ import {
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
-import { catchUpGymRekeys, gymForSession, saveTrip, type GymPick } from './gymToday';
+import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
 import { nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
@@ -100,14 +100,14 @@ import {
   formatClock,
   formatWeight,
   weekLabel,
-  SESSION_MINUTES,
   spokenUnit,
   spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
-import { hintFor, nextTimeText, raisesWeight } from './progress';
+import { estimateMinutes, rowWeight, startInputs } from './preview';
+import { hintLine, lastLine } from './progress';
 import { extendRest, newRest, remainingMs } from './timer';
 import {
   Card,
@@ -120,8 +120,8 @@ import {
   StopSignsRow,
   StopSignsSheet,
 } from './ui';
-import { profileToday, useProfileToday } from './profileDate';
-import { getReadiness, holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { useProfileToday } from './profileDate';
+import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
@@ -140,21 +140,9 @@ export function initDraft(db: Db): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
   if (saved && saved.sequenceNo >= next) return saved;
-  const now = clockNow();
-  // The profile's day, like History and the review (profileDate.ts), not the device's
-  const localDate = profileToday(now);
-  const gym = gymForSession(db, localDate);
-  const draft = createDraft({
-    clientId: newId(),
-    sequenceNo: next,
-    localDate,
-    now,
-    gym,
-    lastUsed: lastUsedBySlot(db, gym),
-    last: nearestLast(lastWeights(db, { gym })),
-    // A readiness result that says start light: no increase is pre-filled (PM).
-    holdIncrease: holdsIncrease(getReadiness()),
-  });
+  // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
+  const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
+  const draft = createDraft({ clientId: newId(), ...inputs });
   saveDraft(draft);
   return draft;
 }
@@ -176,7 +164,7 @@ function gymKeyOf(db: Db, ref: string | null): GymKey | null {
  * "at {gym}" for last time's sets from another gym (brief §3.2, §6.1): its name, or "a gym
  * you removed"; nothing for the null gym, or a gym this device hasn't pulled yet.
  */
-function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
+export function otherGymWords(db: Db, at: LastWeightAt | undefined): string | null {
   const ref = at && !at.here ? (at.elsewhere?.gymRef ?? null) : null;
   if (!ref) return null;
   const l = gymRefLabel(db, ref);
@@ -874,7 +862,8 @@ function GymDay({
   const current = activeSlot(draft);
   const expanded = pick !== null && open.includes(pick) ? pick : current;
 
-  const headerSub = fmt('gym.header.sub', { min: SESSION_MINUTES, n: lifts, liftWord: liftWord(lifts) });
+  // The same estimate as the plan preview (estimateMinutes): the lifts possible here, their sets.
+  const headerSub = fmt('gym.header.sub', { min: estimateMinutes(draft), n: lifts, liftWord: liftWord(lifts) });
   // "At {gym}" without today's hours (the chip's words), or the chip's fallback for no or a removed gym.
   const headerGym = gym ? chipWords(gym, null, '') : gymChipText;
   // The gym is set once a set is logged: it moves from the chip into the header's sub-line (or,
@@ -1632,7 +1621,7 @@ function CompactRestBar({
 }
 
 /** The open card's exercise name (task COVER): Space Grotesk at 22, between Headline and Title. */
-const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
+export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
 
 /** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
 const SET_LABEL_MIN = 60;
@@ -1761,19 +1750,6 @@ function movedLater(order: SlotId[], slot: SlotId): boolean {
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
 
-/**
- * The row's weight in the slot's unit ("90 lb", or "20 lb of help"); none for bodyweight and band,
- * or none typed. `spoken`: as the screen reader says it ("90 pounds").
- */
-function rowWeight(x: SlotDraft, variantId: string, spoken = false): string | null {
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
-  const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
-  // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
-  if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
-  return w;
-}
 
 /**
  * Whether a collapsed row's words, weight and Start now cue fit on one line (task COVER, QA): a
@@ -1950,24 +1926,9 @@ function ExerciseRow({
   );
 }
 
-// The hint helpers live in progress.ts (shared with the session review); re-exported for existing imports
-export { hintCopyKey, hintFor } from './progress';
+export { hintFor } from './progress';
 
-/**
- * "Last time" for this variant, by its load: a weight for external moves, help for assisted
- * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
- */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
-  const reps = last.reps.map((r) => r ?? '–').join('/');
-  const load = exerciseLoad(variantId);
-  if (load === 'bodyweight' || load === 'band') {
-    return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
-  }
-  // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
-  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
-  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
-  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
-}
+export { hintCopyKey, lastLine } from './progress';
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
@@ -2040,29 +2001,9 @@ function MachineCard({
   const working = draft.sets.filter((s) => !s.warmup).length;
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
-  const hint = hintFor(last, variantId);
-  // The weight field started at last time's weight instead of this increase: say so, in its place.
-  const heldBack = holdIncrease && raisesWeight(hint);
-  const assisted = exerciseLoad(variantId) === 'assisted';
-  const hintText = (spoken: boolean) => {
-    const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
-    if (heldBack) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
-    // The field started at this suggestion: say why today's number is what it is.
-    if (suggested && last && (raisesWeight(hint) || hint.type === 'backOff')) {
-      const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
-      const step = weight(change, hint.unit);
-      const today = weight(hint.nextWeight, hint.unit);
-      // The normal step (5 lb, 2.5 kg) says the change; a snap to the grid (41 to 42.5 kg) names
-      // today's weight instead (PM: never "Up 1.5 kg").
-      const normal = hint.unit === last.unit && change === weightStep(hint.unit);
-      // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
-      if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
-      if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
-      if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
-      return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
-    }
-    return nextTimeText(hint, variantId, spoken);
-  };
+  // The same line the plan preview shows (hintLine): null for a first time.
+  const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
+  const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
@@ -2179,11 +2120,11 @@ function MachineCard({
           {lastLine(last, variantId, atGym)}
         </Muted>
       ) : null}
-      {hint && hint.type !== 'firstTime' ? (
+      {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Icon name="trending_up" color={t.accent} />
-          <Text testID={`hint-${e.id}`} accessibilityLabel={hintText(true)} style={[label, { color: t.text, flex: 1 }]}>
-            {hintText(false)}
+          <Text testID={`hint-${e.id}`} accessibilityLabel={hintSaid ?? undefined} style={[label, { color: t.text, flex: 1 }]}>
+            {hintShown}
           </Text>
         </View>
       ) : null}
