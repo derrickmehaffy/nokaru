@@ -218,6 +218,17 @@ describe('step-up with two-factor on (the code, through spendCode)', () => {
     expect(replay.body.error.details.code).toBe('step_up_failed');
   });
 
+  it('the code is `stepUp.code`, the only name: a valid code sent as `totp` is the fixed 401 (App B on #256)', async () => {
+    const u = await enrolled();
+    const g = await grantFor(u, { meals: 'none' }, CEILING);
+    await ageSessions(u);
+    const code = await totpCode(u.totpURI, 1);
+    const asTotp = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { totp: code } });
+    expect(asTotp.status).toBe(401);
+    expect(asTotp.body.error.details.code).toBe('step_up_failed');
+    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code } })).status).toBe(200);
+  });
+
   it('wrong codes count toward the one shared lockout: after 10, step-up is 429 and so is a sign-in code', async () => {
     const u = await enrolled();
     const g = await grantFor(u, { meals: 'none' }, CEILING);
