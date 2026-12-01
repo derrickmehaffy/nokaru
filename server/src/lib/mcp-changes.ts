@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { acquireOwnerLock } from './owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
 /**
  * Claude's changes, for the app (M7b, docs/contracts/mcp-write.md §6, requirements 19, 20 and 22):
@@ -134,9 +134,11 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
   const uid = first ? UID_OF[first.type] : undefined;
   if (!uid || !(MARKED_UIDS as readonly string[]).includes(uid)) throw new UndoRefused('not_found');
 
-  const release = await acquireOwnerLock(`mcp-write:${uid}:${userId}`);
+  const release = await acquireLocalLock(`mcp-write:${uid}:${userId}`);
   try {
-    return await strapi.db.transaction(async ({ onCommit, onRollback }: { onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      // SEC-064: the same key across instances (Postgres), held until this transaction ends
+      await sharedLockInTransaction(strapi, trx, `mcp-write:${uid}:${userId}`);
       onCommit(release);
       onRollback(release);
       // Read again inside the lock: a concurrent undo of the same change has finished by now

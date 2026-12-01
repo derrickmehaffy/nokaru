@@ -174,6 +174,27 @@ The server can't see Health Connect, so these rules are the app's. The server en
       this merge. It keeps its own `enrichment` and sets no `hcRecordId` or `hcOrigin`.
 
     A second 409 is treated like the second case. App tests pin both paths.
+- **A whole gym session** (App B, import). An import that overlaps a gym session's own window
+  (`startedAt` to `endedAt`) by more than half of the shorter one also gets **no row**. It doesn't
+  join the session as a record: the session's own `enrichment` (§2) is read for that window. So a
+  band's "strength training" record for a gym day never shows as a second workout of type `other`.
+- **One record per workout.** A Nokaru workout takes at most one record: the one that overlaps it
+  most. Its `hcRecordId` and `hcOrigin` are the ones stored. Any other record that meets the
+  overlap rule for the same workout also gets **no row**: it's the same activity from another app,
+  and a row would count it twice (a design anti-goal).
+- **Between imports.** A record that overlaps an imported workout by more than half of the
+  shorter one also gets **no row**, whether that workout is already stored or was created earlier
+  in the same pass. So one walk recorded by both Zepp and Samsung Health counts once.
+- **A deleted import stays deleted.** Today the only deletes are merges, and a merged record stays
+  held by the live Nokaru workout's `hcRecordId`, which the import always skips. The app can't
+  delete a workout yet, and the connector is read-only. While a phone keeps syncing, its
+  tombstones (which keep their `hcRecordId`, [`sync.md`](sync.md)) are never pruned.
+  - **The gap:** after the 90-day purge, a full re-pull or a new phone with a history import (§4)
+    could bring back a deleted import. That opens only once deleting a workout exists.
+  - **When the app adds deleting a workout,** it keeps a bounded on-device list of deleted record
+    ids, so a history import can't bring one back after the purge. The list holds ids only, is
+    never sent or logged, and is cleared with the account (`clearAccountDeviceState`). Security's
+    conditions on #345 apply to that PR.
 - **Re-reads.** Zepp writes only after the band syncs. Until it does, the app shows "Waiting for
   strap data" and re-reads later. Each re-read replaces `enrichment` (with a new `readAt`).
 

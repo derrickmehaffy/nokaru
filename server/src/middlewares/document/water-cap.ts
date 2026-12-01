@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
-import { acquireOwnerLock } from '../../lib/owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
 import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_WATER_ENTRIES_PER_DAY } from '../../shared/schemas';
 
 type DailyCap = { uid: string; max: number; code: string; message: string };
@@ -57,9 +57,11 @@ export const dailyCapMiddleware =
 
     const owner = ownerId;
     // Its own key: a type with a live key too (activity sessions) takes both locks, always in the same order
-    const release = await acquireOwnerLock(`${UID}:${owner}:per-day`);
+    const release = await acquireLocalLock(`${UID}:${owner}:per-day`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // SEC-064: the same key across instances (Postgres), held until this transaction ends
+        await sharedLockInTransaction(strapi, trx, `${UID}:${owner}:per-day`);
         // Held until the (outer) transaction ends, whichever way
         onCommit(release);
         onRollback(release);

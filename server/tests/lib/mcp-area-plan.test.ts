@@ -33,13 +33,13 @@ describe('planAreaChange', () => {
 describe('isFresh', () => {
   beforeEach(() => resetStepUps());
   const now = Date.now();
-  it('by the session’s createdAt or its last step-up, within 10 minutes', () => {
-    expect(isFresh({ id: 's1', createdAt: new Date(now - 60_000) }, now)).toBe(true);
-    expect(isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS - 1) }, now)).toBe(false);
-    recordStepUp('s1', 'u1', now - 5_000);
-    expect(isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS * 3) }, now)).toBe(true);
-    expect(isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS * 3) }, now + FRESH_MS)).toBe(false);
+  it('by the session’s createdAt or its last step-up, within 10 minutes', async () => {
+    expect(await isFresh({ id: 's1', createdAt: new Date(now - 60_000) }, now)).toBe(true);
+    expect(await isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS - 1) }, now)).toBe(false);
+    await recordStepUp('s1', 'u1', now - 5_000);
+    expect(await isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS * 3) }, now)).toBe(true);
+    expect(await isFresh({ id: 's1', createdAt: new Date(now - FRESH_MS * 3) }, now + FRESH_MS)).toBe(false);
     // Another session isn't fresh from s1's step-up
-    expect(isFresh({ id: 's2', createdAt: new Date(now - FRESH_MS * 3) }, now)).toBe(false);
+    expect(await isFresh({ id: 's2', createdAt: new Date(now - FRESH_MS * 3) }, now)).toBe(false);
   });
 });
