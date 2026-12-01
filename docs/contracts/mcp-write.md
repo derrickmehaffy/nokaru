@@ -226,7 +226,16 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - **included in the account export** as the user's own data, and deleted with the entry and
       with the account;
     - kept 30 days, purged by **a real daily cron task**, with a test.
-20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`):
+20. **Undo works only in the app** (`POST /api/me/claude-changes/:id/undo`). Its answers, which
+    the app maps (App B):
+    - **200** `{ change }`: undone, with the change's item as in requirement 22 (`undoable: false`,
+      `undoneAt` set);
+    - **409** with `error.details.code: "changed_since"`: the entry was edited after this change;
+    - **409** with `error.details.code: "already_undone"`: this change was undone before;
+    - **404**: no such change for this user, or its entry is gone. It's the same answer for another
+      user's id;
+
+    And the rules:
     - it's owner-scoped, and another user's id is 404;
     - it restores the snapshot exactly: a create's undo tombstones the entry, an update's restores
       the fields, and a delete's un-tombstones the entry. **The photo isn't restored:** a delete
@@ -238,7 +247,7 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
       the snapshot row, so it never overwrites the user's own later edit. The comparison is
       server-side and never uses a client time (security D). An app edit clears `lastEditedBy` but
       keeps `addedBy`, the snapshot and the audit row, so undo after it is that 409;
-    - **an undo happens once:** a second undo of the same change is 409 or 404, never a second
+    - **an undo happens once:** a second undo of the same change is 409 `already_undone`, never a second
       effect;
     - there's no MCP tool for undo.
 
@@ -255,6 +264,8 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
       server pages by comparing values inside the owner-scoped query (`id < before`) and never
       looks the `before` row up. So any value, the caller's own, someone else's or unknown, gives
       an ordinary page of the caller's own rows, never a 404 or a different answer (security);
+    - **the answer is `{ changes: [...], nextBefore }`**: `changes` is the page, and `nextBefore` is
+      the `before` value for the next page, or null after the last (App B);
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`;
@@ -353,7 +364,9 @@ while a change is `undoable`.
   - the marker can't be set by the app's create or update, the sync push, or an outbox replay;
   - undo restores exactly, is owner-scoped, makes no model call, and is refused after a later
     edit (409 `changed_since`, by the stored `updatedAt`);
-  - a create's undo, then a second undo of it: one effect only, then 409 or 404;
+  - a create's undo, then a second undo of it: one effect only, then 409 `already_undone`;
+  - the list answers `{ changes, nextBefore }`, and the undo answers 200 `{ change }`, 409
+    `changed_since`, 409 `already_undone` or 404, as specified;
   - an undone delete comes back with `hasPhoto: false`;
   - the snapshot is in the account export and purged after 30 days by the cron task;
   - `GET /api/mcp-changes` and `/api/mcp-audits` are 403 or 404;
