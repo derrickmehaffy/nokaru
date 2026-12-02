@@ -9,6 +9,7 @@ import type { Db } from '@/data/db';
 import { dayOffsBetween } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
+import { checkIns } from '@/features/checkin/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
 import { waterEntries } from '@/features/water/schema';
@@ -147,4 +148,53 @@ export function weighInOn(db: Db, localDate: string): number | null {
     .limit(1)
     .get();
   return row?.weightKg ?? null;
+}
+
+/** The marks of a span of days for the consistency calendar (design 2026-12-02): live rows only. */
+export interface DayMarks {
+  /** Gym sessions. */
+  workouts: Set<string>;
+  /** Ad-hoc and imported workouts (activity sessions). */
+  activities: Set<string>;
+  /** Days with at least one meal. */
+  food: Set<string>;
+  /** Weekly check-ins, by their Monday (`weekOf`). */
+  checkIns: Set<string>;
+  dayOffs: Set<string>;
+}
+
+/** Five bounded reads over `from`..`to` (a month), each a distinct list of dates. */
+export function monthMarks(db: Db, from: string, to: string): DayMarks {
+  const dates = (rows: { d: string }[]) => new Set(rows.map((r) => r.d));
+  return {
+    workouts: dates(
+      db
+        .selectDistinct({ d: workoutSessions.localDate })
+        .from(workoutSessions)
+        .where(and(isNull(workoutSessions.deletedAt), between(workoutSessions.localDate, from, to)))
+        .all(),
+    ),
+    activities: dates(
+      db
+        .selectDistinct({ d: activitySessions.localDate })
+        .from(activitySessions)
+        .where(and(isNull(activitySessions.deletedAt), between(activitySessions.localDate, from, to)))
+        .all(),
+    ),
+    food: dates(
+      db
+        .selectDistinct({ d: mealEntries.localDate })
+        .from(mealEntries)
+        .where(and(isNull(mealEntries.deletedAt), between(mealEntries.localDate, from, to)))
+        .all(),
+    ),
+    checkIns: dates(
+      db
+        .selectDistinct({ d: checkIns.weekOf })
+        .from(checkIns)
+        .where(and(isNull(checkIns.deletedAt), between(checkIns.weekOf, from, to)))
+        .all(),
+    ),
+    dayOffs: new Set(dayOffsBetween(db, from, to)),
+  };
 }

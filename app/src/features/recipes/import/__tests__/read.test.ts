@@ -12,7 +12,8 @@ import { recipeDraft } from '../../mine/form';
 import { IMPORT_COPY } from '../copy';
 import { prefillOf, readRecipePhoto, trimRead } from '../read';
 
-const ANSWER = {
+// What trimRead takes, loosened: these cases go past the shared schema's caps on purpose
+const ANSWER: Parameters<typeof trimRead>[0] = {
   kind: 'recipe' as const,
   title: '  Weeknight chicken chili ',
   servings: 4,
@@ -23,10 +24,12 @@ const ANSWER = {
     { qty: '2 cans', name: '   ' },
   ],
   steps: ['Brown the chicken.', ' ', 'Simmer 30 minutes.'],
-  tags: ['dinner', 'dinner', 'spicy', 'meal-prep'],
+  tags: ['dinner', 'dinner', 'spicy', 'meal-prep'] as never,
   perServing: { kcal: 520, proteinG: 41.26 },
   truncated: { ingredients: 0, steps: 0 },
 };
+// As a server answers it: within the shared schema
+const CLEAN = { ...ANSWER, ingredients: ANSWER.ingredients.slice(0, 2), steps: ['Brown the chicken.', 'Simmer 30 minutes.'], tags: ['dinner', 'meal-prep'] };
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
 let api: jest.SpyInstance;
@@ -75,7 +78,7 @@ describe('trimRead', () => {
 
 describe('readRecipePhoto', () => {
   it('sends the photo with mode=recipe and nothing else, and reads the answer', async () => {
-    api.mockResolvedValueOnce({ data: ANSWER });
+    api.mockResolvedValueOnce({ data: CLEAN });
     const r = await readRecipePhoto(JPEG);
     expect(r).toMatchObject({ ok: true, read: { title: 'Weeknight chicken chili', perServing: { kcal: 520, proteinG: 41.3 } } });
     expect(api.mock.calls[0][0]).toBe('/api/estimate/photo');
@@ -84,10 +87,14 @@ describe('readRecipePhoto', () => {
     expect(append.mock.calls[0][1]).toBe('recipe');
   });
 
-  it('odd extras are dropped, never a failed read', async () => {
-    api.mockResolvedValueOnce({ data: { ...ANSWER, servings: 0, prepMinutes: 'soon', perServing: { kcal: 0, proteinG: 3 }, truncated: 'lots', tags: 'dinner' } });
-    const r = await readRecipePhoto(JPEG);
-    expect(r).toMatchObject({ ok: true, read: { servings: null, prepMinutes: null, perServing: null, tags: [], cut: { ingredients: 0, steps: 0 } } });
+  it('parsed strictly against the shared schema: an answer out of the caps is a failed read, never a half-filled form', async () => {
+    const good = { ...CLEAN, perServing: { kcal: 520, proteinG: 41.3 } };
+    for (const bad of [{ servings: 0 }, { prepMinutes: 'soon' }, { perServing: { kcal: 0, proteinG: 3 } }, { truncated: 'lots' }, { tags: ['spicy'] }, { ingredients: [] }, { ingredients: [{ qty: '', name: '  ' }] }]) {
+      api.mockResolvedValueOnce({ data: { ...good, ...bad } });
+      expect(await readRecipePhoto(JPEG)).toEqual({ ok: false, message: IMPORT_COPY.failed });
+    }
+    api.mockResolvedValueOnce({ data: { ...good, servings: null, prepMinutes: null, perServing: null } });
+    expect(await readRecipePhoto(JPEG)).toMatchObject({ ok: true, read: { servings: null, prepMinutes: null, perServing: null } });
   });
 
   it('not a recipe', async () => {

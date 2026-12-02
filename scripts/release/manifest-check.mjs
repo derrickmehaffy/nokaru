@@ -5,6 +5,12 @@
 //   node scripts/release/manifest-check.mjs <app.apk>            # check against the allow-list
 //   node scripts/release/manifest-check.mjs <app.apk> --print    # print the APK's entries as allow-list JSON
 //   node scripts/release/manifest-check.mjs <app.apk> --allowlist <file>
+//   node scripts/release/manifest-check.mjs <app.apk> --allowlist <release's file> --within <trusted file>
+//
+// --within: the allow-list itself must not go beyond a trusted one (every entry must also be in
+// it). The release workflow passes the release ref's list as --allowlist and the workflow
+// commit's (main's) as --within: a hotfix from an older tag keeps its own, narrower list, but a
+// release ref can never allow anything main's reviewed list doesn't.
 //
 // Reads the manifest with aapt2 (`dump xmltree`), else apkanalyzer (`manifest print`). Tools: AAPT2
 // or APKANALYZER, else the newest $ANDROID_HOME/build-tools/*/aapt2 (or ANDROID_SDK_ROOT,
@@ -177,6 +183,16 @@ export function compare(actual, allow) {
   return diffs;
 }
 
+/** Allow-list entries that a trusted list doesn't have: `[{ kind, entry }]`. */
+export function beyond(allow, within) {
+  const out = [];
+  for (const kind of KINDS) {
+    const trusted = new Set(Array.isArray(within?.[kind]) ? within[kind] : []);
+    for (const e of [...new Set(allow?.[kind] ?? [])].sort()) if (!trusted.has(e)) out.push({ kind, entry: e });
+  }
+  return out;
+}
+
 /** The diff as plain lines. Entries are JSON-escaped, so nothing in a manifest can start a workflow command. */
 export function report(diffs, allowlistPath) {
   const esc = (s) => JSON.stringify(s).slice(1, -1);
@@ -230,7 +246,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const i = args.indexOf(n);
     return i === -1 ? undefined : args[i + 1];
   };
-  const apk = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--allowlist');
+  const apk = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--allowlist' && args[i - 1] !== '--within');
   const allowlistPath = opt('--allowlist') ?? DEFAULT_ALLOWLIST;
   const fail = (msg, code = 2) => {
     console.error(`manifest-check: ${msg}`);
@@ -249,13 +265,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.log(JSON.stringify(actual, null, 2));
     process.exit(0);
   }
-  let allow;
-  try {
-    allow = JSON.parse(readFileSync(allowlistPath, 'utf8'));
-  } catch (e) {
-    fail(`could not read the allow-list ${allowlistPath}: ${String(e.message ?? e).split('\n')[0]}`);
+  const readList = (path, what) => {
+    let list;
+    try {
+      list = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (e) {
+      fail(`could not read the ${what} ${path}: ${String(e.message ?? e).split('\n')[0]}`);
+    }
+    for (const k of KINDS) if (!Array.isArray(list?.[k])) fail(`the ${what} ${path} has no "${k}" list`);
+    return list;
+  };
+  const allow = readList(allowlistPath, 'allow-list');
+  const withinPath = opt('--within');
+  if (args.includes('--within')) {
+    if (!withinPath) fail('--within needs a file');
+    const extra = beyond(allow, readList(withinPath, 'trusted allow-list'));
+    if (extra.length) {
+      const esc = (x) => JSON.stringify(x).slice(1, -1);
+      console.error(`manifest-check: the allow-list ${allowlistPath} goes beyond the trusted one ${withinPath}:`);
+      for (const { kind, entry } of extra) console.error(`  ${kind}: ${esc(entry)}`);
+      console.error('A release may only allow what the reviewed list on main allows.');
+      process.exit(1);
+    }
   }
-  for (const k of KINDS) if (!Array.isArray(allow[k])) fail(`the allow-list has no "${k}" list`);
   const diffs = compare(actual, allow);
   if (diffs.length) {
     for (const line of report(diffs, allowlistPath)) console.error(line);

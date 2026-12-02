@@ -3,10 +3,10 @@
  * and read by `POST /api/estimate/photo` with `mode=recipe`. That call stores nothing and counts as
  * one estimate; what it reads only fills New recipe, which the user checks and saves.
  *
- * The server trims to the user-recipe caps; the answer is trimmed here again, so a server that
- * doesn't can never fill the form with what the outbox would refuse.
+ * The server trims to the user-recipe caps and the shared schema checks them; blank lines and
+ * repeated tags are dropped here too, so the form never starts with what the outbox would refuse.
  */
-import { RecipeTag as RecipeTagSchema, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
+import { RecipePhotoEstimate, RecipeTag as RecipeTagSchema, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -33,27 +33,13 @@ export interface RecipeRead {
 
 export type RecipeReadResult = { ok: true; read: RecipeRead } | { ok: false; message: string; notRecipe?: boolean; offline?: boolean };
 
-const count = z.int().min(0).catch(0);
-const RecipeAnswer = z.object({
-  kind: z.literal('recipe'),
-  title: z.string().trim().min(1),
-  servings: z.number().positive().max(C.servings).nullable().optional().catch(null),
-  prepMinutes: z.int().min(0).max(C.prepMinutes).nullable().optional().catch(null),
-  ingredients: z.array(z.object({ qty: z.string().nullable().optional().catch(''), name: z.string() })).min(1),
-  steps: z.array(z.string()).optional().catch([]),
-  tags: z.array(z.unknown()).optional().catch([]),
-  // Only as printed on the source; both or neither (the form's rule)
-  perServing: z
-    .object({ kcal: z.int().min(1).max(C.caloriesPerServing), proteinG: z.number().min(0).max(C.proteinPerServing) })
-    .nullable()
-    .optional()
-    .catch(null),
-  truncated: z.object({ ingredients: count, steps: count }).optional().catch(undefined),
-});
-const RecipeResponse = z.object({ data: z.union([RecipeAnswer, z.object({ kind: z.string() }).loose()]) });
+type RecipeAnswer = Extract<RecipePhotoEstimate, { kind: 'recipe' }>;
+// The answer (recipe-import.md §2), parsed strictly against the shared schema; any other kind is
+// "not a recipe" (unknown, or a kind this app doesn't know)
+const RecipeResponse = z.object({ data: z.union([RecipePhotoEstimate, z.object({ kind: z.string() }).loose()]) });
 
 /** The answer, trimmed to the user-recipe caps. Pure. */
-export function trimRead(a: z.infer<typeof RecipeAnswer>): RecipeRead | null {
+export function trimRead(a: RecipeAnswer): RecipeRead | null {
   const title = a.title.trim().slice(0, C.title);
   const allIngredients = a.ingredients.map((i) => ({ qty: (i.qty ?? '').trim().slice(0, C.ingredientQty), name: i.name.trim().slice(0, C.ingredientName) })).filter((i) => i.name !== '');
   if (!title || allIngredients.length === 0) return null;
@@ -102,11 +88,11 @@ export async function readRecipePhoto(jpeg: Uint8Array, signal?: AbortSignal): P
     const parsed = RecipeResponse.safeParse(raw);
     if (!parsed.success) return { ok: false, message: IMPORT_COPY.failed };
     const est = parsed.data.data;
-    // Not a recipe: `{ kind: "unknown", wanted: "recipe" }`; any other kind reads the same here
-    const answer = est.kind === 'recipe' ? RecipeAnswer.safeParse(est) : null;
-    if (!answer) return { ok: false, message: IMPORT_COPY.notRecipe, notRecipe: true };
-    const read = answer.success ? trimRead(answer.data) : null;
-    if (!read) return { ok: false, message: answer.success ? IMPORT_COPY.notRecipe : IMPORT_COPY.failed, ...(answer.success ? { notRecipe: true } : {}) };
+    // A malformed recipe falls to the loose branch: a failed read, never a half-filled form
+    if (est.kind === 'recipe' && !RecipePhotoEstimate.safeParse(est).success) return { ok: false, message: IMPORT_COPY.failed };
+    if (est.kind !== 'recipe') return { ok: false, message: IMPORT_COPY.notRecipe, notRecipe: true };
+    const read = trimRead(est as RecipeAnswer);
+    if (!read) return { ok: false, message: IMPORT_COPY.notRecipe, notRecipe: true };
     return { ok: true, read };
   } catch (e) {
     if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe photo: read failed', e instanceof Error ? e.message : e);

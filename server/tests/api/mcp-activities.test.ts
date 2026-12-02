@@ -73,7 +73,7 @@ it.each([
 it('the 1.4.0 wording: Nokaru activities listed, the Health Connect import hidden, every enrichment null without health_connect', async () => {
   const out = await listAs(READ_ALL, NEW);
   expect(out.activities).toEqual([
-    { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, distanceSource: null, feel: 'easy', userNote: expect.anything(), enrichment: null },
+    { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, distanceSource: null, feel: 'easy', effort: null, userNote: expect.anything(), enrichment: null },
   ]);
   expect(out.sessions[0].cardio[0].enrichment).toBeNull();
   // The session's own enrichment and each set's heart rate: health data, null without health_connect
@@ -142,5 +142,21 @@ describe('distanceSource (activity.md §1a): a Health Connect distance is Health
       ['walk', 2.1, 'health_connect'],
       ['ride', 12, 'typed'],
     ]);
+  });
+});
+
+describe('effort on the connector (session-effort.md §2): the gym area, no health_connect needed', () => {
+  it('list_workouts shows a session’s and an activity’s rating; a stored value that isn’t 0–10 reads null', async () => {
+    const day = '2026-11-10';
+    await q(ACTIVITY).create({ data: { owner: u.id, clientId: uuid(), localDate: day, type: 'run', startedAt: `${day}T07:00:00.000Z`, endedAt: `${day}T07:30:00.000Z`, movingSeconds: 1800, pauses: [], source: 'nokaru', effort: 7 } });
+    await q(SESSION).create({ data: { owner: u.id, clientId: uuid(), localDate: day, startedAt: `${day}T08:00:00.000Z`, endedAt: `${day}T09:00:00.000Z`, sequenceNo: 40, planWeek: 12, sets: [], cardio: [], effort: 9 } });
+    const g = await issueGrant(u, READ_ALL, 'nokaru.read');
+    await q(GRANT).update({ where: { id: g.grantId }, data: { consentVersion: NEW } });
+    const out = okOf(await callTool(g.raw, 'list_workouts', { from: day, to: day }));
+    expect(out.activities.map((a: { effort: number | null }) => a.effort)).toEqual([7]);
+    expect(out.sessions.map((s: { effort: number | null }) => s.effort)).toEqual([9]);
+    // Written past the API: never returned raw
+    await getStrapi().db.connection('activity_sessions').where({ local_date: day }).update({ effort: 42 });
+    expect(okOf(await callTool(g.raw, 'list_workouts', { from: day, to: day })).activities[0].effort).toBeNull();
   });
 });

@@ -103,6 +103,9 @@ export async function runImport(db: Db, now: number, tz: string, opts: { force?:
             movingSeconds: importMovingSeconds(a.record, pauses),
             pauses,
             distanceM: enrichment?.distanceM ?? null,
+            // SEC-067: a Health Connect distance is always labelled as one (sent only while the server
+            // announces gpsDistance: sync.ts FLAGGED_FIELDS)
+            distanceSource: enrichment?.distanceM != null ? 'health_connect' : null,
             feel: null,
             notes: null,
             source: 'health_connect',

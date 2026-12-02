@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "47c878b2-a7ce-4cb6-9ae8-ec232b1cd235",
+  "id": "9b84eec9-aea3-4c90-a0e6-2947db8e309e",
   "prevId": "b5c1a888-eef6-4a23-9e2e-6d9b5afdce44",
   "tables": {
     "day_offs": {
@@ -1561,6 +1561,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "distanceSource": {
+          "name": "distanceSource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "feel": {
           "name": "feel",
           "type": "text",
@@ -1729,13 +1736,6 @@
         "proteinPerServing": {
           "name": "proteinPerServing",
           "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

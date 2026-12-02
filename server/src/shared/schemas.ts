@@ -206,7 +206,7 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
@@ -464,6 +464,57 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+/** No sleep night is dated before this (sleep.md §1). */
+export const SLEEP_EARLIEST = '2010-01-01';
+const SleepMinutes = z.int().min(0).max(1_440);
+
+/**
+ * One night's sleep (docs/contracts/sleep.md, v1.6): the totals of the main sleep block read from
+ * Health Connect, dated by the wake-up `localDate` (the window 18:00 the day before to 18:00 on it,
+ * in `timeZone`). One live row per owner and `localDate`. Health data. The rules across fields are
+ * {@link sleepIssues}, checked on the row as it will be stored.
+ */
+export const SleepNightInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  /** Time asleep: the stages LIGHT + DEEP + REM + SLEEPING when `staged`, else the block's span. */
+  minutesAsleep: SleepMinutes,
+  /** The main block's span; at least `minutesAsleep`. */
+  minutesInBed: Nullable(SleepMinutes),
+  /** The main block's start. */
+  sleepStart: Nullable(IsoDateTime),
+  staged: z.boolean(),
+  source: z.enum(['health_connect']),
+  timeZone: IanaTimeZone,
+});
+export type SleepNightInput = z.input<typeof SleepNightInput>;
+
+export const SleepNight = SleepNightInput.extend(Synced);
+export type SleepNight = z.infer<typeof SleepNight>;
+
+/**
+ * The cross-field rules of a sleep night (sleep.md §1), on the row as it will be stored. Each issue's
+ * `code` is the 400's `error.details.code`. Messages name the field, never the value. Empty when fine.
+ */
+export function sleepIssues(
+  row: { localDate?: unknown; minutesAsleep?: unknown; minutesInBed?: unknown; sleepStart?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: 'sleep_in_bed_below_asleep' | 'sleep_start_out_of_range' | 'sleep_date_out_of_range' }> {
+  const out: ReturnType<typeof sleepIssues> = [];
+  if (typeof row.minutesInBed === 'number' && typeof row.minutesAsleep === 'number' && row.minutesInBed < row.minutesAsleep) {
+    out.push({ path: ['minutesInBed'], message: 'At least minutesAsleep', code: 'sleep_in_bed_below_asleep' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < SLEEP_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${SLEEP_EARLIEST} to a day from now`, code: 'sleep_date_out_of_range' });
+  }
+  const start = typeof row.sleepStart === 'string' || row.sleepStart instanceof Date ? new Date(row.sleepStart).getTime() : NaN;
+  if (Number.isFinite(day) && Number.isFinite(start) && Math.abs(start - day) > 86_400_000) {
+    out.push({ path: ['sleepStart'], message: 'Within a day of localDate', code: 'sleep_start_out_of_range' });
+  }
+  return out;
+}
+
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
   schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });
@@ -601,6 +652,12 @@ export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
 
 /**
+ * A session's effort (session-effort.md, v1.6): the user's own 0–10 rating of the whole session
+ * (Foster's CR-10), on gym and activity sessions alike. Null or absent: not rated.
+ */
+export const SessionEffort = z.int().min(0).max(10);
+
+/**
  * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
  * Health Connect, or typed. Null or absent: unknown (apps ≤ 1.5, and rows from before 1.6).
  */
@@ -625,6 +682,8 @@ export const ActivitySessionInput = z.object({
   /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
   distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. Never derived from `feel`. */
+  effort: Nullable(SessionEffort),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
   hcRecordId: Nullable(z.string().trim().min(1).max(128)),
@@ -860,6 +919,8 @@ export const WorkoutSessionInput = z.object({
   somethingHurt: Nullable(SomethingHurt),
   /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
   enrichment: Nullable(ActivityEnrichment),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
+  effort: Nullable(SessionEffort),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
@@ -982,6 +1043,8 @@ export const USER_RECIPE_LIMITS = {
   tags: 7,
   caloriesPerServing: 5_000,
   proteinPerServing: 500,
+  /** v1.6 (recipe-import.md §1): where the recipe came from. */
+  source: 120,
 } as const;
 const L = USER_RECIPE_LIMITS;
 const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
@@ -1001,6 +1064,8 @@ export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
   summary: Nullable(z.string().trim().max(L.summary)),
+  /** v1.6 (recipe-import.md §1): where it came from, the user's own text. Empty becomes null. */
+  source: Nullable(z.string().trim().max(L.source).transform((s) => (s === '' ? null : s))),
   ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
   steps: z.array(z.string().trim().min(1).max(L.step)).max(L.steps).default([]),
   servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals'),
@@ -1026,6 +1091,30 @@ export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'fai
 
 export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
 export type UserRecipe = z.infer<typeof UserRecipe>;
+
+/**
+ * `POST /api/estimate/photo` with `mode=recipe` (recipe-import.md §2): a printed recipe read for the
+ * user to review, already trimmed to the user-recipe caps (`truncated` counts what was cut), or
+ * `unknown` with `wanted: "recipe"`. `perServing` only when the recipe prints it.
+ */
+export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('recipe'),
+    title: z.string().min(1).max(L.title),
+    servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals').nullable(),
+    prepMinutes: z.int().min(0).max(L.prepMinutes).nullable(),
+    ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
+    steps: z.array(z.string().min(1).max(L.step)).max(L.steps),
+    tags: z
+      .array(RecipeTag)
+      .max(L.tags)
+      .refine((t) => new Set(t).size === t.length, 'Each tag once'),
+    perServing: z.object({ kcal: z.int().min(1).max(L.caloriesPerServing), proteinG: z.number().min(0).max(L.proteinPerServing) }).nullable(),
+    truncated: z.object({ ingredients: z.int().min(0), steps: z.int().min(0) }),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('recipe'), reason: z.string().max(500).optional() }),
+]);
+export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
 
 export const Recipe = z.object({
   documentId: DocumentId,

@@ -405,3 +405,30 @@ describe('distanceSource (activity.md §1a)', () => {
     }
   });
 });
+
+describe('effort (session-effort.md)', () => {
+  const gymCreate = (data: Record<string, unknown> = {}) => request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), ...data } });
+
+  it('stored and returned on activity and gym sessions; out of range is 400', async () => {
+    const res = await create({ effort: 7 });
+    expect(res.status).toBe(201);
+    expect(res.body.data.effort).toBe(7);
+    const gym = await gymCreate({ effort: 0 });
+    expect(gym.status).toBe(201);
+    expect(gym.body.data.effort).toBe(0);
+    for (const effort of [11, -1, 5.5]) {
+      expect((await create({ effort })).status).toBe(400);
+      expect((await gymCreate({ effort })).status).toBe(400);
+    }
+  });
+
+  it('a PUT that omits it keeps it; null clears it; feel never becomes it', async () => {
+    const id = (await create({ effort: 6, feel: 'hard' })).body.data.documentId as string;
+    expect((await put(id, { notes: 'Windy', feel: 'ok' })).body.data).toMatchObject({ effort: 6, feel: 'ok' });
+    expect((await put(id, { effort: null })).body.data.effort).toBeNull();
+    const unrated = (await create({ feel: 'hard' })).body.data;
+    expect(unrated.effort ?? null).toBeNull();
+    const gymId = (await gymCreate({ effort: 8 })).body.data.documentId as string;
+    expect((await put(gymId, { notes: 'Leg day' }, A, session.path)).body.data.effort).toBe(8);
+  });
+});

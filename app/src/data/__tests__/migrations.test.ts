@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0021 in order, 0021_recipe_source last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0022 in order, 0022_recipe_source last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -114,9 +114,10 @@ describe('migrations (append-only)', () => {
       '0018_gym_plates',
       '0019_user_recipes',
       '0020_receipt_photo_kind',
-      '0021_recipe_source',
+      '0021_activity_distance_source',
+      '0022_recipe_source',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -125,7 +126,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_recipe_source.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_recipe_source.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -230,12 +231,12 @@ describe('migrations (append-only)', () => {
     ]);
   });
 
-  it('0021 only adds the nullable recipe source to user_recipes', () => {
-    expect(statements('0021_recipe_source.sql')).toEqual(['ALTER TABLE `user_recipes` ADD `source` text;']);
+  it('0022 only adds the nullable recipe source to user_recipes', () => {
+    expect(statements('0022_recipe_source.sql')).toEqual(['ALTER TABLE `user_recipes` ADD `source` text;']);
   });
 
-  it('upgrading a 0020 database to 0021 keeps every recipe, with no source yet', () => {
-    const h = memoryDbUpTo('0020_receipt_photo_kind');
+  it('upgrading a 0021 database to 0022 keeps every recipe, with no source yet', () => {
+    const h = memoryDbUpTo('0021_activity_distance_source');
     h.db.run(sql`insert into user_recipes (clientId, documentId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags)
       values ('a8000000-0000-4000-8000-000000000001', 'urdoc', ${T}, 'Chili', '[{"qty":"1 lb","name":"Chicken"}]', '[]', 4, 40, '[]')`);
     const before = h.db.all<Record<string, unknown>>(sql`select * from user_recipes`);
@@ -246,6 +247,8 @@ describe('migrations (append-only)', () => {
 
   it('0020 only adds the nullable receipt mark to meal_entries', () => {
     expect(statements('0020_receipt_photo_kind.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `photoKind` text;']);
+    // GPS distance (1.6): one nullable column, nothing else
+    expect(statements('0021_activity_distance_source.sql')).toEqual(['ALTER TABLE `activity_sessions` ADD `distanceSource` text;']);
   });
 
   it('upgrading a 0019 database to 0020 keeps every meal, none of them from a receipt', () => {

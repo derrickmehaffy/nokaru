@@ -32,6 +32,7 @@ import { sampleStepsHere } from './devSample';
 import { hasStepsPermission, MAX_DAYS, stepsByLocalDay } from './hc';
 import { canReadSteps } from './connection';
 import { readHealthState, setHealthState } from './healthState';
+import { readWeights } from './readWeights';
 import { dailySteps } from './schema';
 
 /**
@@ -121,7 +122,7 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
 }
 
 /**
- * The read the sync triggers run before a foreground flush and Sync now. Null when there is
+ * The reads the sync triggers run before a foreground flush and Sync now (steps, then weigh-ins). Null when there is
  * nothing to read (not connected, or the developer sample steps are here), so the caller can flush
  * at once; otherwise a promise that never rejects (readSteps records `lastSyncAt` after a read).
  * Single-flight: a call while a read is running (a foreground and Sync now together) gets that
@@ -132,7 +133,10 @@ let inFlight: Promise<void> | null = null;
 export function readStepsBeforeSync(db: Db): Promise<void> | null {
   if (inFlight) return inFlight;
   if (!canReadSteps() || sampleStepsHere()) return null;
-  const run = readSteps(db, { now: new Date(clockNow()), tz: deviceTimeZone() })
+  const at = { now: new Date(clockNow()), tz: deviceTimeZone() };
+  // Steps, then scale weigh-ins (P3; a no-op unless Weight from your scale is on)
+  const run = readSteps(db, at)
+    .then(() => readWeights(db, at))
     .then(() => undefined)
     .catch((e: unknown) => console.warn('health: reading steps failed', e))
     .finally(() => {
