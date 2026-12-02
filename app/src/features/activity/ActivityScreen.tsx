@@ -12,7 +12,10 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
+import { ActivityDayFullError, BadDistanceError, distanceFieldText, prefillDistance, saveActivity, type Feel } from './data';
+import { distanceText as gpsDistanceText, isGpsType, paceText, type GpsType } from './gps/distance';
+import type { WorkoutLocationSnapshot } from '../../../modules/nokaru-rest-countdown';
+import { askLocation, disclosed, gpsOffered, gpsPreferred, locationHeld, openAppSettings, setGpsPreferred, startTracking, stopTracking, trackedNow, useTracked } from './gps/tracking';
 import { EFFORT_CHIPS, effortCopy } from './effort';
 import { ensurePermission } from '@/features/gym/notify';
 import { askWorkoutReadsOnce, readEnrichment } from './enrichment';
@@ -46,6 +49,7 @@ export const HOLD_MS = 1200;
  */
 export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
   const [draft, setDraft] = useState<ActivityDraft | null>(() => loadActivityDraft());
+  const units = useProfile((p) => p.profile?.units) ?? 'imperial';
   const update = (d: ActivityDraft | null) => {
     if (d) saveActivityDraft(d);
     else clearActivityDraft();
@@ -55,8 +59,12 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
   if (!draft)
     return (
       <TypePicker
-        onPick={(type) => {
-          update(start(type, newClientId(), clockNow()));
+        onPick={(type, gps) => {
+          const at = clockNow();
+          const d = start(type, newClientId(), at, gps);
+          // GPS starts here, from the open app (Security §10). Refused (no permission, say): no GPS
+          const tracking = gps && startTracking(d, true, units, at);
+          update(tracking ? d : { ...d, gps: undefined });
           // The ongoing notification needs POST_NOTIFICATIONS (Android 13+). Asked here, at first
           // use, and only once: the same ask (and "asked" flag) as the gym rest timer's.
           void ensurePermission();
@@ -68,6 +76,7 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
     <Summary
       draft={draft}
       onDiscard={() => {
+        stopTracking(false);
         update(null);
         onDone();
       }}
@@ -81,9 +90,12 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
   );
 }
 
-function TypePicker({ onPick }: { onPick: (t: ActivityType) => void }) {
+function TypePicker({ onPick }: { onPick: (t: ActivityType, gps: boolean) => void }) {
   const { t } = useTheme();
   const wide = useWindowDimensions().width >= 600;
+  // An outdoor type with GPS on offer: a start step with the switch, remembered per type
+  const [chosen, setChosen] = useState<ActivityType | null>(null);
+  if (chosen) return <GpsStart type={chosen} onBack={() => setChosen(null)} onStart={(gps) => onPick(chosen, gps)} />;
   return (
     <View testID="activity-pick" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={activityCopy.pick} back />
@@ -94,13 +106,121 @@ function TypePicker({ onPick }: { onPick: (t: ActivityType) => void }) {
             testID={`activity-type-${type}`}
             accessibilityRole="button"
             accessibilityLabel={typeName(type)}
-            onPress={() => onPick(type)}
+            onPress={() => (gpsOffered(type) ? setChosen(type) : onPick(type, false))}
             style={[styles.tile, { backgroundColor: t.surface, flexBasis: wide ? '31%' : '47%' }]}
           >
             <Icon name={TYPE_ICON[type]} size={32} color={t.accent} />
             <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{typeName(type)}</Text>
           </Pressable>
         ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * Walk, run, ride or hike with GPS on offer: the "Track distance with GPS" switch (the last choice
+ * for this type, off until first use) and Start. Turning it on the first time shows the disclosure
+ * before any system prompt (§4); "Not now" never prompts.
+ */
+function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () => void; onStart: (gps: boolean) => void }) {
+  const { t } = useTheme();
+  const [on, setOn] = useState(() => gpsPreferred(type) && locationHeld() !== 'none');
+  const [disclosing, setDisclosing] = useState(false);
+  const [denied, setDenied] = useState<'denied' | 'blocked' | null>(null);
+
+  const choose = (v: boolean) => {
+    setOn(v);
+    setGpsPreferred(type, v);
+  };
+  const toggle = () => {
+    if (on) return choose(false);
+    setDenied(null);
+    if (locationHeld() !== 'none') return choose(true);
+    if (!disclosed()) return setDisclosing(true);
+    void ask();
+  };
+  const ask = async () => {
+    setDisclosing(false);
+    const g = await askLocation();
+    if (g === 'precise' || g === 'approximate') choose(true);
+    else {
+      choose(false);
+      setDenied(g);
+    }
+  };
+
+  return (
+    <View testID="activity-gps-start" style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScreenHeader title={typeName(type)} eyebrow={activityCopy.pick} />
+      <ScrollView contentContainerStyle={styles.summary}>
+        {disclosing ? (
+          <View testID="activity-gps-disclosure" style={[styles.card, { backgroundColor: t.surfaceHi }]}>
+            <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+              {activityCopy.gpsDisclosureTitle}
+            </Text>
+            {activityCopy.gpsDisclosure.map((line) => (
+              <Text key={line} style={[body, { color: t.text }]}>
+                {line}
+              </Text>
+            ))}
+            <View style={styles.buttons}>
+              <Pressable
+                testID="activity-gps-not-now"
+                accessibilityRole="button"
+                onPress={() => {
+                  setDisclosing(false);
+                  choose(false);
+                }}
+                style={[styles.big, { backgroundColor: t.surface2 }]}
+              >
+                <Text style={[body, { color: t.text }]}>{activityCopy.gpsNotNow}</Text>
+              </Pressable>
+              <Pressable testID="activity-gps-continue" accessibilityRole="button" onPress={() => void ask()} style={[styles.big, { backgroundColor: t.accent }]}>
+                <Text style={[body, { color: t.onAccent, fontFamily: fonts.body600 }]}>{activityCopy.gpsContinue}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <Pressable
+            testID="activity-gps-switch"
+            accessibilityRole="switch"
+            accessibilityLabel={activityCopy.gpsSwitch}
+            accessibilityHint={activityCopy.gpsSwitchSub}
+            accessibilityState={{ checked: on }}
+            onPress={toggle}
+            style={[styles.card, styles.switchRow, { backgroundColor: t.surface }]}
+          >
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{activityCopy.gpsSwitch}</Text>
+              <Text style={[caption, { color: t.muted }]}>{activityCopy.gpsSwitchSub}</Text>
+            </View>
+            <Icon name={on ? 'toggle_on' : 'toggle_off'} size={40} color={on ? t.accent : t.muted} />
+          </Pressable>
+        )}
+        {denied ? (
+          <View style={{ gap: 4 }}>
+            <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+              {activityCopy.gpsDenied}
+            </Text>
+            {denied === 'blocked' ? (
+              <Pressable testID="activity-gps-settings" accessibilityRole="link" onPress={openAppSettings} style={styles.link}>
+                <Text style={[label, { color: t.accent }]}>{activityCopy.gpsOpenSettings}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {disclosing ? null : (
+          <>
+            <Pressable testID="activity-gps-go" accessibilityRole="button" onPress={() => onStart(on)} style={[styles.big, { backgroundColor: t.accent }]}>
+              <Icon name="play_arrow" size={28} color={t.onAccent} />
+              <Text style={[body, { color: t.onAccent, fontFamily: fonts.body600 }]}>{activityCopy.startWorkout(typeName(type))}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onBack} style={styles.link}>
+              <Text style={[label, { color: t.muted }]}>{activityCopy.back}</Text>
+            </Pressable>
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -117,6 +237,23 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
     return () => clearInterval(id);
   }, [paused]);
   const ms = movingMs(draft, now);
+  const units = useProfile((p) => p.profile?.units) ?? 'imperial';
+  const tracked = useTracked(!!draft.gps);
+  // Back after the app was killed mid-workout (the service stopped with it): GPS starts again from
+  // the open app, carrying the saved total on (§1, "App killed")
+  useEffect(() => {
+    if (draft.gps && !paused && trackedNow()?.running !== true) startTracking(draft, false, units, clockNow());
+    // Only on mount and when pausing changes: Pause and Resume below start and stop it themselves
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const finishNow = () => {
+    const at = clockNow();
+    const s = draft.gps ? trackedNow() : null;
+    // The total goes in the draft (a number, never a position), then GPS stops and drops its points
+    const done = finish({ ...draft, ...(draft.gps ? { gpsDistanceM: s?.distanceM ?? null, gpsApproximate: s?.approximate === true } : {}) }, at);
+    if (draft.gps) stopTracking(false);
+    onChange(done);
+  };
   const [holding, setHolding] = useState(false);
   // Held long enough: the workout finishes when the finger lifts, not mid-press. Swapping in the
   // summary while the press is still down left that gesture's responder behind, and the summary's
@@ -138,6 +275,7 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
         >
           {clockText(ms)}
         </Text>
+        {draft.gps && isGpsType(draft.type) ? <GpsLine type={draft.type} tracked={tracked} paused={paused} units={units} /> : null}
         <View style={styles.buttons}>
           <Pressable
             testID={paused ? 'activity-resume' : 'activity-pause'}
@@ -145,7 +283,13 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
             onPress={() => {
               const at = clockNow();
               setNow(at);
-              onChange(paused ? resume(draft, at) : pause(draft, at));
+              const next = paused ? resume(draft, at) : pause(draft, at);
+              // Pause stops GPS (the total is kept); Resume starts it again from here, the open app
+              if (draft.gps) {
+                if (paused) startTracking(next, false, units, at);
+                else stopTracking(true);
+              }
+              onChange(next);
             }}
             style={[styles.big, { backgroundColor: paused ? t.accent : t.surface2 }]}
           >
@@ -159,7 +303,7 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
             accessibilityHint={activityCopy.holdHint}
             // Screen readers: a double-tap-and-hold is awkward, so the "activate" action finishes too
             accessibilityActions={[{ name: 'activate', label: activityCopy.holdA11y }]}
-            onAccessibilityAction={() => onChange(finish(draft, clockNow()))}
+            onAccessibilityAction={finishNow}
             delayLongPress={HOLD_MS}
             onPressIn={() => setHolding(true)}
             onLongPress={() => {
@@ -171,7 +315,7 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
               if (!armedRef.current) return;
               armedRef.current = false;
               setArmed(false);
-              onChange(finish(draft, clockNow()));
+              finishNow();
             }}
             style={[styles.big, { backgroundColor: armed ? t.accent : holding ? t.accentSoft : t.surface2 }]}
           >
@@ -186,6 +330,46 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
 
 /** An effort chip's feel, so screens that read `feel` keep working (display mapping, not derivation). */
 const FEEL_OF: Record<(typeof EFFORT_CHIPS)[number]['key'], Feel> = { easy: 'easy', ok: 'ok', hard: 'hard', veryHard: 'hard' };
+
+/** Distance and pace (speed on a ride) under the moving time, and what GPS is doing. Big, for the cover screen. */
+function GpsLine({ type, tracked, paused, units }: { type: GpsType; tracked: WorkoutLocationSnapshot | null; paused: boolean; units: 'imperial' | 'metric' }) {
+  const { t } = useTheme();
+  const m = tracked?.distanceM ?? 0;
+  const pace = paused ? null : paceText(tracked?.speedMps ?? null, type, units);
+  const status = paused
+    ? null
+    : !tracked?.running
+      ? activityCopy.gpsOff
+      : tracked.accuracy === 'finding'
+        ? activityCopy.gpsFinding
+        : tracked.accuracy === 'weak'
+          ? activityCopy.gpsWeak
+          : null;
+  return (
+    <View testID="activity-gps" style={{ gap: 4 }}>
+      <View style={styles.gpsRow}>
+        <View>
+          <Text style={[sectionLabel, { color: t.muted }]}>{activityCopy.distance}</Text>
+          <Text testID="activity-gps-distance" style={[styles.gpsNum, { color: t.text }]}>
+            {gpsDistanceText(m, units)}
+          </Text>
+        </View>
+        <View>
+          <Text style={[sectionLabel, { color: t.muted }]}>{type === 'ride' ? activityCopy.speed : activityCopy.pace}</Text>
+          <Text testID="activity-gps-pace" style={[styles.gpsNum, { color: t.text }]}>
+            {pace ?? '–'}
+          </Text>
+        </View>
+      </View>
+      {status ? (
+        <Text testID="activity-gps-status" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
+          {status}
+        </Text>
+      ) : null}
+      {tracked?.approximate ? <Text style={[caption, { color: t.muted }]}>{activityCopy.gpsRough}</Text> : null}
+    </View>
+  );
+}
 
 const FEELS: { key: Feel; label: string }[] = [
   { key: 'easy', label: activityCopy.feelEasy },
@@ -217,7 +401,6 @@ function Summary({
       live = false;
     };
   }, [draft.startedAt, draft.endedAt]);
-  const [distanceText, setDistanceText] = useState('');
   const [feel, setFeel] = useState<Feel | null>(null);
   // Session effort (P13): with the server's sessionEffort, the four effort chips ask "how hard
   // overall?" instead of the three feel chips; the choice also sets `feel` (Easy→easy, OK→ok,
@@ -229,6 +412,12 @@ function Summary({
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const units = useProfile((p) => p.profile?.units) ?? 'imperial';
+  // Filled in by source (GPS, else Health Connect's for the window), until the user types their own
+  const prefill = prefillDistance(draft, enrichment);
+  const prefillText = prefill ? distanceFieldText(prefill.m, units) : '';
+  const [typed, setTyped] = useState<string | null>(null);
+  const distanceText = typed ?? prefillText;
+  const filled = prefill != null && distanceText === prefillText;
   const distanceLabel = units === 'metric' ? activityCopy.distanceKm : activityCopy.distanceMi;
 
   return (
@@ -248,11 +437,16 @@ function Summary({
           testID="activity-distance"
           accessibilityLabel={distanceLabel}
           value={distanceText}
-          onChangeText={(v) => setDistanceText(v.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6))}
+          onChangeText={(v) => setTyped(v.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6))}
           keyboardType="decimal-pad"
           placeholderTextColor={t.muted}
           style={[styles.input, { color: t.text, borderColor: t.border }]}
         />
+        {filled ? (
+          <Text testID="activity-distance-source" style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>
+            {prefill.source === 'gps' ? (draft.gpsApproximate ? `${activityCopy.sourceGps} · ${activityCopy.gpsRough}` : activityCopy.sourceGps) : activityCopy.sourceHealthConnect}
+          </Text>
+        ) : null}
 
         {effortOn ? (
           <>
@@ -380,4 +574,7 @@ const styles = StyleSheet.create({
   feels: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   feel: { minHeight: 48, flexGrow: 1, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   link: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
+  gpsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 24 },
+  gpsNum: { fontFamily: fonts.numeral700, fontSize: 32, lineHeight: 40, fontVariant: ['tabular-nums'] },
 });

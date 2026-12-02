@@ -86,6 +86,13 @@ object WorkoutSpecs {
     visibility = RestCountdownSpecs.VISIBILITY_PRIVATE,
   )
 
+  /**
+   * Running with GPS (1.6): the same count-up chronometer, with the distance and pace line as the body
+   * ("1.84 mi · 9:12 /mi"). Type, distance and pace only: never a position or a place (§3), and
+   * VISIBILITY_PRIVATE, so the lock screen shows none of it (Security §11.2).
+   */
+  fun tracking(baseMs: Long, title: String, line: String) = running(baseMs, title, line)
+
   fun paused(title: String, body: String) = RestCountdownSpec(
     channelId = CHANNEL_ID,
     notificationId = NOTIFICATION_ID,

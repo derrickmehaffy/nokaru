@@ -158,7 +158,7 @@ describe('sign-out', () => {
     queueProfilePatch({ stepsTarget: 7000 });
     await signOut();
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [] });
     // PM ruling (FU3, deviating from plan L5): the pending patch is kept, like the outbox
     expect(JSON.parse(Storage.getItemSync(PROFILE_PATCH_KEY)!).patch).toEqual({ stepsTarget: 7000 });
     // The permission is a system setting: only the user changes it, in Health Connect

@@ -11,7 +11,14 @@ import { widgetDrawState } from './store';
 
 export const quickLogTaskHandler: WidgetTaskHandler = async ({ widgetInfo, widgetAction, renderWidget }) => {
   if (widgetInfo.widgetName !== QUICK_LOG_WIDGET || widgetAction === 'WIDGET_DELETED') return;
-  renderWidget(renderQuickLog({ ...widgetDrawState(), width: widgetInfo.width, height: widgetInfo.height }));
+  renderWidget(
+    renderQuickLog({
+      ...widgetDrawState(),
+      width: widgetInfo.width,
+      height: widgetInfo.height,
+      fontScale: widgetInfo.screenInfo?.fontScale,
+    }),
+  );
 };
 
 export function registerQuickLogTask(): void {

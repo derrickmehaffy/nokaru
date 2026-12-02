@@ -181,6 +181,33 @@ describe('pulls: a Nokaru workout always beats an import row', () => {
   });
 });
 
+describe('distanceSource: sent and asked for only behind app-config gpsDistance (activity.md §1a)', () => {
+  const fieldsOf = (r: { query: Record<string, string> }) => Object.entries(r.query).filter(([k]) => k.startsWith('fields[')).map(([, v]) => v);
+  const pushes = () => server.requests.filter((r) => r.method === 'POST' || r.method === 'PUT');
+  const gets = () => server.requests.filter((r) => r.method === 'GET' && r.path === '/api/activity-sessions');
+  afterEach(() => resetAppConfig());
+
+  it('without the flag: never in fields[] or a body; kept on the phone', async () => {
+    await pull(db, server.api, 'activity_sessions');
+    expect(fieldsOf(gets()[0])).not.toContain('distanceSource');
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(3), op: 'create', payload: fields({ distanceM: 5012.3, distanceSource: 'gps' }) });
+    await flush(db, server.api);
+    expect(pushes()).toHaveLength(1);
+    expect(pushes()[0].body?.data).not.toHaveProperty('distanceSource');
+    expect(pushes()[0].body?.data).toMatchObject({ distanceM: 5012.3 });
+    expect(local(cid(3))?.distanceSource).toBe('gps');
+  });
+
+  it('with the flag: asked for, and sent with its distance', async () => {
+    useAppConfig.setState({ gpsDistance: true });
+    await pull(db, server.api, 'activity_sessions');
+    expect(fieldsOf(gets()[0])).toContain('distanceSource');
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(3), op: 'create', payload: fields({ distanceM: 5012.3, distanceSource: 'gps' }) });
+    await flush(db, server.api);
+    expect(pushes()[0].body?.data).toMatchObject({ distanceM: 5012.3, distanceSource: 'gps' });
+  });
+});
+
 describe('effort: sent and asked for only behind app-config sessionEffort (session-effort.md §3)', () => {
   const fieldsOf = (r: { query: Record<string, string> }) => Object.entries(r.query).filter(([k]) => k.startsWith('fields[')).map(([, v]) => v);
   const pushes = () => server.requests.filter((r) => r.method === 'POST' || r.method === 'PUT');

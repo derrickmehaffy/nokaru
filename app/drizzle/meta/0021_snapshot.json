@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "21894193-cdd7-49f9-9d97-0032ed19ab16",
+  "id": "9b84eec9-aea3-4c90-a0e6-2947db8e309e",
   "prevId": "b5c1a888-eef6-4a23-9e2e-6d9b5afdce44",
   "tables": {
     "day_offs": {
@@ -793,13 +793,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "effort": {
-          "name": "effort",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -1568,6 +1561,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "distanceSource": {
+          "name": "distanceSource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "feel": {
           "name": "feel",
           "type": "text",
@@ -1613,13 +1613,6 @@
         "timeZone": {
           "name": "timeZone",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "effort": {
-          "name": "effort",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

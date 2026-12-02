@@ -42,7 +42,7 @@ export const accessCopy = {
   raiseTitle: 'Allow more?',
   lowerTitle: 'Read only?',
   lowerBody: "{client} won't be able to log or change anything. You can allow it again here.",
-  hcDisclosure: 'Steps and workouts that Nokaru reads from Health Connect will also be available to {client} in your Claude account.',
+  hcDisclosure: 'Steps, workouts and weigh-ins that Nokaru reads from Health Connect will also be available to {client} in your Claude account.',
   allow: 'Allow',
   confirm: 'Make read only',
   cancel: 'Cancel',

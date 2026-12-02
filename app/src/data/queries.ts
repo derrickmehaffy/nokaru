@@ -157,6 +157,8 @@ export function lastWeighIns(db: Db, limit = 7) {
       localDate: weightEntries.localDate,
       measuredAt: weightEntries.measuredAt,
       weightKg: weightEntries.weightKg,
+      // Health Connect imports are labelled (P3)
+      source: weightEntries.source,
     })
     .from(weightEntries)
     .where(isNull(weightEntries.deletedAt))
