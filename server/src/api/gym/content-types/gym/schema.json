@@ -104,6 +104,9 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "plates": {
+      "type": "json"
     }
   },
   "indexes": [
