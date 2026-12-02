@@ -15,7 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft } from '../draft';
-import { GymDayScreen } from '../GymDayScreen';
+import { GymDayScreen, labelSlop } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { sessionById } from '../reviewData';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -262,5 +262,21 @@ describe('warm-up rows', () => {
     await typeWeight('120');
     expect(legs().sets.filter((s) => s.warmup)).toHaveLength(1);
     expect(textOf(screen.getByTestId('warmup-value-leg-press-0'))).toBe('60 × 8');
+  });
+});
+
+describe('the warm-up label at large text', () => {
+  it('its slop makes the line a 48 dp target, measured (the 2.0 line is about 30 dp on the device)', async () => {
+    expect(labelSlop(30)).toEqual({ top: 9, bottom: 9 });
+    expect(labelSlop(36)).toEqual({ top: 6, bottom: 6 });
+    expect(labelSlop(null)).toEqual({ top: 9, bottom: 9 });
+    setDims({ ...COVER, fontScale: 2 });
+    await openDay();
+    await typeWeight('100');
+    const more = screen.getByTestId('warmup-more-leg-press');
+    expect(more.props.hitSlop).toEqual({ top: 9, bottom: 9 });
+    await fireEvent(more, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 280, height: 30 } } });
+    expect(screen.getByTestId('warmup-more-leg-press').props.hitSlop).toEqual({ top: 9, bottom: 9 });
+    expect(30 + 9 + 9).toBeGreaterThanOrEqual(MIN_TARGET);
   });
 });
