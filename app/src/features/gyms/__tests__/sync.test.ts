@@ -27,6 +27,7 @@ import {
 } from '@/data/sync';
 import { createFakeServer, CrashError, type FakeServer } from '@/data/__tests__/fakeServer';
 import { wipeLocal } from '@/features/settings/serverSwitch';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { useSession } from '@/state/session';
 import { createGym, deleteGym } from '../data';
 import { FIRST_GYM_ASKED_KEY, firstGymState, markFirstGymPending, shouldAskFirstGym } from '../firstRun';
@@ -63,6 +64,7 @@ beforeEach(() => {
   useSession.setState({ role: 'Member', expired: false });
   db = createDb('memory');
   server = createFakeServer();
+  resetAppConfig();
 });
 
 afterEach(() => {
@@ -94,7 +96,8 @@ describe('gyms sync wiring', () => {
     await pull(db, server.api, 'gyms');
     await pull(db, server.api, 'gyms');
     const [first, second] = gets('/api/gyms');
-    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.map((f, i) => [`fields[${i}]`, f]));
+    // Without app-config `gymPlates` (as here), `plates` is never asked for.
+    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.filter((f) => f !== 'plates').map((f, i) => [`fields[${i}]`, f]));
     expect(first.query).toEqual({
       'sort[0]': 'updatedAt:asc',
       'sort[1]': 'documentId:asc',
@@ -284,6 +287,82 @@ describe('gyms push', () => {
     expect(db.select().from(outbox).where(and(eq(outbox.entity, 'gyms'))).all()).toEqual([]);
     expect(db.select().from(syncState).all()).toEqual([]);
     expect(hasPulled(db, 'gyms')).toBe(false);
+  });
+});
+
+describe('gym plates: stored, and synced only behind app-config gymPlates (gym.md "Plates")', () => {
+  const PLATES = { unit: 'lb', available: [45, 25, 10], machines: { 'leg-press': { base: 90 } } };
+  const fieldsOf = (r: { query: Record<string, string> }) => Object.entries(r.query).filter(([k]) => k.startsWith('fields[')).map(([, v]) => v);
+  const pushes = () => server.requests.filter((r) => r.method === 'POST' || r.method === 'PUT');
+  const plates = () => localGyms()[0]?.plates;
+
+  it('without the flag: fields[] never ask for plates, and a push leaves the key out (never null)', async () => {
+    server.seed('gyms', serverGym(1, { isDefault: true }));
+    await pull(db, server.api, 'gyms');
+    expect(fieldsOf(gets('/api/gyms')[0])).not.toContain('plates');
+    await create(2, { plates: PLATES });
+    await enqueue(db, { entity: 'gyms', clientId: UUID(2), op: 'update', payload: { plates: null } });
+    await flush(db, server.api);
+    await enqueue(db, { entity: 'gyms', clientId: UUID(2), op: 'update', payload: { name: 'Northside', plates: PLATES } });
+    await flush(db, server.api);
+    expect(pushes().length).toBeGreaterThanOrEqual(2);
+    for (const r of pushes()) {
+      expect(r.body?.data).not.toHaveProperty('plates');
+      expect(fieldsOf(r)).not.toContain('plates');
+    }
+    // Kept on this device all the same
+    expect(db.select().from(gyms).where(eq(gyms.clientId, UUID(2))).get()?.plates).toEqual(PLATES);
+  });
+
+  it('with the flag: fields[] ask for plates, and a push sends them (and an explicit null clears)', async () => {
+    useAppConfig.setState({ gymPlates: true });
+    server.seed('gyms', serverGym(1, { isDefault: true }));
+    await pull(db, server.api, 'gyms');
+    expect(fieldsOf(gets('/api/gyms')[0])).toContain('plates');
+    await create(2, { plates: PLATES });
+    await flush(db, server.api);
+    const [post] = pushes();
+    expect(post.method).toBe('POST');
+    expect(post.body?.data.plates).toEqual(PLATES);
+    expect(fieldsOf(post)).toContain('plates');
+    await enqueue(db, { entity: 'gyms', clientId: UUID(2), op: 'update', payload: { plates: null } });
+    await flush(db, server.api);
+    expect(pushes().at(-1)?.body?.data).toEqual({ plates: null });
+  });
+
+  it('a pull stores plates when the server sends them', async () => {
+    useAppConfig.setState({ gymPlates: true });
+    server.seed('gyms', serverGym(1, { isDefault: true, plates: PLATES }));
+    await pull(db, server.api, 'gyms');
+    expect(plates()).toEqual(PLATES);
+  });
+
+  it('a pull without the key (an older server, or the flag off) keeps the local value', async () => {
+    useAppConfig.setState({ gymPlates: true });
+    const seeded = server.seed('gyms', serverGym(1, { isDefault: true, plates: PLATES }));
+    await pull(db, server.api, 'gyms');
+    expect(plates()).toEqual(PLATES);
+
+    // The server forgets the field (an older server answering this device): the row lacks the key
+    server.edit('gyms', seeded.documentId, { name: 'Renamed', plates: undefined });
+    await pull(db, server.api, 'gyms');
+    expect(localGyms()[0]).toMatchObject({ name: 'Renamed', plates: PLATES });
+
+    // The flag goes off: fields[] stop asking for plates and every row is read again, without them
+    useAppConfig.setState({ gymPlates: false });
+    server.edit('gyms', seeded.documentId, { name: 'Renamed again' });
+    await pull(db, server.api, 'gyms');
+    expect(fieldsOf(gets('/api/gyms').at(-1)!)).not.toContain('plates');
+    expect(localGyms()[0]).toMatchObject({ name: 'Renamed again', plates: PLATES });
+  });
+
+  it('turning the flag on reads every gym again, so plates set elsewhere arrive', async () => {
+    server.seed('gyms', serverGym(1, { isDefault: true, plates: PLATES }));
+    await pull(db, server.api, 'gyms');
+    expect(plates()).toBeNull();
+    useAppConfig.setState({ gymPlates: true });
+    await pull(db, server.api, 'gyms');
+    expect(plates()).toEqual(PLATES);
   });
 });
 

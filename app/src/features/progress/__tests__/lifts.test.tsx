@@ -13,7 +13,7 @@ import { saveSession } from '@/features/gym/data';
 import type { WorkoutSet } from '@/features/gym/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { LiftChart } from '../LiftChart';
-import { liftChartHeight, liftGeometry, liftSeries } from '../lifts';
+import { E1RM_MAX_REPS, estimatedOneRepMax, liftChartHeight, liftGeometry, liftSeries } from '../lifts';
 
 const set = (exerciseId: string, setIndex: number, o: Partial<WorkoutSet> = {}): WorkoutSet => ({
   exerciseId,
@@ -100,9 +100,9 @@ it('geometry: a dot per session left to right, higher weight higher up, and a sp
   expect(g.dots[1].x).toBeGreaterThan(g.dots[0].x);
   expect(g.dots[1].y).toBeLessThan(g.dots[0].y);
   expect(g.line).toMatch(/^M[\d.]+ [\d.]+ L/);
-  expect(g.spoken).toBe('Leg press, top set from 90 lb on Nov 2 to 120 lb on Nov 30, 2 sessions');
+  expect(g.spoken).toBe('Leg press, top set from 90 lb on Nov 2 to 120 lb on Nov 30, 2 sessions. Estimated one-rep max about 160 lb');
   const one = liftGeometry({ ...leg, points: [leg.points[0]] }, 320, 160);
-  expect([one.line, one.spoken]).toEqual([null, 'Leg press, top set 90 lb on Nov 2, 1 session']);
+  expect([one.line, one.spoken]).toEqual([null, 'Leg press, top set 90 lb on Nov 2, 1 session. Estimated one-rep max about 120 lb']);
 });
 
 it('chart nits (QA): the unit above the axis, text that follows the font scale, one date under a single dot', () => {
@@ -126,6 +126,52 @@ it('chart nits (QA): the unit above the axis, text that follows the font scale, 
   // One session: its date sits under its dot
   const one = liftGeometry({ ...leg, points: [leg.points[0]] }, 320, liftChartHeight(1));
   expect(one.dateLabels).toEqual([{ x: one.dots[0].x, y: expect.any(Number), anchor: 'middle', text: 'Nov 2' }]);
+});
+
+describe('estimated one-rep max (Epley)', () => {
+  it('weight × (1 + reps/30); one rep is the weight; past 12 reps, or no weight or reps, none', () => {
+    expect(estimatedOneRepMax(100, 10)).toBeCloseTo(133.33, 2);
+    expect(estimatedOneRepMax(100, 1)).toBe(100);
+    expect(estimatedOneRepMax(100, E1RM_MAX_REPS)).toBeCloseTo(140, 5);
+    expect(estimatedOneRepMax(100, E1RM_MAX_REPS + 1)).toBeNull();
+    expect(estimatedOneRepMax(0, 5)).toBeNull();
+    expect(estimatedOneRepMax(100, null)).toBeNull();
+    expect(estimatedOneRepMax(100, 0)).toBeNull();
+  });
+
+  it('per session, the best estimate from done working sets (not necessarily the top set)', () => {
+    const [leg] = liftSeries(
+      [
+        row('2026-11-02', [
+          set('leg-press', 0, { warmup: true, weight: 300, reps: 5 }), // warm-ups never count
+          set('leg-press', 1, { weight: 100, reps: 3 }), // 110
+          set('leg-press', 2, { weight: 90, reps: 10 }), // 120: the best estimate, though not the top set
+          set('leg-press', 3, { weight: 120, reps: null, done: false }),
+        ]),
+        row('2026-11-05', [set('leg-press', 1, { weight: 80, reps: 20 })]), // too many reps: none
+      ],
+      'lb',
+    );
+    expect(leg.points.map((p) => [p.value, p.e1rm])).toEqual([
+      [100, 120],
+      [80, null],
+    ]);
+  });
+
+  it('converted with the series when units mix', () => {
+    const [leg] = liftSeries([row('2026-11-02', [set('leg-press', 1, { weight: 40, unit: 'kg', reps: 6 })]), row('2026-11-05', [set('leg-press', 1, { weight: 100, reps: 6 })])], 'lb');
+    // 40 kg × 1.2 = 48 kg = 105.8 lb; 100 lb × 1.2 = 120 lb
+    expect(leg.points.map((p) => p.e1rm)).toEqual([105.8, 120]);
+  });
+
+  it('the chart: a dashed line through the sessions with an estimate, inside the y-range, and spoken', () => {
+    const [leg] = liftSeries([row('2026-11-02', [set('leg-press', 1, { weight: 100, reps: 10 })]), row('2026-11-05', [set('leg-press', 1, { weight: 105, reps: 10 })])], 'lb');
+    const g = liftGeometry(leg, 300, 200);
+    expect(g.e1rmLine).toMatch(/^M[\d.]+ [\d.]+ L/);
+    expect(g.e1rmDots).toHaveLength(2);
+    for (const d of g.e1rmDots) expect(d.y).toBeGreaterThanOrEqual(g.plot.y0 - 0.5);
+    expect(g.spoken).toContain('Estimated one-rep max about 140 lb');
+  });
 });
 
 describe('LiftChart card', () => {
@@ -159,6 +205,24 @@ describe('LiftChart card', () => {
         <LiftChart db={db} units="imperial" />
       </ThemeProvider>,
     );
+
+  it('shows the estimate, labelled as one, with a legend; none from high-rep sets only', async () => {
+    save(1, '2026-11-02', [set('leg-press', 1, { weight: 100, reps: 10 })]);
+    save(2, '2026-11-09', [set('leg-press', 1, { weight: 110, reps: 8 })]);
+    await renderCard();
+    expect(screen.getByTestId('lift-e1rm')).toHaveTextContent('Estimated 1RM: about 139 lb, from your sets (reps of 12 or fewer)');
+    // The legend is decoration (the caption and spoken summary say it): hidden from screen readers
+    expect(screen.queryByText('Estimated 1RM')).toBeNull();
+    expect(screen.getByText('Estimated 1RM', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText('Top set', { includeHiddenElements: true })).toBeTruthy();
+    await cleanup();
+    db = createMemoryDb();
+    setDbChangeSource(memoryChangeSource(db));
+    save(1, '2026-11-02', [set('leg-press', 1, { weight: 60, reps: 20 })]);
+    await renderCard();
+    expect(screen.getByTestId('lift-last')).toBeOnTheScreen();
+    expect(screen.queryByTestId('lift-e1rm')).toBeNull();
+  });
 
   it('nothing before a loaded lift is logged', async () => {
     await renderCard();

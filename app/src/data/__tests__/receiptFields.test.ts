@@ -11,7 +11,7 @@ import { useSession } from '../../state/session';
 import { setClock } from '../clock';
 import { createDb, type Db } from '../db';
 import { mealEntries } from '../schema';
-import { ENTITY_FIELDS, fieldsNow, flush, pull, pulledFieldsKey, resetSyncRuntime } from '../sync';
+import { ENTITY_FIELDS, requestFields, flush, pull, pulledFieldsKey, resetSyncRuntime } from '../sync';
 import { createFakeServer, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T20:30:00.000Z');
@@ -37,12 +37,12 @@ const SUB = { name: 'Turkey sub', portion: '8 in', calories: 520, proteinG: 33 }
 
 it('asks for photoKind only once the server announces receiptPhoto', async () => {
   expect(ENTITY_FIELDS.meal_entries).toContain('photoKind');
-  expect(fieldsNow('meal_entries')).not.toContain('photoKind');
+  expect(requestFields('meal_entries')).not.toContain('photoKind');
   await pull(db, server.api, 'meal_entries');
   expect(mealFields().at(-1)).not.toContain('photoKind');
 
   useAppConfig.setState({ receiptPhoto: true });
-  expect(fieldsNow('meal_entries')).toContain('photoKind');
+  expect(requestFields('meal_entries')).toContain('photoKind');
   await pull(db, server.api, 'meal_entries');
   expect(mealFields().at(-1)).toContain('photoKind');
   expect(Storage.getItemSync(pulledFieldsKey('meal_entries'))).toBe(ENTITY_FIELDS.meal_entries.join(','));

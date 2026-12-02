@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), receiptPhoto: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), receiptPhoto: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -51,6 +51,8 @@ interface AppConfigState {
   activities: boolean;
   /** The server applies the gym heart-rate patch (activity.md §2: setHeartRates, cardioEnrichment). */
   gymHrPatch: boolean;
+  /** The server stores the gym `plates` field (gym.md, "Plates"): only then the app shows plate math. */
+  gymPlates: boolean;
   /** The server reads order receipts (photo.md, mode=receipt): only then the photo screen offers Receipt. */
   receiptPhoto: boolean;
   fetchedAt: number | null;
@@ -66,7 +68,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; receiptPhoto?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; receiptPhoto?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -74,13 +76,14 @@ function load(): AppConfigState {
       myFoods: cache.myFoods === true,
       activities: cache.activities === true,
       gymHrPatch: cache.gymHrPatch === true,
+      gymPlates: cache.gymPlates === true,
       receiptPhoto: cache.receiptPhoto === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, receiptPhoto: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, receiptPhoto: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -94,6 +97,9 @@ export const serverHasActivities = (): boolean => useAppConfig.getState().activi
 
 /** Whether the server applies the gym heart-rate patch (app-config `gymHrPatch: true`), as last read. */
 export const serverHasGymHrPatch = (): boolean => useAppConfig.getState().gymHrPatch;
+
+/** Whether the server stores gym plate data (app-config `gymPlates: true`), as last read. */
+export const serverHasGymPlates = (): boolean => useAppConfig.getState().gymPlates;
 
 /** Whether the server reads order receipts (app-config `receiptPhoto: true`), as last read. */
 export const serverHasReceiptPhoto = (): boolean => useAppConfig.getState().receiptPhoto;
@@ -147,12 +153,13 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const myFoods = body.myFoods === true;
       const activities = body.activities === true;
       const gymHrPatch = body.gymHrPatch === true;
+      const gymPlates = body.gymPlates === true;
       const receiptPhoto = body.receiptPhoto === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, receiptPhoto, fetchedAt: t, cachedFor: installed });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, receiptPhoto, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, receiptPhoto, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, receiptPhoto, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -183,5 +190,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, receiptPhoto: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, receiptPhoto: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }

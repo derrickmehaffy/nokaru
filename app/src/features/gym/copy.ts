@@ -483,6 +483,37 @@ export const copy = {
   // App copy, PM-approved: the same line with every exercise shown (visible and spoken).
   'gym.showOne': 'Show one exercise',
 
+  // App copy, PM-approved: plate math on the gym day (plates spec §5, PM rulings 2026-12-01).
+  // The "Plates" button beside the weight label, its sheet, and the spoken forms (units in
+  // words). {plates} is "2×25" or "45 + 10"; {diff} is "2.5 under" or "10 over".
+  'plates.button': 'Plates',
+  'plates.button.a11y': 'Plates for {machine}',
+  'plates.button.a11y.hint': 'Shows what to load on each side',
+  'plates.title': 'Plates for {machine}',
+  'plates.for': 'For {weight} {unit}',
+  'plates.sled': 'Sled {base} + {plates} per side',
+  'plates.only': 'Plates only: {plates} per side',
+  'plates.justSled': 'Just the sled: {base}',
+  'plates.none': 'No plates',
+  'plates.sled.spoken': 'Sled {base}. Per side: {plates}.',
+  'plates.only.spoken': 'Plates only. Per side: {plates}.',
+  'plates.justSled.spoken': 'Just the sled: {base}.',
+  'plates.plate.spoken': '{count} {size} {unit} plates',
+  'plates.plate.spoken.one': '{count} {size} {unit} plate',
+  'plates.and.spoken': 'and',
+  'plates.closest': 'Closest you can load: {weight} ({diff})',
+  'plates.closest.spoken': 'Closest you can load: {weight}, {diff}.',
+  // Below the sled itself: the one case where what loads is above the target (PM).
+  'plates.lightest': 'Lightest you can load: {weight} ({diff})',
+  'plates.lightest.spoken': 'Lightest you can load: {weight}, {diff}.',
+  'plates.diff.under': '{weight} under',
+  'plates.diff.over': '{weight} over',
+  'plates.unitMismatch': "Plate sizes are in {unit}; change them in your gym's equipment",
+  'plates.use': 'Use {weight}',
+  'plates.use.a11y': 'Use {weight} for {machine}',
+  'plates.sizes': 'Plate sizes: {sizes} {unit}',
+  'plates.sizes.spoken': 'Plate sizes: {sizes} {unit}',
+  'plates.close': 'Close',
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
 } as const;

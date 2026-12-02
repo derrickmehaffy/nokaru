@@ -152,3 +152,59 @@ it("B can't read, change or tombstone A's gym, and B's list never shows it", asy
   expect([403, 404]).toContain((await request().put(`${PATH}/${id}`).set(as(B.token)).send({ data: { isDefault: true } })).status);
   expect((await liveGyms(B.token)).map((g) => g.documentId)).not.toContain(id);
 });
+
+describe('plates (gym.md "Plates")', () => {
+  const equipment = { 'leg-press': {}, 'chest-press': {}, dumbbells: { maxLb: 50 } };
+  const plates = { unit: 'lb', available: [5, 45, 2.5, 25], machines: { 'leg-press': { base: 90 }, 'chest-press': { base: 0 } } };
+  const put = (token: string, id: string, data: Record<string, unknown>) => request().put(`${PATH}/${id}`).set(as(token)).send({ data });
+  const stored = async (id: string) => (await getStrapi().db.query('api::gym.gym').findOne({ where: { documentId: id } })).plates;
+
+  it('stored with the sizes high to low, and returned', async () => {
+    const res = await create(A.token, { equipment, plates });
+    expect(res.status).toBe(201);
+    expect(res.body.data.plates).toEqual({ ...plates, available: [45, 25, 5, 2.5] });
+  });
+
+  it('a machine the gym doesn’t have is 400 plates_without_equipment, on a create and a PUT', async () => {
+    const res = await create(A.token, { equipment: { dumbbells: {} }, plates });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.code).toBe('plates_without_equipment');
+    const ok = (await create(A.token, { equipment: { 'leg-press': {} } })).body.data.documentId as string;
+    const bad = await put(A.token, ok, { plates });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.code).toBe('plates_without_equipment');
+  });
+
+  it('an update without plates leaves them; one that removes a family drops its entry; null clears', async () => {
+    const id = (await create(A.token, { equipment, plates })).body.data.documentId as string;
+    expect((await put(A.token, id, { name: 'Renamed', hours: null })).status).toBe(200);
+    expect(await stored(id)).toEqual({ ...plates, available: [45, 25, 5, 2.5] });
+    // An app ≤ 1.4 (or a preset change) sends new equipment without plates
+    expect((await put(A.token, id, { equipment: { 'chest-press': {}, dumbbells: {} }, preset: null })).status).toBe(200);
+    expect(await stored(id)).toEqual({ unit: 'lb', available: [45, 25, 5, 2.5], machines: { 'chest-press': { base: 0 } } });
+    expect((await put(A.token, id, { plates: null })).status).toBe(200);
+    expect(await stored(id)).toBeNull();
+  });
+
+  it('never stores another key: __proto__, constructor or an unknown family is 400', async () => {
+    for (const machines of [JSON.parse('{"__proto__":{"base":1}}'), { constructor: { base: 1 } }, { cable: { base: 0 } }]) {
+      const res = await create(A.token, { equipment, plates: { unit: 'lb', available: [45], machines } });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('another user’s gym: 404, nothing changed', async () => {
+    const id = (await create(A.token, { equipment, plates })).body.data.documentId as string;
+    expect((await put(B.token, id, { plates: null })).status).toBe(404);
+    expect(await stored(id)).not.toBeNull();
+  });
+
+  it('a removal and a plates update at once never leave a machine the gym doesn’t have', async () => {
+    for (let round = 0; round < 5; round++) {
+      const id = (await create(A.token, { equipment, plates: { unit: 'lb', available: [45], machines: { 'chest-press': { base: 0 } } } })).body.data.documentId as string;
+      await Promise.all([put(A.token, id, { equipment: { 'chest-press': {} } }), put(A.token, id, { plates: { unit: 'lb', available: [45], machines: { 'leg-press': { base: 90 } } } })]);
+      const gymRow = await getStrapi().db.query('api::gym.gym').findOne({ where: { documentId: id } });
+      for (const family of Object.keys(gymRow.plates?.machines ?? {})) expect(Object.keys(gymRow.equipment)).toContain(family);
+    }
+  });
+});

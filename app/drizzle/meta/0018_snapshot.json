@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cbb4bd14-3310-4495-a883-23a67ccd396d",
+  "id": "1af9d452-f305-4051-991f-4d2ac6e54fae",
   "prevId": "6eae57f8-cd3c-4cb6-9ee0-470152c0036b",
   "tables": {
     "day_offs": {
@@ -244,13 +244,6 @@
         "estimateAdjustment": {
           "name": "estimateAdjustment",
           "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "photoKind": {
-          "name": "photoKind",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -1036,6 +1029,13 @@
         },
         "notes": {
           "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "plates": {
+          "name": "plates",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

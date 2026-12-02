@@ -131,8 +131,15 @@
     {
       "idx": 18,
       "version": "6",
-      "when": 1796165428214,
-      "tag": "0018_receipt_photo_kind",
+      "when": 1796168037431,
+      "tag": "0018_gym_plates",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796172001785,
+      "tag": "0019_receipt_photo_kind",
       "breakpoints": true
     }
   ]

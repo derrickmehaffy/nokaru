@@ -32,6 +32,7 @@ import { useLabelPhotoRead } from '@/features/meal/useLabelPhotoRead';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { AddFromFoods, FoodPicker } from '@/features/foods/FoodPicker';
 import { itemDraftOf } from '@/features/foods/use';
+import { canCopy, copyToToday, undoCopies } from '@/features/meal/copyToToday';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { restSaved, restText, saveRest } from '@/features/leftovers/logic';
 import { now } from '@/data/clock';
@@ -278,6 +279,23 @@ function MealEditor({
 
   // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
   const { toast, show: showToast, undo } = useUndoToast();
+
+  // "Log again today" (#384 P2): the same numbers as a new meal, in the slot chosen, with Undo
+  const [copySlot, setCopySlot] = useState<Slot | null>(null);
+  const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
+  const logAgain = async (slot: Slot) => {
+    setCopySlot(null);
+    try {
+      const ids = await copyToToday(db, [meal], { tz, at: now(), slot });
+      showToast(`Logged again today · ${SLOT_LABEL[slot]}`, () => {
+        undoCopies(db, ids).catch((e: unknown) => console.warn('meal: undo of the copy failed', e instanceof Error ? e.message : e));
+      });
+    } catch (e) {
+      console.warn('meal: could not log it again', e instanceof Error ? e.message : e);
+      setError("Couldn't log it again. Try again.");
+    }
+  };
+
   const removeItem = (i: number) => {
     const item = draft.items[i];
     if (!item) return;
@@ -818,6 +836,41 @@ function MealEditor({
             onPress={() => setQuickLog((q) => !q)}
           />
         </View>
+
+        {canCopy(meal) ? (
+          <View testID="meal-log-again" style={[styles.card, { backgroundColor: t.surface }]}>
+            {copySlot == null ? (
+              <Button variant="secondary" icon="replay" title="Log again today" onPress={() => setCopySlot(meal.slot)} />
+            ) : (
+              <>
+                <Text accessibilityRole="header" style={[label, { color: t.muted }]}>
+                  Log again today as
+                </Text>
+                <View accessibilityRole="radiogroup" accessibilityLabel="Meal to log it as" style={styles.slots}>
+                  {SLOTS.map((s: Slot) => {
+                    const on = s === copySlot;
+                    return (
+                      <Pressable
+                        key={s}
+                        accessibilityRole="radio"
+                        accessibilityLabel={SLOT_LABEL[s]}
+                        accessibilityState={{ checked: on }}
+                        onPress={() => setCopySlot(s)}
+                        style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+                      >
+                        {on ? <Icon name="check" size={16} color={t.onAccent} /> : null}
+                        <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{SLOT_LABEL[s]}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={[caption, { color: t.muted }]}>The same numbers, as a new meal. Nothing is estimated again.</Text>
+                <Button title="Log it" onPress={() => void logAgain(copySlot)} />
+                <Button variant="plain" title="Cancel" onPress={() => setCopySlot(null)} />
+              </>
+            )}
+          </View>
+        ) : null}
 
         {meal.notes ? (
           <View style={{ gap: 4 }}>
