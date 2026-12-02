@@ -8,7 +8,7 @@
  *   and the night's mean ln(RMSSD) for HRV.
  * - **Resting HR:** above usual when ≥ mean + max(1 SD, 4 bpm) on 2 of the last 3 nights, or last
  *   night ≥ mean + max(2 SD, 7 bpm). Usual: the previous 30 nights before those 3, at least 14.
- * - **HRV:** below usual when the 7-night mean (≥ 3 valid nights) < mean − 1 SD. Usual: up to 60
+ * - **HRV:** below usual when the 7-night mean (≥ 3 valid nights) < mean − max(1 SD, 0.1). Usual: up to 60
  *   nights before those 7, at least 14.
  * - Only nights from the app last night came from count, so a new app starts learning again.
  * - **Medication mode** skips the resting-HR rules (GLP-1 medicines raise resting HR).
@@ -31,6 +31,8 @@ export type RecoveryHint =
   | { show: true; signal: 'restingHr' | 'hrv' | 'both'; nights: 'sustained' | 'lastNight'; origin: string };
 
 export const MIN_BASELINE_NIGHTS = 14;
+/** HRV's floor below usual, in ln(RMSSD): about a 10% drop, so a near-constant source never fires on a tiny one (QA 2 on #493). */
+export const HRV_FLOOR_LN = 0.1;
 export const RESTING_BASELINE_NIGHTS = 30;
 export const HRV_BASELINE_NIGHTS = 60;
 export const HRV_WINDOW_NIGHTS = 7;
@@ -145,7 +147,7 @@ function hrvRule(byDate: Map<string, HrNight>, today: string, origin: string): F
     if (v != null) base.push(v);
   }
   if (base.length < MIN_BASELINE_NIGHTS || window.length < HRV_MIN_WINDOW_NIGHTS) return { fired: false, enough: false };
-  return mean(window) < mean(base) - sd(base) ? { fired: true, nights: 'sustained' } : { fired: false, enough: true };
+  return mean(window) < mean(base) - Math.max(sd(base), HRV_FLOOR_LN) ? { fired: true, nights: 'sustained' } : { fired: false, enough: true };
 }
 
 /**
@@ -171,16 +173,25 @@ export function recoveryHintFor(nights: readonly HrNight[], today: string, opts:
   return { show: false, why: anyEnough ? 'usual' : 'learning' };
 }
 
-/** How many usual nights the resting-HR rule has from last night's app (Settings' "Learning"). */
+/**
+ * How many usual nights the rules have from the current app (Settings' "Learning: N of 14"): the
+ * nights the resting-HR baseline counts (before the last 3), or HRV's (before the last 7).
+ */
 export function learnedNights(nights: readonly HrNight[], today: string): number {
   const byDate = new Map(nights.map((n) => [n.localDate, n]));
-  const last = [0, 1, 2].map((i) => byDate.get(minusDays(today, i))).find((n) => n?.restingBpm != null || n?.hrvLn != null);
-  if (!last) return 0;
-  const origin = last.restingOrigin ?? last.hrvOrigin;
-  let n = 0;
-  for (let i = 0; i < KEEP_NIGHTS; i++) {
+  const recent = [0, 1, 2].map((i) => byDate.get(minusDays(today, i))).find((n) => n?.restingBpm != null || n?.hrvLn != null);
+  if (!recent) return 0;
+  const resting = recent.restingBpm != null ? recent.restingOrigin : null;
+  const hrv = recent.hrvLn != null ? recent.hrvOrigin : null;
+  let r = 0;
+  let h = 0;
+  for (let i = 3; i < 3 + RESTING_BASELINE_NIGHTS; i++) {
     const x = byDate.get(minusDays(today, i));
-    if (x && ((x.restingBpm != null && x.restingOrigin === origin) || (x.hrvLn != null && x.hrvOrigin === origin))) n++;
+    if (resting && x?.restingBpm != null && x.restingOrigin === resting) r++;
   }
-  return n;
+  for (let i = HRV_WINDOW_NIGHTS; i < HRV_WINDOW_NIGHTS + HRV_BASELINE_NIGHTS; i++) {
+    const x = byDate.get(minusDays(today, i));
+    if (hrv && x?.hrvLn != null && x.hrvOrigin === hrv) h++;
+  }
+  return Math.max(r, h);
 }

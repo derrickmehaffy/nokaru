@@ -91,22 +91,43 @@ it('later reads go back to the night before the last read, at least 3 and at mos
   expect(nightsToRead('2026-09-01T13:00:00.000Z', TODAY, TZ)).toBe(35);
 });
 
-it('a re-read replaces the nights it covers and keeps older ones; nights past the 67 kept go', async () => {
+const usual = (from: number, to: number, bpm = 55) =>
+  Array.from({ length: to - from + 1 }, (_, i) => ({ localDate: minusDays(TODAY, from + i), restingBpm: bpm, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null }));
+
+it('once learned, a re-read replaces only the nights it covers and keeps older ones; nights past the 67 kept go', async () => {
   setRecoveryState({
     lastReadAt: '2026-12-01T15:00:00.000Z',
-    nights: [
-      { localDate: '2026-09-01', restingBpm: 50, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null },
-      { localDate: minusDays(TODAY, 10), restingBpm: 54, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null },
-      { localDate: minusDays(TODAY, 1), restingBpm: 99, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null },
-    ],
+    nights: [{ localDate: '2026-09-01', restingBpm: 50, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null }, ...usual(3, 32), { localDate: minusDays(TODAY, 1), restingBpm: 99, restingOrigin: ZEPP, hrvLn: null, hrvOrigin: null }],
   });
   readings = [rhr(minusDays(TODAY, 1), 57), rhr(TODAY, 56)];
   await readRecovery(db, { now: NOW, tz: TZ });
-  expect(readRecoveryState().nights.map((x) => [x.localDate, x.restingBpm])).toEqual([
-    [minusDays(TODAY, 10), 54],
+  expect(spans[0][0] > '2026-11-28').toBe(true); // 3 nights, not 35
+  const nights = readRecoveryState().nights;
+  expect(nights.find((x) => x.localDate === '2026-09-01')).toBeUndefined();
+  expect(nights.filter((x) => x.restingBpm === 55)).toHaveLength(30);
+  expect(nights.slice(-2).map((x) => [x.localDate, x.restingBpm])).toEqual([
     [minusDays(TODAY, 1), 57],
     [TODAY, 56],
   ]);
+});
+
+// QA 2 on #493: history that reaches Health Connect after the first read was never read
+it('while still learning, every read takes the whole 35 nights, so history linked later counts', async () => {
+  setRecoveryState({ lastReadAt: '2026-12-01T15:00:00.000Z', nights: usual(0, 2) });
+  readings = Array.from({ length: 22 }, (_, i) => rhr(minusDays(TODAY, i), 55));
+  await readRecovery(db, { now: NOW, tz: TZ });
+  expect(spans[0][0]).toBe('2026-10-28T23:00:00.000Z'); // 35 nights back
+  expect(readRecoveryState().nights).toHaveLength(22);
+});
+
+it('a different app: its whole history is read once', async () => {
+  setRecoveryState({ lastReadAt: '2026-12-01T15:00:00.000Z', nights: usual(0, 32), restingOrigin: OTHER });
+  readings = [rhr(TODAY, 56), rhr(minusDays(TODAY, 1), 55), rhr(minusDays(TODAY, 20), 54)];
+  await readRecovery(db, { now: NOW, tz: TZ });
+  // The short read found Zepp (not the stored app), so it read again, 35 nights
+  expect(spans).toHaveLength(2);
+  expect(spans[1][0]).toBe('2026-10-28T23:00:00.000Z');
+  expect(readRecoveryState().restingOrigin).toBe(ZEPP);
 });
 
 it('both reads revoked: no read, and the hint is marked ungranted (it then says nothing)', async () => {
