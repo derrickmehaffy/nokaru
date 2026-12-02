@@ -3,7 +3,7 @@
  * real tap path: Edit sets, change a set, Save (one outbox update with the whole sets), and the
  * review shows it at once. Cancel with changes asks once.
  */
-import { Alert } from 'react-native';
+import { Alert, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
@@ -292,4 +292,19 @@ it('only a finished session with sets has Edit sets', async () => {
   await act(async () => router.replace(`/history/session/${S1}`));
   await screen.findByTestId(`review-exercise-${A}`);
   expect(screen.queryByTestId('session-review-edit')).toBeNull();
+});
+
+it("the weight sheet grows by what the keyboard covers, so a typed weight stays in sight (device pass)", async () => {
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('row-weight-edit-o2'));
+  expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+  await act(async () => {
+    DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+  });
+  const room = StyleSheet.flatten(screen.getByTestId('set-weight-sheet-keyboard-room').props.style) as { height: number };
+  expect(room.height).toBeGreaterThanOrEqual(300);
+  await act(async () => {
+    DeviceEventEmitter.emit('keyboardDidHide', {});
+  });
+  expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
 });

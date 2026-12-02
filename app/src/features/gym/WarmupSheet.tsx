@@ -12,6 +12,7 @@ import type { WeightUnit } from '@nokaru/shared';
 import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { useKeyboardCover } from '@/ui/keyboard';
 import { copy, fmt } from './copy';
 import { formatWeight, spokenUnit, spokenWeight } from './plan';
 import { SetWeightControl, UseAfterButton } from './SetWeightSheet';
@@ -53,6 +54,7 @@ export function WarmupSheet({
   returnFocusRef,
 }: WarmupSheetProps) {
   const { t } = useTheme();
+  const keyboard = useKeyboardCover();
   return (
     <AdaptiveSheet
       open
@@ -98,6 +100,9 @@ export function WarmupSheet({
         </Muted>
         {onUseAfter ? <UseAfterButton testID="warmup-sheet-use-after" onPress={onUseAfter} /> : null}
         <GymButton testID="warmup-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
+        {/* While the keyboard is up (a typed weight), the sheet grows by what it covers, so the field
+            and the buttons sit above it (the app is edge to edge: the window never resizes). */}
+        {keyboard > 0 ? <View testID="warmup-sheet-keyboard-room" style={{ height: keyboard }} /> : null}
       </View>
     </AdaptiveSheet>
   );
