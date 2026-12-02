@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ActivityEnrichment as SharedEnrichment } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
@@ -7,6 +7,8 @@ import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { pendingOpState } from '@/data/outbox';
 import { activityCopy } from '@/features/activity/copy';
+import { chipFor, EFFORT_CHIPS, effortCopy } from '@/features/activity/effort';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { askWorkoutReadsOnce } from '@/features/activity/enrichment';
 import { EnrichmentLine } from '@/features/activity/EnrichmentLine';
 import type { ActivityEnrichment } from '@/features/activity/schema';
@@ -31,12 +33,14 @@ import { PbBadge } from './PbBadge';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
+import { setSessionEffort } from './sessionEffort';
 import { GymButton } from './ui';
 
 /**
- * The gym session review (read-only): shown after Finish, and from a gym day in History. Built
- * from the saved row only (review.ts says what that can and can't tell). `onDone` adds the Done
- * button (after Finish); from History the header's Back is enough.
+ * The gym session review: shown after Finish, and from a gym day in History. Built from the saved
+ * row only (review.ts says what that can and can't tell). `onDone` adds the Done button (after
+ * Finish); from History the header's Back is enough. What was logged is read-only; the one thing
+ * set here is the session's effort (P13), while the server announces it.
  */
 export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: string; onDone?: () => void }) {
   const { t } = useTheme();
@@ -50,6 +54,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
+  const effortOn = useAppConfig((c) => c.sessionEffort);
   // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
   // this session read at once (the band may have synced since)
   const finished = !!row?.endedAt;
@@ -100,6 +105,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           </Text>
           {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
+
+        {/* Under the summary, so it's on the cover screen right after Finish without a scroll; no sheet */}
+        {effortOn ? <EffortCard db={db} clientId={clientId} effort={row.effort} /> : null}
 
         {r.items.map((item) => (
           <Item
@@ -210,6 +218,50 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
   );
 }
 
+/**
+ * "How hard was it overall?" (P13): the four chips, the stored rating selected (a rating from
+ * another app shows as its nearest chip). A tap saves that chip's value; the selected chip again
+ * clears it. Saved at once, offline too (sessionEffort.ts); the row's live query shows the change.
+ */
+function EffortCard({ db, clientId, effort }: { db: Db; clientId: string; effort: number | null }) {
+  const { t } = useTheme();
+  const selected = chipFor(effort);
+  return (
+    <View testID="review-effort" style={[styles.card, { backgroundColor: t.surface }]}>
+      <Text style={[label, { color: t.muted }]}>{effortCopy.question}</Text>
+      <View
+        testID="review-effort-group"
+        accessibilityRole="radiogroup"
+        accessibilityLabel={effortCopy.question}
+        accessibilityHint={effortCopy.questionHint}
+        style={styles.chips}
+      >
+        {EFFORT_CHIPS.map((c) => {
+          const on = selected === c.key;
+          return (
+            <Pressable
+              key={c.key}
+              testID={`review-effort-${c.key}`}
+              accessibilityRole="radio"
+              accessibilityLabel={c.label}
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                // Only a broken row could refuse it; the chips then simply stay as they were
+                setSessionEffort(db, clientId, on ? null : c.value).catch(() => undefined);
+              }}
+              style={[styles.chip, { backgroundColor: on ? t.surfaceHi : t.surface2 }]}
+            >
+              {/* Selected by a tick and weight too, never colour alone */}
+              {on ? <Icon name="check" size={18} color={t.text} /> : null}
+              <Text style={[body, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{c.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 /** The "will sync" line, as the gym day's saved card shows it (GymDayScreen's WillSyncLine). */
 function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
   const { t } = useTheme();
@@ -227,6 +279,9 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 48, gap: 10 },
   card: { borderRadius: radii.lg, padding: 14, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  // As the activity summary's effort chips: 48 dp, wrapping to two rows at large text
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 48, flexGrow: 1, flexDirection: 'row', gap: 4, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
 });
 
 /** The shared (server) shape, every number present, for the activity line. */
