@@ -16,6 +16,7 @@
 import {
   aggregateGroupByPeriod,
   aggregateRecord,
+  getChanges,
   readRecords,
   getGrantedPermissions,
   getSdkStatus,
@@ -448,3 +449,119 @@ export async function heartRateSamples(startIso: string, endIso: string): Promis
   return out.sort((a, b) => a.at - b.at);
 }
 
+
+// ── Weight (backlog P3, docs/superpowers/specs/2026-12-02-hc-weigh-ins-design.md) ─────────────────
+
+const WEIGHT_READ = { accessType: 'read', recordType: 'Weight' } as const;
+const isWeightRead = (p: { recordType?: string; accessType?: string }) => p.recordType === WEIGHT_READ.recordType && p.accessType === WEIGHT_READ.accessType;
+
+/** True when Nokaru holds READ_WEIGHT. False when Health Connect is missing or the check fails. */
+export async function hasWeightPermission(): Promise<boolean> {
+  if (fake?.hasWeightPermission) return fake.hasWeightPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await getGrantedPermissions()).some((p) => isWeightRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** Health Connect's sheet for weight read only (asked when the user turns on Weight from your scale). */
+export async function requestWeightPermission(): Promise<boolean> {
+  if (fake?.requestWeightPermission) return fake.requestWeightPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await requestPermission([WEIGHT_READ])).some((p) => isWeightRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** A weigh-in another app wrote to Health Connect, as the import needs it. */
+export interface HcWeight {
+  /** Health Connect's record id: the row's `externalId`. */
+  id: string;
+  /** Package name of the app that wrote it. */
+  origin: string;
+  /** The instant, ISO. */
+  time: string;
+  /** The record's own UTC offset in seconds, when it has one (Android ≤ 13 writers may not). */
+  offsetSeconds: number | null;
+  kg: number;
+  /** Recorded automatically (a scale), not typed into the other app. */
+  automatic: boolean;
+}
+
+/** RecordingMethod.AUTOMATICALLY_RECORDED in Health Connect. */
+const AUTOMATICALLY_RECORDED = 2;
+/** At most this many weigh-ins in one read (Health Connect pages them). */
+export const MAX_WEIGHT_READS = 1000;
+
+type RawWeight = {
+  time?: string;
+  zoneOffset?: { totalSeconds?: number } | null;
+  weight?: { inKilograms?: number };
+  metadata?: { id?: string; dataOrigin?: string; recordingMethod?: number };
+};
+
+/** A record as the import needs it, or null without an id, an origin, a time or a weight. */
+function weightOf(r: RawWeight): HcWeight | null {
+  const id = r.metadata?.id;
+  const origin = r.metadata?.dataOrigin;
+  const kg = r.weight?.inKilograms;
+  if (!id || !origin || !r.time || !Number.isFinite(Date.parse(r.time)) || typeof kg !== 'number' || !Number.isFinite(kg)) return null;
+  const off = r.zoneOffset?.totalSeconds;
+  return { id, origin, time: r.time, offsetSeconds: typeof off === 'number' && Number.isFinite(off) ? off : null, kg, automatic: r.metadata?.recordingMethod === AUTOMATICALLY_RECORDED };
+}
+
+/**
+ * Weigh-ins in [startIso, endIso] from every app, oldest first, at most MAX_WEIGHT_READS. [] when
+ * Health Connect is missing; a native error (no permission, a quota) is rethrown.
+ */
+export async function weightRecords(startIso: string, endIso: string): Promise<HcWeight[]> {
+  if (fake?.weightRecords) return fake.weightRecords(startIso, endIso);
+  if (!(await usable())) return [];
+  const out: HcWeight[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await readRecords('Weight', {
+      timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+      ascendingOrder: true,
+      pageSize: PAGE_SIZE,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const r of res.records) {
+      const w = weightOf(r as RawWeight);
+      if (w) out.push(w);
+      if (out.length >= MAX_WEIGHT_READS) return out;
+    }
+    pageToken = res.pageToken || undefined;
+  } while (pageToken);
+  return out;
+}
+
+export interface WeightChanges {
+  upserts: HcWeight[];
+  deletions: string[];
+  nextToken: string;
+  /** The token was too old: re-read by time instead (brief 01 §3). */
+  expired: boolean;
+  hasMore: boolean;
+}
+
+/**
+ * One page of weight changes since `token`. Without a token, Health Connect issues a fresh one and
+ * the page is empty: that's how the first token is taken. A native error is rethrown.
+ */
+export async function weightChanges(token: string | null): Promise<WeightChanges> {
+  if (fake?.weightChanges) return fake.weightChanges(token);
+  if (!(await usable())) return { upserts: [], deletions: [], nextToken: token ?? '', expired: false, hasMore: false };
+  const res = await getChanges(token ? { changesToken: token } : { recordTypes: ['Weight'] });
+  return {
+    upserts: res.upsertionChanges.map((c) => weightOf(c.record as RawWeight)).filter((w): w is HcWeight => w !== null),
+    deletions: res.deletionChanges.map((d) => d.recordId).filter((id) => typeof id === 'string' && id !== ''),
+    nextToken: res.nextChangesToken,
+    expired: res.changesTokenExpired,
+    hasMore: res.hasMore,
+  };
+}

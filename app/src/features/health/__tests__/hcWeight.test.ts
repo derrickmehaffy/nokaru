@@ -1,0 +1,72 @@
+/**
+ * The adapter's weight reads (P3): permission read-only, records mapped to totals and ids (never
+ * more than the import needs), paging, and the changes token taken with an empty first page.
+ */
+import * as lib from 'react-native-health-connect';
+
+import { hasWeightPermission, requestWeightPermission, setHcForTests, weightChanges, weightRecords } from '../hc';
+
+jest.mock('react-native-health-connect', () => ({
+  SdkAvailabilityStatus: { SDK_UNAVAILABLE: 1, SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED: 2, SDK_AVAILABLE: 3 },
+  getSdkStatus: jest.fn(),
+  initialize: jest.fn(),
+  getGrantedPermissions: jest.fn(),
+  requestPermission: jest.fn(),
+  readRecords: jest.fn(),
+  getChanges: jest.fn(),
+}));
+
+const m = lib as jest.Mocked<typeof lib>;
+const rec = (id: string | undefined, over: Record<string, unknown> = {}) => ({
+  recordType: 'Weight',
+  time: '2026-12-02T13:00:00.000Z',
+  zoneOffset: { id: '-08:00', totalSeconds: -28800 },
+  weight: { inKilograms: 90.5, inPounds: 199.5 },
+  metadata: { id, dataOrigin: 'com.withings.wiscale2', recordingMethod: 2, device: { model: 'Body+' } },
+  ...over,
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  setHcForTests(null);
+  m.getSdkStatus.mockResolvedValue(3);
+  m.initialize.mockResolvedValue(true);
+});
+
+it('asks for weight read only, and reports it', async () => {
+  m.requestPermission.mockResolvedValue([{ accessType: 'read', recordType: 'Weight' }] as never);
+  await expect(requestWeightPermission()).resolves.toBe(true);
+  expect(m.requestPermission).toHaveBeenCalledWith([{ accessType: 'read', recordType: 'Weight' }]);
+  m.getGrantedPermissions.mockResolvedValue([{ accessType: 'read', recordType: 'Steps' }] as never);
+  await expect(hasWeightPermission()).resolves.toBe(false);
+});
+
+it('records: id, origin, time, offset, kg and whether a scale recorded it; nothing else; pages followed', async () => {
+  m.readRecords
+    .mockResolvedValueOnce({ records: [rec('a'), rec(undefined)], pageToken: 'p2' } as never)
+    .mockResolvedValueOnce({ records: [rec('b', { zoneOffset: undefined, metadata: { id: 'b', dataOrigin: 'com.x', recordingMethod: 3 } })], pageToken: '' } as never);
+  const out = await weightRecords('2026-11-02T00:00:00Z', '2026-12-02T00:00:00Z');
+  expect(out).toEqual([
+    { id: 'a', origin: 'com.withings.wiscale2', time: '2026-12-02T13:00:00.000Z', offsetSeconds: -28800, kg: 90.5, automatic: true },
+    { id: 'b', origin: 'com.x', time: '2026-12-02T13:00:00.000Z', offsetSeconds: null, kg: 90.5, automatic: false },
+  ]);
+  expect(m.readRecords).toHaveBeenCalledTimes(2);
+  expect(m.readRecords.mock.calls[1][1]).toMatchObject({ pageToken: 'p2' });
+});
+
+it('changes: without a token Health Connect issues one; with one, upserts and deletions', async () => {
+  m.getChanges.mockResolvedValueOnce({ upsertionChanges: [], deletionChanges: [], nextChangesToken: 't0', changesTokenExpired: false, hasMore: false } as never);
+  await expect(weightChanges(null)).resolves.toMatchObject({ nextToken: 't0', upserts: [], deletions: [] });
+  expect(m.getChanges).toHaveBeenLastCalledWith({ recordTypes: ['Weight'] });
+  m.getChanges.mockResolvedValueOnce({ upsertionChanges: [{ record: rec('a') }], deletionChanges: [{ recordId: 'z' }], nextChangesToken: 't1', changesTokenExpired: false, hasMore: true } as never);
+  const c = await weightChanges('t0');
+  expect(m.getChanges).toHaveBeenLastCalledWith({ changesToken: 't0' });
+  expect(c).toMatchObject({ upserts: [{ id: 'a' }], deletions: ['z'], nextToken: 't1', hasMore: true, expired: false });
+});
+
+it('Health Connect missing: no reads, never a throw', async () => {
+  m.getSdkStatus.mockResolvedValue(1);
+  await expect(weightRecords('a', 'b')).resolves.toEqual([]);
+  await expect(hasWeightPermission()).resolves.toBe(false);
+  expect(m.readRecords).not.toHaveBeenCalled();
+});

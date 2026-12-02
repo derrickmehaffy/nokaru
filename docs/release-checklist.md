@@ -43,7 +43,7 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
   - the app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
   - the Health Connect reads (see section 5): `health.READ_STEPS`, and from 1.4.0 `health.READ_EXERCISE`,
     `health.READ_HEART_RATE`, `health.READ_ACTIVE_CALORIES_BURNED`, `health.READ_DISTANCE` and
-    `health.READ_HEALTH_DATA_HISTORY`. These are exactly `HEALTH_READS` in
+    `health.READ_HEALTH_DATA_HISTORY`, and from the scale weigh-ins (P3) `health.READ_WEIGHT`. These are exactly `HEALTH_READS` in
     `app/plugins/withHealthPrivacyRationale.js`, and the privacy page names each. No health write permission.
 
   Never `USE_EXACT_ALARM`, `SYSTEM_ALERT_WINDOW`, storage, biometrics, FCM or launcher-badge permissions.

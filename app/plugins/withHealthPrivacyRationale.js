@@ -44,6 +44,8 @@ const HEALTH_READS = [
   'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
   'android.permission.health.READ_DISTANCE',
   'android.permission.health.READ_HEALTH_DATA_HISTORY',
+  // Weigh-ins from a smart scale (backlog P3): asked only when the user turns on Weight from your scale
+  'android.permission.health.READ_WEIGHT',
 ];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
