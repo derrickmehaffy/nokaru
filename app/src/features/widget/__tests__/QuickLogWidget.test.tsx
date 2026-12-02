@@ -117,7 +117,7 @@ describe('the actions at each size', () => {
     const tree = draw('4x1');
     expect(clickables(tree).map((c) => props(c).accessibilityLabel)).toEqual([
       'Log a meal in Nokaru',
-      'Weigh in in Nokaru',
+      'Log your weight in Nokaru',
       'Add water in Nokaru',
       'Start a workout in Nokaru',
     ]);
