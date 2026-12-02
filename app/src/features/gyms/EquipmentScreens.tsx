@@ -13,8 +13,9 @@
  * On an existing gym it is offered only while nothing has been edited (so it never
  * silently drops an edit).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { useRouter } from 'expo-router';
+import type { View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
@@ -34,7 +35,7 @@ import { GymsToastView } from './GymsList';
 import { useGymsNotice } from './notice';
 import { gymPlatesOf } from '@/features/gym/plates';
 import { platesToSave, samePlates, unitOfProfile } from './plates';
-import type { PlatesEdit } from './PlatesEditor';
+import { PlateSizesSheet, type PlatesEdit } from './PlatesEditor';
 import { PlanPreview, SlotOptionsSheet } from './PlanPreview';
 import { canonicalEqual } from './summary';
 import { SaveFailed } from './editors/shared';
@@ -54,6 +55,8 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
   const [slot, setSlot] = useState<SlotId | null>(null);
   const platesOn = useAppConfig((s) => s.gymPlates);
   const profileUnits = useProfile((s) => s.profile?.units);
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const sizesRow = useRef<ComponentRef<typeof View>>(null);
 
   // Start the edit from the stored profile once per gym; leaving the editor drops it.
   const ready = gym !== null && draft.clientId === gym.clientId;
@@ -72,7 +75,12 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
     else router.replace(gym ? `${GYMS_PATH}/${gym.clientId}` : GYMS_PATH);
   };
   const platesEdit: PlatesEdit | undefined = platesOn
-    ? { value: draft.plates, onChange: draft.setPlates, defaultUnit: unitOfProfile(profileUnits) }
+    ? {
+        value: draft.plates,
+        onChange: draft.setPlates,
+        defaultUnit: unitOfProfile(profileUnits),
+        onOpenSizes: () => setSizesOpen(true),
+      }
     : undefined;
   const equipmentChanged = gym !== null && (gym.preset !== value.preset || !canonicalEqual(gym.equipment, value.equipment));
   // Plates only with the flag: what Save would write against what the row holds.
@@ -111,6 +119,7 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
       overlay={
         <>
           {sheet}
+          {platesEdit ? <PlateSizesSheet open={sizesOpen} onClose={() => setSizesOpen(false)} edit={platesEdit} returnFocusRef={sizesRow} /> : null}
           <SlotOptionsSheet slot={slot} equipment={value.equipment} onClose={() => setSlot(null)} />
           {embedded ? null : <GymsToastView />}
         </>
@@ -129,6 +138,7 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
                 onNotSure={changed ? undefined : notSure}
                 presets
                 plates={platesEdit}
+                platesRowRef={sizesRow}
               />
               {failed ? <SaveFailed /> : null}
               <Button title={gymsCopy['gyms.save']} onPress={save} />

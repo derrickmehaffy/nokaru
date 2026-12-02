@@ -39,7 +39,7 @@ import {
   type AttrFamily,
 } from './equipment';
 import { isPlateFamily } from './plates';
-import { PlateMachineRow, PlatesHaveRow, type PlatesEdit } from './PlatesEditor';
+import { PlateMachineRow, PlatesHaveRow, type PlatesEdit, type PlatesRowRef } from './PlatesEditor';
 import { PresetCards } from './PresetCards';
 import type { EquipmentProfileValue } from './schema';
 import { isPresetEquipment, PRESET_LABELS, presetSummary } from './summary';
@@ -106,6 +106,7 @@ export function EquipmentEditor({
   onNotSure,
   presets,
   plates,
+  platesRowRef,
 }: {
   value: EquipmentValue;
   onChange: (v: EquipmentValue) => void;
@@ -116,6 +117,8 @@ export function EquipmentEditor({
   presets: boolean;
   /** The plate controls (1.5): given only while the server stores plates (app-config `gymPlates`). */
   plates?: PlatesEdit;
+  /** The "Plates you have" row's ref (focus returns there from the checklist). */
+  platesRowRef?: PlatesRowRef;
 }) {
   const { t } = useTheme();
   return (
@@ -133,7 +136,7 @@ export function EquipmentEditor({
         </View>
       ) : null}
       <EquipmentChecklist value={value} onChange={onChange} onNotSure={onNotSure} plates={plates} />
-      {plates ? <PlatesHaveRow edit={plates} /> : null}
+      {plates ? <PlatesHaveRow edit={plates} rowRef={platesRowRef} /> : null}
     </View>
   );
 }

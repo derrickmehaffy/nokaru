@@ -46,7 +46,12 @@ export interface PlatesEdit {
   onChange: (plates: GymPlates | null) => void;
   /** The unit for a gym with no plates yet: the profile's weight unit. */
   defaultUnit: WeightUnit;
+  /** Opens the sizes checklist (PlateSizesSheet, which the screen puts in its overlay). */
+  onOpenSizes: () => void;
 }
+
+/** The "Plates you have" row's ref: focus goes back there when the checklist closes. */
+export type PlatesRowRef = RefObject<ComponentRef<typeof View> | null>;
 
 const unitOf = (edit: PlatesEdit): WeightUnit => edit.value?.unit ?? edit.defaultUnit;
 /** What the checklist shows: the gym's plates, or (none yet) the defaults in its unit, pre-ticked. */
@@ -157,11 +162,9 @@ function sizesText(plates: GymPlates, unit: WeightUnit): { shown: string; spoken
   return { shown: gfmt('plates.have.value', { sizes: list, unit }), spoken: `${list} ${spokenUnit(unit)}` };
 }
 
-/** "Plates you have": one row per gym; it opens the sizes checklist. */
-export function PlatesHaveRow({ edit }: { edit: PlatesEdit }) {
+/** "Plates you have": one row per gym; it opens the sizes checklist (in the screen's overlay). */
+export function PlatesHaveRow({ edit, rowRef }: { edit: PlatesEdit; rowRef?: PlatesRowRef }) {
   const { t } = useTheme();
-  const [open, setOpen] = useState(false);
-  const row = useRef<ComponentRef<typeof View>>(null);
   const unit = unitOf(edit);
   const { shown, spoken } = sizesText(shownOf(edit), unit);
   return (
@@ -170,11 +173,11 @@ export function PlatesHaveRow({ edit }: { edit: PlatesEdit }) {
         {gymsCopy['plates.have.title']}
       </Text>
       <Pressable
-        ref={row}
+        ref={rowRef}
         testID="plates-have-row"
         accessibilityRole="button"
         accessibilityLabel={gfmt('plates.have.a11y', { sizes: spoken })}
-        onPress={() => setOpen(true)}
+        onPress={edit.onOpenSizes}
         style={({ pressed }) => [styles.haveRow, { backgroundColor: t.surface, opacity: pressed ? 0.85 : 1 }]}
       >
         <View style={{ flex: 1, gap: 2 }}>
@@ -185,13 +188,15 @@ export function PlatesHaveRow({ edit }: { edit: PlatesEdit }) {
         </View>
         <Icon name="chevron_right" color={t.muted} />
       </Pressable>
-      <PlateSizesSheet open={open} onClose={() => setOpen(false)} edit={edit} returnFocusRef={row} />
     </View>
   );
 }
 
-/** The checklist: the unit, then each size as a checkbox; at most 12 ticked. */
-function PlateSizesSheet({
+/**
+ * The checklist: the unit, then each size as a checkbox; at most 12 ticked. Put it in the screen's
+ * overlay (a sheet measures the area it covers from where it's mounted).
+ */
+export function PlateSizesSheet({
   open,
   onClose,
   edit,
@@ -200,7 +205,7 @@ function PlateSizesSheet({
   open: boolean;
   onClose: () => void;
   edit: PlatesEdit;
-  returnFocusRef: RefObject<ComponentRef<typeof View> | null>;
+  returnFocusRef?: PlatesRowRef;
 }) {
   const { t } = useTheme();
   const unit = unitOf(edit);

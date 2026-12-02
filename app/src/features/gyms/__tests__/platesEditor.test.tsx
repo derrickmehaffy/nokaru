@@ -268,6 +268,10 @@ describe('Plates you have', () => {
     // No plates yet: the defaults in the profile's unit, pre-ticked (nothing written until Save)
     expect(screen.getByTestId('plates-have-value')).toHaveTextContent('45, 35, 25, 10, 5, 2.5 lb');
     await openSizes();
+    // The sheet sits in the screen's overlay, not inside the scrolling editor (it sizes itself from
+    // where it's mounted: inside the editor it was a sliver on the device)
+    expect(screen.getByTestId('plates-sizes-sheet-standin', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(within(screen.getByTestId('equipment-editor', { includeHiddenElements: true })).queryByTestId('plates-sizes-sheet-standin', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Pounds' }).props.accessibilityState).toMatchObject({ checked: true });
     expect(tickedSizes()).toEqual([...DEFAULT_PLATES.lb]);
     await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
