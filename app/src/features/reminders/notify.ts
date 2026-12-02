@@ -309,7 +309,10 @@ export function syncReminders(db: Db, now: () => number = Date.now): Promise<voi
     const pending = readPending();
     noteFired(pending, t);
     const anyOn = PUSH_KINDS.some((k) => prefs[k].on);
-    const planned: PlannedWindow[] = anyOn && (await granted()) ? planWindows(t, prefs, todayFacts(db, t), { checkinEnabled: CHECKIN_UI_ENABLED }) : [];
+    const allowed = anyOn && (await granted());
+    // Every kind's channel up front, so Android's settings list each one before it first fires (QA 2 on #501)
+    if (allowed) for (const k of PUSH_KINDS) await ensureChannel(k);
+    const planned: PlannedWindow[] = allowed ? planWindows(t, prefs, todayFacts(db, t), { checkinEnabled: CHECKIN_UI_ENABLED }) : [];
     const next: Pending = {};
     for (const w of WINDOW_KEYS) {
       const plan = planned.find((p) => p.window === w);

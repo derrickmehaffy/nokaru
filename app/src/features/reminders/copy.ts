@@ -34,6 +34,8 @@ export const reminderCopy = {
   'days.pick': 'Days',
   'quiet.title': 'Quiet hours',
   'quiet.row': 'No reminders from {from} to {to}',
+  'quiet.window': 'In quiet hours: nothing comes then',
+  'quiet.affected': 'The {window} time is in quiet hours, so {names} won’t come. Change the time or the quiet hours.',
   'quiet.from': 'Quiet from',
   'quiet.to': 'Quiet until',
   'time.label': 'Time',

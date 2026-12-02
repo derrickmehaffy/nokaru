@@ -71,6 +71,17 @@ function dueAt(prefs: ReminderPrefs, w: WindowKey, fire: number, offset: number,
   return KIND_ORDER.filter((k) => due.includes(k));
 }
 
+/** The reminders that are on and use window `w` (whatever day they're due). */
+export function windowKinds(prefs: ReminderPrefs, w: WindowKey): PushKind[] {
+  const on: PushKind[] = [];
+  if (prefs.checkin.on && prefs.checkin.window === w) on.push('checkin');
+  if (prefs.evening.on && w === 'evening') on.push('evening');
+  if (prefs.weighIn.on && w === 'morning') on.push('weighIn');
+  if (prefs.gym.on && prefs.gym.window === w) on.push('gym');
+  if (prefs.water.on && prefs.water.windows.includes(w)) on.push('water');
+  return KIND_ORDER.filter((k) => on.includes(k));
+}
+
 /** The next notification of each window, if any (oldest first). */
 export function planWindows(now: number, prefs: ReminderPrefs, facts: TodayFacts, opts: { checkinEnabled: boolean }): PlannedWindow[] {
   const out: PlannedWindow[] = [];

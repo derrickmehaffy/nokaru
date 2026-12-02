@@ -18,7 +18,8 @@ export const WINDOW_KEYS: readonly WindowKey[] = ['morning', 'afternoon', 'eveni
 export const WINDOWS: Record<WindowKey, { from: string; to: string; time: string }> = {
   morning: { from: '07:00', to: '11:00', time: '08:00' },
   afternoon: { from: '12:00', to: '17:00', time: '14:00' },
-  evening: { from: '18:00', to: '21:30', time: '20:00' },
+  // Ends 15 minutes before the default quiet hours, so no window time is quiet by default (QA 2 on #501)
+  evening: { from: '18:00', to: '21:15', time: '20:00' },
 };
 
 /** The reminders that can push. Waist and photos never push: they're cards inside the check-in. */

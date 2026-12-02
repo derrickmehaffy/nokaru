@@ -35,7 +35,7 @@ import {
   syncReminders,
   windowId,
 } from '../notify';
-import { DEFAULT_PREFS, parsePrefs, REMINDERS_KEY, reloadReminderPrefs, setQuietHours, setReminderPref, setWindowTime, useReminderPrefs, type ReminderPrefs } from '../prefs';
+import { DEFAULT_PREFS, parsePrefs, REMINDERS_KEY, reloadReminderPrefs, setQuietHours, setReminderPref, setWindowTime, useReminderPrefs, windowTimes, type ReminderPrefs } from '../prefs';
 import { ReminderSync, RESYNC_MS } from '../ReminderSync';
 import { RemindersRows } from '../RemindersRows';
 import { isQuiet, phoneDate, planWindows, type TodayFacts } from '../schedule';
@@ -180,6 +180,10 @@ describe('prefs', () => {
     });
   });
 
+  it('no window time is in the default quiet hours (QA 2 on #501: 9:30 PM silently never fired)', () => {
+    for (const w of ['morning', 'afternoon', 'evening'] as const) for (const time of windowTimes(w)) expect([w, time, isQuiet(time, DEFAULT_PREFS.quiet)]).toEqual([w, time, false]);
+  });
+
   it('a window time outside its window, empty water windows or gym days, and same-time quiet hours are refused', () => {
     expect(setWindowTime('morning', '12:00').times.morning).toBe('08:00');
     expect(setWindowTime('morning', '10:45').times.morning).toBe('10:45');
@@ -216,6 +220,8 @@ describe('syncReminders', () => {
     ]);
     const lowChannels = N.setNotificationChannelAsync.mock.calls.filter((c) => (c[1] as { importance: number }).importance === 2).map((c) => c[0]);
     expect(lowChannels).toEqual([CHANNELS.water.id]);
+    // Every kind's channel exists from the start, Gym day included (QA 2 on #501)
+    expect(N.setNotificationChannelAsync.mock.calls.map((c) => c[0]).sort()).toEqual(Object.values(CHANNELS).map((c) => c.id).sort());
     (Platform as { OS: string }).OS = os;
   });
 
@@ -356,12 +362,23 @@ describe('Settings › Reminders', () => {
     setReminderPref('gym', { on: true });
     await renderRows();
     await fireEvent.press(screen.getByRole('button', { name: 'Change the evening reminder time, now 8:00 PM' }));
-    expect(screen.queryByRole('radio', { name: '10:00 PM' })).toBeNull(); // outside the window
-    await fireEvent.press(await screen.findByRole('radio', { name: '9:30 PM' }));
-    expect(useReminderPrefs.getState().prefs.times.evening).toBe('21:30');
+    // Outside the window, or inside the default quiet hours (QA 2 on #501)
+    expect(screen.queryByRole('radio', { name: '9:30 PM' })).toBeNull();
+    await fireEvent.press(await screen.findByRole('radio', { name: '9:15 PM' }));
+    expect(useReminderPrefs.getState().prefs.times.evening).toBe('21:15');
     await fireEvent.press(screen.getByTestId('reminder-gym-day-6'));
     await fireEvent.press(screen.getByTestId('reminder-gym-window-evening'));
     expect(useReminderPrefs.getState().prefs.gym).toMatchObject({ days: [1, 3, 5, 6], window: 'evening' });
+  });
+
+  it('a window time inside quiet hours says so, and names the reminders it silences', async () => {
+    setReminderPref('evening', { on: true });
+    setReminderPref('water', { on: true, windows: ['evening'] });
+    setQuietHours({ from: '19:00' });
+    await renderRows();
+    expect(screen.getByTestId('reminder-window-evening-quiet')).toHaveTextContent('In quiet hours: nothing comes then');
+    expect(screen.getByTestId('reminder-quiet-affected-evening')).toHaveTextContent('The evening time is in quiet hours, so evening check and water won’t come. Change the time or the quiet hours.');
+    expect(screen.queryByTestId('reminder-window-morning-quiet')).toBeNull();
   });
 
   it('setup shows only the evening check and the check-in, and no quiet hours', async () => {

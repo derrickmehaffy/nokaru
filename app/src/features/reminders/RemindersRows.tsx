@@ -11,9 +11,10 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { DAY_NAMES, daysLabel, reminderCopy, rfmt, windowName } from './copy';
+import { DAY_NAMES, daysLabel, KIND_NAME, reminderCopy, rfmt, windowName } from './copy';
 import { askReminderPermission } from './notify';
 import { setQuietHours, setReminderPref, setWindowTime, timeLabel, TIME_CHOICES, useReminderPrefs, WINDOW_KEYS, windowTimes, type PushKind, type WindowKey } from './prefs';
+import { isQuiet, windowKinds } from './schedule';
 
 /**
  * The reminders under the reminder budget (#495): a switch for each, all off until turned on; the
@@ -29,6 +30,14 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
   const [picking, setPicking] = useState<{ title: string; value: string; choices: string[]; onPick: (v: string) => void } | null>(null);
   const profileTz = useProfile((s) => s.profile?.timezone ?? null);
   const otherZone = !!profileTz && profileTz !== deviceTimeZone();
+
+  // A window whose time is in quiet hours never fires: say which reminders that silences (QA 2 on #501)
+  const silenced = WINDOW_KEYS.filter((w) => isQuiet(prefs.times[w], prefs.quiet))
+    .map((w) => {
+      const n = windowKinds(prefs, w).map((k) => KIND_NAME[k]);
+      return { w, names: n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : (n[0] ?? '') };
+    })
+    .filter((x) => x.names !== '');
 
   const toggle = async (key: PushKind | 'waist' | 'photos', on: boolean) => {
     if (!on) {
@@ -116,6 +125,7 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
         <TimeRow
           key={w}
           testID={`reminder-window-${w}`}
+          quiet={isQuiet(prefs.times[w], prefs.quiet)}
           name={windowName(w)}
           a11y={rfmt('window.change', { window: windowName(w).toLowerCase(), time: timeLabel(prefs.times[w]) })}
           value={prefs.times[w]}
@@ -128,6 +138,11 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
           <TimeRow testID="reminder-quiet-to" name={reminderCopy['quiet.to']} a11y={`${reminderCopy['quiet.to']}, now ${timeLabel(prefs.quiet.to)}`} value={prefs.quiet.to} onPress={() => setPicking({ title: reminderCopy['quiet.to'], value: prefs.quiet.to, choices: TIME_CHOICES, onPick: (v) => setQuietHours({ to: v }) })} />
         </>
       )}
+      {silenced.map(({ w, names }) => (
+        <Text key={w} testID={`reminder-quiet-affected-${w}`} accessibilityLiveRegion="polite" style={[caption, { color: t.text, paddingHorizontal: 4 }]}>
+          {rfmt('quiet.affected', { window: windowName(w).toLowerCase(), names })}
+        </Text>
+      ))}
       <Text style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>{reminderCopy['budget.note']}</Text>
       {otherZone ? <Text style={[caption, { color: t.muted, paddingHorizontal: 4 }]}>{reminderCopy.tz}</Text> : null}
       <TimeSheet
@@ -145,12 +160,19 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
   );
 }
 
-function TimeRow({ testID, name, a11y, value, onPress }: { testID: string; name: string; a11y: string; value: string; onPress: () => void }) {
+function TimeRow({ testID, name, a11y, value, onPress, quiet = false }: { testID: string; name: string; a11y: string; value: string; onPress: () => void; quiet?: boolean }) {
   const { t } = useTheme();
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} style={[styles.time, { backgroundColor: t.surface2 }]}>
-      <Icon name="schedule" size={18} color={t.muted} />
-      <Text style={[label, { color: t.muted, flex: 1 }]}>{name}</Text>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={quiet ? `${a11y}. ${reminderCopy['quiet.window']}` : a11y} onPress={onPress} style={[styles.time, { backgroundColor: t.surface2 }]}>
+      <Icon name={quiet ? 'notifications_paused' : 'schedule'} size={18} color={t.muted} />
+      <View style={{ flex: 1 }}>
+        <Text style={[label, { color: t.muted }]}>{name}</Text>
+        {quiet ? (
+          <Text testID={`${testID}-quiet`} style={[caption, { color: t.text }]}>
+            {reminderCopy['quiet.window']}
+          </Text>
+        ) : null}
+      </View>
       <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>{timeLabel(value)}</Text>
     </Pressable>
   );
