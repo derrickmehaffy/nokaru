@@ -1,19 +1,22 @@
 name: release-tools
 
-# The release scripts' unit tests (scripts/release) and actionlint on every workflow. Not a
-# required check, so it can filter by path.
+# The release scripts' unit tests (scripts/release), actionlint on every workflow, and shellcheck
+# on every tracked shell script (actionlint only checks inline `run:` blocks). Not a required
+# check, so it can filter by path.
 on:
   pull_request:
     paths:
       - 'scripts/release/**'
       - '.github/workflows/**'
       - 'app/app.config.ts'
+      - '**.sh'
   push:
     branches: [main]
     paths:
       - 'scripts/release/**'
       - '.github/workflows/**'
       - 'app/app.config.ts'
+      - '**.sh'
 
 permissions:
   contents: read
@@ -40,3 +43,7 @@ jobs:
       - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: |
           "$(go env GOPATH)/bin/actionlint"
+      # Every tracked .sh file (ready-for-qa, pm-automerge, smoke, the release gates). -z/-0 so no
+      # file name is split; warnings and errors only, so style notes don't fail the job
+      - name: shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck -S warning
