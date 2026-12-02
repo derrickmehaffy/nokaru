@@ -111,7 +111,7 @@ export const nutritionTools = () => [
         (await ctx.read.listAll(MEAL, { fields: MEAL_FIELDS, where: { localDate: today }, orderBy: 'eatenAt', max: 200 })).map((r) => mealOut(r, timezone))
       );
       const weights = await granted(() => ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 }));
-      const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: [...SESSION_FIELDS, 'startedAt'], where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
+      const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
       const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
       const out: Record<string, unknown> = { date: today };

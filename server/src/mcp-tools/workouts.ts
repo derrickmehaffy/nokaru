@@ -11,8 +11,8 @@ const ACTIVITY = 'api::activity-session.activity-session';
 export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'effort', 'notes', 'enrichment'];
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
-/** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
+/** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
