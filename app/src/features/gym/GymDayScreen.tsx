@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
@@ -20,6 +20,7 @@ import {
   Text,
   TextInput,
   type TextStyle,
+  type ViewStyle,
   Vibration,
   View,
   useWindowDimensions,
@@ -83,7 +84,14 @@ import {
   slotName,
   slotOrder,
   toSessionInput,
-  toggleSetDone,
+  addWorkingSet,
+  hasSetAfter,
+  removeWarmup,
+  setWeight,
+  tickSet,
+  applyToSetsAfter,
+  warmupToWorking,
+  withSetWeight,
   type CardioTimer,
   type GymDraft,
   type RestState,
@@ -116,7 +124,8 @@ import {
   weightStepText,
 } from './plan';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
-import { firstTimeLine, hintLine, lastLine } from './progress';
+import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
+import { MEASURE_WIDTH } from './lineFit';
 import { extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
   Card,
@@ -139,6 +148,7 @@ import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
+import { SetWeightSheet } from './SetWeightSheet';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -594,6 +604,13 @@ function GymDay({
   // The warm-up sheet: which lift's which warm-up (by its step, so the row is found again after edits).
   const [warmupFor, setWarmupFor] = useState<{ slot: SlotId; step: 1 | 2 } | null>(null);
   const warmupButton = useRef<ComponentRef<typeof View>>(null);
+  // A working set's weight sheet: which lift's which set (by its setIndex, so the row is found again
+  // after a warm-up row comes or goes above it).
+  const [setFor, setSetFor] = useState<{ slot: SlotId; setIndex: number } | null>(null);
+  const setButton = useRef<ComponentRef<typeof View>>(null);
+  // The warm-up row's menu (⋯ on its label): which lift's.
+  const [warmupMenuFor, setWarmupMenuFor] = useState<SlotId | null>(null);
+  const warmupMenuButton = useRef<ComponentRef<typeof View>>(null);
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
@@ -715,19 +732,11 @@ function GymDay({
     const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
     const at = clockNow();
-    // A warm-up keeps what was lifted once ticked; unticked (and never adjusted), it follows the
-    // lift's weight again.
-    const lifted = cur.warmup ? warmupWeightOf(e.slot, cur) : null;
-    patchExercise(e.slot, (x) => ({
-      ...x,
-      sets: toggleSetDone(x.sets, setIdx, at).map((s, i) => {
-        if (i !== setIdx || !s.warmup) return s;
-        if (nowDone) return { ...s, weight: lifted! };
-        if (s.adjusted) return s;
-        const { weight: _w, ...rest } = s;
-        return rest;
-      }),
-    }));
+    // A set keeps what was lifted once ticked (a done set never changes by itself); unticked (and
+    // never changed on its own), it follows its default again: the lift's weight, or a warm-up's
+    // suggestion from it.
+    const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
+    patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
@@ -1207,26 +1216,23 @@ function GymDay({
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
+        setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
           const s = draft.exercises[cardEx.slot].sets[setIdx];
           if (s?.warmup) setWarmupFor({ slot: cardEx.slot, step: s.step === 2 ? 2 : 1 });
         }}
         warmupRef={warmupButton}
+        onAdjustSet={(setIdx) => {
+          const s = draft.exercises[cardEx.slot].sets[setIdx];
+          if (s && !s.warmup) setSetFor({ slot: cardEx.slot, setIndex: s.setIndex });
+        }}
+        setRef={setButton}
+        onWarmupMore={() => setWarmupMenuFor(cardEx.slot)}
+        warmupMoreRef={warmupMenuButton}
         onCardLayout={onCardLayout}
         onRowLayout={onRowLayout}
         onWeightFocus={onWeightFocus}
-        onAddSet={() =>
-          patchExercise(cardEx.slot, (x) => {
-            const working = x.sets.filter((s) => !s.warmup);
-            return {
-              ...x,
-              sets: [
-                ...x.sets,
-                { setIndex: working.length + 1, warmup: false, reps: cardEx.repRange[0], done: false },
-              ],
-            };
-          })
-        }
+        onAddSet={() => patchExercise(cardEx.slot, (x) => addWorkingSet(x, cardEx.repRange[0]))}
       />
     ) : null;
 
@@ -1255,6 +1261,16 @@ function GymDay({
             weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT),
           }))
         }
+        onTypeWeight={(weight) => patchWarmup((s) => ({ ...s, weight }))}
+        onUseAfter={
+          hasSetAfter(warmupSlot.sets, warmupIdx)
+            ? () => {
+                const slot = warmupFor.slot;
+                patchExercise(slot, (x) => ({ ...x, sets: applyToSetsAfter(x.sets, warmupIdx, setWeight(x, warmupIdx, platesSetupOf(slot))) }));
+                setWarmupFor(null);
+              }
+            : undefined
+        }
         onStepReps={(dir) =>
           patchWarmup((s, x) => ({
             ...s,
@@ -1267,6 +1283,82 @@ function GymDay({
         returnFocusRef={warmupButton}
       />
     ) : null;
+
+  // A working set's weight sheet: that set's own weight (never the lift's), or "Use for the sets after this".
+  const setSlot = setFor ? draft.exercises[setFor.slot] : null;
+  const setIdx = setFor && setSlot ? setSlot.sets.findIndex((s) => !s.warmup && s.setIndex === setFor.setIndex) : -1;
+  const setWeightSheet =
+    setFor && setSlot && setIdx >= 0 ? (
+      <SetWeightSheet
+        machine={slotName(draft, setFor.slot)}
+        n={setFor.setIndex}
+        weight={setWeight(setSlot, setIdx)}
+        unit={setSlot.unit}
+        lift={parseWeight(setSlot.weightText)}
+        onStep={(dir) =>
+          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT)) }))
+        }
+        onType={(weight) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, weight) }))}
+        onUseAfter={
+          hasSetAfter(setSlot.sets, setIdx)
+            ? () => {
+                patchExercise(setFor.slot, (x) => ({ ...x, sets: applyToSetsAfter(x.sets, setIdx, setWeight(x, setIdx)) }));
+                setSetFor(null);
+              }
+            : undefined
+        }
+        onClose={() => setSetFor(null)}
+        returnFocusRef={setButton}
+      />
+    ) : null;
+
+  // The warm-up row's menu: per warm-up, "Make it a working set" and "Remove this warm-up" (one tap,
+  // one action each). Either one fixes the lift's warm-up rows (no row comes back by itself).
+  const menuSlot = warmupMenuFor ? draft.exercises[warmupMenuFor] : null;
+  const menuWarmups = menuSlot ? menuSlot.sets.flatMap((s, i) => (s.warmup ? [i] : [])) : [];
+  const warmupAction = (slot: SlotId, idx: number, action: 'working' | 'remove') => {
+    setWarmupMenuFor(null);
+    patchExercise(slot, (x) => (action === 'working' ? warmupToWorking(x, idx, setWeight(x, idx, platesSetupOf(slot))) : removeWarmup(x, idx)));
+  };
+  const warmupMenu = (
+    <AdaptiveSheet
+      open={warmupMenuFor !== null && menuWarmups.length > 0}
+      onClose={() => setWarmupMenuFor(null)}
+      cover="bottom"
+      inner="anchored"
+      title={warmupMenuFor ? fmt('warmups.more.title', { machine: slotName(draft, warmupMenuFor) }) : ''}
+      testID={`warmup-menu-${warmupMenuFor ?? 'none'}`}
+      returnFocusRef={warmupMenuButton}
+    >
+      {warmupMenuFor ? (
+        <View style={{ gap: 8 }}>
+          {menuWarmups.flatMap((idx, k) => {
+            const n = k + 1;
+            const two = menuWarmups.length > 1;
+            return [
+              <MenuItem
+                key={`working-${n}`}
+                testID={`warmup-working-${warmupMenuFor}-${n}`}
+                icon="fitness_center"
+                text={two ? fmt('warmups.more.working.n', { n }) : copy['warmups.more.working']}
+                hint={copy['warmups.more.working.hint']}
+                onPress={() => warmupAction(warmupMenuFor, idx, 'working')}
+              />,
+              <MenuItem
+                key={`remove-${n}`}
+                testID={`warmup-remove-${warmupMenuFor}-${n}`}
+                icon="remove_circle"
+                text={two ? fmt('warmups.more.remove.n', { n }) : copy['warmups.more.remove']}
+                hint={copy['warmups.more.remove.hint']}
+                onPress={() => warmupAction(warmupMenuFor, idx, 'remove')}
+              />,
+            ];
+          })}
+          <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={() => setWarmupMenuFor(null)} />
+        </View>
+      ) : null}
+    </AdaptiveSheet>
+  );
 
   // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
   // ticked) and not open fold into one row, just above the open card (or, with none open, where the
@@ -1511,6 +1603,8 @@ function GymDay({
         />
       ) : null}
       {warmupSheet}
+      {setWeightSheet}
+      {warmupMenu}
       <GymsToastView />
       <GymPicker
         open={pickerOpen}
@@ -2347,7 +2441,12 @@ function WarmupRow({
   onToggle,
   adjustRef,
   onLayout,
+  onMore,
+  moreRef,
 }: {
+  /** The label's menu (Make it a working set, Remove this warm-up). */
+  onMore?: () => void;
+  moreRef?: RefObject<ComponentRef<typeof View> | null>;
   exId: string;
   name: string;
   rowIndex: number;
@@ -2380,14 +2479,37 @@ function WarmupRow({
         backgroundColor: allDone || (!two && anyDone) ? t.surfaceHi : t.surface2,
       }}
     >
-      <Text
-        testID={`set-label-${exId}-${rowIndex}`}
-        accessibilityLabel={copy['lift.warmupSet']}
-        // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
-        style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+      {/* The label opens the row's menu (⋯): its own target, in the label's place, so the row is
+          as wide and as tall as before. At 1× it fills the label's column, the row's height (the ⋯
+          under the word); at large text it is the label's own line, the ⋯ after the word, and a 6 dp
+          slop above and below makes it 48 dp without moving anything (the targets, drawn after it,
+          keep their own touches). */}
+      <Pressable
+        ref={moreRef}
+        testID={`warmup-more-${exId}`}
+        accessibilityRole="button"
+        accessibilityLabel={fmt('warmups.more.a11y', { machine: name })}
+        onPress={onMore}
+        disabled={!onMore}
+        hitSlop={stacked ? { top: 6, bottom: 6 } : undefined}
+        style={({ pressed }) => [
+          stacked
+            ? { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 }
+            : { flex: 1, minWidth: SET_LABEL_MIN, alignSelf: 'stretch', minHeight: MIN_TARGET, justifyContent: 'center' },
+          { opacity: pressed ? 0.7 : 1 },
+        ]}
       >
-        {copy['lift.warmupSet.short']}
-      </Text>
+        <Text
+          testID={`set-label-${exId}-${rowIndex}`}
+          accessibilityLabel={copy['lift.warmupSet']}
+          // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
+          // At large text it shrinks from the full line to leave the ⋯ its place at the end.
+          style={[label, { color: t.muted }, stacked ? { width: '100%', flexShrink: 1 } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+        >
+          {copy['lift.warmupSet.short']}
+        </Text>
+        {onMore ? <Icon name="more_horiz" size={18} color={t.muted} /> : null}
+      </Pressable>
       <View
         testID={`warmup-targets-${exId}`}
         style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 4, minHeight: GYM_TARGET, flexShrink: 1 }}
@@ -2450,6 +2572,91 @@ function WarmupRow({
   );
 }
 
+/**
+ * A working set's name and weight, the weight's target (per-set weights): "Set 2" over "90 lb" in
+ * the label's column at 1× (the row keeps its height: two label lines are shorter than its 56 dp
+ * controls), so the reps stepper and the tick keep their places and no line is added; at large text
+ * the name keeps its own line and the weight leads the controls' line (it may wrap there, as the
+ * spec allows at 2.0×). One tap opens the set's weight sheet. Spoken: "Set 2, 90 pounds, change weight".
+ */
+function SetName({
+  exId,
+  rowIndex,
+  n,
+  setName,
+  shownName,
+  optionalLabel,
+  weight,
+  unit,
+  stacked,
+  onPress,
+  pressRef,
+}: {
+  exId: string;
+  rowIndex: number;
+  n: number;
+  setName: string;
+  shownName: string;
+  /** "3rd set (optional)" for an optional set, else null. */
+  optionalLabel: string | null;
+  weight: number;
+  unit: WeightUnit;
+  stacked: boolean;
+  onPress?: () => void;
+  pressRef?: RefObject<ComponentRef<typeof View> | null>;
+}) {
+  const { t } = useTheme();
+  const nameText = (
+    <Text
+      testID={`set-label-${exId}-${rowIndex}`}
+      accessibilityLabel={optionalLabel ? `${setName}, ${optionalLabel}` : setName}
+      style={[label, { color: t.muted }, stacked ? { width: '100%' } : null]}
+    >
+      {shownName}
+      {optionalLabel ? `\n${optionalLabel}` : ''}
+    </Text>
+  );
+  const value = (
+    <Text
+      testID={`row-weight-value-${exId}-${rowIndex}`}
+      maxFontSizeMultiplier={1.5}
+      style={[label, { color: t.accent, fontFamily: fonts.body600, textDecorationLine: 'underline' }]}
+    >
+      {fmt('setWeight.value', { weight: formatWeight(weight), unit })}
+    </Text>
+  );
+  const button = (children: ReactNode, style: ViewStyle) => (
+    <Pressable
+      ref={pressRef}
+      testID={`row-weight-${exId}-${rowIndex}`}
+      accessibilityRole="button"
+      accessibilityLabel={fmt('setWeight.a11y', { n, weight: spokenWeight(weight, unit) })}
+      accessibilityHint={copy['setWeight.a11y.hint']}
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [style, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      {children}
+    </Pressable>
+  );
+  if (stacked) {
+    return (
+      <>
+        {nameText}
+        {button(value, { minHeight: MIN_TARGET, minWidth: MIN_TARGET, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 })}
+      </>
+    );
+  }
+  // At least as wide as "Warm-up" (as the label was), the row's full height.
+  return button(
+    <>
+      {nameText}
+      {value}
+    </>,
+    { flex: 1, minWidth: SET_LABEL_MIN, minHeight: MIN_TARGET, alignSelf: 'stretch', justifyContent: 'center' },
+  );
+}
+
 function MachineCard({
   index,
   week,
@@ -2480,9 +2687,24 @@ function MachineCard({
   warmupWeights,
   onAdjustWarmup,
   warmupRef,
+  setWeights,
+  onAdjustSet,
+  setRef,
+  onWarmupMore,
+  warmupMoreRef,
 }: {
   /** Each set's warm-up weight as shown (its own, else the suggestion); 0 for working sets. */
   warmupWeights?: number[];
+  /** Each set's weight as shown and saved (setWeight): a working set's own, else the lift's. */
+  setWeights?: number[];
+  /** The weight on a working set's row (its set index): the set's weight sheet. */
+  onAdjustSet?: (setIdx: number) => void;
+  /** The set weight last pressed, for the screen reader's focus to come back to. */
+  setRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The warm-up row's label: its menu (Make it a working set, Remove this warm-up). */
+  onWarmupMore?: () => void;
+  /** The warm-up row's label, for the screen reader's focus to come back to. */
+  warmupMoreRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The numbers on a warm-up (its set index): the warm-up sheet. */
   onAdjustWarmup?: (setIdx: number) => void;
   /** The warm-up numbers last pressed, for the screen reader's focus to come back to. */
@@ -2541,6 +2763,17 @@ function MachineCard({
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
+  // Weight per set: every working set shows its weight on its row, except where a move has none
+  // (bodyweight and band: the lift has no weight to differ).
+  const load = exerciseLoad(variantId);
+  const weighted = load !== 'bodyweight' && load !== 'band';
+  // "Last time": each weight's sets when they differ, or the top weight's when that list doesn't fit
+  // one line of the card (PM ruling 2; measured, the estimate until then, as the Today card's line 3).
+  const { fontScale } = useWindowDimensions();
+  const [lastWidths, setLastWidths] = useState<Record<string, number>>({});
+  const lastKey = (line: string) => `${fontScale}|${line}`;
+  const lastCandidates = last ? [lastLine(last, variantId, atGym), lastLine(last, variantId, atGym, false, 'top')] : [];
+  const lastForm = last ? lastLineFit(last, variantId, atGym, cardWidth, fontScale, (line) => lastWidths[lastKey(line)]) : 'sets';
   // The same line the plan preview shows (hintLine): null for a first time.
   const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
@@ -2559,7 +2792,7 @@ function MachineCard({
     return () => sub.remove();
   }, [editingWeight]);
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = fontScale > 1.3;
   const name = swap ? swap.name : e.name;
   // Controls are named for the exercise shown; the header also says which machine was planned
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
@@ -2671,9 +2904,34 @@ function MachineCard({
         </Muted>
       )}
       {last ? (
-        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
-          {lastLine(last, variantId, atGym)}
+        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
+          {lastLine(last, variantId, atGym, false, lastForm)}
         </Muted>
+      ) : null}
+      {/* The two "Last time" lines laid out uncut and unseen, to read their widths: never shown,
+          touched or spoken (only when the weights differ, so there is a choice to make). */}
+      {lastCandidates.length === 2 && lastCandidates[0] !== lastCandidates[1] ? (
+        <View
+          testID={`lastfit-measure-${e.id}`}
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={{ position: 'absolute', left: 0, top: 0, width: MEASURE_WIDTH, opacity: 0, alignItems: 'flex-start' }}
+        >
+          {lastCandidates.map((line) => (
+            <Text
+              key={lastKey(line)}
+              numberOfLines={1}
+              onLayout={(ev) => {
+                const w = ev.nativeEvent.layout.width;
+                setLastWidths((was) => (was[lastKey(line)] === w ? was : { ...was, [lastKey(line)]: w }));
+              }}
+              style={[label, { color: t.muted }]}
+            >
+              {line}
+            </Text>
+          ))}
+        </View>
       ) : null}
       {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -2839,6 +3097,8 @@ function MachineCard({
               onAdjust={onAdjustWarmup}
               onToggle={onToggle}
               adjustRef={warmupRef}
+              onMore={onWarmupMore}
+              moreRef={warmupMoreRef}
               onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
             />
           );
@@ -2864,15 +3124,31 @@ function MachineCard({
               backgroundColor: s.done ? t.surfaceHi : t.surface2,
             }}
           >
-            <Text
-              testID={`set-label-${e.id}-${i}`}
-              accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
-              // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
-              style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
-            >
-              {shownName}
-              {optional ? `\n${optionalLabel}` : ''}
-            </Text>
+            {weighted ? (
+              <SetName
+                exId={e.id}
+                rowIndex={i}
+                n={s.setIndex}
+                setName={setName}
+                shownName={shownName}
+                optionalLabel={optional ? optionalLabel : null}
+                weight={setWeights?.[i] ?? 0}
+                unit={draft.unit}
+                stacked={stacked}
+                onPress={onAdjustSet ? () => onAdjustSet(i) : undefined}
+                pressRef={setRef}
+              />
+            ) : (
+              <Text
+                testID={`set-label-${e.id}-${i}`}
+                accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
+                // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
+                style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+              >
+                {shownName}
+                {optional ? `\n${optionalLabel}` : ''}
+              </Text>
+            )}
             <Stepper
               compact
               minusLabel={`${setName} reps down`}

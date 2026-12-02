@@ -1,6 +1,8 @@
 /**
  * The warm-up sheet (warm-up ramp): one warm-up's weight and reps, opened from its numbers on the
- * gym day's warm-up row. It changes that set only; the lift's working weight never moves.
+ * gym day's warm-up row. It changes that set only; the lift's working weight never moves. The weight
+ * is the same control as a working set's (SetWeightControl: − / +, or typed), with "Use for the
+ * sets after this" (per-set weights).
  * A bottom sheet on the cover screen, a side sheet at 600 dp and up (AdaptiveSheet).
  */
 import type { ComponentRef, RefObject } from 'react';
@@ -11,7 +13,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from './copy';
-import { formatWeight, spokenUnit, spokenWeight, weightStep, weightStepText } from './plan';
+import { formatWeight, spokenUnit, spokenWeight } from './plan';
+import { SetWeightControl, UseAfterButton } from './SetWeightSheet';
 import { GymButton, Muted, Stepper } from './ui';
 import { warmupSpoken, warmupValueText } from './warmup';
 
@@ -26,14 +29,30 @@ export interface WarmupSheetProps {
   /** The lift's working weight, unchanged by this sheet (said so). */
   working: number;
   onStepWeight: (dir: 1 | -1) => void;
+  /** A typed weight. */
+  onTypeWeight: (weight: number) => void;
+  /** "Use for the sets after this"; absent when no set after this one is left to do. */
+  onUseAfter?: () => void;
   onStepReps: (dir: 1 | -1) => void;
   onClose: () => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
-export function WarmupSheet({ machine, n, weight, reps, unit, working, onStepWeight, onStepReps, onClose, returnFocusRef }: WarmupSheetProps) {
+export function WarmupSheet({
+  machine,
+  n,
+  weight,
+  reps,
+  unit,
+  working,
+  onStepWeight,
+  onTypeWeight,
+  onUseAfter,
+  onStepReps,
+  onClose,
+  returnFocusRef,
+}: WarmupSheetProps) {
   const { t } = useTheme();
-  const step = spokenWeight(weightStep(unit), unit);
   return (
     <AdaptiveSheet
       open
@@ -51,18 +70,15 @@ export function WarmupSheet({ machine, n, weight, reps, unit, working, onStepWei
         <Text style={[label, { color: t.muted }]} accessibilityLabel={fmt('warmups.sheet.weight', { unit: spokenUnit(unit) })}>
           {fmt('warmups.sheet.weight', { unit })}
         </Text>
-        <Stepper
-          minusLabel={`${fmt('warmups.tick', { n })} weight down ${step}`}
-          plusLabel={`${fmt('warmups.tick', { n })} weight up ${step}`}
-          minusText={`−${weightStepText(unit)}`}
-          plusText={`+${weightStepText(unit)}`}
-          onMinus={() => onStepWeight(-1)}
-          onPlus={() => onStepWeight(1)}
-        >
-          <Text testID="warmup-sheet-weight" maxFontSizeMultiplier={1.6} style={[headline, { color: t.text }]} accessibilityLabel={spokenWeight(weight, unit)}>
-            {formatWeight(weight)}
-          </Text>
-        </Stepper>
+        <SetWeightControl
+          testID="warmup-sheet-weight"
+          weight={weight}
+          unit={unit}
+          name={fmt('warmups.tick', { n })}
+          fieldLabel={fmt('warmups.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          onStep={onStepWeight}
+          onType={onTypeWeight}
+        />
         <Text style={[label, { color: t.muted }]}>{copy['warmups.sheet.reps']}</Text>
         <Stepper
           minusLabel={`${fmt('warmups.tick', { n })} reps down`}
@@ -80,6 +96,7 @@ export function WarmupSheet({ machine, n, weight, reps, unit, working, onStepWei
         >
           {fmt('warmups.sheet.note', { weight: `${formatWeight(working)} ${unit}` })}
         </Muted>
+        {onUseAfter ? <UseAfterButton testID="warmup-sheet-use-after" onPress={onUseAfter} /> : null}
         <GymButton testID="warmup-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
       </View>
     </AdaptiveSheet>
