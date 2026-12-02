@@ -64,6 +64,7 @@ it('a run from another app becomes an import row the server would accept', async
     movingSeconds: 55 * 60,
     pauses: [{ from: iso(NOW - 90 * M), to: iso(NOW - 85 * M) }],
     distanceM: 5012.3,
+    distanceSource: 'health_connect', // SEC-067: always labelled
     feel: null,
     notes: null,
     source: 'health_connect',
@@ -93,6 +94,9 @@ it('a record over a Nokaru workout merges into it; an import row holding it is t
     ['mine', 'update'],
   ]);
   expect(ops(db)[1].payload).toMatchObject({ hcRecordId: 'r1', hcOrigin: ZEPP, enrichment: expect.objectContaining({ avgHr: 141 }) });
+  // A merge never fills the workout's own distance, so it has no source to label (SEC-067)
+  expect(ops(db)[1].payload).not.toHaveProperty('distanceM');
+  expect(ops(db)[1].payload).not.toHaveProperty('distanceSource');
 });
 
 it('without workout reads a merge still sets the record, keeping the workout’s own numbers', async () => {
