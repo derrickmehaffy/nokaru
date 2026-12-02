@@ -519,27 +519,27 @@ export const copy = {
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
 
   // "Do this again" (P14 phase 1): a saved session's review, the gym day's header, Move's Resume.
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.button': 'Do this again',
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.button.a11y.hint': 'Starts a gym session with these exercises',
-  // App copy, pending PM confirmation: the one-line choice's title
-  'repeat.sheet.title': 'Weights',
-  // App copy, pending PM confirmation: the default
+  // App copy, PM-approved: the one-line choice's title
+  'repeat.sheet.title': 'Starting weights',
+  // App copy, PM-approved: the default
   'repeat.fill.next': 'Suggest next',
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.fill.next.a11y.hint': 'Each lift starts at its usual suggestion',
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.fill.same': 'Same as last time',
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.fill.same.a11y.hint': "Each lift starts at this session's weight",
-  // App copy, pending PM confirmation
+  // App copy, PM-approved
   'repeat.cancel': 'Cancel',
-  // App copy, pending PM confirmation: instead of the button while another gym session is open
+  // App copy, PM-approved: instead of the button while another gym session is open
   'repeat.blocked': 'Finish or discard your current session first.',
-  // App copy, pending PM confirmation: the gym day's header for a repeat ({date} as "Dec 1")
-  'gym.header.repeat': 'Repeat of Session {n} · {date}',
-  // App copy, pending PM confirmation: Move's Resume while a repeat is open
+  // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
+  'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  // App copy, PM-approved: Move's Resume while a repeat is open
   'move.resume.repeat': 'Resume repeat of session {n}',
 
   // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).

@@ -14,7 +14,7 @@ import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { fmt } from './copy';
 import { nextSequenceNo } from './data';
-import { createRepeatDraft, isOpenDraft, loadDraft, type GymDraft, type RepeatFill } from './draft';
+import { createRepeatDraft, doneSlotsOf, isOpenDraft, loadDraft, type GymDraft, type RepeatFill } from './draft';
 import { newId } from './ids';
 import { shortDate } from './plan';
 import { startInputs } from './preview';
@@ -32,9 +32,13 @@ export interface RepeatRequest {
   fill: RepeatFill;
 }
 
-/** A saved gym session can be repeated: live, with sets (an incline walk has none), and numbered. */
+/**
+ * A saved gym session can be repeated: live, numbered, and with at least one lift that has a done
+ * working set (PM: only those are repeated, so with none there is nothing to repeat; an incline walk
+ * has no sets at all).
+ */
 export function canRepeat(row: Pick<WorkoutSessionRow, 'sets' | 'sequenceNo' | 'deletedAt'> | null): boolean {
-  return !!row && !row.deletedAt && (row.sets?.length ?? 0) > 0 && row.sequenceNo >= 1;
+  return !!row && !row.deletedAt && row.sequenceNo >= 1 && doneSlotsOf(row.sets).size > 0;
 }
 
 /** Whether a gym session is in progress on this device (then no repeat is offered). */
@@ -78,7 +82,7 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
 }
 
-/** "Repeat of Session 12 · Dec 1": the gym day's header for a repeat. */
+/** "Repeat · Session 12 · Dec 1": the gym day's header for a repeat. */
 export function repeatHeader(d: Pick<GymDraft, 'repeat'>): string | null {
   return d.repeat ? fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) }) : null;
 }

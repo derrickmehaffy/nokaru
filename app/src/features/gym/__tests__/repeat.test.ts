@@ -191,6 +191,35 @@ describe('building the repeat draft', () => {
     expect(d.rest).toBeNull();
   });
 
+  it('only lifts with a done working set are repeated: one shown but not started, or only warmed up, is left out', () => {
+    const sets: WorkoutSet[] = [
+      ...SOURCE_SETS,
+      // Lat pulldown shown, never started (saved unticked)
+      set('lat-pulldown', 1, { done: false, reps: null }),
+      set('lat-pulldown', 2, { done: false, reps: null }),
+      // Shoulder press: its warm-up ticked, no working set
+      set('shoulder-press', 0, { warmup: true, weight: 20 }),
+      set('shoulder-press', 1, { done: false, reps: null }),
+    ];
+    const { plan } = repeatPlanOf({ ...SOURCE, sets }, 'next');
+    expect(Object.keys(plan.picks).sort()).toEqual(['chest-press', 'leg-press', 'seated-row']);
+    expect(plan.sets).toEqual({ 'chest-press': 2, 'leg-press': 3, 'seated-row': 1 });
+    const d = build({ source: { ...SOURCE, sets } });
+    for (const slot of ['lat-pulldown', 'shoulder-press']) {
+      expect(d.exercises[slot as SlotId]).toMatchObject({ exercise: null, sets: [], skippedForSession: true });
+    }
+    expect(d.exercises['leg-press' as SlotId].exercise).toBe('leg-press');
+  });
+
+  it('canRepeat: needs at least one lift with a done working set (else the button is hidden)', () => {
+    const row = (sets: WorkoutSet[]) => ({ sets, sequenceNo: 3, deletedAt: null });
+    expect(canRepeat(row(SOURCE_SETS))).toBe(true);
+    expect(canRepeat(row([set('leg-press', 1, { done: false, reps: null }), set('chest-press', 1, { done: false, reps: null })]))).toBe(false);
+    expect(canRepeat(row([set('leg-press', 0, { warmup: true }), set('leg-press', 1, { done: false, reps: null })]))).toBe(false);
+    expect(canRepeat(row([]))).toBe(false);
+    expect(canRepeat({ ...row(SOURCE_SETS), deletedAt: '2026-12-01T00:00:00.000Z' })).toBe(false);
+  });
+
   it('repeatPlanOf: top done working weight per exercise (the swap id when swapped)', () => {
     const { plan } = repeatPlanOf(SOURCE, 'same');
     expect(plan.weights).toEqual({
@@ -382,8 +411,8 @@ describe('an open repeat draft (Move, Today, the widget)', () => {
 });
 
 describe('the header and the route', () => {
-  it('"Repeat of Session {n} · {date}" from the repeated session; none for a plan draft', () => {
-    expect(repeatHeader(build())).toBe('Repeat of Session 7 · Dec 1');
+  it('"Repeat · Session {n} · {date}" from the repeated session; none for a plan draft', () => {
+    expect(repeatHeader(build())).toBe('Repeat · Session 7 · Dec 1');
     expect(repeatHeader({})).toBeNull();
   });
 

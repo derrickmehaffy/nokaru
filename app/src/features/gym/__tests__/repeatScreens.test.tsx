@@ -1,7 +1,7 @@
 /**
  * "Do this again" through the real tap path: the review's button (only on a saved gym session, not a
  * walk, and not while another gym session is open), its one-line fill choice, the gym day it opens
- * (the "Repeat of" header, the gates as for a plan session), Move's Next and Resume, and the cover at
+ * (the "Repeat · Session" header, the gates as for a plan session), Move's Next and Resume, and the cover at
  * 1× and 2× (Set 1 above the fold; the choice's targets at least 48 dp).
  */
 import { PixelRatio, StyleSheet } from 'react-native';
@@ -177,6 +177,13 @@ describe('the review’s Do this again', () => {
     expect(screen.queryByTestId('repeat-open')).toBeNull();
   });
 
+  it('a gym session with no done working set does not offer it (nothing to repeat)', async () => {
+    saveSession(db, session(5, [set('leg-press', 0, { warmup: true, weight: 60 }), set('leg-press', 1, { done: false, reps: null }), set('chest-press', 1, { done: false, reps: null })], { clientId: UUID(50), sequenceNo: 3 }));
+    await openReview(UUID(50));
+    expect(screen.queryByTestId('repeat-open')).toBeNull();
+    expect(screen.queryByTestId('repeat-blocked')).toBeNull();
+  });
+
   it('not while another gym session is open: it says to finish or discard it first', async () => {
     saveDraft(initDraft(db));
     await openReview(UUID(2));
@@ -189,20 +196,21 @@ describe('the review’s Do this again', () => {
     await fireEvent.press(screen.getByTestId('repeat-open'));
     expect(screen.getByTestId('repeat-fill-next')).toHaveTextContent(copy['repeat.fill.next']);
     expect(screen.getByTestId('repeat-fill-same')).toHaveTextContent(copy['repeat.fill.same']);
+    expect(screen.getByText('Starting weights')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('repeat-cancel'));
     expect(screen.queryByTestId('repeat-fill-next')).toBeNull();
     expect(screen).toHavePathname(`/history/session/${UUID(2)}`);
     expect(loadDraft()).toBeNull();
   });
 
-  it('Suggest next opens the gym day on the repeat: "Repeat of Session 2 · Nov 12", its order, and the plan unchanged', async () => {
+  it('Suggest next opens the gym day on the repeat: "Repeat · Session 2 · Nov 12", its order, and the plan unchanged', async () => {
     const before = nextSequenceNo(db);
     await openReview(UUID(2));
     await fireEvent.press(screen.getByTestId('repeat-open'));
     await fireEvent.press(screen.getByTestId('repeat-fill-next'));
     await screen.findByTestId('gym-day');
     expect(screen).toHavePathname('/gym/day');
-    expect(screen.getByTestId('gym-header')).toHaveTextContent('Repeat of Session 2 · Nov 12');
+    expect(screen.getByTestId('gym-header')).toHaveTextContent('Repeat · Session 2 · Nov 12');
     const d = loadDraft()!;
     expect(d).toMatchObject({ repeatOf: UUID(2), sequenceNo: before - 1, suggested: true });
     expect(d.exercises['chest-press' as SlotId].exercise).toBe('db-bench');

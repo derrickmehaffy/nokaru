@@ -171,7 +171,7 @@ export interface GymDraft {
 export type RepeatFill = 'next' | 'same';
 
 export interface RepeatPlan {
-  /** The repeated session's number and day, for "Repeat of Session {n} · {date}". */
+  /** The repeated session's number and day, for "Repeat · Session {n} · {date}". */
   sequenceNo: number;
   localDate: string;
   fill: RepeatFill;
@@ -445,19 +445,30 @@ export function createDraft(args: {
 /** The parts of a saved session a repeat is built from. */
 export type RepeatSource = Pick<WorkoutSessionRow, 'clientId' | 'sequenceNo' | 'localDate' | 'sets'>;
 
+/** The slots of a saved session with at least one done working set: the lifts a repeat repeats (PM). */
+export function doneSlotsOf(sets: readonly WorkoutSet[] | null | undefined): Set<SlotId> {
+  const out = new Set<SlotId>();
+  for (const set of sets ?? []) {
+    if (set.done && !set.warmup && (SLOTS as readonly string[]).includes(set.exerciseId)) out.add(set.exerciseId as SlotId);
+  }
+  return out;
+}
+
 /**
- * What a repeat takes from the saved session: per slot it did, the exercise actually done (its
- * swap when swapped) and its working-set count; per exercise, its top done working weight; and
- * the order its slots were saved in (then any slot it didn't do, in program order).
+ * What a repeat takes from the saved session (PM ruling: only the lifts with at least one done
+ * working set; a lift shown but never started is left out): per such slot, the exercise actually
+ * done (its swap when swapped) and its working-set count; per exercise, its top done working
+ * weight; and the order those slots were saved in (then every other slot, in program order).
  */
 export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: RepeatPlan; order: SlotId[] } {
+  const done = doneSlotsOf(source.sets);
   const picks: Partial<Record<SlotId, string>> = {};
   const sets: Partial<Record<SlotId, number>> = {};
   const byVariant = new Map<string, WorkoutSet[]>();
   const order: SlotId[] = [];
   for (const set of source.sets ?? []) {
     const slot = set.exerciseId as SlotId;
-    if (!(SLOTS as readonly string[]).includes(slot)) continue;
+    if (!done.has(slot)) continue;
     if (!order.includes(slot)) order.push(slot);
     if (picks[slot] === undefined) {
       // A swap the library knows for this slot, else the slot's main exercise.
@@ -468,7 +479,6 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     const key = set.swapId ?? set.exerciseId;
     byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
   }
-  for (const slot of order) if (sets[slot] === undefined) sets[slot] = 1;
   const weights: RepeatPlan['weights'] = {};
   for (const [key, list] of byVariant) {
     const top = topWorkingWeight(list, exerciseLoad(key));
@@ -482,7 +492,7 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
  * "Do this again" (P14 phase 1): a new draft from a saved session. Its slots in that session's
  * order, each with its working-set count (warm-up sets by the usual rule); each exercise it did
  * re-checked at today's gym with selectExercise (that exercise as lastUsed, so it stays while still
- * possible, else the usual swap or skip); a slot it skipped is left out (Not here). Weights by
+ * possible, else the usual swap or skip); a slot with no done working set is left out (Not here). Weights by
  * `fill` (repeatWeight). `sequenceNo` is the current highest plan number (nextSequenceNo − 1): the
  * plan never advances. The readiness hold applies as for a plan session.
  */
