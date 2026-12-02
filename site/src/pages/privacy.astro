@@ -15,6 +15,7 @@ const updated = '2026-12-02';
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
     {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
+    {/* HELD: P11 recovery hint (design 2026-12-02-p11-recovery-hint; app PR to come), aimed at 1.7. Live in the release that ships it. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -154,11 +155,13 @@ const updated = '2026-12-02';
           <li><strong>Heart rate:</strong> a workout's or gym session's average and maximum heart rate, and each gym set's heart rate and recovery. Without it, they're left blank.</li>
           <li><strong>Active calories burned:</strong> a workout's or gym session's active calories. Without it, they're left blank.</li>
           <li><strong>Distance:</strong> a workout's distance. Without it, you can still type one.</li>
+          <li><strong>Resting heart rate</strong> and <strong>heart rate variability</strong> (Settings › Health Connect › Recovery hint): only if you turn on the recovery hint. Either one alone works.</li>
           <li><strong>Health data history</strong> (Android 14 and later): only if you choose to import workouts from more than 30 days ago.</li>
         </ul>
       </li>
       <li><strong>Only for your workouts' times.</strong> Heart rate, calories and distance are read only for the time of a workout or gym session (and, for a gym set's recovery, the minute after it), not all day.</li>
-      <li>What Nokaru reads is stored on your phone and synced to your server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising. The Claude connector leaves it out unless you allow Health Connect data.</li>
+      <li><strong>The recovery hint stays on your phone.</strong> If you turn on the recovery hint, Nokaru reads your resting heart rate and heart rate variability from Health Connect to compare each night with your own recent usual. These stay on your phone: they're never sent to Nokaru's server or shown to Claude. Nokaru keeps one value of each per night, with the name of the app that recorded them, and clears them when you sign out.</li>
+      <li>Everything else Nokaru reads is stored on your phone and synced to your server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising. The Claude connector leaves it out unless you allow Health Connect data.</li>
       <li>You can revoke any permission in Android's Health Connect settings at any time. What's already synced stays on your server until you delete it.</li>
     </ul>
 
