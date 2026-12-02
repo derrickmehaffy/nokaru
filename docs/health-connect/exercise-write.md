@@ -49,29 +49,42 @@ Checked 2026-12-02. Labels:
 ### A. Emulator (QA 1; no Samsung Health)
 
 - **Setup:**
-  - An **Android 14+** AVD, which has Health Connect built in (vendor-doc, inference for emulators).
   - A Nokaru dev build with `WRITE_EXERCISE` and the #168 code.
-  - A stand-in "other app" writer.
+  - A stand-in "other app" writer (the Toolbox, below).
 - **The writer:** Google's **Health Connect Toolbox** writes any record type under its own package, so its records have a different data origin (vendor-doc; the origin use is inference).
   - **Approved by the owner (2026-12-02, through the PM), for the QA emulator only, never his phone.** It's an APK, outside COMMON §7's standing download OK, so these conditions apply (security on #492):
-    - download only from the official link (`goo.gle/health-connect-toolbox`, a ZIP, installed with adb);
-    - record the APK's **sha256** in the QA notes;
-    - install it only on a **throwaway QA AVD** (for example emulator-5560), never on the shared Fold AVDs;
-    - **uninstall it after the run;**
+    - download only from the official link (`goo.gle/health-connect-toolbox`, a ZIP);
+    - record the **sha256 of both the ZIP and the APK** in the QA notes;
+    - install it only on a **throwaway QA AVD**, never on the shared Fold AVDs;
+    - **uninstall it after the run** and delete the AVD, ZIP and APK (cleanup, below);
     - **never commit it** to the repo or use it in CI.
   - **When:** QA 1 runs plan A **after #492 merges** and the #168 code is in a dev build.
   - **Without it:** unit-test the matching with `FakeHealthConnectClient`, and skip A2 and A3 on the device.
 
+**Running it** (all adb through the guarded wrapper, COMMON §7):
+
+1. **Make the throwaway AVD:** a **Google APIs, API 34+** image, which has Health Connect built in (vendor-doc; inference for emulators):
+   `avdmanager create avd -n nokaru-qa-hc -k "system-images;android-34;google_apis;x86_64"`
+2. **Boot it with `app/scripts/emu-start.sh nokaru-qa-hc <port>`.** The machine allows **two emulators at once**, and the script refuses a third. If two are running, stop one of yours, or ask the PM which to stop.
+3. **Unzip the Toolbox into a new, empty directory** (it's untrusted data), record both sha256s, then install both apps through the wrapper:
+   `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh install <toolbox>.apk` (and the same for the Nokaru dev build).
+4. **Run A1–A9.**
+5. **Clean up:**
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh uninstall <toolbox package>`;
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh emu kill`;
+   - `avdmanager delete avd -n nokaru-qa-hc`;
+   - delete the ZIP, the APK and their directory.
+
 | # | Steps | Expected |
 |---|---|---|
 | A1 | Finish a gym session with no other app's session | One `ExerciseSessionRecord`: origin `app.nokaru`, strength type, our start and end, `clientRecordId` = the session's `clientId`. **No** calorie or heart-rate records from Nokaru. |
-| A2 | Toolbox writes a strength session covering 70% of the gym visit, **before** we finish | We **don't** write. `linkedExternalId` is set; `externalCalories` comes from the Toolbox's calories, labelled. |
-| A3 | Toolbox writes the overlapping session **after** ours was written | On the next foreground or sync, our HC record is deleted by `clientRecordId` and the link is set. |
+| A2 | Toolbox writes a strength session covering 70% of the gym visit, **plus an `ActiveCaloriesBurnedRecord` in the same window**, **before** we finish | We **don't** write. `linkedExternalId` is set; `externalCalories` comes from the Toolbox's calories, labelled. |
+| A3 | Toolbox writes the overlapping session **after** ours was written; then send Nokaru to the background and reopen it (or tap "Sync now") to trigger the re-match | Our HC record is deleted by `clientRecordId` and the link is set. |
 | A4 | Toolbox session overlaps only 30% | We write ours; both records exist; no link. |
 | A5 | Edit our session's end time | Same record upserted (higher `clientRecordVersion`), no duplicate; re-match runs. |
 | A6 | Delete the workout | Our HC record is deleted. |
-| A7 | With A4's two records, read HC's exercise-duration aggregate with each app first in the priority list | Record whether the total is de-duplicated. **This settles the open question in §1.** |
-| A8 | Revoke `WRITE_EXERCISE`, then finish a session | No write, no crash; the setting shows as off. |
+| A7 | With A4's two records, set the order in **Health Connect settings › Data and access › Activity › App priority**, with each app first in turn. Each time, read `aggregate(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)` over the window, from a dev-build debug log (App 1 adds it with #168) | Record whether the total is de-duplicated. **This settles the open question in §1.** |
+| A8 | Revoke `WRITE_EXERCISE` in Health Connect settings › Apps › Nokaru, or with `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell pm revoke app.nokaru android.permission.health.WRITE_EXERCISE`; then finish a session | No write, no crash; the setting shows as off. |
 | A9 | A gym session plus an ad-hoc walk overlapping it | Nokaru never writes two overlapping records of its own. |
 
 ### B. The owner's Fold (owner-run; sessions never touch his phone, COMMON §7)
