@@ -49,6 +49,7 @@ import {
 } from '@nokaru/shared';
 import { z } from 'zod';
 
+import { BodyMeasurementInput, bodyIssues } from '../features/progress/body/shared';
 import type { OutboxValidator, PushEntity } from './outbox';
 
 export { MAX_ITEMS } from '@nokaru/shared';
@@ -71,6 +72,12 @@ const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
   for (const i of sleepIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
 };
 const SleepNightCreate = SleepNightInput.strict().superRefine(sleepRules);
+/** body-measurements.md §1 (P10), with its cross-field rules checked at enqueue as the server will. */
+const bodyRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
+  for (const i of bodyIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
+};
+const BodyCreate = BodyMeasurementInput.strict().superRefine(bodyRules);
+const BodyUpdate = BodyMeasurementInput.omit({ clientId: true }).partial().strict().superRefine(bodyRules);
 const SleepNightUpdate = SleepNightInput.omit({ clientId: true }).partial().strict().superRefine(sleepRules);
 /** A PUT replaces `sets` / `cardio` whole (docs/contracts/gym.md), so updates send full arrays. */
 const WorkoutSessionCreate = WorkoutSessionInput.strict();
@@ -153,6 +160,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   activity_sessions: { create: ActivityCreate, update: ActivityUpdate },
   user_recipes: { create: UserRecipeCreate, update: UserRecipeUpdate },
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
+  body_measurements: { create: BodyCreate, update: BodyUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */
