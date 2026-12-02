@@ -967,6 +967,20 @@ export type SomethingHurt = z.infer<typeof SomethingHurt>;
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
  */
+/**
+ * gym-repeats.md §1: a routine's name as stored on a session, 1-60 characters after trimming, with
+ * no control characters, bidi overrides or line separators (the same set the connector strips).
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const ROUTINE_NAME_MAX = 60;
+export const RoutineName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_NAME_MAX)
+  .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
+
 export const WorkoutSessionInput = z.object({
   clientId: ClientId,
   localDate: LocalDate,
@@ -987,7 +1001,38 @@ export const WorkoutSessionInput = z.object({
   enrichment: Nullable(ActivityEnrichment),
   /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
   effort: Nullable(SessionEffort),
+  /** P14 phase 2 (gym-repeats.md §1): the clientId of the session this repeats; never looked up on write. */
+  repeatOf: Nullable(ClientId),
+  /** P14 phase 2: the saved routine's clientId, with a snapshot of its name; set together. */
+  routineId: Nullable(ClientId),
+  routineName: Nullable(RoutineName),
 });
+
+export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self';
+
+/**
+ * gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored (a create's
+ * input, or a PUT merged onto the stored row). Messages name the field, never the value.
+ */
+export function sessionRepeatIssues(row: {
+  clientId?: unknown;
+  repeatOf?: unknown;
+  routineId?: unknown;
+  routineName?: unknown;
+}): Array<{ path: string[]; message: string; code: SessionRepeatIssueCode }> {
+  const out: ReturnType<typeof sessionRepeatIssues> = [];
+  const set = (v: unknown) => v !== null && v !== undefined;
+  if (set(row.routineId) !== set(row.routineName)) {
+    out.push({ path: [set(row.routineId) ? 'routineName' : 'routineId'], message: 'routineId and routineName come together', code: 'routine_name_mismatch' });
+  }
+  if (set(row.repeatOf) && set(row.routineId)) {
+    out.push({ path: ['repeatOf'], message: 'A repeat or a routine session, not both', code: 'repeat_and_routine' });
+  }
+  if (set(row.repeatOf) && row.repeatOf === row.clientId) {
+    out.push({ path: ['repeatOf'], message: 'Not the session itself', code: 'repeat_of_self' });
+  }
+  return out;
+}
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
 export const WorkoutSession = WorkoutSessionInput.extend(Synced);
