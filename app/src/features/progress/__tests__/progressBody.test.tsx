@@ -4,7 +4,8 @@
  * user's unit; arm side asked once; no bands, targets or ratios in the copy.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { sql } from 'drizzle-orm';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -165,6 +166,62 @@ describe('Progress › Body', () => {
     await press('body-arm-left');
     await button('Save');
     await waitFor(() => expect(measurementOn(db, '2026-11-28')).toMatchObject({ armCm: 35.1, armSide: 'left', waistCm: null }));
+  });
+
+  // QA 2 on #469: the sheet was drawn inside the card, so Save was out of reach on the cover
+  it.each([
+    ['cover, font 1.0', 360, 1],
+    ['cover, font 2.0', 360, 2],
+    ['unfolded, font 1.0', WIDE_BREAKPOINT + 100, 1],
+    ['unfolded, font 2.0', WIDE_BREAKPOINT + 100, 2],
+  ])('%s: Measure opens at screen level, outside the Body card, with Save and Cancel in it', async (_name, width, fontScale) => {
+    setDims({ width, fontScale });
+    await renderProgress();
+    await button('Measure');
+    const card = screen.getByTestId('body-card');
+    const sheet = screen.getByTestId('body-measure-sheet-panel');
+    const inside = (node: { parent: unknown } | null, root: unknown): boolean => (node ? node === root || inside(node.parent as { parent: unknown } | null, root) : false);
+    expect(inside(sheet as never, card)).toBe(false);
+    expect(within(sheet).getByRole('button', { name: 'Save' })).toBeOnTheScreen();
+    expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeOnTheScreen();
+    await button('Cancel');
+    expect(screen.queryByTestId('body-measure-sheet-panel')).toBeNull();
+  });
+
+  it('a third reading hidden again (the two now agree) is not averaged in', async () => {
+    setDims({ width: 360, fontScale: 1 });
+    useProfile.setState({ profile: { ...PROFILE, units: 'metric' } });
+    await renderProgress();
+    await button('Measure');
+    await type('body-waistCm-0', '96');
+    await type('body-waistCm-1', '98');
+    await type('body-waistCm-2', '97');
+    await type('body-waistCm-1', '96.2');
+    expect(screen.queryByTestId('body-waistCm-2')).toBeNull();
+    await button('Save');
+    await waitFor(() => expect(measurementOn(db, '2026-11-28')?.waistCm).toBe(96.1));
+  });
+
+  it('a site with one reading holds Save and says so, never dropped silently', async () => {
+    useProfile.setState({ profile: { ...PROFILE, units: 'metric' } });
+    await renderProgress();
+    await button('Measure');
+    await type('body-waistCm-0', '96');
+    await type('body-waistCm-1', '96.4');
+    await press('body-add-hipsCm');
+    await type('body-hipsCm-0', '104');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByText('Add a second Hips reading to save it.')).toBeOnTheScreen();
+    await type('body-hipsCm-1', '104.4');
+    await button('Save');
+    await waitFor(() => expect(measurementOn(db, '2026-11-28')).toMatchObject({ waistCm: 96.2, hipsCm: 104.2 }));
+  });
+
+  it('one measurement is said in the singular', async () => {
+    useProfile.setState({ profile: { ...PROFILE, units: 'metric' } });
+    db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('c0000000-0000-4000-8000-000000000001', 'x', '2026-11-27', '2026-11-27T08:00:00.000Z', 96.5)`);
+    await renderProgress();
+    expect(screen.getByLabelText('Waist: 1 measurement, latest 96.5 cm, first 96.5 cm')).toBeOnTheScreen();
   });
 
   it('copy: no bands, ratios, targets, ideal values or body fat', () => {
