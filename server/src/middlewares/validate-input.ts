@@ -346,10 +346,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
-        // barcode and dataSource are in the shared schema ahead of the server (foods-barcode.md §4):
-        // dropped, as unknown keys were, until the barcode server PR stores them
-        delete created.barcode;
-        delete created.dataSource;
         if (isEmpty(created.nutrients)) created.nutrients = null;
         if (created.nutrients && created.source !== 'label') refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
         checkFoodBarcode(created);
@@ -358,10 +354,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === MY_FOOD && parsed.data) {
-        delete (parsed.data as Record<string, unknown>).barcode;
-        delete (parsed.data as Record<string, unknown>).dataSource;
-      }
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
