@@ -10,7 +10,7 @@ import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
-import { isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
@@ -41,13 +41,16 @@ const field = (ctx: Ctx, name: string): string | undefined => {
 
 const Note = z.string().max(MAX_NOTE);
 
-const FakeKind = z.enum(['meal', 'label', 'scale', 'unknown']);
+const FakeKind = z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']);
 /** `X-Fake-Kind`, for the fake estimator only. */
 const fakeKindOf = (ctx: Ctx) => {
   const parsed = FakeKind.safeParse(ctx.request.headers['x-fake-kind']);
   return parsed.success ? parsed.data : undefined;
 };
 const UnitHint = z.enum(['lb', 'kg']);
+
+/** A retried create whose first request saved nothing: stored like a failed estimate. */
+const UNESTIMATED: PhotoEstimateResult = { status: 'failed', error: 'model' };
 
 export default ({ strapi }: { strapi: Core.Strapi }) => {
   const photoEstimator = (): PhotoEstimator =>
@@ -93,8 +96,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return result;
   };
 
+  /**
+   * Whether a create's ledger answer means its meal exists (409). `in_flight` waits for the first
+   * request's row (sync.md "A 409 means the row exists"); without one, the retry is saved
+   * unestimated instead of a 409 that would make the app regenerate the clientId and pay again.
+   */
+  const alreadySaved = async (result: PhotoEstimateResult | Refusal, clientId: string): Promise<boolean> =>
+    result === 'saved' || (result === 'in_flight' && (await awaitInFlight(strapi, MEAL, clientId)) === 'saved');
+
   /** A preview call: limits are 429, a failed estimate 502. */
   const preview = async (ctx: Ctx, mode: PhotoEstimateInput['mode']): Promise<PhotoEstimate> => {
+    // photo.md "Receipt photos": an auto photo may answer a receipt only for an app that says it
+    // understands one (older parsers don't know the kind)
+    const allowReceipt = mode === 'auto' && ['1', 'true'].includes(String(field(ctx, 'allowReceipt') ?? ''));
     const ownerId = await ownerOf(ctx);
     const noteField = field(ctx, 'note');
     const note = noteField === undefined ? undefined : Note.safeParse(noteField);
@@ -109,6 +123,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       mode,
       note: note?.success ? note.data || undefined : undefined,
       unitHint: hint?.success ? hint.data : undefined,
+      allowReceipt,
       // Read only while the fake estimator is on (camera contract S3); ignored otherwise
       ...(aiFakeOn() ? { fakeKind: fakeKindOf(ctx) } : {}),
     });
@@ -120,7 +135,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     if (done.status === 'failed') fail(502, done.error, 'The photo could not be estimated');
     const estimate = (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
     // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale
-    return estimate.kind === 'meal' ? calibrated(estimate, note?.success ? note.data || undefined : undefined) : estimate;
+    if (estimate.kind === 'meal') return calibrated(estimate, note?.success ? note.data || undefined : undefined);
+    // A receipt names the dish: no calibration factor, only the display range (photo.md "Receipt photos")
+    if (estimate.kind === 'receipt') return { ...estimate, range: calibrateMealPhoto(estimate.items, { factor: 1, confidence: estimate.confidence }).range };
+    return estimate;
   };
 
   /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
@@ -146,9 +164,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      // `receipt` is in the shared schema ahead of the server (photo.md "Receipt photos"): refused
-      // here as before until the receipt estimator lands, and receiptPhoto isn't announced yet
-      if (!mode.success || mode.data === 'receipt') fail(400, 'invalid_mode', 'mode must be auto, meal, label or scale');
+      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale or receipt');
       ctx.body = { data: await preview(ctx, mode.data!) };
     },
 
@@ -192,8 +208,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
-      // Until the receipt server PR stores it (photo.md "Receipt photos"), as an unknown key was
-      delete data.photoKind;
+      // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
+      if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
       // Already saved: 409 before any image work, model call or thumbnail
       const exists = await strapi.db.query(MEAL).findOne({ where: { clientId: data.clientId }, select: ['id'] });
@@ -207,9 +223,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           applyLabel(data, data.label as LabelValues, String(data.description));
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'label', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
-          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           if (r === 'daily_limit' || r === 'budget') {
             Object.assign(data, { source: 'label', estimateStatus: 'failed', estimateError: r, items: [], calories: null, proteinG: null });
           } else if (r.status === 'failed') {
@@ -243,9 +260,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             Number.isFinite(hint) && hint > MIN_PHOTO_MEAL_FACTOR && hint <= MAX_PHOTO_MEAL_FACTOR && consistent && !noteStatesAmount(String(data.description)) ? hint : null;
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
-          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
           const own = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
           if (r === 'daily_limit' || r === 'budget') {

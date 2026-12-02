@@ -4,7 +4,8 @@
  * with an unknown sled), and when the weight isn't loadable, "Closest you can load: 95 (2.5 under)"
  * with a one-tap "Use 95" that sets the lift's weight. Never snaps silently. The plate sizes used,
  * in words for screen readers too. A lift in another unit than the plates gets one line saying
- * which unit the plates are in, and no math (PM).
+ * which unit the plates are in, and no math (PM), with a link to this gym's equipment screen, where
+ * the plates' unit and sizes are set (QA 1's follow-up on #391).
  *
  * A bottom sheet on the cover screen, a side sheet at 600 dp and up (AdaptiveSheet).
  */
@@ -12,6 +13,7 @@ import type { ComponentRef, RefObject } from 'react';
 import { Text, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
+import { gymsCopy } from '@/features/gyms/copy';
 import { body, headline } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from './copy';
@@ -28,10 +30,12 @@ export interface PlatesSheetProps {
   onClose: () => void;
   /** "Use 95": sets the lift's weight to what can be loaded. */
   onUse: (weight: number) => void;
+  /** Opens this gym's equipment screen (the unit-mismatch line's link); omitted, no link. */
+  onEditPlates?: () => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
-export function PlatesSheet({ machine, total, setup, onClose, onUse, returnFocusRef }: PlatesSheetProps) {
+export function PlatesSheet({ machine, total, setup, onClose, onUse, onEditPlates, returnFocusRef }: PlatesSheetProps) {
   const { t } = useTheme();
   const { base, available, unit } = setup;
   const r = platesPerSide({ total, base, available });
@@ -61,6 +65,15 @@ export function PlatesSheet({ machine, total, setup, onClose, onUse, returnFocus
           >
             {fmt('plates.unitMismatch', { unit })}
           </Text>
+          {onEditPlates ? (
+            <GymButton
+              testID="plates-edit"
+              primary
+              label={gymsCopy['plates.editLink']}
+              accessibilityLabel={gymsCopy['plates.editLink.a11y']}
+              onPress={onEditPlates}
+            />
+          ) : null}
           <GymButton testID="plates-close" label={copy['plates.close']} onPress={onClose} />
         </View>
       ) : (

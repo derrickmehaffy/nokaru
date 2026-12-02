@@ -13,11 +13,20 @@ describe('stripIdentifiers (security’s cases on #364)', () => {
     ['Call us (555) 123-4567', 'Call us (555)'],
     ['Rewards #48213990', 'Rewards'],
     ['Fax 1234 5678', 'Fax'],
+    ['Tel 555.123.4567', 'Tel'],
+    ['Ordered 12/01/2026', 'Ordered'],
+    // Security on #396: a unit word never shields an identifier
+    ['Card 4111111111111111 g', 'Card g'],
+    ['Loyalty 98765432 cal', 'Loyalty cal'],
+    ['Acct 1234 5678 lb', 'Acct lb'],
+    ['Phone 5551234567kcal', 'Phone kcal'],
+    ['order 4567 oz', 'order oz'],
+    ['Ref 1234.56 mg', 'Ref mg'],
   ])('%s → %s', (input, out) => {
     expect(stripIdentifiers(input)).toBe(out);
   });
 
-  it.each(['#9 Italian Night Club', '8 in', '2 × Coke', 'Box 7', 'Combo 12', 'No onion, no mayo'])('%s stays as it is', (text) => {
+  it.each(['#9 Italian Night Club', '8 in', '2 × Coke', 'Box 7', 'Combo 12', 'No onion, no mayo', 'About 1000 kcal', '12345 kcal in all', '1200 mg sodium', '1500 calories', 'about 1200 kcal', '1000 Calories', '2300 mg', '1200.5 kcal', '450 g', '16 oz', '12 lb'])('%s stays as it is', (text) => {
     expect(stripIdentifiers(text)).toBe(text);
   });
 });
