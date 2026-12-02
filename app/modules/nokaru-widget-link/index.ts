@@ -24,6 +24,12 @@ export interface NokaruWidgetLinkModule {
   peekLaunch(): WidgetLaunch | null;
   /** Removes the widget extras from the latest intent, so they can't be read again. */
   clearLaunch(): void;
+  /**
+   * An id for the intent that started the current activity: the same after a recreate (font,
+   * dark mode or display size change), new for each new launch. Null with no activity. Missing
+   * in dev clients built before it.
+   */
+  launchKey?(): string | null;
 }
 
 export default requireOptionalNativeModule<NokaruWidgetLinkModule>('NokaruWidgetLink');
