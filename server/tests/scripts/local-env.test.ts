@@ -110,3 +110,34 @@ it('refuses when .env is not git-ignored, or the port is bad; leaves no temp fil
   for (const port of ['80', 'x', '70000']) expect(run('--port', port).status).not.toBe(0);
   expect(execFileSync('ls', ['-a', server], { encoding: 'utf8' })).not.toMatch(/\.env\.local-env\./);
 });
+
+describe('the guards for a future .env.example (QA 3 on #405)', () => {
+  const withExample = (extra: string) => writeFileSync(join(server, '.env.example'), `${readFileSync(join(SERVER, '.env.example'), 'utf8')}\n${extra}\n`);
+
+  it.each([
+    ['a URL on a key it doesn’t own', 'NEW_WEBHOOK=https://hooks.example.org/x', /URL survived/],
+    ['a placeholder secret on a key it doesn’t own', 'NEW_SALT=tobemodified', /placeholder secret survived/],
+  ])('%s: refused, no .env written, no temp file left', (_n, line, message) => {
+    withExample(line);
+    const out = run();
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toMatch(message);
+    expect(existsSync(join(server, '.env'))).toBe(false);
+    expect(execFileSync('ls', ['-a', server], { encoding: 'utf8' })).not.toMatch(/\.env\.local-env\./);
+  });
+
+  it('an Anthropic key in the example never survives: the script always writes its own, empty', () => {
+    withExample('ANTHROPIC_API_KEY=sk-ant-not-a-real-key');
+    expect(run().status).toBe(0);
+    const text = readFileSync(join(server, '.env'), 'utf8');
+    expect(text).not.toContain('sk-ant');
+    expect(text.match(/^ANTHROPIC_API_KEY=/gm)).toEqual(['ANTHROPIC_API_KEY=']);
+  });
+
+  it('Cloud, remote database, SMTP and Resend keys are dropped even when uncommented', () => {
+    withExample(['CLOUD_APP_URL=x', 'DATABASE_PASSWORD=x', 'DATABASE_HOST=x', 'DATABASE_URL=x', 'EMAIL_SMTP_PASS=x', 'RESEND_API_KEY=x'].join('\n'));
+    expect(run().status).toBe(0);
+    const env = envOf(readFileSync(join(server, '.env'), 'utf8'));
+    for (const key of ['CLOUD_APP_URL', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_URL', 'EMAIL_SMTP_PASS', 'RESEND_API_KEY']) expect(env).not.toHaveProperty(key);
+  });
+});

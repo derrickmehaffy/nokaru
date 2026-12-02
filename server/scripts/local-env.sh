@@ -94,7 +94,7 @@ declare -A written=()
 # Development only, checked on what was written: no placeholder secret, no remote URL, no key
 if grep -qiE '^[A-Z][A-Z0-9_]*=.*tobemodified' "$tmp"; then die "a placeholder secret survived: .env not written"; fi
 if grep -qE '^[A-Z][A-Z0-9_]*=.*https?://' "$tmp"; then die "a URL survived: .env not written"; fi
-if grep -qE '^ANTHROPIC_API_KEY=.+' "$tmp"; then die "an Anthropic key survived: .env not written"; fi
+# (No Anthropic-key check: ANTHROPIC_API_KEY is in set_to, so it's always written empty, once.)
 
 chmod 600 "$tmp"
 mv -f "$tmp" "$target"
