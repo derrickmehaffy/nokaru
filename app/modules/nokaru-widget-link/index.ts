@@ -32,11 +32,11 @@ export interface NokaruWidgetLinkModule {
    */
   launchKey?(): string | null;
   /**
-   * The nokaru:// link the current activity's launch intent carried (a VIEW intent, not re-opened
-   * from recents), or null: no link (the launcher icon), another scheme, or no activity. Works
-   * before React Native has the activity (the first open after an app update), so JS can use it
-   * when expo-router's initial-URL read timed out (src/features/widget/launchOnce.ts). Missing in
-   * dev clients built before it.
+   * The nokaru:// link of the current activity's latest intent (a new intent delivered to it, else
+   * its launch intent; a VIEW intent, not re-opened from recents), or null: no link (the launcher
+   * icon), another scheme, or no activity. Works before React Native has the activity (the first
+   * open after an app update), so JS can use it when expo-router fell back to the root
+   * (src/features/widget/launchOnce.ts). Missing in dev clients built before it.
    */
   launchUri?(): string | null;
 }

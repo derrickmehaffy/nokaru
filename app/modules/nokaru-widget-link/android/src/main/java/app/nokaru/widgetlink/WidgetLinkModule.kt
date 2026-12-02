@@ -20,8 +20,10 @@ import java.util.UUID
  *
  * The activity: React Native's current one, or, before React Native has it (it's set on resume),
  * the launcher activity this module saw being created. After an app update the widget task starts
- * the JS runtime with no activity, so the first tap's MainActivity can be created well before
- * React Native resumes it, and JS asks for the launch link in between (LaunchUris).
+ * the JS runtime with no activity, and the system re-opens the app's task from recents with a
+ * plain launcher intent; the first widget tap then reaches that activity as a new intent before
+ * React Native resumes it or JS has mounted, so React Native's "url" event has no listener and its
+ * initial URL is the launcher intent's (none). JS asks launchUri for the link instead (LaunchUris).
  */
 class WidgetLinkModule : Module() {
   private class Delivered(val activity: WeakReference<Activity>, val intent: Intent)
@@ -128,11 +130,13 @@ class WidgetLinkModule : Module() {
       }
     }
 
-    // The nokaru:// link that started the current activity, or null (LaunchUris): the launch
-    // intent itself, never an onNewIntent link and never an earlier launch's.
+    // The nokaru:// link of the current activity's latest intent, or null (LaunchUris): the new
+    // intent delivered to this same activity if there was one (JS only asks when its root mounts,
+    // so that intent arrived before anything could handle it), else its launch intent. Never an
+    // earlier activity's intent, and null for a launch without a link.
     Function("launchUri") {
       try {
-        val intent = launchActivity()?.intent ?: return@Function null
+        val intent = latest() ?: return@Function null
         LaunchUris.launchUri(intent.action, intent.dataString, intent.flags)
       } catch (_: RuntimeException) {
         null
@@ -140,7 +144,8 @@ class WidgetLinkModule : Module() {
     }
 
     OnNewIntent { intent ->
-      val activity = appContext.currentActivity
+      // launchActivity(): the activity may not be React Native's current one yet (not resumed)
+      val activity = launchActivity()
       delivered = if (activity != null) Delivered(WeakReference(activity), intent) else null
     }
 

@@ -17,12 +17,14 @@
  * passes unchanged, as before.
  *
  * The first widget tap after an app update: the update's widget redraw started the JS runtime with
- * no activity, so the tap's MainActivity starts in a warm process and expo-router's read of the
- * launch link (React Native's getInitialURL, raced against a 150 ms timeout in
- * expo-router/build/fork/getInitialURLWithTimeout.js) can time out. expo-router then opens the
- * bare root and the widget's action is lost. So an initial bare-root link is swapped for the
- * native module's launchUri (the launch intent's own nokaru:// link; null for a launch without
- * one, so the launcher icon still opens the root) before the once-per-launch rule above.
+ * no activity and the system re-opened the app's task from recents with a plain launcher intent,
+ * so the tap reached MainActivity as a new intent before JS mounted (React Native's "url" event had
+ * no listener) and the initial URL was the launcher's (none). expo-router then opened the bare root
+ * and the widget's action was lost (an initial-URL read that times out after 150 ms in
+ * expo-router/build/fork/getInitialURLWithTimeout.js ends the same way). So an initial bare-root
+ * link is swapped for the native module's launchUri (the nokaru:// link of the activity's latest
+ * intent; null for a launch without one, so the launcher icon still opens the root) before the
+ * once-per-launch rule above.
  */
 import * as Linking from 'expo-linking';
 

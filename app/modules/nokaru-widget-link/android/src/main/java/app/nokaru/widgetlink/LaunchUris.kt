@@ -1,16 +1,17 @@
 package app.nokaru.widgetlink
 
 /**
- * The nokaru:// link the current launch intent opened the app with, for JS to use when
- * expo-router's own read of it timed out (the first widget tap after an app update).
+ * The nokaru:// link of the intent that opened MainActivity, for JS to use when expo-router got
+ * none and fell back to the root (the first widget tap after an app update).
  *
- * Why: after an update, WidgetRedrawOnUpdate runs the widget task, which starts the JS runtime
- * with no activity. The first tap then starts MainActivity in that warm process, and expo-router
- * asks React Native for the initial URL with a 150 ms timeout
- * (expo-router/build/fork/getInitialURLWithTimeout.js). React Native waits for the activity to
- * resume; on a slow first start after an update that takes longer, the timeout wins, the app opens
- * at the root and the widget's action (focus the meal box) is lost. JS asks this for the link
- * instead (app/src/features/widget/launchOnce.ts).
+ * Why (seen on the emulator): after an update, WidgetRedrawOnUpdate runs the widget task, which
+ * starts the JS runtime with no activity, and the system re-opens the app's task from recents
+ * (systemui's PackageUpdateActivity) with a plain launcher intent. The first widget tap then
+ * reaches that MainActivity as a new intent before JS has mounted: React Native's "url" event has
+ * no listener yet, and its initial URL is the launcher intent's (none), so the app opened at the
+ * root and the widget's action (focus the meal box) was lost. expo-router's 150 ms timeout on the
+ * initial URL (expo-router/build/fork/getInitialURLWithTimeout.js) ends the same way. JS asks the
+ * module for the link instead (app/src/features/widget/launchOnce.ts).
  *
  * Only a VIEW intent carrying a nokaru:// link counts, and never one re-opened from recents: a
  * launch with no link (the launcher icon) is null, never an earlier launch's link. Pure, so it's
