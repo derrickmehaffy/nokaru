@@ -15,6 +15,8 @@ import { offContact } from '../../../services/off';
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
+ * - `sleepNights`: this server keeps a night's sleep totals from Health Connect (sleep.md), so the app
+ *   may offer sleep;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -40,6 +42,7 @@ export default {
       gymPlates: true,
       receiptPhoto: true,
       gpsDistance: true,
+      sleepNights: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

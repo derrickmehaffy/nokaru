@@ -55,6 +55,12 @@ export const TYPES: TypeCase[] = [
     update: { note: 'Travel day, airport food' },
   },
   {
+    name: 'sleep-night',
+    path: '/api/sleep-nights',
+    input: () => ({ clientId: uuid(), localDate: '2026-11-28', minutesAsleep: 410, minutesInBed: 455, sleepStart: '2026-11-27T23:05:00.000-05:00', staged: true, source: 'health_connect', timeZone: 'America/New_York' }),
+    update: { minutesAsleep: 395 },
+  },
+  {
     name: 'workout-session',
     path: '/api/workout-sessions',
     input: () => ({

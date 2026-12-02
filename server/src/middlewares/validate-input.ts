@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -12,6 +12,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::weight-entry.weight-entry': WeightEntryInput,
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
+  'api::sleep-night.sleep-night': SleepNightInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,
@@ -26,6 +27,14 @@ const MY_FOOD = 'api::my-food.my-food';
 const USER_RECIPE = 'api::user-recipe.user-recipe';
 const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
+const SLEEP = 'api::sleep-night.sleep-night';
+/** The sleep fields its cross-field rules read (sleep.md §1). */
+const SLEEP_RULE_FIELDS = ['localDate', 'minutesAsleep', 'minutesInBed', 'sleepStart'] as const;
+/** sleep.md §1: the first rule a sleep night breaks, as its 400. Messages name the field only. */
+const checkSleep = (row: Record<string, unknown>) => {
+  const [issue] = sleepIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
 const SESSION = 'api::workout-session.workout-session';
 /** The activity fields its cross-field rules read (activity.md §1). */
 const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
@@ -346,6 +355,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       // unknown key was, until the effort server PR stores it
       if (config.uid === ACTIVITY || config.uid === SESSION) delete created.effort;
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
+      if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
@@ -402,6 +412,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           body.data = kept;
           await next();
         });
+      }
+      // sleep.md §1: the rules across fields, on the row as it will be stored
+      if (config.uid === SLEEP && SLEEP_RULE_FIELDS.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...SLEEP_RULE_FIELDS]);
+        if (stored) checkSleep({ ...stored, ...kept });
       }
       // activity.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
