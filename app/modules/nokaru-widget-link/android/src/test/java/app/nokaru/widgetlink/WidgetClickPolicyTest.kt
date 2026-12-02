@@ -49,4 +49,18 @@ class WidgetClickPolicyTest {
     assertFalse(WidgetLinks.isToken("AB".repeat(32)))
     assertFalse(WidgetLinks.isToken("ab".repeat(32) + "0"))
   }
+
+  @Test
+  fun aStampedLaunchKeepsItsIdAcrossARecreate() {
+    // The relaunched activity gets the same intent, already stamped: same id, nothing new stamped.
+    assertEquals("first" to false, LaunchKeys.resolve("first") { error("no new id for a stamped intent") })
+  }
+
+  @Test
+  fun aNewLaunchGetsANewIdToStamp() {
+    var n = 0
+    val newId = { "id" + (++n) }
+    assertEquals("id1" to true, LaunchKeys.resolve(null, newId))
+    assertEquals("id2" to true, LaunchKeys.resolve("", newId))
+  }
 }
