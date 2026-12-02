@@ -5,7 +5,9 @@
  * Plain numbers and dots only: no bands, ratios, targets, body fat or colour by value (#430 §1).
  * Shown only when the server announces `bodyMeasurements`.
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { count } from 'drizzle-orm';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Units } from '@nokaru/shared';
 
@@ -18,7 +20,11 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { Icon } from '@/ui/Icon';
 import { averageOf, measurementsBetween, needsThird, saveMeasurement } from './data';
+import { pfmt, photoCopy } from './photos/copy';
+import { photosOn, photosSupported, setPhotosOn } from './photos/data';
+import { bodyPhotos } from './photos/schema';
 import type { BodyMeasurementRow } from './schema';
 import { BODY_FIELDS, type BodyField } from './sites';
 import { bodyUnit, shown, toCm } from './units';
@@ -78,8 +84,59 @@ function Body({ db, today, units }: { db: Db; today: string; units: Units }) {
         <Button variant="secondary" icon="straighten" title={bodyCopy.measure} onPress={() => setMeasuring(true)} />
       </View>
       {rows.length === 0 ? <Text style={[caption, { color: t.muted }]}>{bodyCopy.empty}</Text> : sites.map((k) => <SiteTrend key={k} site={k} rows={rows} units={units} />)}
+      <PhotosEntry db={db} />
       {measuring ? <MeasureSheet db={db} today={today} units={units} rows={rows} onClose={() => setMeasuring(false)} /> : null}
     </View>
+  );
+}
+
+/**
+ * Progress photos (P10 PR B, design §4): off until turned on here, after a sheet that says in
+ * plain words where they're kept. Hidden where the build has no photo module.
+ */
+function PhotosEntry({ db }: { db: Db }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  const [setup, setSetup] = useState(false);
+  const [on, setOn] = useState(photosOn);
+  // Turned off on the photos screen, or by a sign-out: read again on coming back
+  useFocusEffect(useCallback(() => setOn(photosOn()), []));
+  const photos = useLive(() => (on ? (db.select({ n: count() }).from(bodyPhotos).get()?.n ?? 0) : 0), [db, on], ['body_photos']);
+  if (!photosSupported()) return null;
+  const title = on && photos > 0 ? pfmt(photoCopy.entryOn, { count: photos }) : photoCopy.entry;
+  return (
+    <>
+      <Pressable
+        testID="body-photos-entry"
+        accessibilityRole="button"
+        onPress={() => (on ? router.push('/body-photos') : setSetup(true))}
+        style={[styles.entry, { backgroundColor: t.surface2 }]}
+      >
+        <Text style={[body, { color: t.text, flex: 1 }]}>{title}</Text>
+        <Icon name="chevron_right" color={t.muted} />
+      </Pressable>
+      {setup ? (
+        <AdaptiveSheet open onClose={() => setSetup(false)} cover="bottom" inner="pane" title={photoCopy.setupTitle} testID="body-photos-setup">
+          <View style={{ gap: 10 }}>
+            {photoCopy.setupLines.map((line) => (
+              <Text key={line} style={[body, { color: t.text }]}>
+                {line}
+              </Text>
+            ))}
+            <Button
+              title={photoCopy.turnOn}
+              onPress={() => {
+                setPhotosOn(true);
+                setOn(true);
+                setSetup(false);
+                router.push('/body-photos');
+              }}
+            />
+            <Button variant="plain" title={photoCopy.notNow} onPress={() => setSetup(false)} />
+          </View>
+        </AdaptiveSheet>
+      ) : null}
+    </>
   );
 }
 
@@ -214,5 +271,6 @@ const styles = StyleSheet.create({
   dot: { position: 'absolute', left: '50%', marginLeft: -3, width: 6, height: 6, borderRadius: 3 },
   inputs: { flexDirection: 'row', gap: 8 },
   input: { flex: 1, minHeight: 48, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 12 },
+  entry: { minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, justifyContent: 'center' },
 });

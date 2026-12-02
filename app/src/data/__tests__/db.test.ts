@@ -36,6 +36,7 @@ describe('local database', () => {
       [
         'activity_sessions',
         'body_measurements',
+        'body_photos',
         'check_ins',
         'daily_steps',
         'day_offs',

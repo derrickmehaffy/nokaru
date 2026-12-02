@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { ApiError } from '@/api/client';
 import { signOut } from '@/auth/client';
+import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
+import { bodyPhotoCount } from '@/features/progress/body/photos/files';
 import { Button } from '@/auth/ui/kit';
 import { relativeWhen } from '@/features/claudeAccess/copy';
 import { unsyncedCounts, unsyncedPhrase } from '@/features/settings/serverSwitch';
@@ -100,6 +102,7 @@ export function SessionsScreen() {
   const sessions = load.state === 'ready' ? load.sessions : null;
   const others = sessions?.filter((s) => !s.current) ?? [];
 
+  const photoCount = confirm?.kind === 'self' ? bodyPhotoCount() : 0;
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
       <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
@@ -120,6 +123,13 @@ export function SessionsScreen() {
           <Text style={[body, { color: t.text, flex: 1 }]}>
             {`${unsyncedPhrase(confirm.unsynced)}. ${confirm.unsynced === 1 ? "It's" : "They're"} kept on this device until you sign in again.`}
           </Text>
+        </View>
+      ) : null}
+      {confirm.kind === 'self' && photoCount > 0 ? (
+        // Progress photos never outlive a sign-out (P10 S5), as in Settings › Sign out
+        <View accessible accessibilityRole="alert" testID="signout-photos-warning" style={[styles.warn, { backgroundColor: t.surface2 }]}>
+          <Icon name="photo_library" size={20} color={t.gold} />
+          <Text style={[body, { color: t.text, flex: 1 }]}>{pfmt(photoCopy.signOutWarning, { count: photoCount })}</Text>
         </View>
       ) : null}
       {error ? (

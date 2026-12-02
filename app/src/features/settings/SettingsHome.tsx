@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { getMe, signOut } from '@/auth/client';
+import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
+import { bodyPhotoCount } from '@/features/progress/body/photos/files';
 import type { MeResponse } from '@/auth/schemas';
 import { useOptionalDb } from '@/data/DbProvider';
 import { useDevOptions } from '@/state/devOptions';
@@ -81,7 +83,7 @@ export function SettingsHome() {
   const db = useOptionalDb();
   const devUnlocked = useDevOptions((s) => s.unlocked);
   const [me, setMe] = useState<Me>(null);
-  const [confirm, setConfirm] = useState<{ unsynced: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ unsynced: number; photos: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [editCalories, setEditCalories] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
@@ -131,7 +133,7 @@ export function SettingsHome() {
   };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
-  const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0 });
+  const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0, photos: bodyPhotoCount() });
   const doSignOut = async () => {
     setBusy(true);
     try {
@@ -167,6 +169,13 @@ export function SettingsHome() {
       ) : (
         <Text style={[body, { color: t.muted }]}>Your entries stay on this device until you sign in again.</Text>
       )}
+      {confirm.photos > 0 ? (
+        // Progress photos never outlive a sign-out (P10 S5): said with the count, before it happens
+        <View accessible accessibilityRole="alert" testID="signout-photos-warning" style={[styles.warn, { backgroundColor: t.surface2 }]}>
+          <Icon name="photo_library" size={20} color={t.gold} />
+          <Text style={[body, { color: t.text, flex: 1 }]}>{pfmt(photoCopy.signOutWarning, { count: confirm.photos })}</Text>
+        </View>
+      ) : null}
       <Button title="Sign out" icon="logout" busy={busy} onPress={() => void doSignOut()} />
       <Button variant="plain" title="Cancel" disabled={busy} onPress={() => setConfirm(null)} />
     </Sheet>

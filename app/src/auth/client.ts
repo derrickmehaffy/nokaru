@@ -33,6 +33,7 @@ import { userAgent } from '../api/userAgent';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
+import { clearBodyPhotos } from '../features/progress/body/photos/files';
 import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
 import { challengeCookieOf, clearChallenge, setChallenge } from './twoStepChallenge';
 
@@ -381,6 +382,9 @@ export async function signOut(notice: AuthNotice = null): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
+  // Progress photos never outlive a sign-out (P10 S5; Settings warns with the count first). Their
+  // rows go when the photos are next shown (body/photos/data.ts reconcilePhotos) or with the wipe.
+  clearBodyPhotos();
   // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
   try {
     await post('/sign-out', {}, { withToken: true });

@@ -37,6 +37,13 @@ import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
+// Progress photos (P10 PR B): the sign-out sheet says how many go with it
+const mockPhotoNames: string[] = [];
+jest.mock('../../../../modules/nokaru-body-camera', () => ({
+  __esModule: true,
+  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: () => [...mockPhotoNames], clear: jest.fn(() => (mockPhotoNames.length = 0)) },
+  BodyCameraView: null,
+}));
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
@@ -170,6 +177,8 @@ function seedEverything(db: Db) {
   db.run(sql`insert into user_recipes (clientId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags) values ('r1', ${NOW}, 'Chili', '[{"qty":"1 lb","name":"Beef"}]', '[]', 4, 30, '[]')`);
   db.run(sql`insert into sleep_nights (clientId, updatedAt, localDate, minutesAsleep, minutesInBed, staged, source, timeZone) values ('n1', ${NOW}, '2026-11-28', 420, 450, 1, 'health_connect', 'UTC')`);
   db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('b1', ${NOW}, '2026-11-28', ${NOW}, 96.5)`);
+  // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
+  db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -371,7 +380,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -522,6 +531,32 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('sign-out with progress photos on this phone (P10 S5)', () => {
+  afterEach(() => void (mockPhotoNames.length = 0));
+
+  it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
+    mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signing out deletes your 2 progress photos from this phone.')).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
+    expect(mockPhotoNames).toEqual([]);
+  });
+
+  it('no photos: no photo line', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('signout-photos-warning')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   });
 });
 
