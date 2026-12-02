@@ -181,6 +181,12 @@
     "byClient": {
       "type": "string",
       "maxLength": 255
+    },
+    "photoKind": {
+      "type": "enumeration",
+      "enum": [
+        "receipt"
+      ]
     }
   },
   "indexes": [

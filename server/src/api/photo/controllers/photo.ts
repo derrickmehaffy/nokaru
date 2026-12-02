@@ -41,7 +41,7 @@ const field = (ctx: Ctx, name: string): string | undefined => {
 
 const Note = z.string().max(MAX_NOTE);
 
-const FakeKind = z.enum(['meal', 'label', 'scale', 'unknown']);
+const FakeKind = z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']);
 /** `X-Fake-Kind`, for the fake estimator only. */
 const fakeKindOf = (ctx: Ctx) => {
   const parsed = FakeKind.safeParse(ctx.request.headers['x-fake-kind']);
@@ -95,6 +95,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   /** A preview call: limits are 429, a failed estimate 502. */
   const preview = async (ctx: Ctx, mode: PhotoEstimateInput['mode']): Promise<PhotoEstimate> => {
+    // photo.md "Receipt photos": an auto photo may answer a receipt only for an app that says it
+    // understands one (older parsers don't know the kind)
+    const allowReceipt = mode === 'auto' && ['1', 'true'].includes(String(field(ctx, 'allowReceipt') ?? ''));
     const ownerId = await ownerOf(ctx);
     const noteField = field(ctx, 'note');
     const note = noteField === undefined ? undefined : Note.safeParse(noteField);
@@ -109,6 +112,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       mode,
       note: note?.success ? note.data || undefined : undefined,
       unitHint: hint?.success ? hint.data : undefined,
+      allowReceipt,
       // Read only while the fake estimator is on (camera contract S3); ignored otherwise
       ...(aiFakeOn() ? { fakeKind: fakeKindOf(ctx) } : {}),
     });
@@ -120,7 +124,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     if (done.status === 'failed') fail(502, done.error, 'The photo could not be estimated');
     const estimate = (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
     // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale
-    return estimate.kind === 'meal' ? calibrated(estimate, note?.success ? note.data || undefined : undefined) : estimate;
+    if (estimate.kind === 'meal') return calibrated(estimate, note?.success ? note.data || undefined : undefined);
+    // A receipt names the dish: no calibration factor, only the display range (photo.md "Receipt photos")
+    if (estimate.kind === 'receipt') return { ...estimate, range: calibrateMealPhoto(estimate.items, { factor: 1, confidence: estimate.confidence }).range };
+    return estimate;
   };
 
   /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
@@ -146,9 +153,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      // `receipt` is in the shared schema ahead of the server (photo.md "Receipt photos"): refused
-      // here as before until the receipt estimator lands, and receiptPhoto isn't announced yet
-      if (!mode.success || mode.data === 'receipt') fail(400, 'invalid_mode', 'mode must be auto, meal, label or scale');
+      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale or receipt');
       ctx.body = { data: await preview(ctx, mode.data!) };
     },
 
@@ -192,8 +197,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
-      // Until the receipt server PR stores it (photo.md "Receipt photos"), as an unknown key was
-      delete data.photoKind;
+      // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
+      if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
       // Already saved: 409 before any image work, model call or thumbnail
       const exists = await strapi.db.query(MEAL).findOne({ where: { clientId: data.clientId }, select: ['id'] });
