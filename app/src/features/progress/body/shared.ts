@@ -25,11 +25,16 @@ export const BodyMeasurementInput = z.object({
   thighCm: Nullable(Cm),
   armSide: Nullable(z.enum(['left', 'right'])),
 });
-export type BodyMeasurementInput = z.input<typeof BodyMeasurementInput>;
 
 /** The cross-field rules, on the row as it will be stored. Messages name the field, never the value. */
-export function bodyIssues(row: Record<string, unknown>): Array<{ path: string[]; message: string; code: 'body_measurement_empty' | 'body_arm_side_without_arm' }> {
-  const out: ReturnType<typeof bodyIssues> = [];
+export interface BodyIssue {
+  path: string[];
+  message: string;
+  code: 'body_measurement_empty' | 'body_arm_side_without_arm';
+}
+
+export function bodyIssues(row: Record<string, unknown>): BodyIssue[] {
+  const out: BodyIssue[] = [];
   if (BODY_SITES.every((k) => row[k] == null)) out.push({ path: ['waistCm'], message: 'At least one measurement', code: 'body_measurement_empty' });
   if (row.armSide != null && row.armCm == null) out.push({ path: ['armSide'], message: 'Only with armCm', code: 'body_arm_side_without_arm' });
   return out;
