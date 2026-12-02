@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { defaultSlot } from '@nokaru/shared';
@@ -48,11 +48,23 @@ export function LogBox({
   onSend,
   chips,
   autoFocus = false,
+  focusRequest = 0,
+  onFocusHandled,
 }: {
   /** The profile's timezone: the default slot follows its local time. */
   tz: string;
   /** Focus the field on mount (the "Log food" app shortcut). */
   autoFocus?: boolean;
+  /**
+   * Focus the field again whenever this changes to a new non-zero value (the widget's "Log meal"
+   * while Today is already open: autoFocus only acts on mount). Focuses only: never sends.
+   */
+  focusRequest?: number;
+  /**
+   * Called once the field was focused (on mount by autoFocus, or by a focus request), so the owner
+   * can drop the request: a later remount (fold or unfold) must not focus again.
+   */
+  onFocusHandled?: () => void;
   onSend: (text: string, slot: Slot) => void;
   /** Quick-log chips, after the slot chip. */
   chips?: ReactNode;
@@ -65,6 +77,23 @@ export function LogBox({
   const slot = picked ?? defaultSlot(new Date(now()), tz);
   const canSend = text.trim().length > 0;
   const sending = useRef(false);
+  const input = useRef<TextInputInstance>(null);
+  // Read in the effects below without making them re-run when the parent passes a new function.
+  const handled = useRef(onFocusHandled);
+  useEffect(() => {
+    handled.current = onFocusHandled;
+  });
+  // autoFocus acts on mount only: latched for this instance, so the owner dropping it after
+  // onFocusHandled changes nothing here, while a remounted box (fold/unfold) starts unfocused.
+  const [focusOnMount] = useState(autoFocus);
+  useEffect(() => {
+    if (focusOnMount) handled.current?.();
+  }, [focusOnMount]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    input.current?.focus();
+    handled.current?.();
+  }, [focusRequest]);
   // Large text on the cover: the buttons move to a row under the field
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < WIDE_MIN_DP && fontScale > STACK_ABOVE_SCALE;
@@ -131,7 +160,8 @@ export function LogBox({
       </Pressable>
       <View style={[styles.field, { backgroundColor: t.surface2, borderColor: t.inputBorder }]}>
         <TextInput
-          autoFocus={autoFocus}
+          ref={input}
+          autoFocus={focusOnMount}
           accessibilityLabel="What did you eat?"
           placeholder="What did you eat?"
           placeholderTextColor={t.muted}

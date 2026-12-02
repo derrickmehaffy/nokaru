@@ -1,14 +1,14 @@
 import { z } from 'zod';
 
 import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { ActivityEnrichment, ActivityType, CardioBlock, WorkoutSet } from '../shared/schemas';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 /** The activity fields the connector reads (activity.md §5). Never `hcRecordId`, `hcOrigin`, `pauses` or `clientId`. */
-export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'feel', 'notes', 'enrichment'];
+export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'notes', 'enrichment'];
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
@@ -58,6 +58,8 @@ export const ActivitySummary = z.object({
   endedAt: z.string(),
   movingMinutes: z.number(),
   distanceKm: z.number().nullable(),
+  /** Where `distanceKm` came from: `gps`, `typed`, or `health_connect` (only with that area; otherwise both are null). Null: unknown. */
+  distanceSource: DistanceSource.nullable(),
   feel: z.string().nullable(),
   userNote: z.string().nullable(),
   enrichment: EnrichmentSummary,
@@ -75,6 +77,10 @@ export function activitySummary(row: Record<string, unknown>): z.infer<typeof Ac
     endedAt: iso(row.endedAt),
     movingMinutes: round(Number(row.movingSeconds ?? 0) / 60, 1),
     distanceKm: distance == null || !Number.isFinite(distance) ? null : round(distance / 1000, 2),
+    distanceSource: (() => {
+      const source = DistanceSource.safeParse(row.distanceSource);
+      return source.success ? source.data : null;
+    })(),
     feel: typeof row.feel === 'string' ? row.feel : null,
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
