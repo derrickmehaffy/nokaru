@@ -38,6 +38,8 @@ export const activitySessions = sqliteTable(
     movingSeconds: integer('movingSeconds').notNull(),
     pauses: text('pauses', { mode: 'json' }).$type<PauseIso[]>().notNull(),
     distanceM: real('distanceM'),
+    /** What `distanceM` came from (activity.md §1a, 1.6): sent only while the server announces `gpsDistance`. */
+    distanceSource: text('distanceSource').$type<'gps' | 'health_connect' | 'typed'>(),
     feel: text('feel').$type<'easy' | 'ok' | 'hard'>(),
     notes: text('notes'),
     source: text('source').$type<'nokaru' | 'health_connect'>().notNull(),

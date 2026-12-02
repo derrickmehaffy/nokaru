@@ -2,6 +2,7 @@ package app.nokaru.restcountdown
 
 import androidx.core.app.NotificationCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,5 +81,27 @@ class RestCountdownSpecTest {
     assertTrue(!spec.showWhen)
     assertEquals(0L, spec.timeoutAfterMs)
     assertTrue(spec.ongoing)
+  }
+}
+
+class WorkoutTrackingSpecTest {
+  @Test
+  fun startsOnlyFromTheForegroundWithAPermission() {
+    assertTrue(StartGuard.allowed(inForeground = true, hasPermission = true))
+    assertFalse(StartGuard.allowed(inForeground = false, hasPermission = true))
+    assertFalse(StartGuard.allowed(inForeground = true, hasPermission = false))
+  }
+
+  @Test
+  fun theTrackingNotificationIsPrivateAndCarriesNoPosition() {
+    val spec = WorkoutSpecs.tracking(1_000L, "Run", WorkoutText.line(2961.0, 2.915, ride = false, metric = false))
+    assertEquals("workout", spec.channelId)
+    assertEquals(WorkoutSpecs.NOTIFICATION_ID, spec.notificationId)
+    assertEquals("Run", spec.title)
+    assertEquals("1.84 mi · 9:12 /mi", spec.body)
+    assertEquals(0, spec.visibility) // VISIBILITY_PRIVATE: redacted on the lock screen
+    assertTrue(spec.silent)
+    assertTrue(spec.onlyAlertOnce)
+    assertFalse(Regex("""-?\d+\.\d{4,}""").containsMatchIn(spec.title + spec.body)) // no coordinate-like number
   }
 }

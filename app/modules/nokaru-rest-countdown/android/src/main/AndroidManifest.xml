@@ -1,1 +1,19 @@
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    GPS distance for walk, run, ride and hike (1.6, design 2026-12-01-gps-distance §4): location while
+    in use only, never in the background (pinned by the release guard in appConfig.test.ts).
+  -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+  <application>
+    <!-- Started only from the open app; never exported, no intent filter (Security §11.1) -->
+    <service
+      android:name="app.nokaru.restcountdown.WorkoutLocationService"
+      android:exported="false"
+      android:foregroundServiceType="location"
+      android:stopWithTask="true" />
+  </application>
+</manifest>
