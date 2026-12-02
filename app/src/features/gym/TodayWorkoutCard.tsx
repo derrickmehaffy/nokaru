@@ -18,6 +18,9 @@
  * readiness check / while the plan is held, the Move card's way in. A bonus walk in progress adds
  * Move's walk line (`move.walk.*`, walkResumeLine) in every state.
  *
+ * The recovery hint (P11) adds one line and its text buttons under line 3 when a plan session is
+ * next (RecoveryLine.tsx): Go lighter today, Why? (the screen's sheet, onRecoveryWhy), Not today.
+ *
  * Dates: the profile's day (useProfileToday), like the gym day and the preview.
  */
 import { exerciseLoad, type WeightUnit } from '@nokaru/shared';
@@ -25,18 +28,21 @@ import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import type { Db } from '@/data/db';
+import { useRecoveryHint } from '@/features/health/recovery/hint';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt, liftWord } from './copy';
-import { parseWeight, possibleSlots } from './draft';
+import { lighterChanges, parseWeight, possibleSlots } from './draft';
 import type { Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
 import { useNextSessionGym, useWalkResume, walkResumeLine } from './MoveSummary';
 import { formatWeight, spokenWeight, weekLabel } from './plan';
 import { draftOpen, estimateMinutes, previewPlan, zeroLoad, type Preview } from './preview';
+import { RecoveryLine, recoveryLineShows, recoveryLineText, workingSetDoneOn, type ShownHint } from './RecoveryLine';
+import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { exerciseInfo } from './library';
 import { useProfileToday } from './profileDate';
 import { isCleared, useReadiness } from './readiness';
@@ -157,6 +163,7 @@ export function TodayWorkoutCard({
   onOpen,
   onPlan,
   onAddGym,
+  onRecoveryWhy,
   refreshKey,
 }: {
   db: Db;
@@ -166,6 +173,8 @@ export function TodayWorkoutCard({
   onPlan?: () => void;
   /** "+ Add a gym" in the picker. */
   onAddGym?: () => void;
+  /** The recovery hint's "Why?": the screen opens RecoveryInfoSheet at its own level (COMMON §3). */
+  onRecoveryWhy?: (hint: ShownHint) => void;
   refreshKey?: unknown;
 }) {
   const { t } = useTheme();
@@ -177,12 +186,20 @@ export function TodayWorkoutCard({
   const walkState = useWalkResume(refreshKey);
   const walk = walkState ? walkResumeLine(walkState) : null;
   const upcoming = cleared && !resuming;
+  // The recovery hint (P11), by the profile's date, and today's choices for it.
+  const recoveryHint = useRecoveryHint(today);
+  const recoveryDay = useRecoveryDay(today);
+  const doneToday = useMemo(
+    () => workingSetDoneOn(db, today),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
+    [db, today, version, refreshKey],
+  );
 
-  // The plan preview, re-run for a pick, a saved session, a new day or a readiness answer.
+  // The plan preview, re-run for a pick, a saved session, a new day, a readiness answer or Go lighter.
   const preview = useMemo(
     () => (upcoming && !draftOpen(db) ? previewPlan(db) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gym/today/readiness are refresh keys
-    [db, upcoming, version, refreshKey, gym?.clientId, today, readiness],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gym/today/readiness/lighter are refresh keys
+    [db, upcoming, version, refreshKey, gym?.clientId, today, readiness, recoveryDay.lighter],
   );
 
   const [picker, setPicker] = useState(false);
@@ -225,7 +242,23 @@ export function TodayWorkoutCard({
     const names = fontScale <= NAMES_MAX_FONT_SCALE;
     const candidates = names ? fitCandidates(n) : [];
     const gymWords = gym ? gym.name : chipText;
-    const spoken = [fmt('today.next.a11y', { title: n.title }), copy['today.next.kind'], n.said, walk].filter(Boolean).join('. ');
+    // The recovery hint's line: a plan session is next, nothing is done today, and lighter would change it.
+    const recovery = recoveryLineShows({
+      hint: recoveryHint,
+      notToday: recoveryDay.notToday,
+      workingSetDone: doneToday,
+      lighterChanges: lighterChanges(preview.draft),
+    });
+    const lighter = preview.draft.lighter === true;
+    const spoken = [
+      fmt('today.next.a11y', { title: n.title }),
+      copy['today.next.kind'],
+      n.said,
+      recovery ? recoveryLineText(recovery, lighter) : null,
+      walk,
+    ]
+      .filter(Boolean)
+      .join('. ');
     return (
       <>
         <Pressable
@@ -305,6 +338,16 @@ export function TodayWorkoutCard({
                   </Text>
                 ))}
               </View>
+            ) : null}
+            {/* The recovery hint (P11): its own buttons, like the gym's; its sheet is the screen's. */}
+            {recovery ? (
+              <RecoveryLine
+                hint={recovery}
+                lighter={lighter}
+                onLighter={(on) => setLighterToday(today, on)}
+                onWhy={onRecoveryWhy ? () => onRecoveryWhy(recovery) : undefined}
+                onNotToday={() => dismissToday(today)}
+              />
             ) : null}
             {walkLine}
           </View>

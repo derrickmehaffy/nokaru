@@ -573,6 +573,15 @@ export const copy = {
   'settings.warmups': 'Warm-up sets',
   // App copy, PM-approved: the switch on (Auto) or off.
   'settings.warmups.sub': 'Auto: a light set before the first lift and the lifts that use one, and a second when the weight allows. Off: none.',
+
+  // The recovery hint's line on the gym day and Today's gym card (P11; the line, "Go lighter today",
+  // "Why?" and "Not today" are App 2's recoveryCopy). Words only: no numbers, scores or diagnosis.
+  'recovery.lighter.on': 'Going lighter today: a set fewer on each lift. The plan stays as it is.',
+  'recovery.lighter.undo': 'Undo',
+  'recovery.lighter.undo.a11y': 'Back to the full session',
+  'recovery.lighter.a11y.hint': 'Takes a set off each lift today only. The plan stays as it is.',
+  'recovery.why.a11y.hint': 'Opens what this hint compares',
+  'recovery.notToday.a11y.hint': 'Hides this until tomorrow',
 } as const;
 
 export type CopyKey = keyof typeof copy;

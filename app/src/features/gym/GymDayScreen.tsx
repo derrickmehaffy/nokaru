@@ -51,6 +51,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
@@ -66,7 +67,10 @@ import {
   doneSetCount,
   isOpenDraft,
   loadDraft,
-  repeatRequired,
+  draftRequired,
+  hasDoneWorkingSet,
+  lighterChanges,
+  setLighter,
   onDraftGymRekeyed,
   possibleSlots,
   requiredSetLeft,
@@ -137,6 +141,8 @@ import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
+import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
+import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
@@ -466,6 +472,10 @@ function GymDay({
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   const today = useProfileToday();
+  // The recovery hint (P11): today's, by the profile's date; its sheet is mounted with the screen's.
+  const recoveryHint = useRecoveryHint(today);
+  const recoveryDay = useRecoveryDay(today);
+  const [recoveryWhy, setRecoveryWhy] = useState(false);
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
   // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
@@ -473,6 +483,12 @@ function GymDay({
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
+  // A working set already done in a session saved today (the recovery hint's line is then gone).
+  const doneEarlierToday = useMemo(
+    () => workingSetDoneOn(db, today),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+    [db, today, sessionsVersion],
+  );
   // By gym (brief §3.2): this gym's last sets when there are any, else any gym's.
   const lastAt = useMemo(
     () => lastWeights(db, { gym: gymKeyOf(db, draft.gymClientId) }),
@@ -1043,6 +1059,29 @@ function GymDay({
     </View>
   );
 
+  // The recovery hint's line (P11), above the first exercise: today's session only, before any
+  // working set today, never a repeat or week 1 (already as light as the plan goes). Not in the
+  // readiness check: this screen is only reached once ReadinessGate has let the plan through.
+  const recoveryShown = recoveryLineShows({
+    hint: recoveryHint,
+    notToday: recoveryDay.notToday,
+    workingSetDone: doneEarlierToday || hasDoneWorkingSet(draft),
+    lighterChanges: draft.localDate === today && lighterChanges(draft),
+  });
+  const recoveryLine = recoveryShown ? (
+    <RecoveryLine
+      key="recovery-line"
+      hint={recoveryShown}
+      lighter={draft.lighter === true}
+      onLighter={(on) => {
+        update((d) => setLighter(d, on));
+        setLighterToday(today, on);
+      }}
+      onWhy={() => setRecoveryWhy(true)}
+      onNotToday={() => dismissToday(today)}
+    />
+  ) : null;
+
   const warmupRow = (
     <CardioRow
       stacked={narrowPanes}
@@ -1152,7 +1191,7 @@ function GymDay({
         key={e.id}
         index={exIdx}
         week={week}
-        required={repeatRequired(draft, e.slot)}
+        required={draftRequired(draft, e.slot)}
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
@@ -1175,7 +1214,7 @@ function GymDay({
         testID={wide ? `pane-machine-${cardEx.id}` : undefined}
         index={cardIdx}
         week={week}
-        required={repeatRequired(draft, cardEx.slot)}
+        required={draftRequired(draft, cardEx.slot)}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
@@ -1378,6 +1417,7 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {order.map((slot) => {
                 const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
@@ -1415,6 +1455,7 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
@@ -1511,6 +1552,8 @@ function GymDay({
         />
       ) : null}
       {warmupSheet}
+      {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}
+      {recoveryShown ? <RecoveryInfoSheet hint={recoveryShown} visible={recoveryWhy} onClose={() => setRecoveryWhy(false)} /> : null}
       <GymsToastView />
       <GymPicker
         open={pickerOpen}
@@ -2182,7 +2225,7 @@ function ExerciseRow({
 }: {
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
   draft: SlotDraft;
   /** Moved by Do later and not started: "{machine} · later". */
@@ -2508,7 +2551,7 @@ function MachineCard({
   onWeightFocus?: (exId: string | null) => void;
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */

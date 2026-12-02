@@ -2,7 +2,7 @@
  * Gym state kept in kv storage that belongs to the signed-in account: the readiness
  * result (health-related), the in-progress draft and bonus walk, the stop-signs and setup-seen flags, the trip,
  * the bands tip dismissals, the first-run gym step flag, the "Check your sled weights" list (gym ids), and the
- * in-memory "This session" gym pick. Cleared with
+ * in-memory "This session" gym pick, and the recovery hint's choices for today. Cleared with
  * the local tables whenever another account's data is wiped (auth/accountGuard.ts,
  * features/settings/serverSwitch.ts), after the tables. Device-level keys (the notification permission
  * ask, the scheduled rest notification id) are not account data and stay.
@@ -21,6 +21,7 @@ import { WALK_KEY } from './incline';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
 import { SETUP_SEEN_KEY } from './setupSeen';
 import { GYM_HR_AT_KEY } from './hrRereads';
+import { clearRecoveryDay } from './recoveryDay';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
@@ -32,6 +33,8 @@ export function clearGymAccountState(): void {
       // ignore
     }
   }
+  // The recovery hint's choices for today (Go lighter, Not today).
+  clearRecoveryDay();
   useGymChoice.getState().clear();
   useGymPickerReturn.getState().clear();
   // The tables were just wiped: the Move summary re-reads (it isn't a live query).
