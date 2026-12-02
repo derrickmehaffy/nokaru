@@ -46,11 +46,17 @@ const DAY_MS = 86_400_000;
 /** Nokaru itself (release and qa builds): never imported, even once Nokaru writes weight. */
 export const isOwnPackage = (origin: string) => origin === 'app.nokaru' || origin.startsWith('app.nokaru.');
 
+/**
+ * The one place the own-package skip has an exception: a developer sample (hc.ts marks one only in a
+ * __DEV__ build, by its clientRecordId prefix). Every other record of ours is skipped.
+ */
+export const importable = (w: Pick<HcWeight, 'origin' | 'devSample'>) => !isOwnPackage(w.origin) || w.devSample === true;
+
 const round3 = (kg: number) => Math.round(kg * 1000) / 1000;
 
 /** The weight source when none is chosen yet: a scale's app (latest automatic record), else the most records. */
 export function chooseOrigin(records: readonly HcWeight[]): string | null {
-  const theirs = records.filter((r) => !isOwnPackage(r.origin));
+  const theirs = records.filter(importable);
   const automatic = theirs.filter((r) => r.automatic).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
   if (automatic.length) return automatic[0].origin;
   const counts = new Map<string, number>();
@@ -100,7 +106,7 @@ export function planWeights(a: { upserts: readonly HcWeight[]; deletions: readon
   const deleted = new Set(a.deletions);
   for (const w of latest.values()) {
     if (deleted.has(w.id)) continue;
-    if (!a.origin || w.origin !== a.origin || isOwnPackage(w.origin)) continue;
+    if (!a.origin || w.origin !== a.origin || !importable(w)) continue;
     const kg = round3(w.kg);
     if (!(kg > KG_MIN && kg < KG_MAX)) continue;
     if (!(Date.parse(w.time) <= a.now + FUTURE_SLACK_MS)) continue;
@@ -161,7 +167,7 @@ async function apply(db: Db, actions: readonly WeightAction[], tz: string): Prom
   return n;
 }
 
-const seen = (before: readonly string[], ws: readonly HcWeight[]) => [...new Set([...before, ...ws.map((w) => w.origin).filter((o) => !isOwnPackage(o))])].sort().slice(0, 20);
+const seen = (before: readonly string[], ws: readonly HcWeight[]) => [...new Set([...before, ...ws.filter(importable).map((w) => w.origin)])].sort().slice(0, 20);
 
 /** One read: the first (or after an expired token) by time, later ones by changes. */
 export async function readWeights(db: Db, a: { now: Date; tz: string }): Promise<{ written: number }> {

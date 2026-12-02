@@ -16,7 +16,9 @@
 import {
   aggregateGroupByPeriod,
   aggregateRecord,
+  deleteRecordsByUuids,
   getChanges,
+  insertRecords,
   readRecords,
   getGrantedPermissions,
   getSdkStatus,
@@ -490,6 +492,11 @@ export interface HcWeight {
   kg: number;
   /** Recorded automatically (a scale), not typed into the other app. */
   automatic: boolean;
+  /**
+   * A developer sample (Developer options, __DEV__ builds only): written by Nokaru itself, so its
+   * origin is our own package, which the import otherwise always skips (readWeights.importable).
+   */
+  devSample?: boolean;
 }
 
 /** RecordingMethod.AUTOMATICALLY_RECORDED in Health Connect. */
@@ -501,8 +508,11 @@ type RawWeight = {
   time?: string;
   zoneOffset?: { totalSeconds?: number } | null;
   weight?: { inKilograms?: number };
-  metadata?: { id?: string; dataOrigin?: string; recordingMethod?: number };
+  metadata?: { id?: string; dataOrigin?: string; recordingMethod?: number; clientRecordId?: string };
 };
+
+/** The clientRecordId prefix of the developer sample weigh-ins (insertSampleWeights). */
+export const SAMPLE_WEIGHT_PREFIX = 'nokaru-dev-sample-weight-';
 
 /** A Health Connect record id as it's stored in `externalId` (Security on P3): anything else is skipped. */
 const HC_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -518,7 +528,10 @@ function weightOf(r: RawWeight): HcWeight | null {
   if (typeof id !== 'string' || !HC_ID.test(id) || typeof origin !== 'string' || origin === '') return null;
   if (!r.time || !Number.isFinite(Date.parse(r.time)) || typeof kg !== 'number' || !Number.isFinite(kg) || !(kg > 20 && kg < 400)) return null;
   const off = r.zoneOffset?.totalSeconds;
-  return { id, origin, time: r.time, offsetSeconds: typeof off === 'number' && Number.isFinite(off) ? off : null, kg, automatic: r.metadata?.recordingMethod === AUTOMATICALLY_RECORDED };
+  const w: HcWeight = { id, origin, time: r.time, offsetSeconds: typeof off === 'number' && Number.isFinite(off) ? off : null, kg, automatic: r.metadata?.recordingMethod === AUTOMATICALLY_RECORDED };
+  // Only a __DEV__ build ever marks one (a release bundle has __DEV__ false)
+  if (__DEV__ && typeof r.metadata?.clientRecordId === 'string' && r.metadata.clientRecordId.startsWith(SAMPLE_WEIGHT_PREFIX)) w.devSample = true;
+  return w;
 }
 
 /**
@@ -571,4 +584,42 @@ export async function weightChanges(token: string | null): Promise<WeightChanges
     expired: res.changesTokenExpired,
     hasMore: res.hasMore,
   };
+}
+
+// ── Developer sample weigh-ins (__DEV__ only; Security on P3) ──────────────────────────────────
+
+/** The sample values: obviously synthetic, at 07:00 on the last three days. */
+export const SAMPLE_WEIGHTS_KG = [70.0, 70.4, 69.8] as const;
+const WEIGHT_WRITE = { accessType: 'write', recordType: 'Weight' } as const;
+
+function devOnly(): void {
+  if (!__DEV__) throw new Error('Sample weigh-ins are a development tool only');
+}
+
+/**
+ * Writes the three sample weigh-ins into this emulator's Health Connect (asking for the debug-only
+ * WRITE_WEIGHT first). Needs a dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
+ */
+export async function insertSampleWeights(nowMs: number): Promise<number> {
+  devOnly();
+  if (!(await usable())) return 0;
+  const granted = await requestPermission([WEIGHT_WRITE]);
+  if (!granted.some((p) => (p as { accessType?: string }).accessType === 'write')) throw new Error('Allow writing weight in Health Connect first (a dev build with NOKARU_HC_DEV_WRITE=1).');
+  const day = 86_400_000;
+  const base = new Date(nowMs);
+  base.setHours(7, 0, 0, 0);
+  const records = SAMPLE_WEIGHTS_KG.map((kg, i) => ({
+    recordType: 'Weight' as const,
+    time: new Date(base.getTime() - (SAMPLE_WEIGHTS_KG.length - 1 - i) * day).toISOString(),
+    weight: { unit: 'kilograms' as const, value: kg },
+    metadata: { clientRecordId: `${SAMPLE_WEIGHT_PREFIX}${i}`, recordingMethod: AUTOMATICALLY_RECORDED },
+  }));
+  return (await insertRecords(records as never)).length;
+}
+
+/** Deletes the sample weigh-ins from Health Connect, by the clientRecordIds insertSampleWeights set. */
+export async function deleteSampleWeights(): Promise<void> {
+  devOnly();
+  if (!(await usable())) return;
+  await deleteRecordsByUuids('Weight', [], SAMPLE_WEIGHTS_KG.map((_, i) => `${SAMPLE_WEIGHT_PREFIX}${i}`));
 }

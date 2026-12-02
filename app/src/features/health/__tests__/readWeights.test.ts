@@ -43,6 +43,14 @@ describe('the plan', () => {
     expect(plan([w('a')], [], [], null)).toEqual([]);
   });
 
+  it('Nokaru’s own records are skipped; only a __DEV__ sample is the exception (Security on P3)', () => {
+    const own = { origin: 'app.nokaru', automatic: true };
+    expect(plan([w('a', own)], [], [], 'app.nokaru')).toEqual([]);
+    expect(plan([w('a', { ...own, devSample: true })], [], [], 'app.nokaru').map((a) => a.kind)).toEqual(['create']);
+    expect(chooseOrigin([w('a', own)])).toBeNull();
+    expect(chooseOrigin([w('a', { ...own, devSample: true })])).toBe('app.nokaru');
+  });
+
   it('a time more than 5 minutes ahead is a wrong clock, never imported', () => {
     expect(plan([w('a', { time: '2026-12-02T15:04:00.000Z' }), w('b', { time: '2026-12-02T15:06:00.000Z' })]).map((a) => a.kind === 'create' && a.w.id)).toEqual(['a']);
   });

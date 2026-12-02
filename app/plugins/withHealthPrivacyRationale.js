@@ -36,6 +36,10 @@ const START_VIEW_PERMISSION_USAGE = 'android.permission.START_VIEW_PERMISSION_US
 const HEALTH_PERMISSION_PREFIX = 'android.permission.health.';
 const READ_STEPS = 'android.permission.health.READ_STEPS';
 const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
+/** Dev-only too (P3): the sample weigh-ins writer, under the same opt-in and in the debug manifest only. */
+const WRITE_WEIGHT = 'android.permission.health.WRITE_WEIGHT';
+/** Every dev-only write permission, in the order they're written. */
+const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT];
 /** Every Health Connect permission the app declares (all reads). The privacy page names these. */
 const HEALTH_READS = [
   READ_STEPS,
@@ -111,10 +115,12 @@ const DEBUG_MANIFEST_SKELETON = `<manifest xmlns:android="http://schemas.android
 </manifest>
 `;
 
-/** The debug source set's manifest text, with the WRITE_STEPS block present only when devWrite. */
+/** The debug source set's manifest text, with the dev write block (DEV_WRITES) present only when devWrite. */
 function applyDebugManifest(xml, { devWrite }) {
-  const block = `    ${DEV_WRITE_MARKER}\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
-  let out = (xml || DEBUG_MANIFEST_SKELETON).split(block).join('');
+  const block = `    ${DEV_WRITE_MARKER}\n${DEV_WRITES.map((p) => `    <uses-permission android:name="${p}"/>\n`).join('')}`;
+  // An older prebuild's block had WRITE_STEPS alone: removed too
+  const older = `    ${DEV_WRITE_MARKER}\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
+  let out = (xml || DEBUG_MANIFEST_SKELETON).split(block).join('').split(older).join('');
   if (devWrite) out = out.replace(/(<manifest\b[^>]*>\n?)/, `$1${block}`);
   return out;
 }
@@ -187,3 +193,4 @@ module.exports.PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
 module.exports.READ_STEPS = READ_STEPS;
 module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.WRITE_STEPS = WRITE_STEPS;
+module.exports.WRITE_WEIGHT = WRITE_WEIGHT;

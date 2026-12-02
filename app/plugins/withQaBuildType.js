@@ -181,6 +181,9 @@ def nokaruQaApkProblems = { File apk ->
     def perms = badging.readLines().findAll { l -> l.startsWith('uses-permission: ') }.collect { l -> (l =~ /name='([^']+)'/).with { it.find() ? it.group(1) : '' } }
     def blocked = perms.findAll { p -> nokaruQaBlockedPermissions.contains(p) }
     if (!blocked.isEmpty()) problems << ("It has blocked permissions: " + blocked.join(', ') + ".")
+    // Health Connect is read only in every build but a dev one (Security on P3: WRITE_STEPS/WRITE_WEIGHT are debug-only)
+    def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') }
+    if (!healthWrites.isEmpty()) problems << ("It has Health Connect write permissions: " + healthWrites.join(', ') + ".")
     def manifest = run([aapt2, 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk])
     if (!(manifest =~ /:allowBackup\\(0x[0-9a-f]+\\)=false/).find()) problems << "allowBackup is not false."
     if ((manifest =~ /:debuggable\\(0x[0-9a-f]+\\)=true/).find()) problems << "android:debuggable is true."
