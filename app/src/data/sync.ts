@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto } from '@/features/appConfig/appConfig';
+import { serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBarcodeLookup } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -143,6 +143,8 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
   gyms: { plates: serverHasGymPlates },
   meal_entries: { photoKind: serverHasReceiptPhoto },
+  // Not local columns: the server keeps them through edits that omit them (foods-barcode.md §4)
+  my_foods: { barcode: serverHasBarcodeLookup, dataSource: serverHasBarcodeLookup },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];
