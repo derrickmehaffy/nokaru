@@ -111,6 +111,12 @@ describe('projectLive (§5): the queue only, never the gym day’s order', () =>
     expect(projectLive(after, [undo(2, 1)], new Map([[ID(1), ref('goblet-squat', 1)]])).current).toEqual(ref('goblet-squat', 1));
   });
 
+  it('undo never queues a set twice: the phone’s own Undo already put it back (QA 3 on #520)', () => {
+    // Command 1 was applied, then unticked on the phone, so the snapshot queues set 1 again
+    const p = projectLive(snapshot, [undo(2, 1)], new Map([[ID(1), ref('goblet-squat', 1)]]));
+    expect(p.queue).toEqual(snapshot.queue);
+  });
+
   it('an undo of something unknown, or twice, changes nothing more', () => {
     expect(projectLive(snapshot, [undo(2, 7)]).queue).toEqual(snapshot.queue);
     const p = projectLive(snapshot, [done(1, ref('goblet-squat', 1)), undo(2, 1), undo(3, 1)]);
