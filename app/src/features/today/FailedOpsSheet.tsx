@@ -22,6 +22,7 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   water_entries: 'Water',
   my_foods: 'Food',
   activity_sessions: 'Workout',
+  user_recipes: 'Recipe',
 };
 
 /** What the op is about, in words: the meal's description when it is a meal. */

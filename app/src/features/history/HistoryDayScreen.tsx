@@ -5,6 +5,7 @@ import { formatWeight, type Slot } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import type { Db } from '@/data/db';
+import { now } from '@/data/clock';
 import { useLive } from '@/data/live';
 import { mealsForDay } from '@/data/queries';
 import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
@@ -21,6 +22,9 @@ import { usePendingDelete } from '@/features/today/pendingDelete';
 import { ProteinBar } from '@/features/today/ProteinBar';
 import { SegmentBar } from '@/features/today/SegmentBar';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
+import { useLocalDate } from '@/features/today/useTodayData';
+import { CopyDaySheet } from '@/features/meal/CopyDaySheet';
+import { copyToToday, undoCopies, type Copyable } from '@/features/meal/copyToToday';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { deviceTimeZone } from '@/setup/profile';
@@ -127,12 +131,29 @@ export function HistoryDayScreen({
 
   const [weighing, setWeighing] = useState(false);
 
+  // "Copy this day to today" (#384 P2, Build: App 3's features/meal): a past day's meals, picked
+  const today = useLocalDate(tz);
+  const [copying, setCopying] = useState(false);
+  const copyDay = (picked: Copyable[]) => {
+    setCopying(false);
+    copyToToday(db, picked, { tz, at: now() })
+      .then((ids) =>
+        showToast(ids.length === 1 ? 'Copied 1 meal to today' : `Copied ${ids.length} meals to today`, () => {
+          undoCopies(db, ids).catch((e: unknown) => console.warn('history: undo of the copy failed', e instanceof Error ? e.message : e));
+        }),
+      )
+      .catch((e: unknown) => console.warn('history: could not copy the day', e instanceof Error ? e.message : e));
+  };
+
   // --- view -------------------------------------------------------------------------
   const menu = (
     <DayMenu
       isDayOff={isDayOff}
       onToggleDayOff={() => setDayOff(!isDayOff)}
-      extra={[{ key: 'weigh', icon: 'scale', title: hfmt('menu.weighIn', { day }), onPress: () => setWeighing(true) }]}
+      extra={[
+        { key: 'weigh', icon: 'scale', title: hfmt('menu.weighIn', { day }), onPress: () => setWeighing(true) },
+        ...(date < today && meals.length > 0 ? [{ key: 'copy', icon: 'content_copy', title: 'Copy this day to today', onPress: () => setCopying(true) }] : []),
+      ]}
     />
   );
 
@@ -199,6 +220,7 @@ export function HistoryDayScreen({
           <Button variant="secondary" title={hfmt('day.markOff', { day })} onPress={() => setDayOff(true)} />
         ) : null}
       </ScrollView>
+      <CopyDaySheet open={copying} day={day} meals={meals} onClose={() => setCopying(false)} onCopy={copyDay} />
       <UndoToast toast={toast} onUndo={undo} />
       <WaterDayList
         db={db}

@@ -110,11 +110,13 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const reestimate = data.reestimate === true;
     delete data.reestimate;
     const id = ctx.params.id;
-    // Values the user sends are theirs, and an edit of them never re-estimates or rescales
-    if (!id || 'caloriesPerServing' in data || 'proteinPerServing' in data) return next();
-    if ('servings' in data) {
-      // The values are per serving: a new count rescales them, so the recipe's total stays. Both
-      // are written with the new servings, so concurrent edits keep a consistent row
+    if (!id) return next();
+    const sentKcal = 'caloriesPerServing' in data;
+    const sentProtein = 'proteinPerServing' in data;
+    if ('servings' in data && !(sentKcal && sentProtein)) {
+      // The values are per serving: a new count rescales the ones the user didn't send, so the
+      // recipe's total stays (QA on #382: one sent value leaves the other to rescale). They're
+      // written with the new servings, so concurrent edits keep a consistent row
       const row = (await strapi.db.query(RECIPE).findOne({
         where: { documentId: id, owner: { documentId: user } },
         select: ['servings', 'caloriesPerServing', 'proteinPerServing'],
@@ -123,9 +125,13 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       const after = Number(data.servings);
       if (row && before > 0 && after > 0 && before !== after) {
         const total = (v: number | string | null) => (v === null ? null : Number(v) * before);
-        Object.assign(data, roundPerServing(total(row.caloriesPerServing), total(row.proteinPerServing), after));
+        const scaled = roundPerServing(total(row.caloriesPerServing), total(row.proteinPerServing), after);
+        if (!sentKcal) data.caloriesPerServing = scaled.caloriesPerServing;
+        if (!sentProtein) data.proteinPerServing = scaled.proteinPerServing;
       }
     }
+    // Values the user sends are theirs, and an edit of them never re-estimates
+    if (sentKcal || sentProtein) return next();
     if (!reestimate) return next();
     // The caller's own recipe before any lock: another id goes on to its 404 (security on #368)
     const mine = await strapi.db.query(RECIPE).count({ where: { documentId: id, owner: { documentId: user } } });

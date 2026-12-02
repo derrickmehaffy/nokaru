@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasMyFoods } from '@/features/appConfig/appConfig';
+import { serverHasGymPlates, serverHasMyFoods } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -68,6 +68,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   water_entries: 'water-entries',
   my_foods: 'my-foods',
   activity_sessions: 'activity-sessions',
+  user_recipes: 'user-recipes',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -84,6 +85,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'water_entries',
   'my_foods',
   'activity_sessions',
+  'user_recipes',
   'check_ins',
 ];
 /**
@@ -127,6 +129,25 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
   ]),
 ) as unknown as Record<EntityName, readonly string[]>;
 
+/**
+ * Columns the app stores but sends and requests only while the server announces them (an app-config
+ * flag): an older or self-hosted server would refuse the unknown key in a body or in `fields[]`.
+ * Off, the key is left out of both (never sent as null), and a pull without it keeps the local
+ * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
+ * next pull reads every row again (resetCursorIfFieldsChanged).
+ *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ */
+const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
+  gyms: { plates: serverHasGymPlates },
+};
+const flaggedOff = (entity: EntityName, key: string): boolean => {
+  const on = FLAGGED_FIELDS[entity]?.[key];
+  return on !== undefined && !on();
+};
+
+/** The `fields[]` a request sends now: ENTITY_FIELDS without the flagged fields the server hasn't announced. */
+export const requestFields = (entity: EntityName): readonly string[] => ENTITY_FIELDS[entity].filter((f) => !flaggedOff(entity, f));
+
 /** A push body without the local-only keys. */
 function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   const localOnly = LOCAL_ONLY_FIELDS[entity];
@@ -144,7 +165,12 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
  * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
  */
 function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
-  const out = serverData(entity, data);
+  let out = serverData(entity, data);
+  const flagged = FLAGGED_FIELDS[entity];
+  if (flagged && Object.keys(flagged).some((k) => k in out && flaggedOff(entity, k))) {
+    out = { ...out };
+    for (const k of Object.keys(flagged)) if (flaggedOff(entity, k)) delete out[k];
+  }
   if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
   const myFoods = serverHasMyFoods();
   out.items = (out.items as Record<string, unknown>[]).map((it) => {
@@ -175,7 +201,7 @@ function photoCreateBody(o: OpRow, jpeg: Uint8Array): FormData {
 }
 
 type Params = [string, string][];
-const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
+const fieldParams = (entity: EntityName): Params => requestFields(entity).map((f, i) => [`fields[${i}]`, f]);
 const encode = (params: Params) =>
   params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const MAX_BACKOFF_MS = 300_000;
@@ -207,10 +233,13 @@ export class SyncLoopGuardError extends Error {
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
+  // A recipe saved without numbers gets them from the estimator (user-recipes.md §3)
+  user_recipes: ['caloriesPerServing', 'proteinPerServing'],
 };
 /** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['estimateStatus', 'estimateError', 'notes'],
+  user_recipes: ['estimate'],
 };
 
 export interface FlushResult {
@@ -1368,7 +1397,7 @@ export const pulledFieldsKey = (entity: EntityName) => `sync.pulledFields.${enti
  * cursor is reset once, so the next pull reads every row again. `pulledAt` is kept.
  */
 function resetCursorIfFieldsChanged(db: Db, entity: EntityName): void {
-  const fields = ENTITY_FIELDS[entity].join(',');
+  const fields = requestFields(entity).join(',');
   let pulledWith: string | null = null;
   try {
     pulledWith = Storage.getItemSync(pulledFieldsKey(entity));
