@@ -9,6 +9,7 @@
  */
 import { eq } from 'drizzle-orm';
 
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { activitySessions } from '@/features/activity/schema';
 import { useSession } from '../../state/session';
 import { setClock } from '../clock';
@@ -177,5 +178,37 @@ describe('pulls: a Nokaru workout always beats an import row', () => {
     ]);
     const [op] = db.select().from(outbox).all();
     expect(op.payload).toEqual({ enrichment: ENRICH });
+  });
+});
+
+describe('effort: sent and asked for only behind app-config sessionEffort (session-effort.md §3)', () => {
+  const fieldsOf = (r: { query: Record<string, string> }) => Object.entries(r.query).filter(([k]) => k.startsWith('fields[')).map(([, v]) => v);
+  const pushes = () => server.requests.filter((r) => r.method === 'POST' || r.method === 'PUT');
+  const gets = () => server.requests.filter((r) => r.method === 'GET' && r.path === '/api/activity-sessions');
+  afterEach(() => resetAppConfig());
+
+  it('without the flag: never in fields[] or a body (not even null); kept on the phone', async () => {
+    await pull(db, server.api, 'activity_sessions');
+    expect(fieldsOf(gets()[0])).not.toContain('effort');
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(3), op: 'create', payload: fields({ effort: 7 }) });
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(3), op: 'update', payload: { effort: null } });
+    await flush(db, server.api);
+    for (const r of pushes()) expect(r.body?.data).not.toHaveProperty('effort');
+    expect(local(cid(3))?.effort).toBeNull();
+  });
+
+  it('with the flag: asked for and sent; a pull without the key keeps the local rating', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    await pull(db, server.api, 'activity_sessions');
+    expect(fieldsOf(gets()[0])).toContain('effort');
+    await enqueue(db, { entity: 'activity_sessions', clientId: cid(3), op: 'create', payload: fields({ effort: 7 }) });
+    await flush(db, server.api);
+    expect(pushes()[0].body?.data).toMatchObject({ effort: 7 });
+    // An older server that answers without the key: the rating here stays
+    useAppConfig.setState({ sessionEffort: false });
+    const row = server.rows('activity-sessions').find((r) => r.clientId === cid(3))!;
+    delete (row as Record<string, unknown>).effort;
+    await pull(db, server.api, 'activity_sessions');
+    expect(local(cid(3))?.effort).toBe(7);
   });
 });
