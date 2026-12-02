@@ -5,6 +5,10 @@
  *    one local update (row plus outbox op), never awaiting the network;
  *  - AddEquipmentScreen: Add a gym's optional "Check equipment" step on the cover screen.
  *    Its Save creates the gym, with the edited equipment, in one create.
+ * With app-config `gymPlates` (1.5), the existing gym's screen also edits its plates: the
+ * "Plate-loaded" switches and sled weights, and "Plates you have" (PlatesEditor). Save writes them
+ * in the same update as the equipment (`plates`, or null once nothing is left); a family dropped
+ * from the equipment drops its machine. Without the flag nothing about plates shows or is written.
  * "I'm not sure what's here" keeps the preset as it is and closes, with equip.notSure.body.
  * On an existing gym it is offered only while nothing has been edited (so it never
  * silently drops an edit).
@@ -14,10 +18,12 @@ import { useRouter } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import type { SlotId } from '@/features/gym/library';
 import { useLive } from '@/data/live';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useEquipmentDraft } from '@/state/equipmentDraft';
+import { useProfile } from '@/state/profile';
 import { useIsWide } from '@/ui/layout';
 import { useAddGymSave } from './AddGymScreen';
 import { gymsCopy } from './copy';
@@ -26,6 +32,9 @@ import { applyPreset } from './equipment';
 import { EquipmentEditor, usePresetSwitch, type EquipmentValue } from './EquipmentEditor';
 import { GymsToastView } from './GymsList';
 import { useGymsNotice } from './notice';
+import { gymPlatesOf } from '@/features/gym/plates';
+import { platesToSave, samePlates, unitOfProfile } from './plates';
+import type { PlatesEdit } from './PlatesEditor';
 import { PlanPreview, SlotOptionsSheet } from './PlanPreview';
 import { canonicalEqual } from './summary';
 import { SaveFailed } from './editors/shared';
@@ -43,12 +52,14 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
   const draft = useEquipmentDraft();
   const [failed, setFailed] = useState(false);
   const [slot, setSlot] = useState<SlotId | null>(null);
+  const platesOn = useAppConfig((s) => s.gymPlates);
+  const profileUnits = useProfile((s) => s.profile?.units);
 
   // Start the edit from the stored profile once per gym; leaving the editor drops it.
   const ready = gym !== null && draft.clientId === gym.clientId;
   useEffect(() => {
     if (gym && useEquipmentDraft.getState().clientId !== gym.clientId) {
-      useEquipmentDraft.getState().start(gym.clientId, { preset: gym.preset, equipment: gym.equipment });
+      useEquipmentDraft.getState().start(gym.clientId, { preset: gym.preset, equipment: gym.equipment, plates: gymPlatesOf(gym) });
     }
   }, [gym]);
   useEffect(() => () => useEquipmentDraft.getState().reset(), []);
@@ -60,12 +71,24 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
     if (router.canGoBack()) router.back();
     else router.replace(gym ? `${GYMS_PATH}/${gym.clientId}` : GYMS_PATH);
   };
-  const changed = gym !== null && (gym.preset !== value.preset || !canonicalEqual(gym.equipment, value.equipment));
+  const platesEdit: PlatesEdit | undefined = platesOn
+    ? { value: draft.plates, onChange: draft.setPlates, defaultUnit: unitOfProfile(profileUnits) }
+    : undefined;
+  const equipmentChanged = gym !== null && (gym.preset !== value.preset || !canonicalEqual(gym.equipment, value.equipment));
+  // Plates only with the flag: what Save would write against what the row holds.
+  const stored = gym ? gymPlatesOf(gym) : null;
+  const nextPlates = platesOn && gym ? platesToSave(draft.plates, value.equipment) : stored;
+  const platesChanged = platesOn && gym !== null && !samePlates(nextPlates, stored);
+  const changed = equipmentChanged || platesChanged;
   const save = () => {
     if (!gym) return;
     if (changed) {
       try {
-        updateGym(db, gym.clientId, { preset: value.preset, equipment: value.equipment });
+        updateGym(db, gym.clientId, {
+          preset: value.preset,
+          equipment: value.equipment,
+          ...(platesChanged ? { plates: nextPlates } : {}),
+        });
       } catch {
         setFailed(true);
         return;
@@ -99,7 +122,14 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
           left={
             <>
               {/* "I'm not sure" keeps the gym as it is, so it's offered only before any edit. */}
-              <EquipmentEditor value={value} onChange={draft.set} onChoosePreset={choose} onNotSure={changed ? undefined : notSure} presets />
+              <EquipmentEditor
+                value={value}
+                onChange={draft.set}
+                onChoosePreset={choose}
+                onNotSure={changed ? undefined : notSure}
+                presets
+                plates={platesEdit}
+              />
               {failed ? <SaveFailed /> : null}
               <Button title={gymsCopy['gyms.save']} onPress={save} />
             </>

@@ -1395,6 +1395,14 @@ function GymDay({
             patchExercise(platesFor, (x) => ({ ...x, weightText: formatWeight(weight) }));
             setPlatesFor(null);
           }}
+          onEditPlates={
+            gym && onOpenGymEquipment
+              ? () => {
+                  setPlatesFor(null);
+                  onOpenGymEquipment(gym.clientId);
+                }
+              : undefined
+          }
           returnFocusRef={platesButton}
         />
       ) : null}
