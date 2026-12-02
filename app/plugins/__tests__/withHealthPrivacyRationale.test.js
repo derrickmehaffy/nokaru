@@ -154,6 +154,12 @@ describe('withHealthPrivacyRationale', () => {
     expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
   });
 
+  it('weight is read only: never WRITE_WEIGHT, never body fat (Security on P3)', () => {
+    expect(HEALTH_READS).not.toContain('android.permission.health.WRITE_WEIGHT');
+    expect(HEALTH_READS).not.toContain('android.permission.health.READ_BODY_FAT');
+    expect(HEALTH_READS.filter((p) => /WEIGHT|BODY_FAT/.test(p))).toEqual(['android.permission.health.READ_WEIGHT']);
+  });
+
   describe('the plugin adds the reads and adds WRITE_STEPS only when NOKARU_HC_DEV_WRITE is set', () => {
     const debugManifest = () => fs.readFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), 'utf8');
 

@@ -37,6 +37,8 @@ export const FIRST_READ_DAYS = 30;
 /** The shared WeightKg bounds (exclusive). */
 const KG_MIN = 20;
 const KG_MAX = 400;
+/** A record dated further ahead than this is a wrong clock, never a weigh-in (Security on P3). */
+export const FUTURE_SLACK_MS = 5 * 60_000;
 /** Change pages read in one pass. */
 const MAX_PAGES = 50;
 const DAY_MS = 86_400_000;
@@ -88,7 +90,7 @@ const typedTwin = (rows: readonly WeightRowLite[], at: number, kg: number) =>
  * What to do with a batch of Health Connect records and deletions, against the rows here (live and
  * tombstoned). Pure, so every rule is pinned by tests.
  */
-export function planWeights(a: { upserts: readonly HcWeight[]; deletions: readonly string[]; rows: readonly WeightRowLite[]; origin: string | null }): WeightAction[] {
+export function planWeights(a: { upserts: readonly HcWeight[]; deletions: readonly string[]; rows: readonly WeightRowLite[]; origin: string | null; now: number }): WeightAction[] {
   const out: WeightAction[] = [];
   const byExternal = new Map<string, WeightRowLite>();
   for (const r of a.rows) if (r.externalId && (!byExternal.has(r.externalId) || r.deletedAt == null)) byExternal.set(r.externalId, r);
@@ -101,6 +103,7 @@ export function planWeights(a: { upserts: readonly HcWeight[]; deletions: readon
     if (!a.origin || w.origin !== a.origin || isOwnPackage(w.origin)) continue;
     const kg = round3(w.kg);
     if (!(kg > KG_MIN && kg < KG_MAX)) continue;
+    if (!(Date.parse(w.time) <= a.now + FUTURE_SLACK_MS)) continue;
     const mine = byExternal.get(w.id);
     if (mine) {
       // Deleted here (or its typed twin won): never brought back. Edited here: the edit stands.
@@ -149,9 +152,10 @@ async function apply(db: Db, actions: readonly WeightAction[], tz: string): Prom
         }
       }
       n += 1;
-    } catch (e) {
-      // One bad record never stops the rest
-      console.warn('health: could not save a weigh-in', e);
+    } catch {
+      // One bad record never stops the rest. Never logs the record (Security on P3: no weights,
+      // times, ids or packages in logs)
+      console.warn('health: could not save a weigh-in');
     }
   }
   return n;
@@ -184,7 +188,7 @@ export async function readWeights(db: Db, a: { now: Date; tz: string }): Promise
       }
       if (!expired) {
         const origins = seen(state.weightOrigins, upserts);
-        const written = await apply(db, planWeights({ upserts, deletions, rows: rowsHere(db), origin: state.weightOrigin }), a.tz);
+        const written = await apply(db, planWeights({ upserts, deletions, rows: rowsHere(db), origin: state.weightOrigin, now: a.now.getTime() }), a.tz);
         setHealthState({ weightToken: token, weightOrigins: origins, lastWeightReadAt: a.now.toISOString() });
         return { written };
       }
@@ -196,12 +200,13 @@ export async function readWeights(db: Db, a: { now: Date; tz: string }): Promise
     const from = Number.isFinite(last) ? Math.max(last, a.now.getTime() - FIRST_READ_DAYS * DAY_MS) : a.now.getTime() - FIRST_READ_DAYS * DAY_MS;
     const records = await weightRecords(new Date(from).toISOString(), a.now.toISOString());
     const origin = state.weightOrigin ?? chooseOrigin(records);
-    const written = await apply(db, planWeights({ upserts: records, deletions: [], rows: rowsHere(db), origin }), a.tz);
+    const written = await apply(db, planWeights({ upserts: records, deletions: [], rows: rowsHere(db), origin, now: a.now.getTime() }), a.tz);
     setHealthState({ weightToken: token || null, weightOrigin: origin, weightOrigins: seen(state.weightOrigins, records), lastWeightReadAt: a.now.toISOString() });
     return { written };
   } catch (e) {
-    // A permission revoked between the check and the read, or a quota: try again next time
-    console.warn('health: could not read weigh-ins', e);
+    // A permission revoked between the check and the read (a SecurityException), or a quota: stop
+    // quietly, keep what's stored, try again next time. The error's name only, never its text
+    console.warn('health: could not read weigh-ins', e instanceof Error ? e.name : 'error');
     return { written: 0 };
   }
 }

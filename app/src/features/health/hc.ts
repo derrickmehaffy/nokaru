@@ -504,12 +504,19 @@ type RawWeight = {
   metadata?: { id?: string; dataOrigin?: string; recordingMethod?: number };
 };
 
-/** A record as the import needs it, or null without an id, an origin, a time or a weight. */
+/** A Health Connect record id as it's stored in `externalId` (Security on P3): anything else is skipped. */
+const HC_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * A record as the import needs it, or null (skipped): an id that isn't a Health Connect id, no
+ * origin, no valid time, or a weight that isn't a number within the shared bounds (20–400 kg).
+ */
 function weightOf(r: RawWeight): HcWeight | null {
   const id = r.metadata?.id;
   const origin = r.metadata?.dataOrigin;
   const kg = r.weight?.inKilograms;
-  if (!id || !origin || !r.time || !Number.isFinite(Date.parse(r.time)) || typeof kg !== 'number' || !Number.isFinite(kg)) return null;
+  if (typeof id !== 'string' || !HC_ID.test(id) || typeof origin !== 'string' || origin === '') return null;
+  if (!r.time || !Number.isFinite(Date.parse(r.time)) || typeof kg !== 'number' || !Number.isFinite(kg) || !(kg > 20 && kg < 400)) return null;
   const off = r.zoneOffset?.totalSeconds;
   return { id, origin, time: r.time, offsetSeconds: typeof off === 'number' && Number.isFinite(off) ? off : null, kg, automatic: r.metadata?.recordingMethod === AUTOMATICALLY_RECORDED };
 }

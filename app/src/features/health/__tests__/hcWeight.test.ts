@@ -54,6 +54,14 @@ it('records: id, origin, time, offset, kg and whether a scale recorded it; nothi
   expect(m.readRecords.mock.calls[1][1]).toMatchObject({ pageToken: 'p2' });
 });
 
+it('skips what isn’t a Health Connect id or a possible weight (Security on P3)', async () => {
+  m.readRecords.mockResolvedValueOnce({
+    records: [rec('ok-123'), rec('x'.repeat(65)), rec('bad id!'), rec('a', { weight: { inKilograms: 12 } }), rec('b', { weight: { inKilograms: Number.NaN } }), rec('c', { metadata: { id: 'c', dataOrigin: '' } })],
+    pageToken: '',
+  } as never);
+  expect((await weightRecords('a', 'b')).map((w) => w.id)).toEqual(['ok-123']);
+});
+
 it('changes: without a token Health Connect issues one; with one, upserts and deletions', async () => {
   m.getChanges.mockResolvedValueOnce({ upsertionChanges: [], deletionChanges: [], nextChangesToken: 't0', changesTokenExpired: false, hasMore: false } as never);
   await expect(weightChanges(null)).resolves.toMatchObject({ nextToken: 't0', upserts: [], deletions: [] });

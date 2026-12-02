@@ -36,11 +36,15 @@ describe('which app counts', () => {
 });
 
 describe('the plan', () => {
-  const plan = (upserts: HcWeight[], rows: WeightRowLite[] = [], deletions: string[] = [], origin: string | null = SCALE) => planWeights({ upserts, deletions, rows, origin });
+  const plan = (upserts: HcWeight[], rows: WeightRowLite[] = [], deletions: string[] = [], origin: string | null = SCALE) => planWeights({ upserts, deletions, rows, origin, now: Date.parse('2026-12-02T15:00:00.000Z') });
 
   it('imports the chosen app only; other apps, Nokaru and impossible weights are skipped', () => {
     expect(plan([w('a'), w('b', { origin: SH }), w('c', { origin: 'app.nokaru' }), w('d', { kg: 12 })]).map((a) => a.kind === 'create' && a.w.id)).toEqual(['a']);
     expect(plan([w('a')], [], [], null)).toEqual([]);
+  });
+
+  it('a time more than 5 minutes ahead is a wrong clock, never imported', () => {
+    expect(plan([w('a', { time: '2026-12-02T15:04:00.000Z' }), w('b', { time: '2026-12-02T15:06:00.000Z' })]).map((a) => a.kind === 'create' && a.w.id)).toEqual(['a']);
   });
 
   it('a typed weigh-in within 15 minutes and 0.136 kg wins; further apart, both count', () => {
@@ -167,6 +171,26 @@ describe('reading', () => {
     changes = (token) => ({ upserts: [w('a')], deletions: [], nextToken: `${token}+`, expired: false, hasMore: false });
     await readWeights(db, { now: NOW, tz: 'UTC' });
     expect(db.select().from(weightEntries).all().filter((r) => !r.deletedAt).map((r) => r.source)).toEqual(['manual']);
+  });
+
+  it('a read never asks for the permission (only the switch does), on launch or resume', async () => {
+    const asked = jest.fn(async () => true);
+    setHcForTests({ hcStatus: async () => 'available', hasWeightPermission: async () => false, requestWeightPermission: asked, weightRecords: async () => [], weightChanges: async (t) => changes(t) });
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('logs never carry a weigh-in: no weight, time, id or package (Security on P3)', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    setHealthState({ weightToken: 't0', weightOrigin: SCALE });
+    changes = () => {
+      throw Object.assign(new Error(`SecurityException ${SCALE} a 90.5`), { name: 'SecurityException' });
+    };
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain('SecurityException');
+    expect(logged).not.toMatch(/90\.5|wiscale|com\.|2026-/);
+    warn.mockRestore();
   });
 
   it('an account wipe forgets the token, the source and the switch', () => {
