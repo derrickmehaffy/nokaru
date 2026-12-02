@@ -14,7 +14,7 @@ const updated = '2026-12-02';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* HELD: recipe import from a link (recipe-import.md §5, recipeImportUrl; server and app PRs to come). */}
+    {/* HELD: recipe import from a link (recipe-import.md §5, recipeImportUrl; server #464, app #506). */}
     {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
 
     <section class="short" aria-labelledby="short">
@@ -123,7 +123,7 @@ const updated = '2026-12-02';
     <h3 id="recipe-link">Importing a recipe from a link</h3>
     <ul>
       <li><strong>You paste a link</strong> to a recipe page, and the app sends it once to your Nokaru server. Your phone never opens the page itself.</li>
-      <li><strong>Your server fetches that one public page</strong> to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
+      <li><strong>Your server fetches that one public page</strong> (following at most three redirects) to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
       <li><strong>The link isn't kept.</strong> Neither the link nor the page is stored or logged, on your phone or the server, and nothing about the page is saved unless you save the recipe. Its source then says only the site's name, such as "Imported from example.com", and you can edit it.</li>
     </ul>
 
