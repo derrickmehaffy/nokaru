@@ -1,17 +1,18 @@
 /**
- * Copy a meal, or a whole day, to today (feature-gap study #384, P2). A copy is a new meal with
- * the original's numbers and items, whole, and no new estimate, written through the outbox so it
- * works offline. Only meals with numbers can be copied (one still estimating, or failed, has none).
+ * Copy a meal, or a whole day, to today (feature-gap study #384, P2). A copy is the same meal again:
+ * every field the original had except its identity (a new clientId, today's date and time, and
+ * the slot chosen), through the outbox so it works offline. Only meals with numbers can be copied
+ * (one still estimating, or failed, has none). A create with calories is never estimated by the
+ * server (meal-estimate.ts), whatever its source: no AI call.
  *
- * - **Items are copied whole:** amounts, units, a label row's `fixed` and `nutrients`, and the My
- *   foods link. Only `perServing` (server-owned) is left out. Sync still sends `food` and
- *   `nutrients` only to a server that has My foods (data/sync.ts pushData).
- * - **A label meal stays a label meal:** its `label` is sent with `source: label` and the same
- *   servings, and the server sets the exact item from the label again (photo.md), so it still
- *   counts in Nutrition's "From labels" (QA 2 on #387).
- * - **A copy keeps a recipe link but never a saved-meal link:** a meal logged from a leftover names
- *   that leftover, and a second meal naming it would use it up again on the server.
- * - Anything else is `source: manual`, with its own numbers.
+ * - **Items are spread as stored** (PM and QA 2 on #387): amounts, units, a label row's `fixed` and
+ *   `nutrients`, the My foods link, and `perServing` on the phone. Sync still never sends
+ *   `perServing`, and sends `food`/`nutrients` only to a server that has My foods (data/sync.ts).
+ * - **The meal's own fields go too:** source, label (a label meal stays a label meal, so the
+ *   server sets its exact item again), servings, restaurant portion, recipe, and a receipt
+ *   photo's `photoKind` where the row has it.
+ * - **Except a saved-meal link:** a meal logged from a leftover names that leftover, and a second
+ *   meal naming it would use it up again on the server. Such a copy is `source: manual`.
  */
 import { localDateOf, type MealItem } from '@nokaru/shared';
 
@@ -32,31 +33,31 @@ export interface Copyable {
   source: MealSource;
   label: MealLabel | null;
   servings: number;
+  restaurantPortion: boolean;
+  /** A receipt photo's mark (photo.md), on rows that have the column. */
+  photoKind?: string | null;
 }
 
 /** Whether a meal has numbers to copy. */
 export const canCopy = (m: Pick<Copyable, 'calories' | 'proteinG'>): boolean => m.calories != null && m.proteinG != null;
 
-/** An item as it goes out again: everything but the server-owned `perServing`. */
-function copiedItem(it: MealItem): MealItem {
-  const { perServing: _server, ...rest } = it as MealItem & { perServing?: unknown };
-  return rest;
-}
-
-/** The new meal's fields (no date, time or slot): see the module comment for what is kept. */
+/** The new meal's fields, without date, time or slot: the original's, as stored. */
 export function copiedMeal(m: Copyable): Record<string, unknown> {
-  const items = m.items && m.items.length > 0 ? m.items.map(copiedItem) : null;
-  const base = {
+  const fromSaved = m.source === 'saved';
+  return {
     description: m.description,
-    ...(items ? { items } : {}),
+    // Spread, never rebuilt: whatever the stored item carries comes along
+    ...(m.items && m.items.length > 0 ? { items: m.items.map((it) => ({ ...it })) } : {}),
     calories: m.calories,
     proteinG: m.proteinG,
+    source: fromSaved ? 'manual' : m.source,
     savedMeal: null,
+    recipe: m.recipe,
+    servings: m.servings,
+    ...(m.restaurantPortion ? { restaurantPortion: true } : {}),
+    ...(m.label ? { label: m.label } : {}),
+    ...(m.photoKind ? { photoKind: m.photoKind } : {}),
   };
-  if (m.source === 'label' && m.label) {
-    return { ...base, source: 'label', label: m.label, servings: m.servings, recipe: null };
-  }
-  return { ...base, source: m.recipe ? 'recipe' : 'manual', recipe: m.recipe };
 }
 
 /**

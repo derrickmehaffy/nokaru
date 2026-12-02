@@ -4,6 +4,7 @@
  */
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -137,16 +138,22 @@ describe('copiedMeal', () => {
     source: 'ai' as const,
     label: null,
     servings: 1,
+    restaurantPortion: false,
   };
 
-  it('keeps the numbers and a recipe, and never a saved meal (a leftover would be used up again)', () => {
-    expect(copiedMeal(base)).toEqual({ description: 'Stew', items: base.items, calories: 400, proteinG: 30, source: 'manual', savedMeal: null, recipe: null });
-    expect(copiedMeal({ ...base, recipe: 'rec-1', source: 'recipe' })).toMatchObject({ source: 'recipe', recipe: 'rec-1', savedMeal: null });
+  it('keeps the meal as it was: its source, servings and recipe', () => {
+    expect(copiedMeal(base)).toEqual({ description: 'Stew', items: base.items, calories: 400, proteinG: 30, source: 'ai', savedMeal: null, recipe: null, servings: 1 });
+    expect(copiedMeal({ ...base, recipe: 'rec-1', source: 'recipe', servings: 1.5, restaurantPortion: true })).toMatchObject({ source: 'recipe', recipe: 'rec-1', servings: 1.5, restaurantPortion: true });
+    expect(copiedMeal({ ...base, source: 'photo', photoKind: 'receipt' })).toMatchObject({ source: 'photo', photoKind: 'receipt' });
     expect(canCopy({ calories: null, proteinG: null })).toBe(false);
   });
 
-  it('copies items whole: amounts, a label row with its nutrients, the My foods link; not perServing (QA 2 on #387)', () => {
-    const labelRow = {
+  it('never keeps a saved-meal link: a leftover would be used up again', () => {
+    expect(copiedMeal({ ...base, source: 'saved' })).toMatchObject({ source: 'manual', savedMeal: null });
+  });
+
+  it('spreads items as stored, perServing and all (PM and QA 2 on #387)', () => {
+    const row = {
       name: 'Protein bar',
       portion: '1 bar (60 g)',
       calories: 210,
@@ -156,11 +163,11 @@ describe('copiedMeal', () => {
       fixed: 'label' as const,
       food: 'food-doc-1',
       nutrients: { fatG: 7, carbsG: 22 },
-      perServing: { calories: 210 },
+      perServing: { calories: 210, proteinG: 20 },
     };
-    const out = copiedMeal({ ...base, items: [labelRow as never] });
-    const { perServing: _p, ...expected } = labelRow;
-    expect(out.items).toEqual([expected]);
+    const out = copiedMeal({ ...base, items: [row as never] });
+    expect(out.items).toEqual([row]);
+    expect((out.items as unknown[])[0]).not.toBe(row);
   });
 
   it('a label meal stays a label meal: its label, source and servings go with it', () => {
@@ -201,23 +208,36 @@ describe('Log again today (meal detail)', () => {
 });
 
 describe('Copy this day to today (History)', () => {
-  it('a copied label meal is still a label meal, nutrients and all (QA 2 on #387)', async () => {
+  it('round-trips a label meal and a My foods meal exactly, but for their identity (PM on #387)', async () => {
     const label = { servingSize: '1 bar (60 g)', kcalPerServing: 210, proteinPerServing: 20, servingsEaten: 1 };
-    const item = { name: 'Protein bar', portion: '1 × 1 bar (60 g)', calories: 210, proteinG: 20, fixed: 'label', nutrients: { fatG: 7, carbsG: 22 } };
-    await enqueue(db, {
-      entity: 'meal_entries',
-      clientId: globalThis.crypto.randomUUID(),
-      op: 'create',
-      payload: { eatenAt: new Date(`${WED}T15:00:00-08:00`).toISOString(), localDate: WED, slot: 'snack', description: 'Protein bar', items: [item], calories: 210, proteinG: 20, source: 'label', label },
-    });
+    const bar = { name: 'Protein bar', portion: '1 × 1 bar (60 g)', calories: 210, proteinG: 20, fixed: 'label', nutrients: { fatG: 7, carbsG: 22 } };
+    const yogurt = { name: 'Greek yogurt', portion: '170 g', calories: 100, proteinG: 17, quantity: 170, unit: 'g', food: 'food-doc-1', nutrients: { fatG: 0, carbsG: 6 } };
+    const seed = async (payload: Record<string, unknown>) =>
+      enqueue(db, { entity: 'meal_entries', clientId: globalThis.crypto.randomUUID(), op: 'create', payload: { eatenAt: new Date(`${WED}T15:00:00-08:00`).toISOString(), localDate: WED, ...payload } });
+    await seed({ slot: 'snack', description: 'Protein bar', items: [bar], calories: 210, proteinG: 20, source: 'label', label });
+    await seed({ slot: 'breakfast', description: 'Greek yogurt', items: [yogurt], calories: 100, proteinG: 17, source: 'manual', servings: 1.5 });
+    const originals = db.select().from(mealEntries).all();
+    // perServing is server-set: as a pull leaves it on the phone
+    db.update(mealEntries)
+      .set({ items: [{ ...yogurt, perServing: { calories: 100, proteinG: 17 } }] as never })
+      .where(eq(mealEntries.description, 'Greek yogurt'))
+      .run();
+    const stored = db.select().from(mealEntries).all();
+
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');
     await fireEvent.press(screen.getByLabelText('Day menu'));
     await fireEvent.press(await screen.findByRole('menuitem', { name: 'Copy this day to today' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Copy 1 meal' }));
-    await waitFor(() => expect(todays()).toHaveLength(1));
-    expect(todays()[0]).toMatchObject({ source: 'label', label, slot: 'snack', calories: 210, proteinG: 20 });
-    expect(todays()[0].items).toEqual([item]);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Copy 2 meals' }));
+    await waitFor(() => expect(todays()).toHaveLength(2));
+
+    const identity = ['id', 'clientId', 'documentId', 'updatedAt', 'eatenAt', 'localDate', 'syncState', 'pendingOp'];
+    const strip = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !identity.includes(k)));
+    for (const orig of stored) {
+      const copy = todays().find((m) => m.description === orig.description)!;
+      expect(strip(copy)).toEqual(strip(orig));
+    }
+    expect(originals).toHaveLength(2);
   });
 
   it('offers no copy for a past day with nothing logged', async () => {
