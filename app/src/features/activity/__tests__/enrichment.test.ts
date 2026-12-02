@@ -46,6 +46,10 @@ describe('toEnrichment: only what the server accepts', () => {
     expect(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).toMatchObject({ activeKcal: 200, totalKcal: null });
     expect(toEnrichment(totals({ totalKcal: 12_000 }), T)).toMatchObject({ totalKcal: null });
     expect(enrichmentEmpty(toEnrichment(totals({ totalKcal: 300 }), T))).toBe(false);
+    // The key is always sent, null when there's none (QA 3 on #511): a 1.4–1.6 re-read leaves it out
+    // and the server keeps a stored total then, so a current read must say null outright
+    expect(toEnrichment(totals({}), T)).toHaveProperty('totalKcal', null);
+    expect(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).toHaveProperty('totalKcal', null);
     // What we send passes the server's own rule (a total is refused alongside active calories)
     expect(ServerEnrichment.safeParse(toEnrichment(totals({ totalKcal: 312.44 }), T)).success).toBe(true);
     expect(ServerEnrichment.safeParse(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).success).toBe(true);
