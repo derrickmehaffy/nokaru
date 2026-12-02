@@ -22,6 +22,11 @@ EOF
 cat >"$tmp/adb" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = devices ] && [ -z "${FAKE_ADB_FAIL:-}" ] || exit 1
+# Like `adb devices` starting the adb server: a daemon that outlives this call
+if [ -n "${FAKE_ADB_DAEMON:-}" ]; then
+  setsid sleep "$FAKE_ADB_DAEMON" >/dev/null 2>&1 </dev/null &
+  echo $! >>"$STATE/daemon.pids"
+fi
 echo "List of devices attached"
 cat "$STATE/adb" 2>/dev/null || true
 EOF
@@ -31,6 +36,9 @@ if [ "$1" = -list-avds ]; then printf '%s\n' Galaxy_Z_Fold_8 Galaxy_Z_Fold_8_QA 
 echo "$*" >>"$STATE/launched"
 sleep "${FAKE_DELAY:-0}"
 [ -n "${FAKE_NO_APPEAR:-}" ] || echo "/sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64 $*" >>"$STATE/ps"
+# A real emulator lives for hours: stay alive so the test can see what this process holds
+echo $$ >>"$STATE/emulator.pids"
+sleep "${FAKE_LIVE:-0}"
 EOF
 chmod +x "$tmp/ps" "$tmp/adb" "$tmp/emulator"
 
@@ -166,5 +174,22 @@ codes="$(cat "$s/rc1" 2>/dev/null)$(cat "$s/rc2" 2>/dev/null)"
 code="$codes"
 out="launched=$(launches "$s")"
 if [ "$(launches "$s")" = 1 ] && [ "$(grep -o 1 <<<"$codes" | grep -c .)" = 1 ]; then ok "lock: two concurrent boots, one running -> exactly one boots"; else bad "lock: concurrent boots"; fi
+
+# 15. The boot lock is not inherited: a long-lived emulator and an adb server it started don't hold
+#     it, so the next boot can count once this one is done (#400 leaked fd 9 to the emulator)
+s="$(fresh)"
+FAKE_LIVE=6 FAKE_ADB_DAEMON=6 run "$s" Galaxy_Z_Fold_8_QA
+alive=0
+for pid in $(cat "$s/emulator.pids" "$s/daemon.pids" 2>/dev/null); do kill -0 "$pid" 2>/dev/null && alive=$((alive + 1)); done
+if [ "$code" -eq 0 ] && [ "$alive" -ge 2 ] && flock -n "$s/lock" true; then
+  ok "lock: free after boot while the emulator and an adb daemon still run"
+else
+  out="$out (children alive: $alive)"
+  bad "lock: inherited by a child"
+fi
+# A second boot right away is counted, not refused by a stale lock
+LOCKWAIT=1 run "$s" Galaxy_Z_Fold_8_QA2
+if [ "$code" -eq 0 ] && grep -q -- '-port 5556 ' "$s/launched"; then ok "lock: a second boot goes through while the first emulator runs"; else bad "lock: second boot"; fi
+for pid in $(cat "$s/emulator.pids" "$s/daemon.pids" 2>/dev/null); do kill "$pid" 2>/dev/null; done
 
 exit $fail
