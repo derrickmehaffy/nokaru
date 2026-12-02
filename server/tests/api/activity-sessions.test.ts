@@ -418,6 +418,12 @@ describe('effort before the server has it (shared schemas first, session-effort.
     const gym = await request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), effort: 8 } });
     expect(gym.status).toBe(201);
     expect(gym.body.data).not.toHaveProperty('effort');
+    // A gym session's PUT drops it too (QA 3 on #436)
+    const gymEdit = await put(gym.body.data.documentId, { effort: 6, notes: 'Leg day' }, A, session.path);
+    expect(gymEdit.status).toBe(200);
+    expect(gymEdit.body.data).toMatchObject({ notes: 'Leg day' });
+    expect(gymEdit.body.data).not.toHaveProperty('effort');
+    expect(await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: gym.body.data.documentId } })).not.toHaveProperty('effort');
   });
 
   it('an out-of-range effort is still 400, as the shared schema says', async () => {

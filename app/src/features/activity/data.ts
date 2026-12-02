@@ -37,7 +37,7 @@ export function distanceMetres(text: string, units: 'imperial' | 'metric'): numb
  */
 export function activityPayload(
   d: ActivityDraft,
-  extras: { distanceM: number | null; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null },
+  extras: { distanceM: number | null; distanceSource?: DistanceSource | null; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null },
   tz: string,
 ): Record<string, unknown> {
   if (d.endedAt == null) throw new Error('activityPayload: the workout is still running');
@@ -58,6 +58,9 @@ export function activityPayload(
     movingSeconds: Math.min(span, Math.round(movingMs(d, d.endedAt) / 1000)),
     pauses,
     distanceM: extras.distanceM,
+    // Always with the distance it describes, never alone (activity.md §1a). The outbox leaves it out
+    // of the push while the server hasn't announced `gpsDistance` (sync.ts FLAGGED_FIELDS).
+    distanceSource: extras.distanceM != null ? (extras.distanceSource ?? null) : null,
     feel: extras.feel,
     notes: notes || null,
     source: 'nokaru',
@@ -66,6 +69,42 @@ export function activityPayload(
     enrichment: extras.enrichment ?? null,
     timeZone: tz,
   };
+}
+
+export type DistanceSource = 'gps' | 'health_connect' | 'typed';
+
+/** GPS totals under this are noise from standing at the start, never a distance worth filling in. */
+export const MIN_GPS_FILL_M = 10;
+
+/**
+ * The distance the summary fills in, by source (design §Scope): GPS, else Health Connect's for the
+ * window (B1's enrichment), else nothing (the user may type one). SEC-067: a Health Connect number is
+ * always labelled as one.
+ */
+export function prefillDistance(d: ActivityDraft, e: ActivityEnrichment | null): { m: number; source: Exclude<DistanceSource, 'typed'> } | null {
+  if (d.gps && d.gpsDistanceM != null && d.gpsDistanceM >= MIN_GPS_FILL_M) return { m: Math.min(MAX_DISTANCE_M, d.gpsDistanceM), source: 'gps' };
+  if (e?.distanceM != null && e.distanceM > 0) return { m: Math.min(MAX_DISTANCE_M, e.distanceM), source: 'health_connect' };
+  return null;
+}
+
+/** A filled-in distance as the field shows it: two decimals in the profile's unit. */
+export function distanceFieldText(m: number, units: 'imperial' | 'metric'): string {
+  return (m / (units === 'imperial' ? KM_PER_MI * 1000 : 1000)).toFixed(2);
+}
+
+/**
+ * What the summary's distance field saves: the filled-in value and its source while the text is the
+ * one filled in (no rounding through the field), otherwise what was typed (source `typed`), or none.
+ */
+export function chosenDistance(
+  text: string,
+  prefill: { m: number; source: Exclude<DistanceSource, 'typed'> } | null,
+  units: 'imperial' | 'metric',
+): { distanceM: number | null; distanceSource: DistanceSource | null } {
+  if (prefill && text.trim() === distanceFieldText(prefill.m, units)) return { distanceM: Math.round(prefill.m * 10) / 10, distanceSource: prefill.source };
+  const m = distanceMetres(text, units);
+  if (m != null && Number.isNaN(m)) throw new BadDistanceError();
+  return { distanceM: m, distanceSource: m == null ? null : 'typed' };
 }
 
 /** A day already holds the most workouts the server keeps (MAX_ACTIVITY_SESSIONS_PER_DAY). */
@@ -104,9 +143,8 @@ export async function saveActivity(
   const profile = useProfile.getState().profile;
   const units = opts.units ?? profile?.units ?? 'imperial';
   const tz = opts.tz ?? profile?.timezone ?? deviceTimeZone();
-  const distanceM = distanceMetres(extras.distanceText, units);
-  if (distanceM != null && Number.isNaN(distanceM)) throw new BadDistanceError();
-  const payload = activityPayload(d, { distanceM, feel: extras.feel, notes: extras.notes, enrichment: extras.enrichment }, tz);
+  const { distanceM, distanceSource } = chosenDistance(extras.distanceText, prefillDistance(d, extras.enrichment ?? null), units);
+  const payload = activityPayload(d, { distanceM, distanceSource, feel: extras.feel, notes: extras.notes, enrichment: extras.enrichment }, tz);
   if (activitiesOn(db, payload.localDate as string).length >= MAX_ACTIVITY_SESSIONS_PER_DAY) throw new ActivityDayFullError();
   await enqueue(db, { entity: 'activity_sessions', clientId: d.clientId, op: 'create', payload });
   return d.clientId;

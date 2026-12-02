@@ -1,1 +1,11 @@
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Redraws the quick-log widget after an app update (WidgetRedrawOnUpdate.kt). Not exported:
+         MY_PACKAGE_REPLACED is a protected broadcast the system sends to this app only. -->
+    <receiver android:name="app.nokaru.widgetlink.WidgetRedrawOnUpdate" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

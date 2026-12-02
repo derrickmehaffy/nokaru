@@ -30,6 +30,15 @@ export interface ActivityDraft {
   pauses: Pause[];
   /** Set when "hold to finish" completes: the summary shows it until it's saved or discarded. */
   endedAt: number | null;
+  /** GPS distance is on for this workout (1.6, walk/run/ride/hike only). A switch, not a location. */
+  gps?: boolean;
+  /**
+   * The GPS total in metres, set at finish so the summary has it after the service stops (and after
+   * a restart). A total only, like `distanceM`: never a position (Security §11.3).
+   */
+  gpsDistanceM?: number | null;
+  /** Only approximate location was granted: the distance is rough (§4). */
+  gpsApproximate?: boolean;
 }
 
 export const isPaused = (d: ActivityDraft): boolean => d.endedAt == null && d.pauses.at(-1)?.to === null;
@@ -57,8 +66,8 @@ export function movingMs(d: ActivityDraft, now: number): number {
  */
 export const chronometerBase = (d: ActivityDraft, now: number): number => d.startedAt + pausedMs(d, now);
 
-export function start(type: ActivityType, clientId: string, now: number): ActivityDraft {
-  return { v: 1, clientId, type, startedAt: now, pauses: [], endedAt: null };
+export function start(type: ActivityType, clientId: string, now: number, gps = false): ActivityDraft {
+  return { v: 1, clientId, type, startedAt: now, pauses: [], endedAt: null, ...(gps ? { gps: true } : {}) };
 }
 
 export function pause(d: ActivityDraft, now: number): ActivityDraft {
@@ -102,7 +111,10 @@ function valid(v: unknown): v is ActivityDraft {
     Number.isFinite(d.startedAt) &&
     Array.isArray(d.pauses) &&
     d.pauses.every((p) => Number.isFinite(p?.from) && (p.to === null || Number.isFinite(p.to))) &&
-    (d.endedAt === null || Number.isFinite(d.endedAt))
+    (d.endedAt === null || Number.isFinite(d.endedAt)) &&
+    (d.gps === undefined || typeof d.gps === 'boolean') &&
+    (d.gpsDistanceM === undefined || d.gpsDistanceM === null || (Number.isFinite(d.gpsDistanceM) && d.gpsDistanceM >= 0)) &&
+    (d.gpsApproximate === undefined || typeof d.gpsApproximate === 'boolean')
   );
 }
 

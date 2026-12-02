@@ -31,7 +31,8 @@ every rule in [`sync.md`](sync.md): owner-scoped, idempotent by `clientId`, tomb
 - **A missing night has no row.** There is never a 0 row for "no data".
 - **Bad shape:** 400 `ValidationError` with `error.details.issues[]`; messages name the field, never
   the value. Cross-field (`minutesInBed` ≥ `minutesAsleep`, `sleepStart` near `localDate`) is checked
-  on the row as it will be stored: 400 `sleep_in_bed_below_asleep`, `sleep_start_out_of_range`.
+  on the row as it will be stored: 400 `sleep_in_bed_below_asleep`, `sleep_start_out_of_range`, and
+  `sleep_date_out_of_range` for a `localDate` before 2010-01-01 or more than a day ahead.
 - **No stages are stored**, only the totals (Brief 2 §5–§6).
 - **Shared schemas** in `@nokaru/shared`, landing first as their own PR (COMMON §3): `SleepNightInput`
   and `SleepNight`.
