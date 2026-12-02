@@ -417,7 +417,7 @@ const per = (kcalMax: number, proteinMax: number) =>
 export const BarcodeLookupResult = z.discriminatedUnion('found', [
   z.object({
     found: z.literal(true),
-    barcode: z.string(),
+    barcode: Gtin,
     name: z.string().min(1).max(200),
     brand: z.string().max(100).nullable(),
     servingSize: z.string().min(1).max(100).nullable(),
@@ -425,10 +425,11 @@ export const BarcodeLookupResult = z.discriminatedUnion('found', [
     per100g: per(900, 100),
     perServing: per(5_000, 500).nullable(),
     complete: z.boolean(),
-    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().url() }),
+    // The product page on OFF's fixed host, never another scheme or host (security on #407)
+    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().regex(/^https:\/\/world\.openfoodfacts\.org\/product\/\d{8,14}$/) }),
     fetchedOn: LocalDate,
   }),
-  z.object({ found: z.literal(false), barcode: z.string() }),
+  z.object({ found: z.literal(false), barcode: Gtin }),
 ]);
 export type BarcodeLookupResult = z.infer<typeof BarcodeLookupResult>;
 
