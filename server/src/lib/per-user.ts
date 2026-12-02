@@ -15,6 +15,7 @@ export const PER_USER_UIDS = [
   'api::activity-session.activity-session',
   'api::user-recipe.user-recipe',
   'api::sleep-night.sleep-night',
+  'api::body-measurement.body-measurement',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
