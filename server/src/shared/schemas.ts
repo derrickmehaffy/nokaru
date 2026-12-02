@@ -1116,6 +1116,17 @@ export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
 ]);
 export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
 
+/** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
+export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
+
+/**
+ * The answer to a link import (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
+ * of the URL the user sent (plain, lowercase, at most 100 characters), or null when it's longer.
+ */
+const Site = { site: z.string().min(1).max(100).regex(/^[a-z0-9.-]+$/).nullable() };
+export const RecipeImportResult = z.discriminatedUnion('kind', [RecipePhotoEstimate.options[0].extend(Site), RecipePhotoEstimate.options[1].extend(Site)]);
+export type RecipeImportResult = z.infer<typeof RecipeImportResult>;
+
 export const Recipe = z.object({
   documentId: DocumentId,
   title: z.string().trim().min(1),
