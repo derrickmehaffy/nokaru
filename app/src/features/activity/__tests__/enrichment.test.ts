@@ -46,6 +46,9 @@ describe('toEnrichment: only what the server accepts', () => {
     expect(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).toMatchObject({ activeKcal: 200, totalKcal: null });
     expect(toEnrichment(totals({ totalKcal: 12_000 }), T)).toMatchObject({ totalKcal: null });
     expect(enrichmentEmpty(toEnrichment(totals({ totalKcal: 300 }), T))).toBe(false);
+    // What we send passes the server's own rule (a total is refused alongside active calories)
+    expect(ServerEnrichment.safeParse(toEnrichment(totals({ totalKcal: 312.44 }), T)).success).toBe(true);
+    expect(ServerEnrichment.safeParse(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).success).toBe(true);
   });
 
   it('`from` keeps real package names only, once each, at most 10', () => {

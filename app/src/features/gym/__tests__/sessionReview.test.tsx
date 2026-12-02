@@ -186,6 +186,19 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   setHcForTests(null);
 });
 
+it('a watch that writes only a total: the session line labels it as including resting (#496)', async () => {
+  setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set() });
+  db.update(workoutSessions)
+    .set({ enrichment: { avgHr: 131, maxHr: null, activeKcal: null, totalKcal: 402.4, distanceM: null, from: ['com.huami.watch.hmwatchmanager'], readAt: '2026-11-26T03:00:00.000Z' } })
+    .where(eq(workoutSessions.clientId, S1))
+    .run();
+  await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+  await screen.findByTestId('session-review-totals');
+  expect(screen.getByText('Avg 131 bpm · 402 kcal total, includes resting')).toBeOnTheScreen();
+  expect(screen.queryByText(/402 kcal$/)).toBeNull();
+  setHcForTests(null);
+});
+
 it('writes only the effort rating: no inputs, and no other session or outbox writes', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
