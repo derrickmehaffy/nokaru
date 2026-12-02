@@ -62,10 +62,10 @@ A per-user collection type: `GET/POST/PUT /api/user-recipes` and `GET /api/user-
   trimmed, after the caps.
 - **At most 200 live recipes per owner.** The next create, or a `PUT` that brings back a tombstone,
   is 400 `too_many_user_recipes`. Tombstones don't count. A create at the cap is never estimated.
-- **The values are per serving.** A `PUT` that changes `servings` without `caloriesPerServing` or
-  `proteinPerServing` rescales both by old ÷ new, rounded as stored, so the recipe's total stays
-  (2 → 4 servings halves them). Null values stay null. Values sent with it are the user's and are
-  stored as sent. The app needn't rescale itself.
+- **The values are per serving.** A `PUT` that changes `servings` rescales each of
+  `caloriesPerServing` and `proteinPerServing` it doesn't send by old ÷ new, rounded as stored, so
+  the recipe's total stays (2 → 4 servings halves them). Null values stay null. A value sent with it
+  is the user's and is stored as sent; the other one still rescales. The app needn't rescale itself.
 - **Indexes:** `(updated_at, document_id)` for the pull, the unique `client_id`, and the owner link.
 - **Shared schemas** in `@nokaru/shared`, landing first as their own small PR (COMMON §3):
   `UserRecipeInput`, `UserRecipe`, `MAX_USER_RECIPES`, and the caps above as constants.

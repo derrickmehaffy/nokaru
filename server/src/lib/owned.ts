@@ -43,12 +43,21 @@ const assertArea = (uid: string, reader: Reader) => {
 };
 
 /**
- * Health Connect numbers on a row (activity.md §2, §6): `enrichment` on an activity session, on a
+ * Health Connect numbers on a row (activity.md §1a, §2, §6): `enrichment` and a Health Connect
+ * `distanceM` (with its `distanceSource`) on an activity session, `enrichment` on a
  * gym session and each of its cardio blocks, and each gym set's `hr`. Without the `health_connect`
  * area they are null: the field is filtered, not the row. Applied here on every read, so no tool can forget it.
  */
 const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
-  'api::activity-session.activity-session': (row) => ('enrichment' in row ? { ...row, enrichment: null } : row),
+  // An activity: its enrichment, and a distance read from Health Connect (activity.md §1a, security on
+  // #383). A read that selects distanceM without distanceSource can't tell, so its distance is null
+  'api::activity-session.activity-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if ('distanceM' in out && (!('distanceSource' in out) || out.distanceSource === 'health_connect')) out.distanceM = null;
+    if (out.distanceSource === 'health_connect') out.distanceSource = null;
+    return out;
+  },
   // A gym session: its own enrichment, each cardio block's, and each set's heart rate
   'api::workout-session.workout-session': (row) => {
     const out: Record<string, unknown> = { ...row };

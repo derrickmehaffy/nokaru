@@ -15,7 +15,7 @@ Node 24 (`nvm use 24`).
 
 ```bash
 cd server
-cp .env.example .env      # then fill in Strapi's secrets (openssl rand -base64 48)
+scripts/local-env.sh      # a fresh dev-only .env: new secrets, AI_FAKE=1, SQLite here (--port N, --force)
 npm install
 npm run develop           # http://localhost:1337/admin
 ```

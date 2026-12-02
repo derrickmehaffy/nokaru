@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), gpsDistance: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -55,6 +55,10 @@ interface AppConfigState {
   gymPlates: boolean;
   /** The server has My recipes (user-recipes.md §7: `userRecipes`). */
   userRecipes: boolean;
+  /** The server reads order receipts (photo.md, mode=receipt): only then the photo screen offers Receipt. */
+  receiptPhoto: boolean;
+  /** The server looks barcodes up (foods-barcode.md §5): only then the app offers Scan a barcode. */
+  barcodeLookup: boolean;
   /** The server stores a workout's `distanceSource` (activity.md §1a: `gpsDistance`): only then GPS distance is offered. */
   gpsDistance: boolean;
   fetchedAt: number | null;
@@ -70,7 +74,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; gpsDistance?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -80,13 +84,15 @@ function load(): AppConfigState {
       gymHrPatch: cache.gymHrPatch === true,
       gymPlates: cache.gymPlates === true,
       userRecipes: cache.userRecipes === true,
+      receiptPhoto: cache.receiptPhoto === true,
+      barcodeLookup: cache.barcodeLookup === true,
       gpsDistance: cache.gpsDistance === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -105,6 +111,12 @@ export const serverHasGymHrPatch = (): boolean => useAppConfig.getState().gymHrP
 export const serverHasGymPlates = (): boolean => useAppConfig.getState().gymPlates;
 /** Whether the server has My recipes (app-config `userRecipes: true`), as last read. */
 export const serverHasUserRecipes = (): boolean => useAppConfig.getState().userRecipes;
+
+/** Whether the server reads order receipts (app-config `receiptPhoto: true`), as last read. */
+export const serverHasReceiptPhoto = (): boolean => useAppConfig.getState().receiptPhoto;
+
+/** Whether the server looks barcodes up (app-config `barcodeLookup: true`), as last read. */
+export const serverHasBarcodeLookup = (): boolean => useAppConfig.getState().barcodeLookup;
 /** Whether the server stores a workout's distance source (app-config `gpsDistance: true`), as last read. */
 export const serverHasGpsDistance = (): boolean => useAppConfig.getState().gpsDistance;
 
@@ -159,12 +171,14 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const gymHrPatch = body.gymHrPatch === true;
       const gymPlates = body.gymPlates === true;
       const userRecipes = body.userRecipes === true;
+      const receiptPhoto = body.receiptPhoto === true;
+      const barcodeLookup = body.barcodeLookup === true;
       const gpsDistance = body.gpsDistance === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, gpsDistance, fetchedAt: t, cachedFor: installed });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, gpsDistance, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -195,5 +209,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }

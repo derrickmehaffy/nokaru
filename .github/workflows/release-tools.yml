@@ -47,3 +47,6 @@ jobs:
       # file name is split; warnings and errors only, so style notes don't fail the job
       - name: shellcheck
         run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck -S warning
+      # The emulator boot guard (two at most on the shared machine): stub ps/adb/emulator only
+      - name: emu-start self-test
+        run: bash app/scripts/emu-start.selftest.sh

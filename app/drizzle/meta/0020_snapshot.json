@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c939e12c-d740-48c6-a70e-bff43b8f5428",
+  "id": "b5c1a888-eef6-4a23-9e2e-6d9b5afdce44",
   "prevId": "b48a0eab-f88e-4b4b-9081-92da415239ef",
   "tables": {
     "day_offs": {
@@ -244,6 +244,13 @@
         "estimateAdjustment": {
           "name": "estimateAdjustment",
           "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "photoKind": {
+          "name": "photoKind",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -1550,13 +1557,6 @@
         "distanceM": {
           "name": "distanceM",
           "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "distanceSource": {
-          "name": "distanceSource",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

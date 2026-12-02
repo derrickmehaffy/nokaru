@@ -43,7 +43,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   to a duplicate of the caller's own row, and the clientId lookup then finds nothing. In that case
   the app regenerates the clientId and retries once. The client
   treats 409 as success and fetches the row with `filters[clientId][$eq]=<clientId>`.
-- **A 409 means the row exists.** A retried meal create whose first request is still estimating
+- **A 409 means the row exists.** A retried meal create (typed, or a photo on
+  `/api/meal-entries/photo`) whose first request is still estimating
   waits (up to 10 s) for that row, then answers 409. When none appears (the first request's save
   failed after its estimate, or it's slower than the wait) the retry is saved without an estimate
   (`estimateStatus: failed`, `estimateError: model`, the user's own values kept): never billed
