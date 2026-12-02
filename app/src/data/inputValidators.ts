@@ -46,10 +46,12 @@ import {
   UserRecipeInput,
   SleepNightInput,
   sleepIssues,
+  BodyMeasurementInput,
+  bodyIssues,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
-import { BodyMeasurementInput, bodyIssues } from '../features/progress/body/shared';
+import { now } from './clock';
 import type { OutboxValidator, PushEntity } from './outbox';
 
 export { MAX_ITEMS } from '@nokaru/shared';
@@ -74,7 +76,7 @@ const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
 const SleepNightCreate = SleepNightInput.strict().superRefine(sleepRules);
 /** body-measurements.md §1 (P10), with its cross-field rules checked at enqueue as the server will. */
 const bodyRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
-  for (const i of bodyIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
+  for (const i of bodyIssues(v, now())) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
 };
 const BodyCreate = BodyMeasurementInput.strict().superRefine(bodyRules);
 const BodyUpdate = BodyMeasurementInput.omit({ clientId: true }).partial().strict().superRefine(bodyRules);

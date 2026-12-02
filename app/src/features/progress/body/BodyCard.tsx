@@ -20,7 +20,7 @@ import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { averageOf, measurementsBetween, needsThird, saveMeasurement } from './data';
 import type { BodyMeasurementRow } from './schema';
-import { BODY_SITES, type BodySite } from './shared';
+import { BODY_FIELDS, type BodyField } from './sites';
 import { bodyUnit, shown, toCm } from './units';
 
 /** How far back the trend reads. */
@@ -48,7 +48,7 @@ export const bodyCopy = {
   spoken: '{site}: {count} measurements, latest {value} {unit}, first {first} {unit}',
 } as const;
 
-export const SITE_LABEL: Record<BodySite, string> = { waistCm: 'Waist', hipsCm: 'Hips', chestCm: 'Chest', armCm: 'Upper arm', thighCm: 'Thigh' };
+export const SITE_LABEL: Record<BodyField, string> = { waistCm: 'Waist', hipsCm: 'Hips', chestCm: 'Chest', armCm: 'Upper arm', thighCm: 'Thigh' };
 
 const fmt = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
 const unitOf = bodyUnit;
@@ -68,7 +68,7 @@ function Body({ db, today, units }: { db: Db; today: string; units: Units }) {
   const { t } = useTheme();
   const [measuring, setMeasuring] = useState(false);
   const rows = useLive(() => measurementsBetween(db, minusDays(today, TREND_DAYS), today), [db, today], ['body_measurements']);
-  const sites = BODY_SITES.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null));
+  const sites = BODY_FIELDS.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null));
   return (
     <View testID="body-card" style={[styles.card, { backgroundColor: t.surface }]}>
       <View style={styles.head}>
@@ -83,7 +83,7 @@ function Body({ db, today, units }: { db: Db; today: string; units: Units }) {
   );
 }
 
-function SiteTrend({ site, rows, units }: { site: BodySite; rows: readonly BodyMeasurementRow[]; units: Units }) {
+function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly BodyMeasurementRow[]; units: Units }) {
   const { t } = useTheme();
   const points = rows.filter((r) => r[site] != null).slice(-12);
   if (points.length === 0) return null;
@@ -114,20 +114,20 @@ function SiteTrend({ site, rows, units }: { site: BodySite; rows: readonly BodyM
 function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: string; units: Units; rows: readonly BodyMeasurementRow[]; onClose: () => void }) {
   const { t } = useTheme();
   const unit = unitOf(units);
-  const [sites, setSites] = useState<BodySite[]>(() => BODY_SITES.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null)));
+  const [sites, setSites] = useState<BodyField[]>(() => BODY_FIELDS.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null)));
   const [readings, setReadings] = useState<Record<string, string[]>>({});
   const knownSide = [...rows].reverse().find((r) => r.armSide)?.armSide ?? null;
   const [side, setSide] = useState<'left' | 'right' | null>(knownSide);
   const [error, setError] = useState(false);
 
-  const valuesOf = (k: BodySite) => (readings[k] ?? []).map(parse).filter((v): v is number => v !== null);
-  const wantsThird = (k: BodySite) => {
+  const valuesOf = (k: BodyField) => (readings[k] ?? []).map(parse).filter((v): v is number => v !== null);
+  const wantsThird = (k: BodyField) => {
     const [a, b] = valuesOf(k);
     return a !== undefined && b !== undefined && needsThird(toCm(a, units), toCm(b, units));
   };
   const ready = sites.filter((k) => valuesOf(k).length >= 2);
   const canSave = ready.length > 0 && (!ready.includes('armCm') || side !== null);
-  const set = (k: BodySite, i: number, v: string) => setReadings((r) => ({ ...r, [k]: Object.assign([...(r[k] ?? ['', '', ''])], { [i]: v.replace(/[^0-9.,]/g, '').slice(0, 6) }) }));
+  const set = (k: BodyField, i: number, v: string) => setReadings((r) => ({ ...r, [k]: Object.assign([...(r[k] ?? ['', '', ''])], { [i]: v.replace(/[^0-9.,]/g, '').slice(0, 6) }) }));
 
   const save = () => {
     const values = Object.fromEntries(ready.map((k) => [k, toCm(averageOf(valuesOf(k).slice(0, 3)), units)]));
@@ -182,11 +182,11 @@ function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: stri
             ) : null}
           </View>
         ))}
-        {BODY_SITES.some((k) => !sites.includes(k)) ? (
+        {BODY_FIELDS.some((k) => !sites.includes(k)) ? (
           <View style={{ gap: 6 }}>
             <Text style={[label, { color: t.muted }]}>{bodyCopy.trackMore}</Text>
             <View style={[styles.inputs, { flexWrap: 'wrap' }]}>
-              {BODY_SITES.filter((k) => !sites.includes(k)).map((k) => (
+              {BODY_FIELDS.filter((k) => !sites.includes(k)).map((k) => (
                 <Pressable key={k} testID={`body-add-${k}`} accessibilityRole="button" onPress={() => setSites((s) => [...s, k])} style={[styles.chip, { backgroundColor: t.surface2 }]}>
                   <Text style={[body, { color: t.text }]}>{SITE_LABEL[k]}</Text>
                 </Pressable>

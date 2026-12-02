@@ -16,7 +16,7 @@ import { newClientId } from '@/data/ids';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
 import { bodyMeasurements, type BodyMeasurementRow } from './schema';
-import { BODY_SITES, type BodySite } from './shared';
+import { BODY_FIELDS, type BodyField } from './sites';
 
 /** Two readings further apart than this get a third (#430 §1: about 1% of a typical waist). */
 export const THIRD_READING_OVER_CM = 1;
@@ -57,7 +57,7 @@ export interface MeasurementWrite {
   localDate: string;
   measuredAt: string;
   /** The sites measured now (cm, averaged); others on the day's row stay as they were. */
-  values: Partial<Record<BodySite, number>>;
+  values: Partial<Record<BodyField, number>>;
   armSide?: 'left' | 'right' | null;
 }
 
@@ -67,7 +67,7 @@ export interface MeasurementWrite {
  */
 export function saveMeasurement(db: Db, w: MeasurementWrite): void {
   const row = measurementOn(db, w.localDate);
-  const base = Object.fromEntries(BODY_SITES.map((k) => [k, row?.[k] ?? null])) as Record<BodySite, number | null>;
+  const base = Object.fromEntries(BODY_FIELDS.map((k) => [k, row?.[k] ?? null])) as Record<BodyField, number | null>;
   const values = { ...base, ...Object.fromEntries(Object.entries(w.values).map(([k, v]) => [k, round1(v as number)])) };
   const armSide = values.armCm == null ? null : (w.armSide ?? row?.armSide ?? null);
   const payload = { localDate: w.localDate, measuredAt: w.measuredAt, ...values, armSide };
