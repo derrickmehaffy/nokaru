@@ -1,8 +1,17 @@
 /**
- * When the evening check next fires: today at its time if nothing is logged yet and the time
- * hasn't passed, else tomorrow. Phone-local wall time (a Date's local fields), so a DST change
- * keeps 8:00 PM at 8:00 PM.
+ * The reminder budget's planner (docs/reference/reminder-budget.md §3, #495). Pure: the prefs, the
+ * time and today's facts in, one planned notification per window out.
+ *
+ * - **One per window, at most 3 a day:** each window (morning, afternoon, evening) gets one pending
+ *   notification, at its time on the next day anything is due in it, up to 8 days ahead (so a
+ *   Monday-only check-in is always there). Several reminders due in one window come as one.
+ * - **Quiet hours:** a window whose time falls in them never fires.
+ * - **Skip when done:** the evening check after anything is logged today; water when a drink was
+ *   logged in the hour before; the weigh-in after a weight today; the gym day after a session today.
+ *   Today's facts only: a later day's are unknown, and the app re-plans whenever they change.
+ * Phone-local wall time (a Date's local fields), so a DST change keeps 8:00 PM at 8:00 PM.
  */
+import { WINDOW_KEYS, type PushKind, type ReminderPrefs, type WindowKey } from './prefs';
 
 /** `YYYY-MM-DD` of `ms` in the phone's zone. */
 export function phoneDate(ms: number): string {
@@ -11,44 +20,72 @@ export function phoneDate(ms: number): string {
 }
 
 /** The instant of `time` on the phone-local day `offset` days after `ms`'s. */
-function at(ms: number, offset: number, time: string): number {
+export function at(ms: number, offset: number, time: string): number {
   const d = new Date(ms);
   const [h, m] = time.split(':').map(Number);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset, h, m, 0, 0).getTime();
 }
 
-/**
- * The next evening-check instant after `now`. `loggedToday`: the phone's today has a meal or a
- * day off (a day off counts as logged: no nudge on it).
- */
-export function nextEveningAt(now: number, time: string, loggedToday: boolean): number {
-  const today = at(now, 0, time);
-  return !loggedToday && now < today ? today : at(now, 1, time);
+/** How recent a drink skips a water reminder. */
+export const WATER_SKIP_MS = 3600_000;
+/** How far ahead a window looks for a day with something due. */
+export const HORIZON_DAYS = 8;
+
+/** Whether a time of day is inside quiet hours (which may cross midnight). */
+export function isQuiet(time: string, quiet: { from: string; to: string }): boolean {
+  return quiet.from < quiet.to ? time >= quiet.from && time < quiet.to : time >= quiet.from || time < quiet.to;
 }
 
-/** How often the water reminder comes, and how recent a drink skips one. */
-export const WATER_EVERY_MS = 2 * 3600_000;
-export const WATER_SKIP_MS = 3600_000;
+/** What the app knows about today (the phone's day) when it plans. */
+export interface TodayFacts {
+  /** A meal or a day off is in today. */
+  logged: boolean;
+  /** The latest live drink (epoch ms), or null. */
+  lastDrinkAt: number | null;
+  /** A weight is in today. */
+  weighed: boolean;
+  /** A gym session is in today. */
+  trained: boolean;
+}
 
-/**
- * The next water reminder after `now`: the slots are `from`, then every 2 h up to `to` (phone-
- * local, today then tomorrow). A slot with a drink logged in the hour before it is skipped.
- */
-export function nextWaterAt(now: number, from: string, to: string, lastDrinkAt: number | null): number | null {
-  for (const offset of [0, 1, 2]) {
-    const start = at(now, offset, from);
-    const end = at(now, offset, to);
-    for (let slot = start; slot <= end; slot += WATER_EVERY_MS) {
-      if (slot <= now) continue;
-      if (lastDrinkAt != null && lastDrinkAt >= slot - WATER_SKIP_MS && lastDrinkAt < slot) continue;
-      return slot;
+export interface PlannedWindow {
+  window: WindowKey;
+  at: number;
+  /** Highest priority first (it picks the channel and leads the text). */
+  kinds: PushKind[];
+}
+
+/** Which kind leads a combined reminder (and whose channel it uses). */
+export const KIND_ORDER: readonly PushKind[] = ['checkin', 'evening', 'weighIn', 'gym', 'water'];
+
+/** The kinds due in window `w` at `fire` (`offset` 0 is today). */
+function dueAt(prefs: ReminderPrefs, w: WindowKey, fire: number, offset: number, facts: TodayFacts, checkinEnabled: boolean): PushKind[] {
+  const weekday = new Date(fire).getDay();
+  const due: PushKind[] = [];
+  if (prefs.checkin.on && checkinEnabled && prefs.checkin.window === w && weekday === 1) due.push('checkin');
+  if (prefs.evening.on && w === 'evening' && !(offset === 0 && facts.logged)) due.push('evening');
+  if (prefs.weighIn.on && w === 'morning' && !(offset === 0 && facts.weighed)) due.push('weighIn');
+  if (prefs.gym.on && prefs.gym.window === w && prefs.gym.days.includes(weekday) && !(offset === 0 && facts.trained)) due.push('gym');
+  const justDrank = facts.lastDrinkAt != null && facts.lastDrinkAt >= fire - WATER_SKIP_MS && facts.lastDrinkAt < fire;
+  if (prefs.water.on && prefs.water.windows.includes(w) && !justDrank) due.push('water');
+  return KIND_ORDER.filter((k) => due.includes(k));
+}
+
+/** The next notification of each window, if any (oldest first). */
+export function planWindows(now: number, prefs: ReminderPrefs, facts: TodayFacts, opts: { checkinEnabled: boolean }): PlannedWindow[] {
+  const out: PlannedWindow[] = [];
+  for (const w of WINDOW_KEYS) {
+    const time = prefs.times[w];
+    if (isQuiet(time, prefs.quiet)) continue;
+    for (let offset = 0; offset < HORIZON_DAYS; offset++) {
+      const fire = at(now, offset, time);
+      if (fire <= now) continue;
+      const kinds = dueAt(prefs, w, fire, offset, facts, opts.checkinEnabled);
+      if (kinds.length > 0) {
+        out.push({ window: w, at: fire, kinds });
+        break;
+      }
     }
   }
-  return null;
-}
-
-/** expo-notifications' weekly trigger for Monday at `time` (weekday 1 is Sunday). */
-export function mondayTrigger(time: string): { weekday: number; hour: number; minute: number } {
-  const [hour, minute] = time.split(':').map(Number);
-  return { weekday: 2, hour, minute };
+  return out.sort((a, b) => a.at - b.at);
 }

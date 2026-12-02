@@ -56,6 +56,11 @@ export const checkinCopy = {
   // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
   'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
   'checkin.body.up': 'Waist: {value}, up {change} over 4 weeks',
+  // Inside the check-in (the reminder budget): never their own notification, off until turned on
+  'checkin.nudge.waist': 'Measure your waist this week? Same way, same time of day as before.',
+  'checkin.nudge.waist.go': 'Measure',
+  'checkin.nudge.photos': 'A progress photo this month? Same spot and light as last time.',
+  'checkin.nudge.photos.go': 'Take one',
   'checkin.stat.noData': 'Nothing logged for this yet',
   // Spoken only (TalkBack): a stat with no data says which stat it is; the visible line stays noData
   'checkin.stat.noData.spoken': '{name}: nothing logged yet',

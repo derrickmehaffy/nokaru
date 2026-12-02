@@ -1,16 +1,22 @@
 /**
- * Reminder notifications (expo-notifications, local only; no FCM).
+ * Reminder notifications under the reminder budget (expo-notifications, local only; no FCM;
+ * docs/reference/reminder-budget.md, #495):
  *
- * - Its own channel, `reminders` (default importance), apart from the gym's `gym-timer` and the
- *   rest countdown, which the gym code owns and this file never touches.
- * - The evening check is one pending one-off notification, re-scheduled by `syncEvening`
- *   whenever what decides it changes (start, resume, a meal or day-off write or pull, a pref).
- * - The Monday check-in is a weekly trigger.
- * - While the app is open a reminder is not shown (PM ruling): the handler hides `reminders`
- *   only and hands every other notification to the gym's own `foregroundBehavior` unchanged;
- *   and if the gym's handler replaces this one later, a received-listener dismisses a reminder
- *   that arrives while the app is active.
- * Every call fails soft: no permission or no module means no reminder, never a crash.
+ * - **One pending notification per window** (`reminder-morning`, `-afternoon`, `-evening`): the
+ *   window's next occurrence with anything due, several reminders combined into one (schedule.ts).
+ *   So at most 3 a day, and a new one in a window replaces the last (the same identifier) instead
+ *   of stacking. Re-planned whenever what decides them changes (start, resume, a meal, day-off,
+ *   water, weight or session write or pull, a pref).
+ * - **One Android channel per kind** (#495 §3 rule 6), so each can be silenced on its own; water's is
+ *   low importance (no sound). A combined one uses its leading kind's channel. The evening check
+ *   keeps the old `reminders` channel (Android never changes a channel's importance after creation).
+ * - **The calm-cadence offer** (§3 rule 8): a window that fired and wasn't tapped, with the app not
+ *   opened within 3 hours, counts as ignored for its kinds; 3 in a row and the next open offers
+ *   fewer (ReminderSync). Nothing is ever turned off by itself.
+ * - While the app is open a reminder is not shown (PM ruling): the handler hides reminders only and
+ *   hands every other notification to the gym's own `foregroundBehavior` unchanged; a received-
+ *   listener dismisses one that arrives while the app is active anyway.
+ * - **Never a health value** in the text (health-copy.md §7). Every call fails soft.
  */
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import * as Notifications from 'expo-notifications';
@@ -19,39 +25,60 @@ import { AppState, Platform } from 'react-native';
 
 import type { Db } from '@/data/db';
 import { dayOffOn } from '@/data/queries';
-import { mealEntries } from '@/data/schema';
+import { mealEntries, weightEntries } from '@/data/schema';
+import { workoutSessions } from '@/features/gym/schema';
 import { waterEntries } from '@/features/water/schema';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
 import { foregroundBehavior } from '@/features/gym/notify';
-import { reminderCopy } from './copy';
-import { resetReminderPrefs, useReminderPrefs, type ReminderKey } from './prefs';
-import { mondayTrigger, nextEveningAt, nextWaterAt, phoneDate } from './schedule';
+import { reminderCopy, reminderTitle } from './copy';
+import { PUSH_KINDS, resetReminderPrefs, useReminderPrefs, WINDOW_KEYS, type PushKind, type WindowKey } from './prefs';
+import { phoneDate, planWindows, type PlannedWindow, type TodayFacts } from './schedule';
 
+/** The evening check's channel (the one channel before the budget; its settings are kept). */
 export const REMINDER_CHANNEL = 'reminders';
+export const CHANNELS: Record<PushKind, { id: string; importance: 'default' | 'low' }> = {
+  evening: { id: REMINDER_CHANNEL, importance: 'default' },
+  checkin: { id: 'reminders-checkin', importance: 'default' },
+  water: { id: 'reminders-water', importance: 'low' },
+  weighIn: { id: 'reminders-weighin', importance: 'default' },
+  gym: { id: 'reminders-gym', importance: 'default' },
+};
 /** `data.kind` of every reminder, so handlers can tell them apart. */
 export const REMINDER_KIND = 'reminder';
+/** The notification identifier of a window's reminder (one each, so a new one replaces the last). */
+export const windowId = (w: WindowKey) => `reminder-${w}`;
+
 const PENDING_KEY = 'reminders.pending';
+const IGNORED_KEY = 'reminders.ignored';
+const OFFER_KEY = 'reminders.offer';
+const TAPPED_KEY = 'reminders.tapped';
+/** A reminder the app is opened within this long after counts as seen, not ignored. */
+export const SEEN_WITHIN_MS = 3 * 3600_000;
+/** Ignored this many times in a row, a kind gets the "Fewer reminders?" offer. */
+export const OFFER_AFTER = 3;
 
-/** Where a tapped reminder leads. */
-export const REMINDER_URL: Record<ReminderKey, string> = { evening: '/', checkin: '/checkin' };
+type Pending = Partial<Record<WindowKey, { at: string; kinds: PushKind[] }>>;
 
-type PendingKey = ReminderKey | 'water';
-type Pending = Partial<Record<PendingKey, { id: string; at: string }>>;
-function readPending(): Pending {
+function readJson<T>(key: string, fallback: T): T {
   try {
-    const raw = Storage.getItemSync(PENDING_KEY);
-    return raw ? (JSON.parse(raw) as Pending) : {};
+    const raw = Storage.getItemSync(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    return {};
+    return fallback;
   }
 }
-function writePending(p: Pending): void {
+function writeJson(key: string, v: unknown): void {
   try {
-    Storage.setItemSync(PENDING_KEY, JSON.stringify(p));
+    Storage.setItemSync(key, JSON.stringify(v));
   } catch {
     // ignore
   }
 }
+const readPending = (): Pending => {
+  const p = readJson<Record<string, unknown>>(PENDING_KEY, {});
+  // Entries from before the budget (evening/checkin/water with an id) are dropped (cancelled on sync)
+  return Object.fromEntries(Object.entries(p).filter(([k, v]) => (WINDOW_KEYS as readonly string[]).includes(k) && !!v && Array.isArray((v as { kinds?: unknown }).kinds))) as Pending;
+};
 
 export const isReminder = (n: { request?: { content?: { data?: unknown } } }): boolean =>
   (n.request?.content?.data as { kind?: string } | undefined)?.kind === REMINDER_KIND;
@@ -60,6 +87,14 @@ export const isReminder = (n: { request?: { content?: { data?: unknown } } }): b
 export function reminderAwareBehavior(n: { request?: { content?: { data?: unknown } } }) {
   if (isReminder(n)) return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
   return foregroundBehavior(n);
+}
+
+/** A tapped reminder: remembered, so the offer counts it as seen. */
+function noteTapped(n: { request: { content: { data?: unknown } } }): void {
+  const d = n.request.content.data as { window?: string; at?: string } | undefined;
+  if (!d?.window || !d.at) return;
+  const tapped = readJson<string[]>(TAPPED_KEY, []);
+  writeJson(TAPPED_KEY, [...tapped, `${d.window}@${d.at}`].slice(-12));
 }
 
 let installed = false;
@@ -79,6 +114,7 @@ export function installReminderHandling(open: (url: string) => void): () => void
       }),
       Notifications.addNotificationResponseReceivedListener((r) => {
         if (!isReminder(r.notification)) return;
+        noteTapped(r.notification as never);
         const url = (r.notification.request.content.data as { url?: string } | undefined)?.url;
         if (url === '/' || url === '/checkin') open(url);
       }),
@@ -93,13 +129,14 @@ export function installReminderHandling(open: (url: string) => void): () => void
 }
 
 /**
- * A reminder tapped while the app was closed started it: route it once (the check-in; the
- * evening check opens Today, which is where the app starts anyway). Fails soft.
+ * A reminder tapped while the app was closed started it: route it once (the check-in; the others
+ * open Today, which is where the app starts anyway). Fails soft.
  */
 export async function openColdStartReminder(open: (url: string) => void): Promise<void> {
   try {
     const r = await Notifications.getLastNotificationResponseAsync();
     if (!r || !isReminder(r.notification)) return;
+    noteTapped(r.notification as never);
     const url = (r.notification.request.content.data as { url?: string } | undefined)?.url;
     if (url === '/checkin') open(url);
     await Notifications.clearLastNotificationResponseAsync();
@@ -108,15 +145,17 @@ export async function openColdStartReminder(open: (url: string) => void): Promis
   }
 }
 
-let channelReady = false;
-async function ensureChannel(): Promise<void> {
-  if (channelReady || Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
-    name: reminderCopy['channel.name'],
+const channelsReady = new Set<string>();
+async function ensureChannel(kind: PushKind): Promise<string> {
+  const c = CHANNELS[kind];
+  if (Platform.OS !== 'android' || channelsReady.has(c.id)) return c.id;
+  await Notifications.setNotificationChannelAsync(c.id, {
+    name: reminderCopy[`channel.${kind}`],
     // eslint-disable-next-line import/namespace -- re-exported enum the rule can't see
-    importance: Notifications.AndroidImportance.DEFAULT,
+    importance: c.importance === 'low' ? Notifications.AndroidImportance.LOW : Notifications.AndroidImportance.DEFAULT,
   });
-  channelReady = true;
+  channelsReady.add(c.id);
+  return c.id;
 }
 
 /**
@@ -139,18 +178,6 @@ async function granted(): Promise<boolean> {
     return (await Notifications.getPermissionsAsync()).granted;
   } catch {
     return false;
-  }
-}
-
-async function cancel(key: PendingKey, p: Pending): Promise<void> {
-  const prev = p[key];
-  if (!prev) return;
-  delete p[key];
-  writePending(p);
-  try {
-    await Notifications.cancelScheduledNotificationAsync(prev.id);
-  } catch {
-    // ignore
   }
 }
 
@@ -177,22 +204,74 @@ export function lastDrinkAt(db: Db): number | null {
   return row ? Date.parse(row.at) : null;
 }
 
+const liveOn = (db: Db, table: typeof weightEntries | typeof workoutSessions, date: string) =>
+  !!db
+    .select({ clientId: table.clientId })
+    .from(table)
+    .where(and(eq(table.localDate, date), isNull(table.deletedAt)))
+    .limit(1)
+    .get();
+
+/** Today's facts for the skip rules (the phone's day). */
+export function todayFacts(db: Db, nowMs: number): TodayFacts {
+  const date = phoneDate(nowMs);
+  return { logged: loggedOn(db, date), lastDrinkAt: lastDrinkAt(db), weighed: liveOn(db, weightEntries, date), trained: liveOn(db, workoutSessions, date) };
+}
+
+// ── The calm-cadence offer (#495 §3 rule 8) ─────────────────────────────────────────────────────
+
+/** The kind waiting for a "Fewer reminders?" offer, if any. */
+export function pendingOffer(): PushKind | null {
+  const k = readJson<string | null>(OFFER_KEY, null);
+  return (PUSH_KINDS as readonly string[]).includes(k ?? '') ? (k as PushKind) : null;
+}
+
+/** The offer was answered (any answer): its count starts again. */
+export function answerOffer(kind: PushKind): void {
+  writeJson(OFFER_KEY, null);
+  const counts = readJson<Partial<Record<PushKind, number>>>(IGNORED_KEY, {});
+  writeJson(IGNORED_KEY, { ...counts, [kind]: 0 });
+}
+
 /**
- * The account is signing out or being wiped: cancel what is scheduled and forget the choices,
- * so a signed-out phone never nudges and the next account opts in itself (both off again).
- * Synchronous for the callers; the cancels run in the background and fail soft.
+ * Windows that already fired: seen (tapped, or the app opened within 3 hours) resets its kinds'
+ * counts; ignored adds one. The first kind to reach 3 is offered "Fewer reminders?" next time.
+ */
+export function noteFired(pending: Pending, nowMs: number): void {
+  const counts = readJson<Partial<Record<PushKind, number>>>(IGNORED_KEY, {});
+  const tapped = new Set(readJson<string[]>(TAPPED_KEY, []));
+  let changed = false;
+  for (const w of WINDOW_KEYS) {
+    const e = pending[w];
+    if (!e || Date.parse(e.at) > nowMs) continue;
+    const seen = tapped.has(`${w}@${e.at}`) || nowMs - Date.parse(e.at) <= SEEN_WITHIN_MS;
+    for (const k of e.kinds) counts[k] = seen ? 0 : (counts[k] ?? 0) + 1;
+    delete pending[w];
+    changed = true;
+  }
+  if (!changed) return;
+  writeJson(IGNORED_KEY, counts);
+  if (!pendingOffer()) {
+    const due = PUSH_KINDS.find((k) => (counts[k] ?? 0) >= OFFER_AFTER);
+    if (due) writeJson(OFFER_KEY, due);
+  }
+}
+
+/**
+ * The account is signing out or being wiped: cancel what is scheduled and forget the choices, so a
+ * signed-out phone never nudges and the next account opts in itself (all off again). Synchronous
+ * for the callers; the cancels run in the background and fail soft.
  */
 export function clearReminders(): void {
-  const p = readPending();
-  try {
-    Storage.removeItemSync(PENDING_KEY);
-  } catch {
-    // ignore
+  for (const key of [PENDING_KEY, IGNORED_KEY, OFFER_KEY, TAPPED_KEY]) {
+    try {
+      Storage.removeItemSync(key);
+    } catch {
+      // ignore
+    }
   }
   resetReminderPrefs();
-  for (const entry of Object.values(p)) {
-    if (entry) void Notifications.cancelScheduledNotificationAsync(entry.id).catch(() => undefined);
-  }
+  void Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
 }
 
 let chain: Promise<void> = Promise.resolve();
@@ -201,73 +280,58 @@ const serial = (step: () => Promise<void>): Promise<void> => {
   return chain;
 };
 
-/** Re-schedules (or cancels) both reminders from the prefs and today's log. Returns the chain step. */
+/** Where a tapped window's reminder leads: the check-in when it leads, else Today. */
+const urlOf = (kinds: readonly PushKind[]) => (kinds[0] === 'checkin' ? '/checkin' : '/');
+
+async function cancelWindow(w: WindowKey): Promise<void> {
+  try {
+    await Notifications.cancelScheduledNotificationAsync(windowId(w));
+  } catch {
+    // ignore
+  }
+}
+
+/** Cancels whatever the app scheduled before the budget (its own ids, and the weekly check-in). */
+async function cancelOldStyle(): Promise<void> {
+  const raw = readJson<Record<string, { id?: string } | undefined>>(PENDING_KEY, {});
+  for (const k of ['evening', 'checkin', 'water']) {
+    const id = raw[k]?.id;
+    if (id) await Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined);
+  }
+}
+
+/** Re-plans every window from the prefs and today's log. Returns the chain step. */
 export function syncReminders(db: Db, now: () => number = Date.now): Promise<void> {
   return serial(async () => {
     const { prefs } = useReminderPrefs.getState();
-    const p = readPending();
-    const allowed = (prefs.evening.on || prefs.checkin.on || prefs.water.on) && (await granted());
-
-    // Evening check: the next evening with nothing logged
-    if (!prefs.evening.on || !allowed) await cancel('evening', p);
-    else {
-      const t = now();
-      const fire = nextEveningAt(t, prefs.evening.time, loggedOn(db, phoneDate(t)));
-      const at = new Date(fire).toISOString();
-      if (p.evening?.at !== at) {
-        await cancel('evening', p);
-        await ensureChannel();
-        const id = await Notifications.scheduleNotificationAsync({
-          content: {
-            title: reminderCopy['evening.preview'],
-            data: { kind: REMINDER_KIND, reminder: 'evening', url: REMINDER_URL.evening },
-          },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fire, channelId: REMINDER_CHANNEL },
-        });
-        p.evening = { id, at };
-        writePending(p);
+    await cancelOldStyle();
+    const t = now();
+    const pending = readPending();
+    noteFired(pending, t);
+    const anyOn = PUSH_KINDS.some((k) => prefs[k].on);
+    const planned: PlannedWindow[] = anyOn && (await granted()) ? planWindows(t, prefs, todayFacts(db, t), { checkinEnabled: CHECKIN_UI_ENABLED }) : [];
+    const next: Pending = {};
+    for (const w of WINDOW_KEYS) {
+      const plan = planned.find((p) => p.window === w);
+      const prev = pending[w];
+      if (!plan) {
+        await cancelWindow(w);
+        continue;
       }
-    }
-
-    // Monday check-in: weekly, while the check-in exists
-    if (!prefs.checkin.on || !allowed || !CHECKIN_UI_ENABLED) await cancel('checkin', p);
-    else if (p.checkin?.at !== prefs.checkin.time) {
-      await cancel('checkin', p);
-      await ensureChannel();
-      const id = await Notifications.scheduleNotificationAsync({
+      const at = new Date(plan.at).toISOString();
+      next[w] = { at, kinds: plan.kinds };
+      if (prev && prev.at === at && prev.kinds.join() === plan.kinds.join()) continue;
+      const channelId = await ensureChannel(plan.kinds[0]);
+      // The same identifier replaces the window's previous one (pending or shown), never stacks
+      await Notifications.scheduleNotificationAsync({
+        identifier: windowId(w),
         content: {
-          title: reminderCopy['checkin.preview'],
-          data: { kind: REMINDER_KIND, reminder: 'checkin', url: REMINDER_URL.checkin },
+          title: reminderTitle(plan.kinds),
+          data: { kind: REMINDER_KIND, window: w, at, kinds: plan.kinds, url: urlOf(plan.kinds) },
         },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-          ...mondayTrigger(prefs.checkin.time),
-          channelId: REMINDER_CHANNEL,
-        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: plan.at, channelId },
       });
-      p.checkin = { id, at: prefs.checkin.time };
-      writePending(p);
     }
-
-    // Water: the next 2-hourly slot in his window, skipped right after a drink
-    const fire = prefs.water.on && allowed ? nextWaterAt(now(), prefs.water.from, prefs.water.to, lastDrinkAt(db)) : null;
-    if (fire == null) await cancel('water', p);
-    else {
-      const at = new Date(fire).toISOString();
-      if (p.water?.at !== at) {
-        await cancel('water', p);
-        await ensureChannel();
-        const id = await Notifications.scheduleNotificationAsync({
-          content: {
-            // Words only: no amounts, goal or health values on a lock screen
-            title: reminderCopy['water.preview'],
-            data: { kind: REMINDER_KIND, reminder: 'water', url: REMINDER_URL.evening },
-          },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fire, channelId: REMINDER_CHANNEL },
-        });
-        p.water = { id, at };
-        writePending(p);
-      }
-    }
+    writeJson(PENDING_KEY, next);
   });
 }
