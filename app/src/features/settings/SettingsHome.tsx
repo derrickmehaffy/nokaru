@@ -24,6 +24,7 @@ import { claudeCopy } from '@/features/claudeAccess/copy';
 import { securityCopy } from '@/features/security/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
+import { TargetsUpdateSheet, targetsUpdateCopy, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
 import { saveCalorieTarget } from './targets';
@@ -89,6 +90,9 @@ export function SettingsHome() {
   const [editCalories, setEditCalories] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [targetNote, setTargetNote] = useState<string | null>(null);
+  // "Update targets" (targets-v2.md §3; PM): always here while the user is on version 1
+  const targetsUpdate = useTargetsUpdate();
+  const [updatingTargets, setUpdatingTargets] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -184,7 +188,24 @@ export function SettingsHome() {
   ) : null;
 
   return (
-    <SettingsScreen title="Settings" overlay={sheet ?? caloriesSheet}>
+    <SettingsScreen
+      title="Settings"
+      overlay={
+        sheet ??
+        caloriesSheet ??
+        (updatingTargets && targetsUpdate ? (
+          <TargetsUpdateSheet
+            db={db}
+            update={targetsUpdate}
+            onClose={() => setUpdatingTargets(false)}
+            onDone={(note) => {
+              setUpdatingTargets(false);
+              setTargetNote(note);
+            }}
+          />
+        ) : null)
+      }
+    >
       <Section>
         <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
           <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
@@ -224,8 +245,18 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
-          last
+          last={!targetsUpdate}
         />
+        {targetsUpdate ? (
+          <Row
+            testID="targets-update-row"
+            icon="tune"
+            title={targetsUpdateCopy.settingsRow}
+            sub={targetsUpdateCopy.settingsSub.replace('{calories}', groupThousands(targetsUpdate.next.calories)).replace('{protein}', String(targetsUpdate.next.proteinG))}
+            onPress={() => setUpdatingTargets(true)}
+            last
+          />
+        ) : null}
       </Section>
       {targetNote ? (
         <Text accessibilityLiveRegion="polite" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
