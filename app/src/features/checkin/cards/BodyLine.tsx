@@ -1,6 +1,6 @@
 /**
  * The check-in's waist line (P10, design 2026-12-02-p10-body-tracking §2; Security S8): "Waist:
- * 96.5 cm, down 2.5 cm in 4 weeks", only when the review week's latest waist differs by 2 cm or
+ * 96.5 cm, down 2.5 cm over 4 weeks", only when the review week's latest waist differs by 2 cm or
  * more from the waist nearest 28 days before. Worked out here from `body_measurements` when the
  * check-in is shown; never part of the week's stats, so nothing about the body is stored on the
  * check-in or sent with it. Hidden without the server's `bodyMeasurements`.
