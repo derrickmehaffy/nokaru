@@ -133,6 +133,8 @@ it('saves it to My foods as a label food, the user’s own copy', async () => {
     proteinPerServing: 4,
     nutrients: { fatG: 6, carbsG: 24, sodiumMg: 80 },
     source: 'label',
+    barcode: CODE,
+    dataSource: 'openfoodfacts',
   });
   expect(await screen.findByRole('button', { name: BARCODE_COPY.saved })).toBeDisabled();
 });
