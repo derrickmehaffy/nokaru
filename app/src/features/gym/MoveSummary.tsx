@@ -23,7 +23,7 @@
  * main card, the walk's in the card below, so both can show at once.
  */
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import { weekOf } from '@nokaru/shared';
+import { sessionKind, weekOf } from '@nokaru/shared';
 import { AppState, Modal, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -53,6 +53,7 @@ import { shortDate, weekLabel } from './plan';
 import { profileToday, useProfileToday } from './profileDate';
 import { getReadiness, holdRecheckDue, holdsIncrease, isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { ReadinessFlow, WalkingCard } from './ReadinessGate';
+import { repeatSourceOf, type RepeatSourceRef } from './repeat';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 // Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
@@ -62,14 +63,19 @@ const done = (s: { sets: readonly CountedSet[] }) => doneWorkingSets(s.sets);
 const walkMinutes = (s: WorkoutSessionRow): number | null =>
   s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
 
-/** The Recent sessions row for a session or a bonus walk. */
-function recentRow(s: WorkoutSessionRow): string {
+/**
+ * The Recent sessions row for a session or a bonus walk. A repeat (gym-repeats.md) reads "Repeat ·
+ * Session 7 · Dec 2 · 12 sets": its source's number (`source`, else its own), and its own day.
+ */
+export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
   const min = walkMinutes(s);
   if (min !== null) {
     const walk = s.cardio.some((c) => c.kind === 'incline_walk');
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
-  return fmt('move.recent.row', { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') });
+  const vars = { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') };
+  if (sessionKind(s) === 'repeat') return fmt('move.recent.repeat', { ...vars, n: source?.sequenceNo ?? s.sequenceNo });
+  return fmt('move.recent.row', vars);
 }
 
 /** How often the card re-checks the date while it is open (a midnight rollover). */
@@ -224,7 +230,7 @@ export function MoveSummary({
   const today = useProfileToday();
   const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
-    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
+    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)), source: repeatSourceOf(db, s) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
     [db, version, refreshKey],
   );
@@ -371,9 +377,9 @@ export function MoveSummary({
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
       ) : (
-        recent.map(({ s, gym: gymText }) => (
+        recent.map(({ s, gym: gymText, source }) => (
           <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
-            <Text style={[body, { color: t.text }]}>{recentRow(s)}</Text>
+            <Text style={[body, { color: t.text }]}>{recentRow(s, source)}</Text>
             <Muted testID="move-recent-gym">{gymText}</Muted>
           </View>
         ))

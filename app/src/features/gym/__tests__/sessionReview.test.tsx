@@ -194,3 +194,42 @@ it('is read-only: the review never writes (no inputs, no session or outbox write
   const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
   expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
 });
+
+describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated session, never a second "Session N"', () => {
+  const R = 'b1000000-0000-4000-8000-000000000003';
+  const repeat = (repeatOf: string) =>
+    saveSession(db, {
+      clientId: R,
+      localDate: '2026-11-27',
+      startedAt: '2026-11-27T18:00:00.000-08:00',
+      endedAt: '2026-11-27T18:40:00.000-08:00',
+      sequenceNo: 4,
+      sets: [set(A, 1), set(A, 2)],
+      cardio: [],
+      repeatOf,
+    });
+
+  it('with its source on this phone: "Repeat · Session 4 · Nov 25" after the day', async () => {
+    repeat(S1);
+    await renderRouter(routes, { initialUrl: `/history/session/${R}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/Repeat · Session 4 · Nov 25/)).toBeTruthy();
+    expect(screen.queryByText(/Session 4 · Week 2/)).toBeNull();
+  });
+
+  it('with its source not on this phone (another device, deleted): "Repeat · Session 4", its own number', async () => {
+    repeat('b1000000-0000-4000-8000-00000000abcd');
+    await renderRouter(routes, { initialUrl: `/history/session/${R}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/Repeat · Session 4$/)).toBeTruthy();
+    expect(screen.queryByText(/Week 2/)).toBeNull();
+  });
+
+  it('a plan session keeps "Session 4 · Week 2"', async () => {
+    repeat(S1);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+    expect(screen.queryByText(/Repeat · Session/)).toBeNull();
+  });
+});

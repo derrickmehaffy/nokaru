@@ -29,6 +29,7 @@ import { rereadGymNumbers } from './hrRereads';
 import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type ReviewItem } from './review';
 import { PbBadge } from './PbBadge';
 import { useRepeatAction } from './RepeatAction';
+import { repeatSourceOf, savedRepeatTitle } from './repeat';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
@@ -45,6 +46,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const row = useLive(() => sessionById(db, clientId), [db, clientId], ['workout_sessions', 'gyms']);
   const gym = useLive(() => (row ? gymRefLabel(db, row.gymId, row.gymClientId) : null), [db, row], ['gyms']);
+  // A repeat's source (gym-repeats.md §3), for "Repeat · Session 7 · Dec 1"; null when it isn't on this phone
+  const source = useLive(() => (row ? repeatSourceOf(db, row) : null), [db, row], ['workout_sessions']);
   // The exercises this session set a personal best on (against every earlier session)
   const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
   // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
@@ -85,7 +88,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
       ? rfmt('time.range', { start, end: clockLabel(r.endedAt, tz, h24), min: r.minutes })
       : rfmt('time.open', { start });
   const where = gym?.kind === 'live' ? rfmt('at.gym', { gym: gym.name }) : gym?.kind === 'removed' ? reviewCopy['at.removed'] : null;
-  const eyebrow = [longDay(r.localDate), rfmt('eyebrow.session', { n: r.sequenceNo, week: r.week })].join(' · ');
+  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? rfmt('eyebrow.session', { n: r.sequenceNo, week: r.week })].join(' · ');
   let n = 0;
 
   return (
