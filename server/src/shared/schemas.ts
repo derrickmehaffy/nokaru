@@ -464,6 +464,57 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+/** No sleep night is dated before this (sleep.md §1). */
+export const SLEEP_EARLIEST = '2010-01-01';
+const SleepMinutes = z.int().min(0).max(1_440);
+
+/**
+ * One night's sleep (docs/contracts/sleep.md, v1.6): the totals of the main sleep block read from
+ * Health Connect, dated by the wake-up `localDate` (the window 18:00 the day before to 18:00 on it,
+ * in `timeZone`). One live row per owner and `localDate`. Health data. The rules across fields are
+ * {@link sleepIssues}, checked on the row as it will be stored.
+ */
+export const SleepNightInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  /** Time asleep: the stages LIGHT + DEEP + REM + SLEEPING when `staged`, else the block's span. */
+  minutesAsleep: SleepMinutes,
+  /** The main block's span; at least `minutesAsleep`. */
+  minutesInBed: Nullable(SleepMinutes),
+  /** The main block's start. */
+  sleepStart: Nullable(IsoDateTime),
+  staged: z.boolean(),
+  source: z.enum(['health_connect']),
+  timeZone: IanaTimeZone,
+});
+export type SleepNightInput = z.input<typeof SleepNightInput>;
+
+export const SleepNight = SleepNightInput.extend(Synced);
+export type SleepNight = z.infer<typeof SleepNight>;
+
+/**
+ * The cross-field rules of a sleep night (sleep.md §1), on the row as it will be stored. Each issue's
+ * `code` is the 400's `error.details.code`. Messages name the field, never the value. Empty when fine.
+ */
+export function sleepIssues(
+  row: { localDate?: unknown; minutesAsleep?: unknown; minutesInBed?: unknown; sleepStart?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: 'sleep_in_bed_below_asleep' | 'sleep_start_out_of_range' | 'sleep_date_out_of_range' }> {
+  const out: ReturnType<typeof sleepIssues> = [];
+  if (typeof row.minutesInBed === 'number' && typeof row.minutesAsleep === 'number' && row.minutesInBed < row.minutesAsleep) {
+    out.push({ path: ['minutesInBed'], message: 'At least minutesAsleep', code: 'sleep_in_bed_below_asleep' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < SLEEP_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${SLEEP_EARLIEST} to a day from now`, code: 'sleep_date_out_of_range' });
+  }
+  const start = typeof row.sleepStart === 'string' || row.sleepStart instanceof Date ? new Date(row.sleepStart).getTime() : NaN;
+  if (Number.isFinite(day) && Number.isFinite(start) && Math.abs(start - day) > 86_400_000) {
+    out.push({ path: ['sleepStart'], message: 'Within a day of localDate', code: 'sleep_start_out_of_range' });
+  }
+  return out;
+}
+
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
   schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });
