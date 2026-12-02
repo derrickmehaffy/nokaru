@@ -26,6 +26,7 @@ import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { weightEntries } from '@/data/schema';
 import { canReadSteps } from './connection';
+import { isOwnPackage } from './ownPackage';
 import { hasWeightPermission, isHcId, weightChanges, weightRecords, type HcWeight } from './hc';
 import { readHealthState, setHealthState, WEIGHT_PENDING_CAP, WEIGHT_REJECTED_CAP, type PendingWeighIn } from './healthState';
 
@@ -49,7 +50,7 @@ const MAX_PAGES = 50;
 const DAY_MS = 86_400_000;
 
 /** Nokaru itself (release and qa builds): never imported, even once Nokaru writes weight. */
-export const isOwnPackage = (origin: string) => origin === 'app.nokaru' || origin.startsWith('app.nokaru.');
+export { isOwnPackage };
 
 /**
  * The one place the own-package skip has an exception: a developer sample (hc.ts marks one only in a

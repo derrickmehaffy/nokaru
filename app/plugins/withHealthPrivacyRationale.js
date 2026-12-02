@@ -38,8 +38,10 @@ const READ_STEPS = 'android.permission.health.READ_STEPS';
 const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
 /** Dev-only too (P3): the sample weigh-ins writer, under the same opt-in and in the debug manifest only. */
 const WRITE_WEIGHT = 'android.permission.health.WRITE_WEIGHT';
+/** Dev-only too (P7): the sample nights writer, under the same opt-in and in the debug manifest only. */
+const WRITE_SLEEP = 'android.permission.health.WRITE_SLEEP';
 /** Every dev-only write permission, in the order they're written. */
-const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT];
+const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT, WRITE_SLEEP];
 /** Every Health Connect permission the app declares (all reads). The privacy page names these. */
 const HEALTH_READS = [
   READ_STEPS,
@@ -50,6 +52,8 @@ const HEALTH_READS = [
   'android.permission.health.READ_HEALTH_DATA_HISTORY',
   // Weigh-ins from a smart scale (backlog P3): asked only when the user turns on Weight from your scale
   'android.permission.health.READ_WEIGHT',
+  // Sleep nights (P7): asked only when the user turns on Sleep from your watch
+  'android.permission.health.READ_SLEEP',
 ];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
@@ -118,9 +122,11 @@ const DEBUG_MANIFEST_SKELETON = `<manifest xmlns:android="http://schemas.android
 /** The debug source set's manifest text, with the dev write block (DEV_WRITES) present only when devWrite. */
 function applyDebugManifest(xml, { devWrite }) {
   const block = `    ${DEV_WRITE_MARKER}\n${DEV_WRITES.map((p) => `    <uses-permission android:name="${p}"/>\n`).join('')}`;
-  // An older prebuild's block had WRITE_STEPS alone: removed too
-  const older = `    ${DEV_WRITE_MARKER}\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
-  let out = (xml || DEBUG_MANIFEST_SKELETON).split(block).join('').split(older).join('');
+  // Any earlier prebuild's block (WRITE_STEPS alone, then with WRITE_WEIGHT): the marker and the dev
+  // write lines right after it, whatever they were
+  const marker = DEV_WRITE_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const anyBlock = new RegExp(`    ${marker}\\n(?:    <uses-permission android:name="android\\.permission\\.health\\.WRITE_[A-Z_]+"/>\\n)*`, 'g');
+  let out = (xml || DEBUG_MANIFEST_SKELETON).replace(anyBlock, '');
   if (devWrite) out = out.replace(/(<manifest\b[^>]*>\n?)/, `$1${block}`);
   return out;
 }
@@ -194,3 +200,4 @@ module.exports.READ_STEPS = READ_STEPS;
 module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.WRITE_STEPS = WRITE_STEPS;
 module.exports.WRITE_WEIGHT = WRITE_WEIGHT;
+module.exports.WRITE_SLEEP = WRITE_SLEEP;

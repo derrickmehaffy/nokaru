@@ -44,6 +44,8 @@ import {
   MAX_SETS,
   SetHeartRatePatch,
   UserRecipeInput,
+  SleepNightInput,
+  sleepIssues,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -64,6 +66,12 @@ const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
+/** sleep.md §1, with its cross-field rules (sleepIssues) checked at enqueue as the server will. */
+const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
+  for (const i of sleepIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
+};
+const SleepNightCreate = SleepNightInput.strict().superRefine(sleepRules);
+const SleepNightUpdate = SleepNightInput.omit({ clientId: true }).partial().strict().superRefine(sleepRules);
 /** A PUT replaces `sets` / `cardio` whole (docs/contracts/gym.md), so updates send full arrays. */
 const WorkoutSessionCreate = WorkoutSessionInput.strict();
 const CheckInCreate = CheckInInput.strict();
@@ -144,6 +152,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   my_foods: { create: MyFoodCreate, update: MyFoodUpdate },
   activity_sessions: { create: ActivityCreate, update: ActivityUpdate },
   user_recipes: { create: UserRecipeCreate, update: UserRecipeUpdate },
+  sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */
