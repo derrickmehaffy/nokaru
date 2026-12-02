@@ -138,7 +138,7 @@ export const isRefusal = (r: Reservation | Refusal): r is Refusal => typeof r ==
  */
 export async function reserve(
   strapi: Core.Strapi,
-  { ownerId, clientId, model, mcp }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits },
+  { ownerId, clientId, model, mcp, maxOutputTokens = MAX_TOKENS }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits; maxOutputTokens?: number },
 ): Promise<Reservation | Refusal> {
   const usage = strapi.db.query(USAGE);
   return exclusive(ownerId, async () => {
@@ -175,7 +175,7 @@ export async function reserve(
         outputTokens: 0,
         // Worst case: a full answer, plus, where a fallback can run, a full rescue at the dearest price
         costUsd:
-          costUsd(model, RESERVED_INPUT_TOKENS, MAX_TOKENS) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, MAX_TOKENS) : 0),
+          costUsd(model, RESERVED_INPUT_TOKENS, maxOutputTokens) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, maxOutputTokens) : 0),
         model,
         channel: mcp ? 'mcp' : null,
       },
