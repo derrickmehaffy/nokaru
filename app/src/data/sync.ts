@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasGymPlates, serverHasMyFoods } from '@/features/appConfig/appConfig';
+import { serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -68,6 +68,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   water_entries: 'water-entries',
   my_foods: 'my-foods',
   activity_sessions: 'activity-sessions',
+  user_recipes: 'user-recipes',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -84,6 +85,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'water_entries',
   'my_foods',
   'activity_sessions',
+  'user_recipes',
   'check_ins',
 ];
 /**
@@ -134,9 +136,13 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
  * next pull reads every row again (resetCursorIfFieldsChanged).
  *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
+ *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
+ *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
   gyms: { plates: serverHasGymPlates },
+  meal_entries: { photoKind: serverHasReceiptPhoto },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];
@@ -231,10 +237,13 @@ export class SyncLoopGuardError extends Error {
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
+  // A recipe saved without numbers gets them from the estimator (user-recipes.md §3)
+  user_recipes: ['caloriesPerServing', 'proteinPerServing'],
 };
 /** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['estimateStatus', 'estimateError', 'notes'],
+  user_recipes: ['estimate'],
 };
 
 export interface FlushResult {

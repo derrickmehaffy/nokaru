@@ -134,6 +134,20 @@
       "when": 1796168037431,
       "tag": "0018_gym_plates",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796170548688,
+      "tag": "0019_user_recipes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796172178305,
+      "tag": "0020_receipt_photo_kind",
+      "breakpoints": true
     }
   ]
 }

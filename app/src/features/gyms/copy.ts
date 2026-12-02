@@ -179,6 +179,36 @@ export const gymsCopy = {
   'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
   // added (J review): the plan preview's name for an exercise this app doesn't know (never its id)
   'gyms.preview.otherExercise': 'Another exercise',
+  // App copy, PM-approved (2026-12-01)
+  // added (1.5 plate editor, plates spec §5): the Plate-loaded switch and the sled stepper under a
+  // plate-loadable family, the "Plates you have" row and its checklist sheet, and the gym day plate
+  // sheet's link to this gym's equipment (unit mismatch).
+  'plates.machine': 'Plate-loaded',
+  'plates.machine.a11y': '{family}, plate-loaded',
+  'plates.base.label': 'Empty weight (sled)',
+  'plates.base.hint': "Leave at 0 if you don't know",
+  'plates.base.a11y': 'Empty weight, {weight}',
+  'plates.base.input.a11y': 'Empty weight in {unit}',
+  'plates.base.less': 'Lighter',
+  'plates.base.more': 'Heavier',
+  'plates.have.title': 'Plates you have',
+  'plates.have.none': 'None ticked',
+  'plates.have.value': '{sizes} {unit}',
+  'plates.have.a11y': 'Plates you have: {sizes}',
+  'plates.have.noneSpoken': 'none ticked',
+  'plates.unit.label': 'Unit',
+  'plates.unit.lb': 'lb',
+  'plates.unit.kg': 'kg',
+  'plates.unit.lb.a11y': 'Pounds',
+  'plates.unit.kg.a11y': 'Kilograms',
+  'plates.sizes.max': 'Up to 12 sizes. Untick one to add another.',
+  'plates.sizes.help': 'Tick each size you have a pair of.',
+  'plates.size': '{size} {unit}',
+  'plates.done': 'Done',
+  'plates.editLink': 'Change plate sizes',
+  'plates.editLink.a11y': "Change plate sizes in your gym's equipment",
+  // the equipment screen's one-time note after the plates' unit was switched (sleds were converted)
+  'plates.checkSled': 'Check your sled weights',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;

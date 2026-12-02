@@ -112,18 +112,19 @@ export const BLOCKED_PERMISSIONS = [
   // back (expo-screen-capture merged all three, and was dropped in FS).
   'android.permission.READ_MEDIA_IMAGES',
   'android.permission.DETECT_SCREEN_CAPTURE',
-  // expo-image-picker (label photos) takes stills only: no video, so no microphone. Its gallery is
-  // Android's photo picker, which needs no storage or media permission. CAMERA stays: the system
-  // camera may only be launched with it granted, asked on first "Photograph the label".
-  'android.permission.RECORD_AUDIO',
+  // Voice logging (#384 P12) uses the microphone only while the user taps the mic, in the
+  // foreground: never a microphone foreground service (security's conditions).
+  'android.permission.FOREGROUND_SERVICE_MICROPHONE',
 ] as const;
 
 /**
- * Permissions the app adds on top of what Expo and its libraries declare. SCHEDULE_EXACT_ALARM:
- * on-time rest alerts (setAlarmClock), granted by the user under "Alarms & reminders";
- * without it the rest notification stays inexact.
+ * Permissions the app adds on top of what Expo and its libraries declare:
+ * - SCHEDULE_EXACT_ALARM: on-time rest alerts (setAlarmClock), granted by the user under "Alarms &
+ *   reminders"; without it the rest notification stays inexact.
+ * - RECORD_AUDIO: voice logging (#384 P12, modules/nokaru-speech), asked on the first tap of the
+ *   log box's mic. On-device recognition only: the audio never leaves the phone.
  */
-export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM'] as const;
+export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM', 'android.permission.RECORD_AUDIO'] as const;
 
 
 /** R8 keep rules for release builds (see expo-build-properties below; tested in appConfig.test.ts). */
@@ -203,7 +204,9 @@ const config: ExpoConfig = {
     'expo-sqlite',
     'expo-font',
     'expo-secure-store',
-    ['expo-image-picker', { microphonePermission: false }],
+    // Label photos take stills only. RECORD_AUDIO is declared for voice logging (ANDROID_PERMISSIONS),
+    // so the picker isn't told to block it (its `microphonePermission: false` would remove it).
+    'expo-image-picker',
     // Health Connect (steps read). Ours FIRST: Expo runs mods in reverse plugin order, and ours
     // rewrites the library's rationale filters (see plugins/withHealthPrivacyRationale.js).
     './plugins/withHealthPrivacyRationale',

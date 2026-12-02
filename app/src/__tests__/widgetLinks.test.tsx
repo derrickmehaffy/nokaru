@@ -5,9 +5,9 @@
  * the gym day to resume a session in progress, and never starts or saves one.
  */
 import { Stack } from 'expo-router';
-import { Text } from 'react-native';
-import { render } from '@testing-library/react-native';
-import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { Pressable, Text } from 'react-native';
+import { useState } from 'react';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import type { Profile } from '@nokaru/shared';
 
@@ -168,14 +168,27 @@ describe('"Log meal": action=meal', () => {
   });
 
   it('while Today is already open, a new request focuses the box again, once per request', async () => {
-    const view = await render(<ThemeProvider><LogBox tz="America/Los_Angeles" onSend={jest.fn()} focusRequest={0} /></ThemeProvider>);
+    // LogBox inside a route (its voice button needs the router), with a request counter to bump
+    function Harness() {
+      const [req, setReq] = useState(0);
+      const [, rerender] = useState(0);
+      return (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel="bump" onPress={() => setReq((n) => n + 1)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="rerender" onPress={() => rerender((n) => n + 1)} />
+          <LogBox tz="America/Los_Angeles" onSend={jest.fn()} focusRequest={req} />
+        </>
+      );
+    }
+    await renderRouter({ _layout: Root, index: Harness }, { initialUrl: '/' });
+    await screen.findByLabelText('What did you eat?');
     expect(focusSpy).not.toHaveBeenCalled();
-    await view.rerender(<ThemeProvider><LogBox tz="America/Los_Angeles" onSend={jest.fn()} focusRequest={1} /></ThemeProvider>);
+    await act(async () => fireEvent.press(screen.getByLabelText('bump')));
+    await waitFor(() => expect(focusSpy).toHaveBeenCalledTimes(1));
+    await act(async () => fireEvent.press(screen.getByLabelText('rerender')));
     expect(focusSpy).toHaveBeenCalledTimes(1);
-    await view.rerender(<ThemeProvider><LogBox tz="America/Los_Angeles" onSend={jest.fn()} focusRequest={1} /></ThemeProvider>);
-    expect(focusSpy).toHaveBeenCalledTimes(1);
-    await view.rerender(<ThemeProvider><LogBox tz="America/Los_Angeles" onSend={jest.fn()} focusRequest={2} /></ThemeProvider>);
-    expect(focusSpy).toHaveBeenCalledTimes(2);
+    await act(async () => fireEvent.press(screen.getByLabelText('bump')));
+    await waitFor(() => expect(focusSpy).toHaveBeenCalledTimes(2));
   });
 });
 

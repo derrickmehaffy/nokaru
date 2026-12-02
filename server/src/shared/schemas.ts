@@ -212,14 +212,28 @@ export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
 
 /**
+ * The largest plain amount kept before each nutrition unit (security on #396): a food amount, never
+ * an identifier. `12345 kcal` and `2300 mg` stay; `4567 oz` or a 16-digit run before `g` don't.
+ */
+const UNIT_DIGITS: Record<string, number> = { kcal: 5, cal: 5, calories: 5, mg: 5, g: 4, ml: 4, oz: 3, lb: 2, lbs: 2, kg: 2 };
+const UNIT_AFTER = /^\s?(kcal|cal|calories|mg|g|ml|oz|lbs|lb|kg)\b/i;
+
+/**
  * Removes identifiers a receipt prints (photo.md, "Receipt photos"): any run of 4 or more digits,
- * where single spaces or dashes inside count (a card, phone, loyalty, order or transaction number),
+ * where a single space, dash, dot or slash inside counts (a card, phone, loyalty, order or
+ * transaction number, `555.123.4567`, a date `12/01/2026`),
  * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
- * `8 in`, `2 ×`) stay. Applied by the server to every text a receipt answer carries.
+ * `8 in`, `2 ×`) stay, and so does a plain amount before a nutrition unit, within that unit's
+ * digits ({@link UNIT_DIGITS}: `1000 kcal`, `1200 mg`), with at most one decimal and nothing
+ * inside it. Applied by the server to every text a receipt answer carries.
  */
 export function stripIdentifiers(text: string): string {
   return text
-    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ -]?\d){3,}/g, '')
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}(?![ ./-]?\d)/gi, (run: string, at: number, all: string) => {
+      const amount = /^(\d+)(?:\.\d)?$/.exec(run);
+      const unit = UNIT_AFTER.exec(all.slice(at + run.length));
+      return amount && unit && amount[1].length <= UNIT_DIGITS[unit[1].toLowerCase()] ? run : '';
+    })
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .replace(/\(\s*\)/g, '')
@@ -531,6 +545,14 @@ export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
 
 /**
+ * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
+ * Health Connect, or typed. Null or absent: unknown (apps ≤ 1.5, and rows from before 1.6).
+ */
+export const DISTANCE_SOURCES = ['gps', 'health_connect', 'typed'] as const;
+export const DistanceSource = z.enum(DISTANCE_SOURCES);
+export type DistanceSource = z.infer<typeof DistanceSource>;
+
+/**
  * A workout outside the 12-week plan (docs/contracts/activity.md §1): timed in Nokaru or imported
  * from Health Connect. The rules across fields are {@link activityIssues}, checked on the row as it
  * will be stored (an update merges with the stored row first).
@@ -544,6 +566,8 @@ export const ActivitySessionInput = z.object({
   movingSeconds: z.int().min(0).max(MAX_ACTIVITY_SECONDS),
   pauses: z.array(ActivityPause).max(MAX_ACTIVITY_PAUSES).default([]),
   distanceM: Nullable(z.number().positive().max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
+  /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
+  distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
