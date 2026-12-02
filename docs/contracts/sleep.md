@@ -31,7 +31,8 @@ every rule in [`sync.md`](sync.md): owner-scoped, idempotent by `clientId`, tomb
 - **A missing night has no row.** There is never a 0 row for "no data".
 - **Bad shape:** 400 `ValidationError` with `error.details.issues[]`; messages name the field, never
   the value. Cross-field (`minutesInBed` ≥ `minutesAsleep`, `sleepStart` near `localDate`) is checked
-  on the row as it will be stored: 400 `sleep_in_bed_below_asleep`, `sleep_start_out_of_range`.
+  on the row as it will be stored: 400 `sleep_in_bed_below_asleep`, `sleep_start_out_of_range`, and
+  `sleep_date_out_of_range` for a `localDate` before 2010-01-01 or more than a day ahead.
 - **No stages are stored**, only the totals (Brief 2 §5–§6).
 - **Shared schemas** in `@nokaru/shared`, landing first as their own PR (COMMON §3): `SleepNightInput`
   and `SleepNight`.
@@ -43,8 +44,11 @@ Every row is Health Connect data:
 - **Export:** included, as every per-user type. **Account deletion:** hard-deleted, tombstones
   included.
 - **The connector:** no tool reads sleep in v1. The type is mapped to the **`health_connect` area**
-  (mcp-write.md §2), and its `source` is `health_connect`, so the SEC-031 filter in `lib/owned.ts`
+  (the area table in [`mcp-write.md`](mcp-write.md) §1), and its `source` is `health_connect`, so the SEC-031 filter in `lib/owned.ts`
   leaves every row out without that area. A future `list_sleep` tool comes with its own review.
+- **The check-in's sleep line** (the week's average, nights recorded, bedtime consistency) is worked
+  out on the device when it's shown, from these rows. It's **never stored in check-in `stats`**, so
+  nothing about sleep reaches Claude through the `checkins` area (security on #432).
 
 ## 3. Older apps and servers
 

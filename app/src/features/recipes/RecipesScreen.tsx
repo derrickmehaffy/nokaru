@@ -22,6 +22,7 @@ import { isMine } from './mine/data';
 import { useMyRecipes, useMyRecipesOn } from './mine/use';
 import { useFavoriteIds, useHiddenIds } from './prefs';
 import { refreshRecipes, useRecipes } from './store';
+import { FILL_COPY } from './fill/copy';
 
 /** What is left today: the day's targets less what is logged. Null without a profile basis. */
 export function useLeftToday(): Left | null {
@@ -105,6 +106,10 @@ function RecipeLibrary() {
             ? `${groupThousands(left.calories)} kcal and ${Math.max(0, Math.round(left.proteinG))} g protein left today`
             : `Today's calories are used up${left.proteinG > 0 ? ` · ${Math.round(left.proteinG)} g protein left` : ''}`}
         </Text>
+      ) : null}
+      {/* Pick foods, and Nokaru sizes them to what's left (protein first): only with calories left */}
+      {left && left.calories > 0 ? (
+        <Button variant="secondary" title={FILL_COPY.entry} onPress={() => router.push('/fill' as Href)} />
       ) : null}
 
       <View style={styles.chips}>

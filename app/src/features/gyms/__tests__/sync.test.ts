@@ -162,7 +162,9 @@ describe('gyms pull', () => {
     await pull(db, server.api, 'gyms');
     expect(hasPulled(db, 'gyms')).toBe(true);
     expect(localGyms()).toEqual([]);
-    // Every entity gets it the same way.
+    // Every entity gets it the same way, on a server that has them all (user_recipes is pulled only
+    // where the server announces userRecipes: #437)
+    useAppConfig.setState({ userRecipes: true });
     await syncAll(db, server.api);
     for (const e of PULL_ENTITIES) expect([e, hasPulled(db, e)]).toEqual([e, true]);
   });
