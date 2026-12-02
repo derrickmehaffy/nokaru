@@ -39,8 +39,9 @@ die() {
 # adb only adds emulators it knows of, so an adb failure just leaves its part out.
 list() {
   local procs devs
-  procs="$("$PS" -eo args=)" || die "cannot list processes with '$PS': refusing to boot without a count"
-  devs="$("$ADB" devices 2>/dev/null)" || devs=''
+  procs="$("$PS" -eo args= 9>&-)" || die "cannot list processes with '$PS': refusing to boot without a count"
+  # 9>&-: `adb devices` may start the adb server, a daemon that must not inherit the boot lock
+  devs="$("$ADB" devices 2>/dev/null 9>&-)" || devs=''
   {
     grep -E '(^|/)qemu-system-[^ ]* (.* )?-avd ' <<<"$procs" | while IFS= read -r line; do
       avd="$(sed -nE 's/.* -avd ([^ ]+).*/\1/p' <<<"$line")"
@@ -84,6 +85,7 @@ done
 "$EMULATOR" -list-avds 2>/dev/null | tr -d '\r' | grep -qxF "$AVD" || die "no AVD named '$AVD' (see: $EMULATOR -list-avds)"
 
 mkdir -p "$(dirname "$LOCK")" "$LOG_DIR"
+# fd 9 holds the lock. Only this script may hold it: every long-lived child gets 9>&- (below)
 exec 9>>"$LOCK"
 flock -w "$LOCK_WAIT" 9 || die "another session has been booting an emulator for ${LOCK_WAIT}s; try again shortly"
 
@@ -112,7 +114,9 @@ else
 fi
 
 log="$LOG_DIR/emu-$AVD.log"
-setsid nohup "$EMULATOR" -avd "$AVD" -port "$PORT" -no-snapshot-save -no-audio -no-boot-anim "$@" >"$log" 2>&1 </dev/null &
+# 9>&-: the emulator lives for hours; if it inherited fd 9 it would hold the boot lock all that time
+# and refuse every other session even with a slot free (it did: #400)
+setsid nohup "$EMULATOR" -avd "$AVD" -port "$PORT" -no-snapshot-save -no-audio -no-boot-anim "$@" >"$log" 2>&1 </dev/null 9>&- &
 
 # Hold the lock until the new qemu process is visible, so the next boot counts it
 for _ in $(seq 1 "$APPEAR_WAIT"); do

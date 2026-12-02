@@ -52,8 +52,22 @@ export interface ScannedFood {
   sourceUrl: string;
 }
 
+/**
+ * A product OFF has with only one of the two numbers the app logs (calories or protein): it can't
+ * be logged as is, but it's a start for a My food (the PM on #406: "Add the rest?").
+ */
+export interface PartialFood {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  servingSize: string;
+  kcal: number | null;
+  proteinG: number | null;
+}
+
 export type LookupResult =
   | { kind: 'found'; food: ScannedFood }
+  | { kind: 'partial'; partial: PartialFood }
   | { kind: 'not_found' }
   | { kind: 'invalid' }
   | { kind: 'offline' }
@@ -87,6 +101,22 @@ export function scannedFoodOf(p: z.infer<typeof Found>, code: string): ScannedFo
   };
 }
 
+/** The basis with at least one number (the serving first, then 100 g), as a start for a My food. */
+export function partialFoodOf(p: z.infer<typeof Found>, code: string): PartialFood | null {
+  const servingLabel = p.servingSize?.trim() || (p.servingQuantityG ? `${Math.round(p.servingQuantityG * 10) / 10} g` : null);
+  const has = (n: z.infer<typeof Numbers> | null | undefined) => n != null && (n.kcal != null || n.proteinG != null);
+  const basis = servingLabel && has(p.perServing) ? { size: servingLabel, n: p.perServing! } : has(p.per100g) ? { size: '100 g', n: p.per100g! } : null;
+  if (!basis) return null;
+  return {
+    barcode: code,
+    name: p.name,
+    brand: p.brand?.trim() || null,
+    servingSize: basis.size.slice(0, 100),
+    kcal: basis.n.kcal != null ? Math.round(basis.n.kcal) : null,
+    proteinG: basis.n.proteinG != null ? round1(basis.n.proteinG) : null,
+  };
+}
+
 /** Never throws. An invalid code is refused here and never sent. */
 export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<LookupResult> {
   if (!isValidGtin(code)) return { kind: 'invalid' };
@@ -97,8 +127,10 @@ export async function lookupBarcode(code: string, signal?: AbortSignal): Promise
     const ans = 'data' in parsed.data ? parsed.data.data : parsed.data;
     if (!ans.found) return { kind: 'not_found' };
     const food = scannedFoodOf(ans, code);
-    // A product with no numbers at all is as good as not found: read the label
-    return food ? { kind: 'found', food } : { kind: 'not_found' };
+    if (food) return { kind: 'found', food };
+    // Only calories (or only protein): a start for a My food. No numbers at all: read the label
+    const partial = partialFoodOf(ans, code);
+    return partial ? { kind: 'partial', partial } : { kind: 'not_found' };
   } catch (e) {
     if (e instanceof ApiError) {
       if (e.kind === 'offline') return { kind: 'offline' };
