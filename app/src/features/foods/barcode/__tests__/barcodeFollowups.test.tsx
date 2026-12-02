@@ -105,6 +105,20 @@ describe('a calories-only product (QA 2 and the PM on #406)', () => {
     expect(ops()[0].payload).toMatchObject({ name: 'Sparkling water, lemon', kcalPerServing: 7, proteinPerServing: 0, source: 'label', barcode: CODE, dataSource: 'openfoodfacts' });
   });
 
+  it('switched to "My own numbers", it saves with no barcode or dataSource (the server refuses them on manual; QA 2 on #412)', async () => {
+    api.mockResolvedValueOnce(CALORIES_ONLY);
+    await renderRouter(routes, { initialUrl: `/foods/barcode/${CODE}` });
+    await fireEvent.press(await screen.findByRole('button', { name: BARCODE_COPY.addTheRest }));
+    expect(await screen.findByLabelText('Name')).toHaveDisplayValue('Sparkling water, lemon');
+    await fireEvent.press(screen.getByRole('radio', { name: 'My own numbers' }));
+    await fireEvent.changeText(screen.getByLabelText('Protein per serving, g'), '0');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add food' }));
+    await waitFor(() => expect(ops()).toHaveLength(1));
+    expect(ops()[0].payload).toMatchObject({ name: 'Sparkling water, lemon', source: 'manual' });
+    expect(ops()[0].payload).not.toHaveProperty('barcode');
+    expect(ops()[0].payload).not.toHaveProperty('dataSource');
+  });
+
   it('the prefill is used once: the next new food starts blank', async () => {
     api.mockResolvedValueOnce(CALORIES_ONLY);
     await renderRouter(routes, { initialUrl: `/foods/barcode/${CODE}` });
