@@ -6,6 +6,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
+import { bodyPhotoCount } from '@/features/progress/body/photos/files';
 import { signOut } from '../client';
 import { discardOtherAccountData, useAuth } from '../state';
 import { Button } from './kit';
@@ -27,6 +29,8 @@ export function AccountSwitchSheet() {
   const insets = useSafeAreaInsets();
   const pending = useAuth((s) => s.accountSwitch?.pending ?? 0);
   const [busy, setBusy] = useState<'discard' | 'cancel' | null>(null);
+  // Progress photos go either way (P10 S5): Discard wipes them, Cancel signs out
+  const [photos] = useState(bodyPhotoCount);
 
   const run = async (which: 'discard' | 'cancel') => {
     setBusy(which);
@@ -53,6 +57,11 @@ export function AccountSwitchSheet() {
         <Text style={[body, { color: t.muted }]}>
           {"It can't be mixed with this account. Cancel signs you out and keeps it for the other account."}
         </Text>
+        {photos > 0 ? (
+          <Text testID="switch-photos-warning" style={[body, { color: t.text }]}>
+            {pfmt(photoCopy.switchWarning, { count: photos })}
+          </Text>
+        ) : null}
         <Button title="Discard" icon="delete" busy={busy === 'discard'} disabled={busy != null} onPress={() => void run('discard')} />
         <Button
           variant="secondary"
