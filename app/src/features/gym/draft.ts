@@ -9,8 +9,10 @@ import { isoWithOffset } from '@/data/clock';
 import {
   PRESETS,
   SLOTS,
+  exerciseLoad,
   selectExercise,
   setsFor,
+  topWorkingWeight,
   weekOf,
   type PresetId,
   type Selection,
@@ -22,9 +24,9 @@ import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
-import { defaultReps, MAX_WEIGHT, warmupWeight } from './plan';
+import { defaultReps, formatWeight, MAX_WEIGHT, warmupWeight } from './plan';
 import { startWeightText } from './progress';
-import type { WorkoutCardio, WorkoutSet } from './schema';
+import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
 
@@ -139,6 +141,30 @@ export interface GymDraft {
    * set left; then the day's order (currentSlot) takes over again. See startedNow.
    */
   startNow?: StartNow;
+  /**
+   * "Do this again" (P14 phase 1): the saved session (its clientId) this one repeats. Local to this
+   * device and this draft, like startNow: toSessionInput never sends it. A repeat reuses the current
+   * highest plan sequenceNo (and so its planWeek), so saving it never advances the plan (PM).
+   */
+  repeatOf?: string;
+  /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
+  repeat?: RepeatPlan;
+}
+
+/** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
+export type RepeatFill = 'next' | 'same';
+
+export interface RepeatPlan {
+  /** The repeated session's number and day, for "Repeat of Session {n} · {date}". */
+  sequenceNo: number;
+  localDate: string;
+  fill: RepeatFill;
+  /** Per slot it did: the exercise actually done (its swap when swapped). A slot it skipped is absent. */
+  picks: Partial<Record<SlotId, string>>;
+  /** Per slot it did: its working-set count (the slot's required sets in this draft). */
+  sets: Partial<Record<SlotId, number>>;
+  /** Per exercise (swap id when swapped): its top done working weight that session ('same' pre-fills it). */
+  weights: Record<string, { weight: number; unit: WeightUnit }>;
 }
 
 export interface StartNow {
@@ -196,7 +222,7 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
  * week's required sets (an optional "+ 2nd set" never keeps a slot current).
  */
 export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
-  const { requiredSets } = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
+  const { requiredSets } = slotSets(d, slot);
   return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
 }
 
@@ -209,6 +235,34 @@ export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
 export function currentSlot(d: GymDraft): SlotId | null {
   const open = possibleSlots(d);
   return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+}
+
+/**
+ * A slot's required and most working sets: the plan week's (setsFor), or for a repeat the repeated
+ * session's own count for that slot (never fewer than one); the "+ set" cap then allows at least that.
+ */
+export function slotSets(d: Pick<GymDraft, 'sequenceNo' | 'repeat'>, slot: SlotId): { requiredSets: number; maxSets: number } {
+  const plan = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
+  const own = d.repeat?.sets[slot];
+  if (own === undefined) return { requiredSets: plan.requiredSets, maxSets: plan.maxSets };
+  const requiredSets = Math.max(1, own);
+  return { requiredSets, maxSets: Math.max(plan.maxSets, requiredSets) };
+}
+
+/** The repeat's own working-set count for a slot, else undefined (a plan draft: setsFor applies). */
+export function repeatRequired(d: Pick<GymDraft, 'repeat'>, slot: SlotId): number | undefined {
+  const own = d.repeat?.sets[slot];
+  return own === undefined ? undefined : Math.max(1, own);
+}
+
+/**
+ * Whether a stored draft is a session in progress (Move's Resume, the widget's start link): a plan
+ * draft when its number is the next one or later (a lower one was saved already); a repeat, which
+ * reuses the current highest number (next − 1), when its number is at least that.
+ */
+export function isOpenDraft<T extends Pick<GymDraft, 'sequenceNo' | 'repeatOf'>>(d: T | null, next: number): d is T {
+  if (d === null) return false;
+  return d.sequenceNo >= (d.repeatOf ? next - 1 : next);
 }
 
 /** Whether a Start now choice still names this session's slot as the same exercise. */
@@ -265,9 +319,9 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const NO_GYM_EQUIPMENT: PresetId = 'big-box';
 
 /** A slot's sets for the plan week: the warm-up set where the slot has one, then the required sets. */
-function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
+function freshSets(slot: SlotId, planWeek: number, working?: number): DraftSet[] {
   const main = exerciseInfo(slot)!;
-  const { requiredSets } = setsFor({ planWeek, exercise: slot, lighterWeek: false });
+  const requiredSets = working ?? setsFor({ planWeek, exercise: slot, lighterWeek: false }).requiredSets;
   const sets: DraftSet[] = [];
   if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(main), done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(main), done: false });
@@ -286,17 +340,50 @@ export function prefill(
   return startWeightText(last[exercise], exercise, holdIncrease);
 }
 
-/** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
-function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>, holdIncrease = false): SlotDraft {
+/**
+ * A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history.
+ * With `repeat`: the repeated session's set count for the slot, and its weight by the repeat's fill.
+ */
+function slotFor(
+  slot: SlotId,
+  sel: Selection,
+  planWeek: number,
+  last: Record<string, LastWeight>,
+  holdIncrease = false,
+  repeat?: RepeatPlan,
+): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
-  const w = prefill(last, sel.exercise, holdIncrease);
+  const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
   return {
     exercise: sel.exercise,
     status: sel.status,
     weightText: w.weightText,
     unit: w.unit ?? 'lb',
-    sets: freshSets(slot, planWeek),
+    sets: freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined),
   };
+}
+
+/**
+ * A repeat's pre-fill for `exercise`. 'next': the usual suggestion (prefill). 'same': the repeated
+ * session's top working weight for that exercise (the suggestion when it didn't do it, e.g. a swap
+ * today). A readiness hold still applies: never more than the held suggestion (less help when assisted).
+ */
+export function repeatWeight(
+  repeat: Pick<RepeatPlan, 'fill' | 'weights'>,
+  last: Record<string, LastWeight>,
+  exercise: string,
+  holdIncrease = false,
+): { weightText: string; unit: WeightUnit | null } {
+  const usual = prefill(last, exercise, holdIncrease);
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  if (!same) return usual;
+  if (holdIncrease && usual.unit === same.unit && usual.weightText !== '') {
+    const held = Number.parseFloat(usual.weightText);
+    const assisted = exerciseLoad(exercise) === 'assisted';
+    const harder = assisted ? same.weight < held : same.weight > held;
+    if (harder) return usual;
+  }
+  return { weightText: formatWeight(same.weight), unit: same.unit };
 }
 
 export function createDraft(args: {
@@ -338,6 +425,101 @@ export function createDraft(args: {
   };
 }
 
+/** The parts of a saved session a repeat is built from. */
+export type RepeatSource = Pick<WorkoutSessionRow, 'clientId' | 'sequenceNo' | 'localDate' | 'sets'>;
+
+/**
+ * What a repeat takes from the saved session: per slot it did, the exercise actually done (its
+ * swap when swapped) and its working-set count; per exercise, its top done working weight; and
+ * the order its slots were saved in (then any slot it didn't do, in program order).
+ */
+export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: RepeatPlan; order: SlotId[] } {
+  const picks: Partial<Record<SlotId, string>> = {};
+  const sets: Partial<Record<SlotId, number>> = {};
+  const byVariant = new Map<string, WorkoutSet[]>();
+  const order: SlotId[] = [];
+  for (const set of source.sets ?? []) {
+    const slot = set.exerciseId as SlotId;
+    if (!(SLOTS as readonly string[]).includes(slot)) continue;
+    if (!order.includes(slot)) order.push(slot);
+    if (picks[slot] === undefined) {
+      // A swap the library knows for this slot, else the slot's main exercise.
+      const swap = set.swapId ? exerciseInfo(set.swapId) : null;
+      picks[slot] = swap && swap.slot === slot ? swap.id : slot;
+    }
+    if (!set.warmup) sets[slot] = (sets[slot] ?? 0) + 1;
+    const key = set.swapId ?? set.exerciseId;
+    byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
+  }
+  for (const slot of order) if (sets[slot] === undefined) sets[slot] = 1;
+  const weights: RepeatPlan['weights'] = {};
+  for (const [key, list] of byVariant) {
+    const top = topWorkingWeight(list, exerciseLoad(key));
+    if (top) weights[key] = { weight: top.weight, unit: top.unit };
+  }
+  for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
+  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights }, order };
+}
+
+/**
+ * "Do this again" (P14 phase 1): a new draft from a saved session. Its slots in that session's
+ * order, each with its working-set count (warm-up sets by the usual rule); each exercise it did
+ * re-checked at today's gym with selectExercise (that exercise as lastUsed, so it stays while still
+ * possible, else the usual swap or skip); a slot it skipped is left out (Not here). Weights by
+ * `fill` (repeatWeight). `sequenceNo` is the current highest plan number (nextSequenceNo − 1): the
+ * plan never advances. The readiness hold applies as for a plan session.
+ */
+export function createRepeatDraft(args: {
+  source: RepeatSource;
+  fill: RepeatFill;
+  clientId: string;
+  /** The current highest plan sequenceNo (nextSequenceNo − 1). */
+  sequenceNo: number;
+  localDate: string;
+  now: number;
+  gym: GymRow | null;
+  last: Record<string, LastWeight>;
+  holdIncrease?: boolean;
+}): GymDraft {
+  const { planWeek } = weekOf(args.sequenceNo);
+  const hold = args.holdIncrease === true;
+  const { plan, order } = repeatPlanOf(args.source, args.fill);
+  const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
+  const ex = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const pick = plan.picks[slot];
+    if (pick === undefined) {
+      ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
+      continue;
+    }
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: pick });
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
+  }
+  // The slots it did, in program order relative to each other: no order of its own (as a plan
+  // session; a skipped slot then keeps its program place).
+  const done = order.filter((s) => plan.picks[s] !== undefined);
+  const inProgramOrder = done.every((s, i) => i === 0 || SLOTS.indexOf(done[i - 1]) < SLOTS.indexOf(s));
+  return {
+    v: 2,
+    clientId: args.clientId,
+    sequenceNo: args.sequenceNo,
+    localDate: args.localDate,
+    startedAt: new Date(args.now).toISOString(),
+    gymClientId: args.gym?.clientId ?? null,
+    equipment,
+    busy: [],
+    exercises: ex,
+    ...(inProgramOrder ? {} : { order }),
+    warmup: idleTimer(),
+    finisher: idleTimer(),
+    rest: null,
+    ...(args.fill === 'next' ? { suggested: true as const } : {}),
+    ...(hold ? { holdIncrease: true as const } : {}),
+    repeatOf: args.source.clientId,
+    repeat: plan,
+  };
+}
+
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
 export function hasDoneSet(e: Pick<SlotDraft, 'sets'>): boolean {
   return e.sets.some((s) => s.done);
@@ -361,7 +543,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
-    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease);
+    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -401,13 +583,22 @@ export function changeGym(
       ex[slot] = cur;
       continue;
     }
-    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
-    if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease);
+    // A repeat keeps to the repeated session: its picks (re-checked at the new gym), and a slot it
+    // skipped stays out.
+    if (d.repeat && cur.skippedForSession) {
+      ex[slot] = cur;
       continue;
     }
-    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise, d.holdIncrease).weightText;
-    const fresh = prefill(a.last, cur.exercise, d.holdIncrease);
+    const lastUsed = d.repeat ? (d.repeat.picks[slot] ?? null) : (a.lastUsed[slot] ?? null);
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed });
+    if (sel.exercise === null || sel.exercise !== cur.exercise) {
+      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease, d.repeat);
+      continue;
+    }
+    const fill = (from: Record<string, LastWeight>) =>
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease);
+    const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
+    const fresh = fill(a.last);
     ex[slot] = untouched
       ? { exercise: cur.exercise, status: sel.status, weightText: fresh.weightText, unit: fresh.unit ?? cur.unit, sets: cur.sets }
       : { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets };
@@ -553,6 +744,19 @@ const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
 const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
 const STATUSES = new Set(['main', 'swap', 'lastUsed', 'skip', 'allBusy']);
+const isCountMap = (v: unknown) => isObj(v) && Object.values(v).every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0);
+const isRepeatPlan = (v: unknown): v is RepeatPlan =>
+  isObj(v) &&
+  typeof v.sequenceNo === 'number' &&
+  Number.isInteger(v.sequenceNo) &&
+  v.sequenceNo >= 1 &&
+  typeof v.localDate === 'string' &&
+  (v.fill === 'next' || v.fill === 'same') &&
+  isObj(v.picks) &&
+  Object.values(v.picks).every((p) => typeof p === 'string') &&
+  isCountMap(v.sets) &&
+  isObj(v.weights) &&
+  Object.values(v.weights).every((w) => isObj(w) && typeof w.weight === 'number' && (w.unit === 'lb' || w.unit === 'kg'));
 const isStartNow = (v: unknown): v is StartNow =>
   isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
 
@@ -587,10 +791,12 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
       exercises[slot] = e as unknown as SlotDraft;
     }
-    const { startNow: storedChoice, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, ...v2 } = raw;
     return {
       ...(v2 as unknown as GymDraft),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
+      // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
+      ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       order: isOrder(raw.order) ? raw.order : undefined,

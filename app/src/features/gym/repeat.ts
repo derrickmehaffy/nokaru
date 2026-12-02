@@ -1,0 +1,84 @@
+/**
+ * "Do this again" for a saved gym session (P14 phase 1, design 2026-12-02). No server change: the
+ * repeat is a normal workout-sessions row that reuses the current highest plan sequenceNo (and its
+ * planWeek), so the 12-week plan never advances on any app version (PM ruling 1). `repeatOf` lives
+ * on the draft only, never synced.
+ *
+ * startRepeat opens the gym day with the request in its route; the gym day builds the draft
+ * (buildRepeatDraft) once the readiness gate has passed, exactly where a plan session's draft is
+ * built (initDraft), so the readiness check, its hold and the stop signs run as for a plan session.
+ */
+import { router } from 'expo-router';
+
+import { now as clockNow } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { fmt } from './copy';
+import { nextSequenceNo } from './data';
+import { createRepeatDraft, isOpenDraft, loadDraft, type GymDraft, type RepeatFill } from './draft';
+import { newId } from './ids';
+import { shortDate } from './plan';
+import { startInputs } from './preview';
+import { sessionById } from './reviewData';
+import type { WorkoutSessionRow } from './schema';
+
+export type { RepeatFill };
+
+/** The default fill (PM ruling 3): the usual progression suggestion. */
+export const DEFAULT_REPEAT_FILL: RepeatFill = 'next';
+
+/** The gym day's route params for a repeat. */
+export interface RepeatRequest {
+  clientId: string;
+  fill: RepeatFill;
+}
+
+/** A saved gym session can be repeated: live, with sets (an incline walk has none), and numbered. */
+export function canRepeat(row: Pick<WorkoutSessionRow, 'sets' | 'sequenceNo' | 'deletedAt'> | null): boolean {
+  return !!row && !row.deletedAt && (row.sets?.length ?? 0) > 0 && row.sequenceNo >= 1;
+}
+
+/** Whether a gym session is in progress on this device (then no repeat is offered). */
+export function gymDraftOpen(db: Db): boolean {
+  return isOpenDraft(loadDraft(), nextSequenceNo(db));
+}
+
+/** The gym day's link for a repeat. */
+export function repeatHref(clientId: string, fill: RepeatFill): string {
+  return `/gym/day?repeat=${encodeURIComponent(clientId)}&fill=${fill}`;
+}
+
+/** The route's params as a request, or null (a plain gym day). */
+export function repeatRequestOf(params: { repeat?: string | string[]; fill?: string | string[] }): RepeatRequest | null {
+  const id = Array.isArray(params.repeat) ? params.repeat[0] : params.repeat;
+  const f = Array.isArray(params.fill) ? params.fill[0] : params.fill;
+  if (!id) return null;
+  return { clientId: id, fill: f === 'same' ? 'same' : DEFAULT_REPEAT_FILL };
+}
+
+/**
+ * Do this again: opens the gym day on a repeat of saved session `clientId`, with weights by `mode`.
+ * The draft is built there, after the readiness gate (see the file comment).
+ */
+export function startRepeat(clientId: string, mode: RepeatFill = DEFAULT_REPEAT_FILL): void {
+  router.push(repeatHref(clientId, mode) as never);
+}
+
+/**
+ * The repeat draft for `req`, from the same inputs a plan session starts from (startInputs: today's
+ * profile day and gym, last weights by gym, the readiness hold), numbered as the current highest plan
+ * session. Null when the session is gone, has no sets, or no plan session counts yet (nothing to
+ * reuse): the gym day then starts the plan session as usual.
+ */
+export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clockNow()): GymDraft | null {
+  const source = sessionById(db, req.clientId);
+  if (!canRepeat(source)) return null;
+  const { lastAt: _byGym, lastUsed: _lastUsed, sequenceNo: next, ...inputs } = startInputs(db, now);
+  const sequenceNo = next - 1;
+  if (sequenceNo < 1) return null;
+  return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
+}
+
+/** "Repeat of Session 12 · Dec 1": the gym day's header for a repeat. */
+export function repeatHeader(d: Pick<GymDraft, 'repeat'>): string | null {
+  return d.repeat ? fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) }) : null;
+}

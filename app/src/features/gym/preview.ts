@@ -12,7 +12,7 @@ import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
-import { createDraft, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
+import { createDraft, isOpenDraft, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
@@ -55,7 +55,7 @@ export function startInputs(db: Db, now: number = clockNow()): StartInputs {
 /** A session is open (Resume): the gym day is the plan, so no preview is offered. */
 export function draftOpen(db: Db): boolean {
   const d = loadDraft();
-  return d !== null && d.sequenceNo >= nextSequenceNo(db);
+  return isOpenDraft(d, nextSequenceNo(db));
 }
 
 /** The preview's draft never has a real id: it is never saved. */
