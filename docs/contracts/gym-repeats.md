@@ -67,10 +67,12 @@ plan".
 - **The app sends `repeatOf` only for a source that is one of the same owner's `workout-sessions`
   rows** (saved locally, synced or still in the outbox). The server can't enforce this under the
   rule above; the app keeps to it, and the read below never trusts it.
-- **Every read resolves it among the owner's own sessions only.** That includes tombstoned ones,
-  through the owner's reader (`lib/owned.ts`), never a lookup across users.
+- **Every read resolves it among the owner's own live sessions only,** through the owner's reader
+  (`lib/owned.ts`, with the `gym` area), never a lookup across users and never a raw query by
+  `clientId`. That reader always leaves out tombstones (SEC-031).
   - **Found:** the label is "Repeat of session N", where N is the source's `sequenceNo`.
-  - **Not found:** the label is just "Repeat".
+  - **Not found:** the label is just "Repeat". That covers a source that's deleted (tombstoned or
+    purged), one still in another phone's outbox, and a `clientId` that was never the owner's.
 - **`routineId` isn't checked either,** for the same offline reason. The routines contract decides
   how it resolves.
 
@@ -115,13 +117,28 @@ plan".
 - **Omit keeps:** a `PUT` without the fields keeps them, and `null` clears them.
 - **`repeatOf` is never looked up on write:** a `clientId` that doesn't exist, and one that belongs
   to **another user**, are both stored with 201. Neither answer reveals anything.
-- **Reading:** on the connector, another user's session never resolves, and the label is "Repeat".
-  A tombstoned source of the user's own does resolve.
+- **Reading:** on the connector, a live source of the user's own resolves to "Repeat of session N".
+  Another user's session, a tombstoned source of the user's own, and an unknown `clientId` all give
+  "Repeat".
 - **Numbering:** a repeat with the highest number doesn't move `get_next_session`. A plan session
   stored after an off-plan one advances it as usual.
 - `gymRepeats: true` in `/api/app-config`.
 
-## 8. Design review
+## 8. Order
+
+1. This contract, with QA 3 and Security.
+2. **Shared schemas first** (COMMON §3): the three fields on `WorkoutSessionInput`, the
+   `routineName` rules, the rules across fields in §1, and a shared "plan session" helper for the
+   numbering in §2.
+3. **The server:**
+   - the fields, with omit-keeps;
+   - the rules on the stored row;
+   - the connector's `kind` and label, and `get_next_session` counting plan sessions;
+   - the `gymRepeats` flag;
+   - the tests in §7.
+4. **The app** (App 1), against step 3: it sends the fields only when `gymRepeats` is set.
+
+## 9. Design review
 
 1. **What the server can't tell apart:** a real repeat from a session the app mislabelled. The labels
    are the app's word; the server checks shape and the rules in §1, and never trusts `repeatOf` to
