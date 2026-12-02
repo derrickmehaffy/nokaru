@@ -44,6 +44,7 @@ A per-user collection type: `GET/POST/PUT /api/user-recipes` and `GET /api/user-
 | `clientId` | client | UUID v4, fixed at create |
 | `title` | client | trimmed, 1–120 characters |
 | `summary` | client | trimmed, at most 500, or null |
+| `source` | client | v1.6: where the recipe came from, trimmed, at most 120, or null ([`recipe-import.md`](recipe-import.md) §1). A `PUT` that omits it keeps it |
 | `ingredients` | client | 1–60 items of `{ qty, name }`: `qty` trimmed, at most 40 characters, may be empty ("to taste"); `name` trimmed, 1–120 |
 | `steps` | client | 0–40 strings, each trimmed, 1–1,000 |
 | `servings` | client | number, > 0 and ≤ 50, at most 2 decimals |
