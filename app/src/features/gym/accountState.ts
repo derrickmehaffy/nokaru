@@ -1,7 +1,8 @@
 /**
  * Gym state kept in kv storage that belongs to the signed-in account: the readiness
  * result (health-related), the in-progress draft and bonus walk, the stop-signs and setup-seen flags, the trip,
- * the bands tip dismissals, the first-run gym step flag, and the in-memory "This session" gym pick. Cleared with
+ * the bands tip dismissals, the first-run gym step flag, the "Check your sled weights" list (gym ids), and the
+ * in-memory "This session" gym pick. Cleared with
  * the local tables whenever another account's data is wiped (auth/accountGuard.ts,
  * features/settings/serverSwitch.ts), after the tables. Device-level keys (the notification permission
  * ask, the scheduled rest notification id) are not account data and stay.
@@ -10,6 +11,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { BANDS_TIP_KEY } from '@/features/gyms/bandsTip';
 import { FIRST_GYM_ASKED_KEY } from '@/features/gyms/firstRun';
+import { CHECK_SLED_KEY } from '@/features/gyms/plates';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { notifySessionsChanged } from './data';
@@ -23,7 +25,7 @@ import { GYM_HR_AT_KEY } from './hrRereads';
 export function clearGymAccountState(): void {
   setReadiness(null);
   clearDraft();
-  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY, GYM_HR_AT_KEY]) {
+  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY, GYM_HR_AT_KEY, CHECK_SLED_KEY]) {
     try {
       Storage.removeItemSync(key);
     } catch {

@@ -136,3 +136,74 @@ describe('ready-for-qa shellcheck step', () => {
     assert.match(r.out, /ready-for-qa: PASS .*shellcheck: NOT RUN, not installed \(1 \.sh file\(s\) changed\)/);
   });
 });
+
+describe('ready-for-qa changed-file list (git diff -z)', () => {
+  it('shellchecks a non-ASCII file name, which git would otherwise quote and the step would skip', () => {
+    const r = run(fixture({ branch: { 'tools/café.sh': WARN_CD } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /tools\/café\.sh/);
+    assert.match(r.out, /SC2164/);
+    const ok = run(fixture({ branch: { 'tools/naïve.sh': CLEAN } }));
+    assert.equal(ok.status, 0, ok.out);
+    assert.match(ok.out, /shellcheck: ok \(1 file\(s\)\)/);
+  });
+
+  it('handles names git quotes even with core.quotePath off (a double quote, a backslash)', () => {
+    const r = run(fixture({ branch: { 'tools/we"ird.sh': WARN_CD, 'tools/back\\slash.sh': CLEAN } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /we"ird\.sh/);
+    assert.match(r.out, /shellcheck -S warning on 2 changed \.sh file\(s\)/);
+  });
+
+  it('sends a non-ASCII app file to the app step too (it reaches the node_modules check)', () => {
+    const r = run(fixture({ branch: { 'app/src/é.ts': 'export const x = 1;\n' } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /app\/node_modules missing/);
+  });
+
+  it('fails closed when git diff fails, instead of checking nothing and passing', () => {
+    const work = fixture({ branch: { 'tools/a.sh': WARN_CD } });
+    const bin = mkdtempSync(join(base, 'gitwrap-'));
+    const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\nif [ "$1" = diff ] && [ "$2" = -z ]; then exit 3; fi\nexec ${JSON.stringify(realGit)} "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const r = run(work, { PATH: `${bin}:${fakeBin}:${process.env.PATH}` });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /ready-for-qa: FAIL .*git diff against origin\/main failed/);
+  });
+});
+
+/** app/drizzle files for these tags, consistent the way drizzle-kit writes them. */
+function drizzle(tags) {
+  const files = {};
+  for (const t of tags) {
+    files[`app/drizzle/${t}.sql`] = 'SELECT 1;\n';
+    files[`app/drizzle/meta/${t.slice(0, 4)}_snapshot.json`] = '{}\n';
+  }
+  files['app/drizzle/meta/_journal.json'] = JSON.stringify({ version: '7', dialect: 'sqlite', entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })) });
+  files['app/drizzle/migrations.js'] = `${tags.map((t) => `import m${t.slice(0, 4)} from './${t}.sql';`).join('\n')}\nexport default {\n  migrations: {\n    ${tags.map((t) => `m${t.slice(0, 4)}`).join(',\n')}\n  }\n}\n`;
+  return files;
+}
+
+describe('ready-for-qa migration-number step', () => {
+  it('fails fast with "renumber to" when the branch reuses a number main has', () => {
+    const r = run(fixture({ main: drizzle(['0000_a', '0001_plates']), branch: drizzle(['0000_a', '0001_plates', '0001_recipes']) }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0001_recipes\.sql: main already has 0001 \(0001_plates\): renumber to 0002/);
+    assert.match(r.out, /ready-for-qa: FAIL .*migration numbers: renumber to 0002/);
+    assert.doesNotMatch(r.out, /app\/node_modules missing/);
+  });
+
+  it("passes the next number (then reaches the app step, which needs node_modules)", () => {
+    const r = run(fixture({ main: drizzle(['0000_a', '0001_b']), branch: drizzle(['0000_a', '0001_b', '0002_c']) }));
+    assert.match(r.out, /migrations: ok, 1 new after 0001 \(0002_c\)/);
+    assert.match(r.out, /app\/node_modules missing/);
+  });
+
+  it('skips a branch that leaves app/drizzle alone, even if main has migrations', () => {
+    const r = run(fixture({ main: drizzle(['0000_a']), branch: { 'docs/x.md': 'x\n' } }));
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /migrations: skipped \(unchanged\)/);
+  });
+});
+
