@@ -88,13 +88,13 @@ These are training display choices, not medical advice.
 
 ## 5. Data
 
-**The catch:** a "sore" reason can't go into `SkipReason` or `SwapReason`. Both are z.enums that apps validate on pull, so a new value would make older apps reject the whole session (the same pattern as the my-foods `source` decision in barcode-lookup.md).
+**Where a "sore" skip reason can live** (corrected after QA 3 on #489): `SkipReason` and `SwapReason` are enforced **only by the server**. No app version reads, writes or validates a session's `slots` (checked on main: the app's only `SwapReason` is a local UI type in `SwapSheet.tsx`), and the connector doesn't return them. So a new reason doesn't break older apps; the server just has to accept it, which the `easedSets` flag can gate. **Note: today's app doesn't write slot outcomes at all**, so any skip reason only takes effect once App 1 starts writing `slots`.
 
 **Proposal:**
 - **Lighter sets:** `WorkoutSet` gains an optional **`eased: boolean`**, additive.
   - **Omitted on PUT keeps it,** like `doneAt` and `hr`, so an older app's edit doesn't erase it.
   - **Older apps** strip it, so they see a normal working set. On an old app the next hint may hold; that's acceptable, since the owner uses the current app (inference).
-- **Skipping because sore:** use the existing **`skipped` with reason `energy`**. That's valid today and needs no schema change. Add an optional **`note: "sore"`** only if the owner wants it distinguishable later.
+- **Skipping because sore** (owner choice, §7 Q3): either **(a)** add `sore` to `SkipReason` on the server, behind the `easedSets` flag (only the server validates it, so this is safe), or **(b)** reuse the existing `energy` reason, with no schema change. **(a)** is recommended now that the compatibility concern is gone: it keeps sore skips countable. Either way it applies only once the app writes `slots`.
 - **Capability flag:** app-config `easedSets: true`. Without it, the app hides "Lighter today" and offers only Skip, because an older server would drop `eased`.
 - **Shared change:** `progressionHint`'s `working()` and the "last time" lookup also exclude `eased`. Fixture tests:
   - a lighter session followed by a normal one;
@@ -107,7 +107,7 @@ These are training display choices, not medical advice.
 | Item | Value |
 |---|---|
 | **What the user sees** | "Sore today" in the exercise's options: a lighter set (about 70%, reps capped at last time's, 3–4 in reserve) or skip, plus a link to "Something hurt". The next suggestion ignores the lighter set. |
-| **Data** | An optional `eased` flag on `WorkoutSet` (omit-keeps). Skips reuse `skipped` with reason `energy`. |
+| **Data** | An optional `eased` flag on `WorkoutSet` (omit-keeps). Sore skips: a flagged `sore` `SkipReason` (recommended) or `energy` (§5); both wait until the app writes `slots`. |
 | **Permissions** | None. |
 | **Privacy** | No new health data. Claude sees eased sets under the workouts area (security to confirm). |
 | **Owner sessions** | Server (contract, `eased` field, flag) and shared (progression exclusion) → App 1 (sheet, set list, review copy). |
@@ -117,7 +117,7 @@ These are training display choices, not medical advice.
 
 1. **70%** as the default (the backlog's figure), or 60%?
 2. **Count lighter sets in weekly sets per muscle (P5)?** Recommended yes, labelled.
-3. **Skip reason:** reuse `energy`, or add an optional note so "sore" skips can be counted later?
+3. **Skip reason** (revised after QA 3): a flagged `sore` `SkipReason` (recommended; server-only validation, so older apps are unaffected), or reuse `energy`? The earlier answer "reuse `energy`" rested on the compatibility claim this revision corrects.
 4. **A next-day nudge:** if the user tapped "Sore today" for the same area twice in a week, should the check-in mention it? Recommended no in v1, to keep it calm.
 
 ## Sources (read 2026-12-02)
