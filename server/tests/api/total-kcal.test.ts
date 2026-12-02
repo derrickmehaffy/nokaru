@@ -100,6 +100,67 @@ describe('writes', () => {
   });
 });
 
+describe('an object without the totalKcal key keeps the stored total (1.4–1.6 re-reads, QA 3 on #511)', () => {
+  /** What a 1.6 re-read sends: a whole new object, without the key it doesn't know. */
+  const OLD_READ = { avgHr: 121, maxHr: 149, activeKcal: null, distanceM: null, from: ['com.huami.watch.hmwatchmanager'], readAt: '2026-11-29T09:00:00.000Z' };
+  const block = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, minutes: 10, inclinePct: null, speed: null, ...extra });
+  const put = (path: string, id: string, data: Record<string, unknown>) => request().put(`${path}/${id}`).set(as(A.token)).send({ data });
+  const newActivity = async () => {
+    const res = await request().post(activity.path).set(as(A.token)).send({ data: { ...activity.input(), enrichment: TOTAL } });
+    expect(res.status).toBe(201);
+    return res.body.data.documentId as string;
+  };
+  const newSession = async () => {
+    const res = await request()
+      .post(session.path)
+      .set(as(A.token))
+      .send({ data: { ...session.input(), enrichment: TOTAL, cardio: [block('warmup', { enrichment: TOTAL })] } });
+    expect(res.status).toBe(201);
+    return res.body.data.documentId as string;
+  };
+
+  it('an activity session: kept, cleared by null, and not kept when activeKcal comes', async () => {
+    const id = await newActivity();
+    const kept = await put(activity.path, id, { enrichment: OLD_READ });
+    expect(kept.status).toBe(200);
+    expect(kept.body.data.enrichment).toEqual({ ...OLD_READ, totalKcal: 418.5 });
+    const cleared = await put(activity.path, id, { enrichment: { ...OLD_READ, totalKcal: null } });
+    expect(cleared.body.data.enrichment.totalKcal).toBeNull();
+
+    const id2 = await newActivity();
+    const active = await put(activity.path, id2, { enrichment: { ...OLD_READ, activeKcal: 150 } });
+    expect(active.status).toBe(200);
+    expect(active.body.data.enrichment.totalKcal ?? null).toBeNull();
+    expect(active.body.data.enrichment.activeKcal).toBe(150);
+  });
+
+  it('a gym session’s own enrichment', async () => {
+    const id = await newSession();
+    const res = await put(session.path, id, { enrichment: OLD_READ });
+    expect(res.status).toBe(200);
+    expect(res.body.data.enrichment).toEqual({ ...OLD_READ, totalKcal: 418.5 });
+  });
+
+  it('a cardio block sent whole, matched by index and kind', async () => {
+    const id = await newSession();
+    const res = await put(session.path, id, { cardio: [block('warmup', { enrichment: OLD_READ })] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.cardio[0].enrichment).toEqual({ ...OLD_READ, totalKcal: 418.5 });
+    // A block whose kind changed takes nothing from the stored one
+    const other = await put(session.path, id, { cardio: [block('finisher', { enrichment: OLD_READ })] });
+    expect(other.body.data.cardio[0].enrichment.totalKcal ?? null).toBeNull();
+  });
+
+  it('a cardioEnrichment patch', async () => {
+    const id = await newSession();
+    const res = await put(session.path, id, { cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: OLD_READ }] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.cardio[0].enrichment).toEqual({ ...OLD_READ, totalKcal: 418.5 });
+    const cleared = await put(session.path, id, { cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: { ...OLD_READ, totalKcal: null } }] });
+    expect(cleared.body.data.cardio[0].enrichment.totalKcal).toBeNull();
+  });
+});
+
 describe('the connector', () => {
   const listAs = async (healthConnect: boolean) => {
     const areas = healthConnect ? { ...READ_ALL, health_connect: 'read' } : READ_ALL;

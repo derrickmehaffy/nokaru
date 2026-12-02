@@ -175,6 +175,22 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   };
 
   /**
+   * activity.md §2 (`totalKcal`, QA 3 on #511): an `enrichment` object that leaves out the
+   * `totalKcal` key, with no `activeKcal`, keeps the stored total. Apps 1.4–1.6 don't know the key:
+   * their re-read sends a whole new object without it, and nothing would read the total again.
+   * Current apps always send the key (`null` when there's none), so their read still replaces it.
+   */
+  const keepTotalKcal = (next: unknown, stored: unknown): unknown => {
+    if (!next || typeof next !== 'object' || 'totalKcal' in next) return next;
+    if ((next as { activeKcal?: unknown }).activeKcal != null) return next;
+    const total = stored && typeof stored === 'object' ? (stored as { totalKcal?: unknown }).totalKcal : undefined;
+    return typeof total === 'number' ? { ...(next as object), totalKcal: total } : next;
+  };
+  /** Whether an `enrichment` value would take a stored total (keepTotalKcal). */
+  const mayKeepTotal = (next: unknown) =>
+    !!next && typeof next === 'object' && !('totalKcal' in next) && (next as { activeKcal?: unknown }).activeKcal == null;
+
+  /**
    * activity.md §2: the v1.4.0 gym-session fields a 1.3.0 app doesn't know. It replaces `sets` and
    * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
    * stored session; `null` clears it; with no stored match there is none.
@@ -189,7 +205,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     };
     const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
-    const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
+    const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
     // eased-sets.md §2: `eased` is kept whether or not the set is done
     const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
@@ -203,6 +219,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (!before || before.kind !== block.kind) return block;
         const out = { ...block };
         for (const key of ['enrichment', 'startedAt']) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
+        if (!omits(raw.cardio, i, 'enrichment')) out.enrichment = keepTotalKcal(out.enrichment, before.enrichment);
         return out;
       });
     }
@@ -256,7 +273,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         changed = true;
         const out = { ...stored };
         if (patch.enrichment === null) delete out.enrichment;
-        else out.enrichment = patch.enrichment;
+        else out.enrichment = keepTotalKcal(patch.enrichment, stored.enrichment);
         return out;
       });
       if (changed) kept.cardio = next;
@@ -409,6 +426,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
+      if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
+        const stored = await ownRow(ctx, ['enrichment']);
+        if (stored) kept.enrichment = keepTotalKcal(kept.enrichment, stored.enrichment);
+      }
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
