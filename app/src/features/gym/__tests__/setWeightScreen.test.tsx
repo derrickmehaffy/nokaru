@@ -267,16 +267,18 @@ describe('warm-up rows', () => {
 
 describe('the warm-up label at large text', () => {
   it('its slop makes the line a 48 dp target, measured (the 2.0 line is about 30 dp on the device)', async () => {
-    expect(labelSlop(30)).toEqual({ top: 9, bottom: 9 });
-    expect(labelSlop(36)).toEqual({ top: 6, bottom: 6 });
-    expect(labelSlop(null)).toEqual({ top: 9, bottom: 9 });
+    expect(labelSlop(30)).toEqual({ top: 10, bottom: 10 });
+    expect(labelSlop(36)).toEqual({ top: 7, bottom: 7 });
+    expect(labelSlop(46)).toEqual({ top: 6, bottom: 6 });
+    expect(labelSlop(null)).toEqual({ top: 10, bottom: 10 });
     setDims({ ...COVER, fontScale: 2 });
     await openDay();
     await typeWeight('100');
     const more = screen.getByTestId('warmup-more-leg-press');
-    expect(more.props.hitSlop).toEqual({ top: 9, bottom: 9 });
-    await fireEvent(more, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 280, height: 30 } } });
-    expect(screen.getByTestId('warmup-more-leg-press').props.hitSlop).toEqual({ top: 9, bottom: 9 });
-    expect(30 + 9 + 9).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(more.props.hitSlop).toEqual({ top: 10, bottom: 10 });
+    await fireEvent(more, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 280, height: 36 } } });
+    expect(screen.getByTestId('warmup-more-leg-press').props.hitSlop).toEqual({ top: 7, bottom: 7 });
+    // The targets' row lets the slop through between its buttons.
+    expect(screen.getByTestId('warmup-targets-leg-press').props.pointerEvents).toBe('box-none');
   });
 });

@@ -2514,8 +2514,11 @@ function WarmupRow({
         </Text>
         {onMore ? <Icon name="more_horiz" size={18} color={t.muted} /> : null}
       </Pressable>
+      {/* box-none: the row itself takes no touch, so the label's slop reaches into it between its
+          buttons (the buttons, drawn after the label, keep theirs). */}
       <View
         testID={`warmup-targets-${exId}`}
+        pointerEvents="box-none"
         style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 4, minHeight: GYM_TARGET, flexShrink: 1 }}
       >
         {indices.map((i, k) => {
@@ -2577,11 +2580,14 @@ function WarmupRow({
 }
 
 /**
- * The warm-up label's slop at large text: half of what its line is short of MIN_TARGET, above and
- * below (at least 6 dp each, before the line is measured too).
+ * The warm-up label's slop at large text: half of what its line is short of MIN_TARGET, plus 1 dp,
+ * above and below (at least 6 dp each; 10 before the line is measured). On the device the 2.0 line
+ * is 30 dp: 10 dp above (the weight row is 12 dp up) and 8 dp usable below (to the targets'
+ * buttons) make 48.
  */
 export function labelSlop(height: number | null): { top: number; bottom: number } {
-  const half = height === null ? 9 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2));
+  // 1 dp more than half each side: below, the targets' own buttons start a little inside the slop.
+  const half = height === null ? 10 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2) + 1);
   return { top: half, bottom: half };
 }
 
