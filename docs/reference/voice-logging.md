@@ -65,8 +65,8 @@ Labels: vendor-doc for each app's help pages; Claude's voice-tools launch from r
 
 | Rank | Route | Why | What it needs | Size |
 |---|---|---|---|---|
-| **1. Try now** | **Claude voice mode + the Nokaru connector** | Supported today, writes included; "Allow always" removes the prompt; no build | **Build: Server's set-logging tool** (§4). Then the owner's 20-minute test: a custom connector in voice, the phone locked, earbuds, and gym noise with push-to-talk. | S (test) |
-| **2. Build if 1 falls short** | **Voice in Nokaru's gym session** | Fully hands-free with the screen off; confirms by voice; offline-capable (Android's on-device recognizer, availability to check); no AI cost; data stays on the phone | App 1: a mic foreground service started from the session screen or its notification, a fixed phrase grammar, spoken replies, and "undo". A privacy line for the microphone. | **M** |
+| **1. Try now** | **Claude voice mode + the Nokaru connector** | Supported today, writes included; "Allow always" removes the prompt; no build | **Build: Server's set-logging tool** (§4, in P1). Then the owner's 20-minute test (§7). | S (test) |
+| **2. Build if 1 falls short** | **Voice in Nokaru's gym session** | Fully hands-free with the screen off; confirms by voice; offline-capable (Android's on-device recognizer, availability to check); no AI cost; data stays on the phone | App 1: a mic foreground service started from the session screen or its notification, a fixed phrase grammar, spoken replies, and "undo". A privacy line for the microphone. Security's conditions: `RECORD_AUDIO` and the microphone service type in the permission allow-list; recognition **on the device only**, with no network fallback; the mic on only during a session; **no audio or transcripts stored**. | **M** |
 | 3 | Home Assistant Assist | Only if Home Assistant is already running; experimental on Android | A pre-registered OAuth client on our side | S–M |
 | 4 | Custom app on a realtime API | Most flexible | An API account (a sign-up, not done here), per-minute cost, and the same Android work as 2 | L |
 | — | ChatGPT, Gemini | Not usable for writes from voice today | — | — |
@@ -76,17 +76,18 @@ Labels: vendor-doc for each app's help pages; Claude's voice-tools launch from r
 These apply to any voice route (inference, from the findings above).
 
 1. **Know where the user is.** A read tool such as `get_current_set` returns the active session, the current exercise, the set number and the last values: "Leg press, set 2 of 2; last time 10 at 90 lb". "Done, 10 at 90" then needs no exercise name.
-2. **One small write:** `log_set { clientId, reps, weight?, unit?, exercise?, sessionId? }`.
+2. **One small write:** `log_set { clientId, reps, weight?, unit?, exercise? }`.
+   - It writes **only to the open, live session** (Security), so it takes no session id.
    - It defaults to the **current exercise** and the **user's unit**.
    - **Idempotent by `clientId`,** as the other `log_*` tools.
    - Annotated `destructiveHint: false`, `idempotentHint: true`, so a user can "Allow always" this one tool without allowing deletes.
-3. **Ask, don't guess.** If a value looks wrong, return `needs_confirmation` with a short question and write nothing; the client calls again with `confirm: true`. Examples:
+3. **Ask, don't guess.** If a value looks wrong, return `needs_confirmation` with a short question and write nothing; the client calls again with `confirm: true`. It's a plausibility check, **not a security control**, and separate from the P2 token (Security). Examples:
    - more than about 25% from the last weight, or past the machine's weight steps;
    - reps outside 1–30;
    - "19" vs "90".
 4. **A spoken answer.** Every result carries a one-sentence `say` field with the unit: "Logged leg press set 2: 10 at 90 pounds. Next, chest press." Voice clients read it as it is.
 5. **Repeat-safe.** The same values for the same set within about a minute return the existing set instead of a second one. Voice retries and double hearings happen in noise.
-6. **Undo the last set, by voice.** A narrow `undo_last_set` covers only a set Claude logged in this session, within about 10 minutes. **This is a change to the write contract** (today undo is in the app only), so it's for Security and the PM to decide. No deletes by voice.
+6. **Undo the last set, by voice.** A narrow `undo_last_set` covers only a set Claude logged in this session, within about 10 minutes. Today undo is in the app only, so this is a write-contract change. Security accepts it under the `undo_last` conditions from Build: Server's parity review, and it goes through the P1 contract. No deletes by voice.
 7. **Fast.** Keep the tool's server time well under ~300 ms. It sits inside a turn that already takes about a second.
 8. **The daily caps:** 50 writes a day per grant covers a session of about 16–20 sets plus meals. Check the numbers if voice logging becomes the main way to log.
 
@@ -96,11 +97,41 @@ These apply to any voice route (inference, from the findings above).
 - **Gym noise means other people's voices.** A route that only listens on push-to-talk, or inside an active session, captures less.
 - **No safety copy is spoken.** The existing stop signs stay in the app; a voice reply never gives exercise advice.
 
-## 6. Open questions
+## 6. Decisions (PM, 2026-12-02)
 
-1. **For the owner:** run the 20-minute Claude voice test (rank 1) once a set-logging tool exists?
-2. **For Security and the PM:** a voice `undo_last_set` (§4.6)?
-3. **For the PM:** if the test falls short, slot the in-app voice mode (rank 2) for App 1?
+1. **Claude voice mode is the platform.** The owner runs the test in §7 once P1's `log_set` is live.
+2. **`undo_last`** goes to Security through Build: Server's P1 contract.
+3. **The on-device voice mode (rank 2)** is built only if the test fails, so it has no App 1 slot yet.
+
+## 7. The owner's test (about 20 minutes)
+
+The owner runs it on his own phone; sessions never touch it.
+
+**Before starting:**
+- P1's `log_set` and `get_current_set` are live, and the Nokaru connector in Claude has **gym: write**.
+- The earbuds are paired and connected.
+- A gym session is **open in Nokaru**, because `log_set` writes only to the live session.
+- Keep a stopwatch, or count seconds, from the **end of what you say** to the **start of Claude's answer**.
+
+| # | Do | Expected | Write down |
+|---|---|---|---|
+| 1 | Phone folded and unlocked. Open Claude and start voice mode. Say: **"Using Nokaru, what's my current set?"** | Claude says the exercise, the set number and last time's values | Did it use Nokaru at all? If not, custom connectors don't work in voice, so stop: the test has failed |
+| 2 | Say: **"Done, 10 at 90."** If Claude asks to use `log_set`, choose **Allow always** for that tool only | A short spoken "Logged …", and the set appears in Nokaru | Seconds; whether a prompt appeared, and whether it could be answered by voice or needed a tap |
+| 3 | Next set: **"Done, 10 at 900."** | Claude asks whether you meant something else, and **nothing is logged** until you answer ("No, 90") | Did it ask? Was anything logged before the answer? |
+| 4 | **Lock the phone** (side button) with voice mode still on. Next set: **"Done, 10 at 90."** | Voice keeps going, and the set is logged | Did it keep listening? Did the tool run while locked? |
+| 5 | Phone in a pocket or bag. Speak normally into the earbuds for the next set | It hears you through the earbuds | Whether it heard you without the phone near your mouth |
+| 6 | At the gym with background noise, log about 5 sets. If hands-free keeps cutting in, switch to push-to-talk | Each set logged once, with the right numbers | How many were misheard, logged twice or missed; which mode worked |
+| 7 | If `undo_last_set` is live: **"Undo that."** | The last set is removed | Did it work? |
+| 8 | Afterwards, open Nokaru › Settings › Claude access | Every change is listed, with no duplicates | Any duplicates or surprises |
+
+**Pass:** steps 1, 2, 4 and 6 work, with about 2 seconds or less per turn. Claude voice is then the way to log sets.
+
+**If it falls short:**
+- **Step 1 fails** (no custom connectors in voice): go to the on-device voice mode (rank 2).
+- **Only step 4 fails** (stops when locked): try again with the phone unlocked on the cover screen. If that's workable, it's a partial pass; the PM decides.
+- **Step 6 fails** (noise): try push-to-talk before deciding.
+
+Send the notes to the PM.
 
 ## Sources (read 2026-12-02)
 
