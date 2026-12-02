@@ -39,19 +39,23 @@ for (const [net, prefix] of [
   ['198.18.0.0', 15], // benchmarking
   ['198.51.100.0', 24], // documentation
   ['203.0.113.0', 24], // documentation
+  ['192.88.99.0', 24], // 6to4 relay anycast
   ['224.0.0.0', 4], // multicast
   ['240.0.0.0', 4], // reserved, broadcast included
 ] as const) {
   blocked.addSubnet(net, prefix, 'ipv4');
 }
+/**
+ * IPv6 is an allowlist: only global unicast (2000::/3) is public, minus the special ranges inside it.
+ * Everything outside it (unspecified, loopback, IPv4-compatible ::/96, SIIT, unique-local, site-local,
+ * link-local, multicast, discard, local NAT64) is refused by not being in it.
+ */
+const globalUnicast = new BlockList();
+globalUnicast.addSubnet('2000::', 3, 'ipv6');
 for (const [net, prefix] of [
-  ['::', 128], // unspecified
-  ['::1', 128], // loopback
-  ['fc00::', 7], // unique local
-  ['fe80::', 10], // link-local
-  ['ff00::', 8], // multicast
-  ['100::', 64], // discard-only
+  ['2001::', 23], // IETF protocol assignments: Teredo (2001::/32, an IPv4 hidden inside), benchmarking, ORCHID
   ['2001:db8::', 32], // documentation
+  ['3fff::', 20], // documentation (RFC 9637)
 ] as const) {
   blocked.addSubnet(net, prefix, 'ipv6');
 }
@@ -95,7 +99,7 @@ export function isPublicAddress(address: string): boolean {
   if (family !== 6) return false;
   const inner = embeddedIpv4(address);
   if (inner) return isPublicAddress(inner);
-  return !blocked.check(address, 'ipv6');
+  return globalUnicast.check(address, 'ipv6') && !blocked.check(address, 'ipv6');
 }
 
 // ---------------------------------------------------------------------------------------------

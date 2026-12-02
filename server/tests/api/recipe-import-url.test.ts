@@ -186,6 +186,30 @@ describe('limits (§5.5)', () => {
     release();
     for (const r of await Promise.all(first)) expect(r.status).toBe(200);
   });
+
+  it('sent all at once, no more than the cap get past the budget check (security review; race shows on Postgres)', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    page = async () => {
+      await held;
+      return LD_PAGE;
+    };
+    const n = IMPORT_LIMITS.inFlight + 3;
+    const users = await Promise.all(Array.from({ length: n }, () => createUser({ role: 'Member' })));
+    const all = users.map((u) => post('https://example.com/r', u).then((r) => r));
+    const answered: number[] = [];
+    all.forEach((p) => void p.then((r) => answered.push(r.status)));
+    try {
+      while (answered.length < n - IMPORT_LIMITS.inFlight && fetched.length <= IMPORT_LIMITS.inFlight) await new Promise((r) => setTimeout(r, 20));
+      expect(fetched.length).toBeLessThanOrEqual(IMPORT_LIMITS.inFlight);
+    } finally {
+      release();
+    }
+    const statuses = (await Promise.all(all)).map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(IMPORT_LIMITS.inFlight);
+    expect(statuses.filter((s) => s === 503)).toHaveLength(n - IMPORT_LIMITS.inFlight);
+    expect(fetched).toHaveLength(IMPORT_LIMITS.inFlight);
+  });
 });
 
 describe('privacy (§5.7)', () => {

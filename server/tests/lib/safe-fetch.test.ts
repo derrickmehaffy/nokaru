@@ -18,6 +18,9 @@ describe('§5.3: only public unicast addresses', () => {
     '::', '::1', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'ff02::1', '100::1', '2001:db8::1',
     // IPv4 carried in IPv6: judged as the IPv4 inside
     '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.0.0.1', '64:ff9b::a9fe:a9fe', '2002:c0a8:0101::1',
+    // Outside global unicast, or special inside it (allowlist): IPv4-compatible, SIIT, site-local,
+    // local NAT64, Teredo, benchmarking, the newer documentation range; the 6to4 relay
+    '::7f00:1', '::ffff:0:7f00:1', 'fec0::1', '64:ff9b:1::1', '2001::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:2::1', '3fff::1', '192.88.99.1', '4000::1',
   ])('%s is refused', (address) => {
     expect(isPublicAddress(address)).toBe(false);
   });

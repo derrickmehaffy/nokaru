@@ -86,21 +86,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         return fail(422, 'import_failed', 'That page could not be imported');
       }
 
-      // §5.5: the server-wide limits
+      // §5.5: the server-wide limits. The in-flight slot is taken when it's checked, with no await in
+      // between, so concurrent imports can't all pass the check; it's released however this ends
       if (inFlight >= IMPORT_LIMITS.inFlight) {
         ctx.set('Retry-After', '10');
         return fail(503, 'import_unavailable', 'Importing links is paused: try again later');
       }
-      const budget = await consumeRate(strapi, 'recipe-import-server', 'server', IMPORT_LIMITS.serverMinute, 60_000);
-      if (!budget.ok) {
-        ctx.set('Retry-After', String(budget.retryAfter));
-        return fail(503, 'import_unavailable', 'Importing links is paused: try again later');
-      }
-
       inFlight++;
-      const deadline = AbortSignal.timeout(IMPORT_LIMITS.deadlineMs);
       let estimate: RecipePhotoEstimate;
       try {
+        const budget = await consumeRate(strapi, 'recipe-import-server', 'server', IMPORT_LIMITS.serverMinute, 60_000);
+        if (!budget.ok) {
+          ctx.set('Retry-After', String(budget.retryAfter));
+          return fail(503, 'import_unavailable', 'Importing links is paused: try again later');
+        }
+        const deadline = AbortSignal.timeout(IMPORT_LIMITS.deadlineMs);
         let html: string;
         try {
           html = await fetcher(start, deadline);
