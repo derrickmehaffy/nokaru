@@ -128,12 +128,15 @@ class SpeechModule : Module() {
     /** Starts listening once. The app must already hold RECORD_AUDIO (checked again here). */
     Function("start") { locale: String ->
       val ctx = context()
+      // Every way out ends with onEnd, so the app never stays on "Listening…" (QA 1 on #390)
       if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         sendEvent("onError", mapOf("code" to "unavailable"))
+        sendEvent("onEnd", emptyMap<String, Any>())
         return@Function
       }
       if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
         sendEvent("onError", mapOf("code" to "permission"))
+        sendEvent("onEnd", emptyMap<String, Any>())
         return@Function
       }
       main.post {

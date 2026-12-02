@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { defaultSlot } from '@nokaru/shared';
@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { WIDE_MIN_DP } from '@/ui/layout';
 import { nextSlot, SLOT_LABEL } from './logic';
 
 /** How often the default slot is re-read while the box is on screen. */
@@ -64,6 +65,9 @@ export function LogBox({
   const slot = picked ?? defaultSlot(new Date(now()), tz);
   const canSend = text.trim().length > 0;
   const sending = useRef(false);
+  // Large text on the cover: the buttons move to a row under the field
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < WIDE_MIN_DP && fontScale > STACK_ABOVE_SCALE;
 
   // One create per send: read the draft from the store (not this render's copy), clear it
   // synchronously, and ignore a second press in the same frame.
@@ -80,6 +84,36 @@ export function LogBox({
     draft.reset();
     onSend(value, sendSlot);
   };
+
+  const actions = (
+    <>
+      {features.camera ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Log a meal from a photo"
+          onPress={() => router.push('/photo' as Href)}
+          style={styles.icon}
+        >
+          <Icon name="photo_camera" color={t.accent} />
+        </Pressable>
+      ) : null}
+      {/* Voice logging (#384 P12, Build: App 3's features/voice): hidden without on-device speech */}
+      <VoiceButton style={styles.icon} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Log meal"
+        accessibilityState={{ disabled: !canSend }}
+        disabled={!canSend}
+        onPress={send}
+        style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.7 : 1 }]}
+      >
+        {/* Keyed: Android drops the corner radius when a transparent view later gets a colour */}
+        <View key={canSend ? 'on' : 'off'} style={[styles.sendDot, { backgroundColor: canSend ? t.accent : 'transparent' }]}>
+          <Icon name="arrow_upward" size={20} color={canSend ? t.onAccent : t.muted} />
+        </View>
+      </Pressable>
+    </>
+  );
 
   return (
     <View testID="log-box" style={[styles.box, { backgroundColor: t.surface }]}>
@@ -111,32 +145,15 @@ export function LogBox({
           multiline
           style={[styles.input, { color: t.text }]}
         />
-        {features.camera ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Log a meal from a photo"
-            onPress={() => router.push('/photo' as Href)}
-            style={styles.icon}
-          >
-            <Icon name="photo_camera" color={t.accent} />
-          </Pressable>
-        ) : null}
-        {/* Voice logging (#384 P12, Build: App 3's features/voice): hidden without on-device speech */}
-        <VoiceButton style={styles.icon} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Log meal"
-          accessibilityState={{ disabled: !canSend }}
-          disabled={!canSend}
-          onPress={send}
-          style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.7 : 1 }]}
-        >
-          {/* Keyed: Android drops the corner radius when a transparent view later gets a colour */}
-          <View key={canSend ? 'on' : 'off'} style={[styles.sendDot, { backgroundColor: canSend ? t.accent : 'transparent' }]}>
-            <Icon name="arrow_upward" size={20} color={canSend ? t.onAccent : t.muted} />
-          </View>
-        </Pressable>
+        {stacked ? null : actions}
       </View>
+      {/* Above 1.3× on the cover the three buttons get their own row, so the field keeps its width
+          (App 1's #305 pattern; QA 1 on #390: 132 dp left at 2.0 with the mic inline) */}
+      {stacked ? (
+        <View testID="log-box-actions" style={styles.actionRow}>
+          {actions}
+        </View>
+      ) : null}
       <VoiceStatus />
       {text.length === 0 ? (
         <Text testID="log-hint" maxFontSizeMultiplier={1.6} style={[caption, { color: t.muted }]}>
@@ -147,6 +164,9 @@ export function LogBox({
     </View>
   );
 }
+
+/** Above this font scale on the cover, the field's buttons sit in a row under it. */
+export const STACK_ABOVE_SCALE = 1.3;
 
 /** Today's card spacing, shared with the cards around it (tell App B before changing it). */
 export const LOG_BOX_PADDING = 16;
@@ -171,5 +191,6 @@ const styles = StyleSheet.create({
   // 48 dp touch targets inside the field
   icon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   sendDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  actionRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 4, marginTop: -4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 4 },
 });

@@ -8,7 +8,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { AppState, PermissionsAndroid, Platform, type AppStateStatus } from 'react-native';
 
 import { LogBox } from '@/features/today/LogBox';
-import { MAX_LISTEN_MS, resetVoice, VOICE_COPY } from '@/features/voice/voice';
+import { END_GRACE_MS, MAX_LISTEN_MS, resetVoice, VOICE_COPY } from '@/features/voice/voice';
 import { useLogDraft } from '@/state/draft';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
@@ -169,6 +169,19 @@ it(`stops on its own after ${MAX_LISTEN_MS / 1000} s`, async () => {
     jest.advanceTimersByTime(MAX_LISTEN_MS);
   });
   expect(mockSpeech.stop).toHaveBeenCalled();
+});
+
+it('a recognizer that never ends can\u2019t leave the box on "Listening…" (QA 1 on #390)', async () => {
+  jest.useFakeTimers();
+  await open();
+  await fireEvent.press(await screen.findByRole('button', { name: VOICE_COPY.mic }));
+  await waitFor(() => expect(mockSpeech.start).toHaveBeenCalled());
+  await act(async () => {
+    jest.advanceTimersByTime(MAX_LISTEN_MS + END_GRACE_MS);
+  });
+  expect(mockSpeech.cancel).toHaveBeenCalled();
+  expect(screen.queryByTestId('voice-listening')).toBeNull();
+  expect(screen.getByRole('button', { name: VOICE_COPY.mic })).toBeOnTheScreen();
 });
 
 it('never writes what was heard to the logs', async () => {

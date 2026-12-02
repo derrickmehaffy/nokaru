@@ -16,6 +16,8 @@ import { useLogDraft } from '@/state/draft';
 
 /** A session stops on its own after this long (security: about 60 s). */
 export const MAX_LISTEN_MS = 60_000;
+/** After asking it to stop, how long to wait for the end before resetting anyway. */
+export const END_GRACE_MS = 2_000;
 
 export const VOICE_COPY = {
   mic: 'Speak the meal',
@@ -70,11 +72,14 @@ export function checkVoice(): Promise<void> {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+let grace: ReturnType<typeof setTimeout> | null = null;
 let subs: { remove(): void }[] = [];
 
 function clearSession() {
   if (timer) clearTimeout(timer);
+  if (grace) clearTimeout(grace);
   timer = null;
+  grace = null;
   for (const s of subs) s.remove();
   subs = [];
 }
@@ -121,7 +126,11 @@ export async function toggleVoice(): Promise<void> {
       useVoice.setState({ status: 'idle', partial: '' });
     }),
   ];
-  timer = setTimeout(() => Speech?.stop(), MAX_LISTEN_MS);
+  timer = setTimeout(() => {
+    Speech?.stop();
+    // A recognizer that never ends can't leave the box on "Listening…" (QA 1 on #390)
+    grace = setTimeout(cancelVoice, END_GRACE_MS);
+  }, MAX_LISTEN_MS);
   useVoice.setState({ status: 'listening', partial: '' });
   Speech.start(speechLocale());
 }
