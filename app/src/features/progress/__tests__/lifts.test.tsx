@@ -164,6 +164,14 @@ describe('estimated one-rep max (Epley)', () => {
     expect(leg.points.map((p) => p.e1rm)).toEqual([105.8, 120]);
   });
 
+  it('one session, sets in both units: each set is converted before they are compared (QA 2 on #386)', () => {
+    // 150 lb × 10 = 200 lb; 70 kg × 10 = 93.3 kg = 205.8 lb: the kg set is the best estimate.
+    // Compared without converting, 200 (lb) would beat 93.3 (kg)
+    const [leg] = liftSeries([row('2026-11-02', [set('leg-press', 1, { weight: 150, reps: 10 }), set('leg-press', 2, { weight: 70, unit: 'kg', reps: 10 })])], 'lb');
+    const e = leg.points[0].e1rm!;
+    expect(leg.unit === 'lb' ? e : e * 2.20462).toBeCloseTo(205.8, 0);
+  });
+
   it('the chart: a dashed line through the sessions with an estimate, inside the y-range, and spoken', () => {
     const [leg] = liftSeries([row('2026-11-02', [set('leg-press', 1, { weight: 100, reps: 10 })]), row('2026-11-05', [set('leg-press', 1, { weight: 105, reps: 10 })])], 'lb');
     const g = liftGeometry(leg, 300, 200);

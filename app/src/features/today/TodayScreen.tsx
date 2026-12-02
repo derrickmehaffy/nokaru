@@ -4,6 +4,7 @@ import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-r
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
+import { useAuthGateCovered } from '@/auth/gate';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
@@ -99,6 +100,9 @@ export function TodayScreen() {
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
+  // A cold start mounts Today under the auth gate's cover (status loading until /api/me answers):
+  // the link's focus waits until Today is the focused screen and actually on show.
+  const gateCovered = useAuthGateCovered();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -339,7 +343,15 @@ export function TodayScreen() {
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={focusOnMount} focusRequest={mealFocus} onFocusHandled={focusHandled} />
+    <LogBox
+      tz={tz}
+      onSend={send}
+      chips={<QuickChips chips={quickChips} />}
+      autoFocus={focusOnMount}
+      focusRequest={mealFocus}
+      focusReady={focused && !gateCovered}
+      onFocusHandled={focusHandled}
+    />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;

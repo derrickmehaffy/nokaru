@@ -8,7 +8,7 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
 import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, setInProcessLocks, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
-import { attemptsKey, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
+import { attemptsKey, consumeCounter, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
 import { FRESH_MS, clearStepUpsOf, isFresh, recordStepUp } from '../../src/lib/step-up';
 import { MAX_ACTIVITY_SESSIONS_PER_DAY } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
@@ -225,6 +225,17 @@ describe('limits every instance shares (lib/shared-attempts.ts)', () => {
     const refused = verdicts.find((v) => !v.ok) as { ok: false; retryAfter: number };
     expect(refused.retryAfter).toBeGreaterThanOrEqual(1);
     expect(refused.retryAfter).toBeLessThanOrEqual(60);
+  });
+
+  it('a Retry-After never passes the window, even when a stored attempt is later than this caller’s clock (QA 3 on #417)', async () => {
+    const t0 = Date.now();
+    const scope = `test-${uuid()}`;
+    // Another caller (or instance) wrote these at t0 + 500 ms; this one reads the time as t0
+    for (let i = 0; i < 3; i++) expect(await consumeRate(getStrapi(), scope, 'user-10', 3, 60_000, t0 + 500 + i)).toEqual({ ok: true });
+    expect(await consumeRate(getStrapi(), scope, 'user-10', 3, 60_000, t0)).toEqual({ ok: false, retryAfter: 60 });
+    const counter = `test-${uuid()}`;
+    for (let i = 0; i < 2; i++) expect(await consumeCounter(getStrapi(), counter, 'user-10', 2, 10_000, t0 + 900)).toEqual({ ok: true });
+    expect(await consumeCounter(getStrapi(), counter, 'user-10', 2, 10_000, t0 + 1)).toEqual({ ok: false, retryAfter: 10 });
   });
 
   it('a step-up is seen from the table, not this process’s memory, and cleared per user', async () => {

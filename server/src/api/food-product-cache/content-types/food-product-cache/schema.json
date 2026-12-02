@@ -1,0 +1,42 @@
+{
+  "kind": "collectionType",
+  "collectionName": "food_product_cache",
+  "info": {
+    "singularName": "food-product-cache",
+    "pluralName": "food-product-caches",
+    "displayName": "Food product cache",
+    "description": "Open Food Facts products read by barcode (foods-barcode.md §2): an unmodified ODbL subset, no user link. Server-only: no routes."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "barcode": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 14
+    },
+    "payload": {
+      "type": "json"
+    },
+    "fetchedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "notFoundUntil": {
+      "type": "datetime"
+    }
+  }
+}

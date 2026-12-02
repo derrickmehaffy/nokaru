@@ -181,6 +181,19 @@ describe('Health Connect composes with the type’s own area (req. 7)', () => {
   });
 });
 
+describe('an edited Health Connect weigh-in is still Health Connect data (SEC-069)', () => {
+  it('source manual with an externalId: hidden without health_connect, shown with it; a plain manual one always shown', async () => {
+    const u = await seed('HC edit reader');
+    const W = 'api::weight-entry.weight-entry';
+    // App 2's P3: an imported weigh-in the user edited is manual and keeps its HC record id
+    await q(W).create({ data: { owner: u.id, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 120_000), weightKg: 79.6, source: 'manual', externalId: 'hc-weight-edited-1' } });
+    const kg = async (areas: Record<string, string>) =>
+      ((await callTool((await issue(u, areas)).raw, 'get_weights', { from: today(), to: today() })).result.structuredContent.entries as Array<{ weightKg: number }>).map((e) => e.weightKg).sort();
+    expect(await kg({ weights: 'read' })).toEqual([80]);
+    expect(await kg({ weights: 'read', health_connect: 'read' })).toEqual([79.6, 80, 80.4]);
+  });
+});
+
 describe('levels are read on every call (req. 1)', () => {
   it('a downgrade in the database reaches a live token on its next call', async () => {
     const { raw, grantId } = await issue(user, { meals: 'read', weights: 'read' });
