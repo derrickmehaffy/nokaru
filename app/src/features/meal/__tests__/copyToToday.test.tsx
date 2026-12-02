@@ -16,7 +16,7 @@ import { setDbChangeSource } from '@/data/live';
 import { enqueue } from '@/data/outbox';
 import { mealEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
-import { canCopy, copiedMeal } from '@/features/meal/copyToToday';
+import { canCopy, copiedMeal, copyToToday } from '@/features/meal/copyToToday';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { useLogDraft } from '@/state/draft';
@@ -126,11 +126,53 @@ afterEach(() => {
 });
 
 describe('copiedMeal', () => {
-  const base = { clientId: 'x', slot: 'dinner' as const, description: 'Stew', items: [{ name: 'Stew', portion: '1 bowl', calories: 400, proteinG: 30 }], calories: 400, proteinG: 30 };
+  const base = {
+    clientId: 'x',
+    slot: 'dinner' as const,
+    description: 'Stew',
+    items: [{ name: 'Stew', portion: '1 bowl', calories: 400, proteinG: 30 }],
+    calories: 400,
+    proteinG: 30,
+    recipe: null,
+    source: 'ai' as const,
+    label: null,
+    servings: 1,
+  };
+
   it('keeps the numbers and a recipe, and never a saved meal (a leftover would be used up again)', () => {
-    expect(copiedMeal({ ...base, recipe: null })).toEqual({ description: 'Stew', items: base.items, calories: 400, proteinG: 30, source: 'manual', savedMeal: null, recipe: null });
-    expect(copiedMeal({ ...base, recipe: 'rec-1' })).toMatchObject({ source: 'recipe', recipe: 'rec-1', savedMeal: null });
+    expect(copiedMeal(base)).toEqual({ description: 'Stew', items: base.items, calories: 400, proteinG: 30, source: 'manual', savedMeal: null, recipe: null });
+    expect(copiedMeal({ ...base, recipe: 'rec-1', source: 'recipe' })).toMatchObject({ source: 'recipe', recipe: 'rec-1', savedMeal: null });
     expect(canCopy({ calories: null, proteinG: null })).toBe(false);
+  });
+
+  it('copies items whole: amounts, a label row with its nutrients, the My foods link; not perServing (QA 2 on #387)', () => {
+    const labelRow = {
+      name: 'Protein bar',
+      portion: '1 bar (60 g)',
+      calories: 210,
+      proteinG: 20,
+      quantity: 1,
+      unit: 'serving' as const,
+      fixed: 'label' as const,
+      food: 'food-doc-1',
+      nutrients: { fatG: 7, carbsG: 22 },
+      perServing: { calories: 210 },
+    };
+    const out = copiedMeal({ ...base, items: [labelRow as never] });
+    const { perServing: _p, ...expected } = labelRow;
+    expect(out.items).toEqual([expected]);
+  });
+
+  it('a label meal stays a label meal: its label, source and servings go with it', () => {
+    const label = { servingSize: '1 bar (60 g)', kcalPerServing: 210, proteinPerServing: 20, servingsEaten: 2 };
+    const out = copiedMeal({ ...base, source: 'label', label, servings: 2, calories: 420, proteinG: 40 });
+    expect(out).toMatchObject({ source: 'label', label, servings: 2, calories: 420, proteinG: 40, recipe: null, savedMeal: null });
+  });
+
+  it('copyToToday skips a meal without numbers, even when asked directly', async () => {
+    const ids = await copyToToday(db, [{ ...base, calories: null, proteinG: null }, base], { tz: TZ, at: Date.parse(`${TODAY}T10:00:00-08:00`) });
+    expect(ids).toHaveLength(1);
+    expect(todays()).toHaveLength(1);
   });
 });
 
@@ -159,6 +201,33 @@ describe('Log again today (meal detail)', () => {
 });
 
 describe('Copy this day to today (History)', () => {
+  it('a copied label meal is still a label meal, nutrients and all (QA 2 on #387)', async () => {
+    const label = { servingSize: '1 bar (60 g)', kcalPerServing: 210, proteinPerServing: 20, servingsEaten: 1 };
+    const item = { name: 'Protein bar', portion: '1 × 1 bar (60 g)', calories: 210, proteinG: 20, fixed: 'label', nutrients: { fatG: 7, carbsG: 22 } };
+    await enqueue(db, {
+      entity: 'meal_entries',
+      clientId: globalThis.crypto.randomUUID(),
+      op: 'create',
+      payload: { eatenAt: new Date(`${WED}T15:00:00-08:00`).toISOString(), localDate: WED, slot: 'snack', description: 'Protein bar', items: [item], calories: 210, proteinG: 20, source: 'label', label },
+    });
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByLabelText('Day menu'));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'Copy this day to today' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Copy 1 meal' }));
+    await waitFor(() => expect(todays()).toHaveLength(1));
+    expect(todays()[0]).toMatchObject({ source: 'label', label, slot: 'snack', calories: 210, proteinG: 20 });
+    expect(todays()[0].items).toEqual([item]);
+  });
+
+  it('offers no copy for a past day with nothing logged', async () => {
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByLabelText('Day menu'));
+    await screen.findAllByRole('menuitem');
+    expect(screen.queryByRole('menuitem', { name: 'Copy this day to today' })).toBeNull();
+  });
+
   it('copies the ticked meals, each in its own meal, skipping one without numbers, with Undo', async () => {
     await meal(WED, 350, 25, '08:00', 'Oats', 'breakfast');
     await meal(WED, 600, 45, '12:30', 'Wrap', 'lunch');
