@@ -3,7 +3,8 @@
     "The release APK's merged manifest, pinned (Security's 1.6 release condition). scripts/release/manifest-check.mjs fails on any difference, either way.",
     "Change this file only with Security review. Regenerate the entries with: node scripts/release/manifest-check.mjs <app.apk> --print",
     "${applicationId} stands for the APK's package (app.nokaru for the release, app.nokaru.qa for a QA build).",
-    "Seeded 2026-12-02 from the v1.4.0 QA build (the qa build type is initWith release: same manifest, debug-signed). Confirm against the first release APK it runs on."
+    "Seeded 2026-12-02 from the v1.4.0 QA build (the qa build type is initWith release: same manifest, debug-signed). Confirm against the first release APK it runs on.",
+    "1.5 additions: android.permission.RECORD_AUDIO is voice logging (#390; the 1.5 privacy page has the microphone line). provider com.reactnativeandroidwidget.RNWidgetImageProvider is the home-screen widget (#395; Security GO'd it explicitly): re-check on every react-native-android-widget upgrade."
   ],
   "permissions": [
     "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
@@ -13,6 +14,7 @@
     "android.permission.INTERNET",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.RECORD_AUDIO",
     "android.permission.SCHEDULE_EXACT_ALARM",
     "android.permission.VIBRATE",
     "android.permission.WAKE_LOCK",
@@ -30,6 +32,7 @@
     "activity app.nokaru.HealthPrivacyActivity",
     "activity app.nokaru.MainActivity",
     "activity-alias app.nokaru.HealthPermissionUsageActivity permission=android.permission.START_VIEW_PERMISSION_USAGE",
+    "provider com.reactnativeandroidwidget.RNWidgetImageProvider",
     "receiver androidx.profileinstaller.ProfileInstallReceiver permission=android.permission.DUMP",
     "receiver androidx.work.impl.diagnostics.DiagnosticsReceiver permission=android.permission.DUMP",
     "receiver com.google.firebase.iid.FirebaseInstanceIdReceiver permission=com.google.android.c2dm.permission.SEND",
