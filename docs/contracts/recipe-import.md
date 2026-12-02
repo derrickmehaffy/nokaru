@@ -14,6 +14,9 @@ saves it as a normal [`user-recipe`](user-recipes.md) create.
 | `source` | client | plain text, trimmed, at most 120 characters; empty becomes null. The user's own note of where the recipe came from; the app prefills "Imported from a photo", and the user can edit it |
 
 - **A `PUT` that omits it keeps it; `null` clears it.** Older apps never send it.
+- **The app sends it on an edit only when the user changed it** (Build: App 3). When a server first
+  announces the flag, the app re-pulls every recipe; until that lands, a recipe's `source` set on
+  another device isn't on this one yet, and sending `null` would clear it.
 - An owner field like `summary`: in export and deletion, never logged, never on the connector (user
   recipes have no connector tool in v1, user-recipes.md §5).
 - In [`user-recipes.md`](user-recipes.md) §2's table.
@@ -42,11 +45,11 @@ The same endpoint, upload rules, size limits, metadata stripping and auth as `me
 | Field | Rules |
 |---|---|
 | `title` | 1–120 characters |
-| `servings` | > 0 and ≤ 50, at most 2 decimals, or null when the recipe doesn't say |
+| `servings` | > 0 and ≤ 50, at most 2 decimals, or null when the recipe doesn't say. A `user-recipe` needs it, so with null the app shows the field empty and **asks for it before saving**; the server never guesses |
 | `prepMinutes` | whole minutes 0–1,440, or null |
 | `ingredients` | 1–60 items of `{ qty, name }`: `qty` ≤ 40 (may be empty), `name` 1–120 |
 | `steps` | 0–40 strings of 1–1,000 |
-| `tags` | at most 7, from the closed `RecipeTag` set; any other value is dropped |
+| `tags` | at most 7, from the closed `RecipeTag` set; any other value is dropped, and duplicates are removed |
 | `perServing` | `{ kcal: 1–5,000, proteinG: 0–500 }` **only when the recipe prints it**, else null. The model never estimates here; the app then offers the recipe estimator as usual (user-recipes.md §3) |
 | `truncated` | how many ingredients and steps were cut to fit the caps; 0 when none |
 
