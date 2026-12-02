@@ -853,6 +853,11 @@ export const WorkoutSet = z.object({
   doneAt: Nullable(IsoDateTime),
   /** v1.4.0, additive: its heart-rate summary (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
   hr: Nullable(SetHeartRate),
+  /**
+   * 1.7, additive (eased-sets.md): a lighter set the user chose on a sore day. Progression, "last
+   * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
+   */
+  eased: z.boolean().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
