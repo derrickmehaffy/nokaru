@@ -51,6 +51,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `sets` | array of `WorkoutSet`, **at most 60** | defaults to `[]` |
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |
+| `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 ### `WorkoutSet`
