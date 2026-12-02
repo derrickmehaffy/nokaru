@@ -116,18 +116,18 @@ describe('developer sample nights (__DEV__ only)', () => {
     ]);
   });
 
-  it('writes three nights (two staged, one not) after asking to write sleep; deletes them by clientRecordId', async () => {
+  it('writes 14 nights (the newest unstaged) after asking to write sleep; deletes them by clientRecordId', async () => {
     m.requestPermission.mockResolvedValue([{ accessType: 'write', recordType: 'SleepSession' }] as never);
-    m.insertRecords.mockResolvedValue(['x', 'y', 'z'] as never);
-    await expect(insertSampleSleep(Date.parse('2026-12-02T15:00:00Z'))).resolves.toBe(3);
+    m.insertRecords.mockResolvedValue(Array.from({ length: 14 }, (_, i) => `r${i}`) as never);
+    await expect(insertSampleSleep(Date.parse('2026-12-02T15:00:00Z'))).resolves.toBe(14);
     expect(m.requestPermission).toHaveBeenCalledWith([{ accessType: 'write', recordType: 'SleepSession' }]);
     const written = m.insertRecords.mock.calls[0][0] as unknown as { startTime: string; endTime: string; stages: unknown[]; metadata: { clientRecordId: string } }[];
-    expect(written.map((r) => (Date.parse(r.endTime) - Date.parse(r.startTime)) / 60_000)).toEqual([450, 450, 450]);
-    expect(written.map((r) => r.stages.length)).toEqual([5, 5, 0]);
+    expect(written.map((r) => (Date.parse(r.endTime) - Date.parse(r.startTime)) / 60_000)).toEqual(Array(14).fill(450));
+    expect(written.map((r) => r.stages.length)).toEqual([...Array(13).fill(5), 0]);
     expect(written.every((r) => Date.parse(r.endTime) <= Date.parse('2026-12-02T15:00:00Z'))).toBe(true);
-    expect(written.map((r) => r.metadata.clientRecordId)).toEqual([0, 1, 2].map((i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
+    expect(written.map((r) => r.metadata.clientRecordId)).toEqual(Array.from({ length: 14 }, (_, i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
     await deleteSampleSleep();
-    expect(m.deleteRecordsByUuids).toHaveBeenCalledWith('SleepSession', [], [0, 1, 2].map((i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
+    expect(m.deleteRecordsByUuids).toHaveBeenCalledWith('SleepSession', [], Array.from({ length: 14 }, (_, i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
   });
 
   it('refused write: says how to enable it, writes nothing', async () => {
