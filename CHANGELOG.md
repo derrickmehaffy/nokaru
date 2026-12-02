@@ -9,61 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Sleep night and session effort schemas (#436)
-- Consistency calendar on progress (#434)
-- Fill what's left today, sized protein first (#421)
-- Barcode lookup at open food facts (foods-barcode.md) (#416)
-- Barcode follow-ups: add the rest, data sources, barcode on foods (#412)
-- Barcode lookup schemas and my-foods barcode fields (#407)
-- Quick-log widget for home and cover screens (#395)
-- Local-env.sh writes a fresh dev-only server/.env (#405)
-- Store activity distanceSource (gps distance) (#403)
-- Scan a barcode and look the food up, behind barcodeLookup (#406)
-- Plate editor in the gym equipment screen (#402)
-- Receipt photos: mode=receipt, photoKind, receiptPhoto (#396)
-- Log a meal from a photo of the order receipt (#398)
-- Activity distanceSource schema (gps distance) (#397)
-- Voice logging into the log box, on-device only (#390)
-- My recipes, create and edit your own recipes (#392)
-- Log a meal again today, or copy a past day to today (#387)
-- Plate math for plate-loaded gym machines (#391)
-- Store gym plates with their rules (gymPlates) (#393)
-- User recipes with the estimator (#382)
-- Receipt photo schemas and identifier stripping (#372)
-- Estimated 1rm line on lift charts (#386)
-- Gym plates schema (#377)
-- User recipe schemas (#375)
-- Qa seed scripts for device passes (#376)
-- App-config announces gymHrPatch (#358)
-- Heart-rate patches on gym sessions (#356)
-- Heart rate on gym sets, sessions and cardio blocks (#352)
+- **Log a meal from the receipt.** Take a photo of an order receipt, including notes like "no onions", and Nokaru estimates the meal (#396, #398, #372).
+- **Say your meal.** Tap the mic in the log box and speak. Recognition runs on your phone only, on Android 13 and later when the speech model is installed (#390).
+- **My recipes.** Create and edit your own recipes; Nokaru estimates calories and protein per serving (#375, #382, #392, #399).
+- **Fill what's left today.** On Recipes, pick up to five foods, usuals or recipes and Nokaru sizes the portions to fill today's calories and protein, protein first (#421).
+- **Log again or copy a day.** Log a past meal again today, or copy a whole day (#387).
+- **Quick-log widget.** Log a meal, weigh in, add water or start a workout from the home screen (#395, #439).
+- **Plates on plate-loaded machines.** Set up your gym's plates and sled weight; Nokaru shows what to load (#377, #391, #393, #402).
+- **Heart rate on gym sets.** With a heart-rate strap connected to Health Connect, each set and session shows your heart rate (#352, #356, #357, #358).
+- **Estimated one-rep max** line on lift charts (#386).
+- **This month** calendar on Progress: days with a workout, other activity, food or check-in, with no streaks or "missed" days (#434).
 
 ### Fixed
 
-- Widget first tap after update, 48 dp buttons, no refocus (#439)
-- No user-recipes requests to a server without userRecipes (#437)
-- Start-a-workout row counts the profile's day (#435)
-- Local-env.sh reads dotenv keys and sets OFF_FAKE (#433)
-- Log meal focuses on a cold start; weigh-in label (#418)
-- Rate limits read the time under the lock (#429)
-- Keep the emulator boot lock out of the emulator and adb server (#420)
-- Local-env.sh empty values pass shellcheck (#408)
-- A retried photo create never gets a 409 without its row (#401)
-- Recipe servings rescale one unsent value; injection test (#399)
-- A retried meal create never gets a 409 without its row (#394)
-- Qa seed defaults to port 1337 and flags tz-split (#379)
-- Fit Today's next-session line by measuring it (#369)
-- Gym heart rate goes up as a patch, never the whole sets (#357)
-- Read the app config again right after an upgrade (#355)
-- Today's workout minutes round once; one copy of app names (#354)
-- Favorite recipe chips show the star as an icon (#351)
+- The widget's first tap after an update opens the app, and its buttons stay at least 48 dp at the largest text size (#439).
+- Log meal and Log food put the cursor in the log box after a cold start (#418).
+- Today's "Start a workout" row counts your profile's day, not the phone's (#435).
+- New features turn on right after an upgrade, without a restart (#355).
+- A meal or photo meal saved again after losing signal is never duplicated or lost (#394, #401).
+- Smaller fixes to Today's next-session line, workout minutes and recipe favourites (#351, #354, #369).
 
 ### Security
 
-- Security hardening (#423)
-- Security hardening (#410)
-- Security hardening (#363)
-- Security hardening (#361)
+- Server hardening, including keeping Health Connect weights private to Claude unless you allow that area (#361, #363, #410, #423).
 
 ## [1.4.0] - 2026-12-01
 
