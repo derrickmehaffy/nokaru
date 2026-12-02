@@ -205,6 +205,11 @@ export const undiciHop = (dispatcher: Agent): HopFn => async (url, signal) => {
     maxRedirections: 0,
     headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity' },
   });
+  // fetchPage closes a body it doesn't read (a redirect, another status, another type, past 2 MB),
+  // and the deadline can abort one. Destroying or aborting an undici body emits 'error', so the body
+  // always has a listener; a body being read still rejects its own for-await, which fetchPage turns
+  // into ImportFailed.
+  res.body.on('error', () => {});
   const header = (name: string) => {
     const value = res.headers[name];
     return Array.isArray(value) ? value[0] : value;
