@@ -907,7 +907,8 @@ export const WorkoutSessionPatches = {
 export const MAX_SLOTS = 20;
 
 export const SlotOutcomeKind = z.enum(['done', 'skipped', 'done_later', 'swapped']);
-export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'other']);
+/** `sore` (eased-sets.md §1, 1.7): skipped on a sore day; the app sends it only with `easedSets`. */
+export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'sore', 'other']);
 export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'preference', 'other']);
 
 /**

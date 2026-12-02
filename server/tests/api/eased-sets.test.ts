@@ -62,3 +62,9 @@ it('the heart-rate patch keeps eased', async () => {
   expect(res.status).toBe(200);
   expect((await storedSets(id))[0]).toMatchObject({ eased: true, hr: { avg: 120 } });
 });
+
+it('a session with a sore skip is stored', async () => {
+  const res = await request().post(session.path).set(as(token)).send({ data: { ...session.input(), slots: [{ exerciseId: 'leg-press', outcome: 'skipped', reason: 'sore' }] } });
+  expect(res.status).toBe(201);
+  expect(res.body.data.slots).toEqual([expect.objectContaining({ outcome: 'skipped', reason: 'sore' })]);
+});

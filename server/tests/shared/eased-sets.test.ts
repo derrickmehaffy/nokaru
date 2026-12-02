@@ -1,6 +1,6 @@
 /** Eased sets, shared (docs/contracts/eased-sets.md §1, §3). */
 import { normalSessions, progressionHint, topWorkingWeight, weeklySetsByMuscle, type LoggedSet } from '../../src/shared/gym';
-import { WorkoutSet } from '../../src/shared/schemas';
+import { SkipReason, SlotOutcome, SwapReason, WorkoutSet } from '../../src/shared/schemas';
 
 const kg = (weight: number, reps: number, extra: Partial<LoggedSet> = {}): LoggedSet => ({ weight, unit: 'kg', reps, done: true, warmup: false, ...extra });
 const eased = (weight: number, reps: number) => kg(weight, reps, { eased: true });
@@ -13,6 +13,15 @@ describe('WorkoutSet.eased', () => {
     expect(WorkoutSet.parse({ ...set, eased: true })).toMatchObject({ eased: true });
     expect(WorkoutSet.parse({ ...set, eased: false })).toMatchObject({ eased: false });
     expect(WorkoutSet.safeParse({ ...set, eased: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('the sore skip reason (§1)', () => {
+  it('is a skip reason, not a swap reason', () => {
+    expect(SkipReason.options).toContain('sore');
+    expect(SwapReason.options).not.toContain('sore');
+    expect(SlotOutcome.safeParse({ exerciseId: 'leg-press', outcome: 'skipped', reason: 'sore' }).success).toBe(true);
+    expect(SlotOutcome.safeParse({ exerciseId: 'leg-press', outcome: 'swapped', order: 1, reason: 'sore' }).success).toBe(false);
   });
 });
 
