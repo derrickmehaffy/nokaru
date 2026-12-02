@@ -19,6 +19,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, shownRecipes, TAG_CHIPS, type Left, type RecipeTag } from './logic';
 import { isMine } from './mine/data';
+import { IMPORT_COPY } from './import/copy';
+import { useRecipeImportOn } from './import/use';
 import { useMyRecipes, useMyRecipesOn } from './mine/use';
 import { useFavoriteIds, useHiddenIds } from './prefs';
 import { refreshRecipes, useRecipes } from './store';
@@ -75,6 +77,7 @@ function RecipeLibrary() {
   // Your own recipes beside the library (user-recipes.md), when the server has them
   const mine = useMyRecipes();
   const mineOn = useMyRecipesOn();
+  const importOn = useRecipeImportOn();
   const recipes = mine.length > 0 ? [...library, ...mine] : library;
   const left = useLeftToday();
   const favorites = useFavoriteIds();
@@ -100,6 +103,7 @@ function RecipeLibrary() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {mineOn ? <Button variant="secondary" icon="add" title="New recipe" onPress={() => router.push('/recipe/new' as Href)} /> : null}
+      {mineOn && importOn ? <Button variant="secondary" icon="photo_camera" title={IMPORT_COPY.entry} onPress={() => router.push('/recipe/import' as Href)} /> : null}
       {left ? (
         <Text testID="recipes-left" style={[caption, { color: t.muted }]}>
           {left.calories > 0

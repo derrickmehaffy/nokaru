@@ -1120,7 +1120,7 @@ export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
 export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
 
 /**
- * A link import's answer (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
+ * The answer to a link import (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
  * of the URL the user sent (plain, lowercase, at most 100 characters), or null when it's longer.
  */
 const Site = { site: z.string().min(1).max(100).regex(/^[a-z0-9.-]+$/).nullable() };
