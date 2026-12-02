@@ -12,6 +12,7 @@
 import { useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/auth/ui/kit';
 import { pickLabelPhoto, prepareLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
@@ -31,6 +32,7 @@ type Stage = { kind: 'start'; message: string | null } | { kind: 'reading'; what
 export function ImportRecipeScreen() {
   const { t } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const photoOn = useRecipeImportPhotoOn();
   const linkOn = useRecipeImportUrlOn();
   const offline = useNetwork((s) => s.online === false);
@@ -110,7 +112,7 @@ export function ImportRecipeScreen() {
   return (
     <View testID="recipe-import" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={IMPORT_COPY.title} back />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 16 + insets.bottom }]} keyboardShouldPersistTaps="handled">
         {stage.kind === 'reading' ? (
           <View style={styles.reading} accessibilityLiveRegion="polite">
             <ActivityIndicator color={t.accent} />
