@@ -1,0 +1,148 @@
+/**
+ * The shared shapes and rules of live gym logging (docs/contracts/mcp-live-gym.md §2, §3, §5, §6):
+ * the snapshot's bounds and closed exercise ids, the commands' kinds and fields, the phone's result,
+ * `projectLive` on the queue, and the plausibility check.
+ */
+import {
+  LIVE_MAX_QUEUE,
+  LiveCommand,
+  LiveCommandResult,
+  LiveSnapshot,
+  implausibleSet,
+  projectLive,
+  type LiveSetRef,
+} from '../../src/shared/gym/live';
+
+const SESSION = '0b8f3c1e-4a5d-4e2f-9a7b-1c2d3e4f5a6b';
+const ID = (n: number) => `0b8f3c1e-4a5d-4e2f-9a7b-1c2d3e4f5a${n.toString(16).padStart(2, '0')}`;
+const AT = '2026-12-02T18:30:00.000Z';
+const ref = (exerciseId: string, setIndex: number): LiveSetRef => ({ exerciseId, setIndex });
+
+const snapshot = {
+  sessionClientId: SESSION,
+  openedAt: '2026-12-02T18:00:00.000Z',
+  version: 4,
+  units: 'lb',
+  current: { exerciseId: 'goblet-squat', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 3, reps: 8, weight: 60 },
+  next: { exerciseId: 'db-row', sets: 3, reps: 10, weight: 25 },
+  restEndsAt: null,
+  queue: [ref('goblet-squat', 1), ref('goblet-squat', 2), ref('goblet-squat', 3), ref('db-row', 4), ref('db-row', 5)],
+  exercises: [{ exerciseId: 'goblet-squat', sets: [{ setIndex: 0, warmup: true, reps: 8, weight: 30, done: true }] }],
+};
+
+describe('LiveSnapshot (§2)', () => {
+  it('parses the snapshot, ids and numbers only', () => {
+    expect(LiveSnapshot.parse(snapshot).queue).toHaveLength(5);
+  });
+
+  it('exerciseId is a closed set: a library id or "user"', () => {
+    expect(LiveSnapshot.safeParse({ ...snapshot, queue: [ref('user', 0)] }).success).toBe(true);
+    for (const bad of ['Leg day <b>', 'not-an-exercise', '', 'USER']) {
+      expect(LiveSnapshot.safeParse({ ...snapshot, queue: [ref(bad, 0)] }).success).toBe(false);
+    }
+  });
+
+  it.each([
+    ['a gym name', { gymName: 'Downtown' }],
+    ['a note on a set', { exercises: [{ exerciseId: 'goblet-squat', sets: [{ setIndex: 0, warmup: true, reps: 8, weight: 30, done: true, note: 'x' }] }] }],
+    ['61 queued sets', { queue: Array.from({ length: LIVE_MAX_QUEUE + 1 }, (_, i) => ref('goblet-squat', i % 60)) }],
+    ['reps over 50', { current: { ...snapshot.current, reps: 51 } }],
+    ['a weight over 2000', { next: { ...snapshot.next, weight: 2001 } }],
+    ['a set index of 60', { queue: [ref('goblet-squat', 60)] }],
+    ['a negative version', { version: -1 }],
+    ['another unit', { units: 'stone' }],
+  ])('refuses %s', (_n, extra) => {
+    expect(LiveSnapshot.safeParse({ ...snapshot, ...extra }).success).toBe(false);
+  });
+});
+
+describe('LiveCommand (§3)', () => {
+  const setDone = { clientId: ID(1), sessionClientId: SESSION, kind: 'set_done', expectedSet: ref('goblet-squat', 1), reps: 8, weight: 60, unit: 'lb', undoes: null, at: AT };
+
+  it('each kind carries only its own fields', () => {
+    expect(LiveCommand.safeParse(setDone).success).toBe(true);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'do_later', expectedSet: null, reps: null, weight: null, unit: null }).success).toBe(true);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'undo', expectedSet: null, reps: null, weight: null, unit: null, undoes: ID(9) }).success).toBe(true);
+    // set_done without its numbers, do_later with a set, undo without what it undoes
+    expect(LiveCommand.safeParse({ ...setDone, weight: null }).success).toBe(false);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'do_later' }).success).toBe(false);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'undo', expectedSet: null, reps: null, weight: null, unit: null }).success).toBe(false);
+    expect(LiveCommand.safeParse({ ...setDone, undoes: ID(9) }).success).toBe(false);
+  });
+
+  it('no free text: unknown keys and other kinds are refused', () => {
+    expect(LiveCommand.safeParse({ ...setDone, note: 'say this' }).success).toBe(false);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'next_exercise' }).success).toBe(false);
+    expect(LiveCommand.safeParse({ ...setDone, kind: 'skip' }).success).toBe(false);
+  });
+
+  it('the result takes the enums only, and a refusal goes with refused', () => {
+    expect(LiveCommandResult.safeParse({ status: 'applied' }).success).toBe(true);
+    expect(LiveCommandResult.safeParse({ status: 'refused', refusal: 'already_done' }).success).toBe(true);
+    for (const bad of [{ status: 'refused' }, { status: 'applied', refusal: 'changed' }, { status: 'done' }, { status: 'refused', refusal: 'because' }, { status: 'applied', at: AT }]) {
+      expect(LiveCommandResult.safeParse(bad).success).toBe(false);
+    }
+  });
+});
+
+describe('projectLive (§5): the queue only, never the gym day’s order', () => {
+  const done = (n: number, set: LiveSetRef) => ({ clientId: ID(n), kind: 'set_done' as const, expectedSet: set, undoes: null });
+  const later = (n: number) => ({ clientId: ID(n), kind: 'do_later' as const, expectedSet: null, undoes: null });
+  const undo = (n: number, of: number) => ({ clientId: ID(n), kind: 'undo' as const, expectedSet: null, undoes: ID(of) });
+
+  it('with nothing pending, the snapshot’s queue', () => {
+    expect(projectLive(snapshot, []).current).toEqual(ref('goblet-squat', 1));
+  });
+
+  it('set_done takes its set out, so "done" twice logs set 1, then set 2', () => {
+    const p = projectLive(snapshot, [done(1, ref('goblet-squat', 1)), done(2, ref('goblet-squat', 2))]);
+    expect(p.current).toEqual(ref('goblet-squat', 3));
+    expect(p.queue).toHaveLength(3);
+  });
+
+  it('do_later moves every queued set of the current lift to the end, in order', () => {
+    expect(projectLive(snapshot, [later(1)]).queue).toEqual([ref('db-row', 4), ref('db-row', 5), ref('goblet-squat', 1), ref('goblet-squat', 2), ref('goblet-squat', 3)]);
+  });
+
+  it('undo puts the set back at the front, pending or already applied', () => {
+    expect(projectLive(snapshot, [done(1, ref('goblet-squat', 1)), undo(2, 1)]).current).toEqual(ref('goblet-squat', 1));
+    // The phone already applied command 1, so the snapshot no longer queues set 1
+    const after = { queue: snapshot.queue.slice(1) };
+    expect(projectLive(after, [undo(2, 1)], new Map([[ID(1), ref('goblet-squat', 1)]])).current).toEqual(ref('goblet-squat', 1));
+  });
+
+  it('an undo of something unknown, or twice, changes nothing more', () => {
+    expect(projectLive(snapshot, [undo(2, 7)]).queue).toEqual(snapshot.queue);
+    const p = projectLive(snapshot, [done(1, ref('goblet-squat', 1)), undo(2, 1), undo(3, 1)]);
+    expect(p.queue).toEqual(snapshot.queue);
+  });
+
+  it('a set not in the queue (ticked on the phone meanwhile) is skipped; the inputs are never changed', () => {
+    const before = JSON.stringify(snapshot.queue);
+    expect(projectLive(snapshot, [done(1, ref('leg-press', 0))]).queue).toEqual(snapshot.queue);
+    expect(JSON.stringify(snapshot.queue)).toBe(before);
+  });
+
+  it('an empty queue: no current set, and do_later is a no-op', () => {
+    expect(projectLive({ queue: [] }, [later(1)])).toEqual({ queue: [], current: null });
+  });
+});
+
+describe('implausibleSet (§6): a usability check before logging', () => {
+  it.each([
+    [8, 60, 60, null],
+    [8, 45.5, 60, null], // 24.2% under
+    [8, 45, 60, 'weight_far'], // exactly 25%
+    [8, 75, 60, 'weight_far'],
+    [10, 9, 90, 'tenfold'],
+    [10, 900, 90, 'tenfold'],
+    [0, 60, 60, 'reps_range'],
+    [31, 60, 60, 'reps_range'],
+    [1, 60, 60, null],
+    [30, 60, 60, null],
+    [12, 0, 0, null], // body weight: reps only
+    [40, 0, 0, 'reps_range'],
+  ])('%d reps at %d against a plan of %d: %s', (reps, weight, plannedWeight, out) => {
+    expect(implausibleSet({ reps, weight, plannedWeight })).toBe(out);
+  });
+});
