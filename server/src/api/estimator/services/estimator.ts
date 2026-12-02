@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import type { Estimator } from '../../../services/estimator';
 import type { PhotoEstimator } from '../../../services/estimator/photo';
+import type { RecipePhotoEstimator } from '../../../services/estimator/recipe-photo';
 
 /**
  * `strapi.service('api::estimator.estimator')`: holds the meal estimator the meal-entry middleware
@@ -20,9 +21,16 @@ const unconfiguredPhoto: PhotoEstimator = {
   },
 };
 
+const unconfiguredRecipe: RecipePhotoEstimator = {
+  async estimate() {
+    return { status: 'failed', error: 'model' };
+  },
+};
+
 export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {
   let current: Estimator = unconfigured;
   let photo: PhotoEstimator = unconfiguredPhoto;
+  let recipe: RecipePhotoEstimator = unconfiguredRecipe;
   return {
     get: (): Estimator => current,
     use(estimator: Estimator) {
@@ -31,6 +39,11 @@ export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {
     getPhoto: (): PhotoEstimator => photo,
     usePhoto(estimator: PhotoEstimator) {
       photo = estimator;
+    },
+    /** The recipe reader (recipe-import.md §2). */
+    getRecipe: (): RecipePhotoEstimator => recipe,
+    useRecipe(estimator: RecipePhotoEstimator) {
+      recipe = estimator;
     },
   };
 };
