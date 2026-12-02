@@ -1,18 +1,18 @@
 import { z } from 'zod';
 
 import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, WorkoutSet } from '../shared/schemas';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const GYM = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 /** The activity fields the connector reads (activity.md §5). Never `hcRecordId`, `hcOrigin`, `pauses` or `clientId`. */
-export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'notes', 'enrichment'];
+export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'effort', 'notes', 'enrichment'];
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'notes', 'enrichment'];
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
@@ -61,11 +61,19 @@ export const ActivitySummary = z.object({
   /** Where `distanceKm` came from: `gps`, `typed`, or `health_connect` (only with that area; otherwise both are null). Null: unknown. */
   distanceSource: DistanceSource.nullable(),
   feel: z.string().nullable(),
+  /** The user's 0–10 "how hard overall?" rating (session-effort.md); null when not rated. */
+  effort: z.number().nullable(),
   userNote: z.string().nullable(),
   enrichment: EnrichmentSummary,
 });
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+
+/** SEC-035: a stored rating that isn't a 0–10 integer reads as none. */
+const effortOf = (raw: unknown): number | null => {
+  const effort = SessionEffort.safeParse(raw);
+  return effort.success ? effort.data : null;
+};
 
 export function activitySummary(row: Record<string, unknown>): z.infer<typeof ActivitySummary> {
   const type = ActivityType.safeParse(row.type);
@@ -82,6 +90,7 @@ export function activitySummary(row: Record<string, unknown>): z.infer<typeof Ac
       return source.success ? source.data : null;
     })(),
     feel: typeof row.feel === 'string' ? row.feel : null,
+    effort: effortOf(row.effort),
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
   };
@@ -105,6 +114,8 @@ export const SessionSummary = z.object({
     })
   ),
   cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), enrichment: EnrichmentSummary })),
+  /** The user's 0–10 "how hard overall?" rating (session-effort.md); null when not rated. */
+  effort: z.number().nullable(),
   userNote: z.string().nullable(),
   /** The whole session's Health Connect numbers (null without `health_connect`, lib/owned.ts). */
   enrichment: EnrichmentSummary,
@@ -128,6 +139,7 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
       sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
     })),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
+    effort: effortOf(row.effort),
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
   };
