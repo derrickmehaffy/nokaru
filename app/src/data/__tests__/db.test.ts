@@ -35,6 +35,7 @@ describe('local database', () => {
     expect(names).toEqual(
       [
         'activity_sessions',
+        'body_measurements',
         'check_ins',
         'daily_steps',
         'day_offs',
