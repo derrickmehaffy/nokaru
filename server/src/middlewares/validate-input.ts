@@ -378,7 +378,14 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         // §C addendum). Server-owned, never sent back in reads
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
-      if (config.uid === MY_FOOD && ['nutrients', 'source', 'barcode', 'dataSource'].some((key) => key in kept)) await foodRules(ctx, kept);
+      // My foods: the rules read the stored row, so they run under its lock with the write (security on #416)
+      if (config.uid === MY_FOOD && ['nutrients', 'source', 'barcode', 'dataSource'].some((key) => key in kept)) {
+        return lockedRow(ctx, 'food', async () => {
+          await foodRules(ctx, kept);
+          body.data = kept;
+          await next();
+        });
+      }
       // photo.md "Receipt photos": photoKind marks a photo meal only, on the row as it will be stored
       if (config.uid === MEAL && (sent.has('photoKind') || sent.has('source'))) {
         const stored = await ownRow(ctx, ['source', 'photoKind']);

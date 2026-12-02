@@ -62,6 +62,8 @@ describe('toProduct (§1)', () => {
     expect(product).toMatchObject({ name: 'Cheerios Honey', brand: 'Brand A' });
     expect((product as { servingSize: string }).servingSize).toHaveLength(100);
     expect(plainText('\u2066\u2067\uFEFF', 10)).toBeNull();
+    // Soft hyphen, the Mongolian vowel separator and tag characters (security on #416)
+    expect(plainText('Ch\u00ADeer\u180Eios\u{E0041}\u{E007F}', 20)).toBe('Cheerios');
   });
 });
 

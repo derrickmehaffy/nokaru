@@ -279,6 +279,15 @@ describe('barcode and dataSource on My foods (§4)', () => {
     expect((await create({ barcode: '0016000275288' })).status).toBe(400);
   });
 
+  it('a barcode and a switch to manual at once never leave a barcode on a manual food (security on #416)', async () => {
+    for (let round = 0; round < 5; round++) {
+      const id = (await create()).body.data.documentId as string;
+      await Promise.all([put(id, { source: 'manual', nutrients: null }), put(id, { barcode: CHEERIOS })]);
+      const row = (await getStrapi().db.query('api::my-food.my-food').findOne({ where: { documentId: id } })) as { source: string; barcode: string | null };
+      expect(row.source === 'manual' && row.barcode !== null).toBe(false);
+    }
+  });
+
   it('a PUT that omits them keeps them; null clears; manual clears both; a data source left without a barcode is 400', async () => {
     const id = (await create({ barcode: CHEERIOS, dataSource: 'openfoodfacts' })).body.data.documentId as string;
     expect((await put(id, { name: 'Cheerios, honey' })).body.data).toMatchObject({ barcode: CHEERIOS, dataSource: 'openfoodfacts' });
