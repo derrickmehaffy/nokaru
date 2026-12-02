@@ -37,7 +37,7 @@ export function distanceMetres(text: string, units: 'imperial' | 'metric'): numb
  */
 export function activityPayload(
   d: ActivityDraft,
-  extras: { distanceM: number | null; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null },
+  extras: { distanceM: number | null; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null; effort?: number | null },
   tz: string,
 ): Record<string, unknown> {
   if (d.endedAt == null) throw new Error('activityPayload: the workout is still running');
@@ -59,6 +59,9 @@ export function activityPayload(
     pauses,
     distanceM: extras.distanceM,
     feel: extras.feel,
+    // The user's 0–10 rating (session-effort.md); the outbox leaves it out while the server hasn't
+    // announced sessionEffort (sync.ts FLAGGED_FIELDS)
+    effort: extras.effort ?? null,
     notes: notes || null,
     source: 'nokaru',
     hcRecordId: null,
@@ -98,7 +101,7 @@ export function activitiesOn(db: Db, localDate: string): ActivitySessionRow[] {
 export async function saveActivity(
   db: Db,
   d: ActivityDraft,
-  extras: { distanceText: string; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null },
+  extras: { distanceText: string; feel: Feel | null; notes: string; enrichment?: ActivityEnrichment | null; effort?: number | null },
   opts: { units?: 'imperial' | 'metric'; tz?: string } = {},
 ): Promise<string> {
   const profile = useProfile.getState().profile;
@@ -106,7 +109,7 @@ export async function saveActivity(
   const tz = opts.tz ?? profile?.timezone ?? deviceTimeZone();
   const distanceM = distanceMetres(extras.distanceText, units);
   if (distanceM != null && Number.isNaN(distanceM)) throw new BadDistanceError();
-  const payload = activityPayload(d, { distanceM, feel: extras.feel, notes: extras.notes, enrichment: extras.enrichment }, tz);
+  const payload = activityPayload(d, { distanceM, feel: extras.feel, notes: extras.notes, enrichment: extras.enrichment, effort: extras.effort }, tz);
   if (activitiesOn(db, payload.localDate as string).length >= MAX_ACTIVITY_SESSIONS_PER_DAY) throw new ActivityDayFullError();
   await enqueue(db, { entity: 'activity_sessions', clientId: d.clientId, op: 'create', payload });
   return d.clientId;

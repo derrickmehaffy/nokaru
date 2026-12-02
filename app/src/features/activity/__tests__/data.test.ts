@@ -19,6 +19,7 @@ describe('activity payload (activity.md §1)', () => {
       pauses: [{ from: '2026-12-02T07:40:00.000Z', to: '2026-12-02T07:42:00.000Z' }],
       distanceM: 3218.7,
       feel: 'ok',
+      effort: null,
       notes: 'Loop',
       source: 'nokaru',
       hcRecordId: null,

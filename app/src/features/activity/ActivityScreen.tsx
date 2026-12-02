@@ -11,7 +11,9 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { ActivityDayFullError, BadDistanceError, saveActivity, type Feel } from './data';
+import { EFFORT_CHIPS, effortCopy } from './effort';
 import { ensurePermission } from '@/features/gym/notify';
 import { askWorkoutReadsOnce, readEnrichment } from './enrichment';
 import { EnrichmentLine } from './EnrichmentLine';
@@ -182,6 +184,9 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
   );
 }
 
+/** An effort chip's feel, so screens that read `feel` keep working (display mapping, not derivation). */
+const FEEL_OF: Record<(typeof EFFORT_CHIPS)[number]['key'], Feel> = { easy: 'easy', ok: 'ok', hard: 'hard', veryHard: 'hard' };
+
 const FEELS: { key: Feel; label: string }[] = [
   { key: 'easy', label: activityCopy.feelEasy },
   { key: 'ok', label: activityCopy.feelOk },
@@ -194,7 +199,7 @@ function Summary({
   onDiscard,
 }: {
   draft: ActivityDraft;
-  onSave: (extras: { distanceText: string; feel: Feel | null; notes: string; enrichment: ActivityEnrichment | null }) => Promise<void>;
+  onSave: (extras: { distanceText: string; feel: Feel | null; notes: string; enrichment: ActivityEnrichment | null; effort: number | null }) => Promise<void>;
   onDiscard: () => void;
 }) {
   const { t } = useTheme();
@@ -214,6 +219,11 @@ function Summary({
   }, [draft.startedAt, draft.endedAt]);
   const [distanceText, setDistanceText] = useState('');
   const [feel, setFeel] = useState<Feel | null>(null);
+  // Session effort (P13): with the server's sessionEffort, the four effort chips ask "how hard
+  // overall?" instead of the three feel chips; the choice also sets `feel` (Easy→easy, OK→ok,
+  // Hard / Very hard→hard), so everything that reads feel keeps working
+  const effortOn = useAppConfig((c) => c.sessionEffort);
+  const [effort, setEffort] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -244,7 +254,34 @@ function Summary({
           style={[styles.input, { color: t.text, borderColor: t.border }]}
         />
 
-        <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{activityCopy.feel}</Text>
+        {effortOn ? (
+          <>
+            <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{effortCopy.question}</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel={effortCopy.question} accessibilityHint={effortCopy.questionHint} style={styles.feels}>
+              {EFFORT_CHIPS.map((c) => {
+                const on = effort === c.value;
+                return (
+                  <Pressable
+                    key={c.key}
+                    testID={`activity-effort-${c.key}`}
+                    accessibilityRole="radio"
+                    accessibilityLabel={c.label}
+                    accessibilityState={{ checked: on }}
+                    onPress={() => {
+                      setEffort(on ? null : c.value);
+                      setFeel(on ? null : FEEL_OF[c.key]);
+                    }}
+                    style={[styles.feel, { backgroundColor: on ? t.surfaceHi : t.surface2 }]}
+                  >
+                    <Text style={[body, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{c.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
+        {effortOn ? null : <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{activityCopy.feel}</Text>}
+        {effortOn ? null : (
         <View accessibilityRole="radiogroup" accessibilityLabel={activityCopy.feel} style={styles.feels}>
           {FEELS.map((f) => {
             const on = feel === f.key;
@@ -262,6 +299,7 @@ function Summary({
             );
           })}
         </View>
+        )}
 
         <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{activityCopy.notes}</Text>
         <TextInput
@@ -287,7 +325,7 @@ function Summary({
           onPress={() => {
             setBusy(true);
             setError(null);
-            onSave({ distanceText, feel, notes, enrichment }).catch((e: unknown) => {
+            onSave({ distanceText, feel, notes, enrichment, effort: effortOn ? effort : null }).catch((e: unknown) => {
               setError(
                 e instanceof BadDistanceError
                   ? activityCopy.badDistance
