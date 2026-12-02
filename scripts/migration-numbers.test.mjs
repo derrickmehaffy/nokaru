@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { checkTree, checkBranch, parseNames, treeFromFs, treeFromGit } from './migration-numbers.mjs';
+import { checkTree, checkBranch, checkAppendOnly, blobId, parseNames, treeFromFs, treeFromGit } from './migration-numbers.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./migration-numbers.mjs', import.meta.url));
 
@@ -43,7 +43,7 @@ describe('checkTree', () => {
     const t = treeFromFs(fileURLToPath(new URL('..', import.meta.url)));
     assert.ok(t.sqlNames.includes('0000_sour_terrax.sql'));
     assert.equal(typeof t.migrationsJs, 'string');
-    assert.deepEqual(treeFromFs(tmpdir()), { sqlNames: [], journal: null, migrationsJs: null, snapshotNames: [] });
+    assert.deepEqual(treeFromFs(tmpdir()), { sqlNames: [], sqlBlobs: {}, journal: null, migrationsJs: null, snapshotNames: [] });
   });
 
   it('flags a duplicate number (the 0018 clash)', () => {
@@ -118,10 +118,7 @@ describe('checkBranch', () => {
   it('says what to renumber to when main took the number first (the 0018 clash)', () => {
     const main = names([...MAIN, '0003_plates']);
     const r = checkBranch(main, names([...MAIN, '0003_recipes']));
-    assert.deepEqual(r.problems, [
-      'app/drizzle/0003_recipes.sql: main already has 0003 (0003_plates): renumber to 0004',
-      'app/drizzle/0003_plates.sql is on main but not on this branch: merge origin/main first',
-    ]);
+    assert.deepEqual(r.problems, ['app/drizzle/0003_recipes.sql: main already has 0003 (0003_plates): renumber to 0004']);
     // after merging main, both 0003s are in the tree
     const merged = checkBranch(main, names([...MAIN, '0003_plates', '0003_recipes']));
     assert.deepEqual(merged.problems, ['app/drizzle/0003_recipes.sql: main already has 0003 (0003_plates): renumber to 0004']);
@@ -135,6 +132,61 @@ describe('checkBranch', () => {
   it('reports what it added for the summary', () => {
     const r = checkBranch(names(MAIN), names([...MAIN, '0003_a']));
     assert.deepEqual([r.added, r.last], [['0003_a'], 2]);
+  });
+});
+
+describe('checkAppendOnly', () => {
+  const main = { '0000_a.sql': 'b0', '0001_b.sql': 'b1' };
+
+  it('passes when every main migration is on the branch unchanged, new ones or not', () => {
+    assert.deepEqual(checkAppendOnly(main, { ...main }, Object.keys(main)), []);
+    assert.deepEqual(checkAppendOnly(main, { ...main, '0002_c.sql': 'b2' }, Object.keys(main)), []);
+  });
+
+  it('fails an edited main migration', () => {
+    assert.deepEqual(checkAppendOnly(main, { ...main, '0001_b.sql': 'changed' }, Object.keys(main)), [
+      'app/drizzle/0001_b.sql is on main and was edited: migrations on main are append-only, so revert it and add a new migration',
+    ]);
+  });
+
+  it('fails a renamed main migration, naming the new name', () => {
+    assert.deepEqual(checkAppendOnly(main, { '0000_a.sql': 'b0', '0001_renamed.sql': 'b1' }, Object.keys(main)), [
+      'app/drizzle/0001_b.sql is on main and was renamed to 0001_renamed.sql: migrations on main are append-only, so restore the name',
+    ]);
+  });
+
+  it('fails a deleted main migration, but tells a branch that is only behind to merge main', () => {
+    assert.deepEqual(checkAppendOnly(main, { '0000_a.sql': 'b0' }, Object.keys(main)), [
+      'app/drizzle/0001_b.sql is on main and was deleted: migrations on main are append-only, so restore it',
+    ]);
+    assert.deepEqual(checkAppendOnly(main, { '0000_a.sql': 'b0' }, ['0000_a.sql']), [
+      'app/drizzle/0001_b.sql is on main but not on this branch: merge origin/main first',
+    ]);
+  });
+
+  it("a branch that's behind isn't 'renamed' just because its new migration has the same bytes", () => {
+    assert.deepEqual(checkAppendOnly(main, { '0000_a.sql': 'b0', '0001_mine.sql': 'b1' }, ['0000_a.sql']), [
+      'app/drizzle/0001_b.sql is on main but not on this branch: merge origin/main first',
+    ]);
+  });
+
+  it("doesn't take another main migration with the same bytes as a rename", () => {
+    const same = { '0000_a.sql': 'x', '0001_b.sql': 'x' };
+    assert.deepEqual(checkAppendOnly(same, { '0000_a.sql': 'x' }, Object.keys(same)), [
+      'app/drizzle/0001_b.sql is on main and was deleted: migrations on main are append-only, so restore it',
+    ]);
+  });
+
+  it('ignores non-.sql entries', () => {
+    assert.deepEqual(checkAppendOnly({ ...main, 'migrations.js': 'j' }, { ...main }, Object.keys(main)), []);
+  });
+});
+
+describe('blobId', () => {
+  it('matches git hash-object', () => {
+    const want = execFileSync('git', ['hash-object', '--stdin'], { input: 'SELECT 1;\n', encoding: 'utf8' }).trim();
+    assert.equal(blobId(Buffer.from('SELECT 1;\n')), want);
+    assert.equal(blobId(Buffer.alloc(0)), 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
   });
 });
 
@@ -204,6 +256,42 @@ describe('git refs and the CLI', () => {
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /migration-numbers: could not read the migrations/);
     assert.doesNotMatch(r.out, /ok,/);
+  });
+
+  it('CLI fails an edited, a renamed and a deleted main migration (working tree and --head)', () => {
+    const root = repo(MAIN, MAIN);
+    const git = (...a) => execFileSync('git', a, { cwd: root, env, stdio: 'pipe', encoding: 'utf8' });
+    writeFileSync(join(root, 'app/drizzle/0001_workout_sessions.sql'), 'SELECT 2;\n');
+    let r = cli(root, '--base', 'main');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0001_workout_sessions\.sql is on main and was edited: migrations on main are append-only/);
+    git('commit', '-qam', 'edit');
+    r = cli(root, '--base', 'main', '--head', 'feature');
+    assert.match(r.out, /0001_workout_sessions\.sql is on main and was edited/);
+    git('checkout', '-q', 'main', '--', 'app/drizzle/0001_workout_sessions.sql');
+    git('mv', 'app/drizzle/0002_gyms.sql', 'app/drizzle/0002_places.sql');
+    r = cli(root, '--base', 'main');
+    assert.match(r.out, /0002_gyms\.sql is on main and was renamed to 0002_places\.sql/);
+    git('mv', 'app/drizzle/0002_places.sql', 'app/drizzle/0002_gyms.sql');
+    git('rm', '-q', 'app/drizzle/0002_gyms.sql');
+    r = cli(root, '--base', 'main');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0002_gyms\.sql is on main and was deleted/);
+  });
+
+  it('CLI tells a branch behind main to merge it, not that it deleted anything', () => {
+    const root = repo(MAIN, [...MAIN, '0003_mine']);
+    const git = (...a) => execFileSync('git', a, { cwd: root, env, stdio: 'pipe', encoding: 'utf8' });
+    git('checkout', '-q', 'main');
+    writeTree(root, tree([...MAIN, '0003_theirs']));
+    git('add', '-A');
+    git('commit', '-q', '-m', 'main moves on');
+    git('checkout', '-q', 'feature');
+    const r = cli(root, '--base', 'main');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0003_theirs\.sql is on main but not on this branch: merge origin\/main first/);
+    assert.match(r.out, /0003_mine\.sql: main already has 0003 \(0003_theirs\): renumber to 0004/);
+    assert.doesNotMatch(r.out, /was deleted/);
   });
 
   it('a file name with a control character is printed JSON-escaped, never as its own line', () => {

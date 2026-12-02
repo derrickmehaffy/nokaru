@@ -5,13 +5,17 @@
 //      those tags in order (idx = position); migrations.js imports and exports each one; each has a
 //      snapshot;
 //   2. the branch: every migration the branch has that main doesn't is numbered main's last + 1,
-//      + 2, … in order, so the branch lands after everything already on main.
+//      + 2, … in order, so the branch lands after everything already on main;
+//   3. append-only: every migration on main is on the branch byte for byte (same git blob). An
+//      edited, renamed or deleted one fails; one the branch just hasn't merged yet says so.
 //
 //   node scripts/migration-numbers.mjs                     # working tree vs origin/main
 //   node scripts/migration-numbers.mjs --base <ref> --head <ref>   # two git refs, no checkout
+//   (CI on a pull_request merge commit: --base HEAD^1, the main it was built on)
 //
 // Exits 1 with one line per problem (each says what to renumber to), 0 when all is well.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -103,50 +107,83 @@ export function checkBranch(mainNames, headNames) {
       problems.push(`${DIR}/${tag}.sql: ${why}: renumber to ${pad(want)}`);
     }
   });
-  const missing = main.filter((m) => !parseNames(headNames).migrations.some((h) => h.tag === m.tag));
-  for (const m of missing) problems.push(`${DIR}/${m.tag}.sql is on main but not on this branch: merge origin/main first`);
   return { problems, added: added.map((m) => m.tag), last };
 }
+
+/**
+ * Migrations on main are append-only. `mainBlobs` and `headBlobs` map .sql name → git blob id;
+ * `forkNames` are the .sql names where the branch left main (the merge base): a main migration
+ * missing from the branch was deleted or renamed by it if the fork had it, else the branch is behind.
+ */
+export function checkAppendOnly(mainBlobs, headBlobs, forkNames) {
+  const problems = [];
+  const fork = new Set(forkNames);
+  for (const [name, blob] of Object.entries(mainBlobs)) {
+    if (!name.endsWith('.sql')) continue;
+    if (name in headBlobs) {
+      if (headBlobs[name] !== blob) problems.push(`${DIR}/${name} is on main and was edited: migrations on main are append-only, so revert it and add a new migration`);
+      continue;
+    }
+    // Only a migration the branch started with can have been renamed or deleted by it
+    if (!fork.has(name)) {
+      problems.push(`${DIR}/${name} is on main but not on this branch: merge origin/main first`);
+      continue;
+    }
+    const renamed = Object.keys(headBlobs).find((n) => headBlobs[n] === blob && !(n in mainBlobs));
+    if (renamed) problems.push(`${DIR}/${name} is on main and was renamed to ${renamed}: migrations on main are append-only, so restore the name`);
+    else problems.push(`${DIR}/${name} is on main and was deleted: migrations on main are append-only, so restore it`);
+  }
+  return problems;
+}
+
+/** The git blob id of some bytes, as `git hash-object` computes it. */
+export const blobId = (bytes) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 /** The migration files of a git ref (no checkout). */
 export function treeFromGit(ref, gitFn = git) {
-  // An unknown ref must fail, not read as "no migrations" (then every migration would look new)
-  gitFn(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-  const list = (path) =>
-    gitFn(['ls-tree', '-z', '--name-only', `${ref}:${path}`])
+  // An unknown ref must fail, not read as "no migrations" (then every migration would look new).
+  // --end-of-options: a ref is never read as an option, whatever it looks like (Security nit, #415)
+  gitFn(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
+  // "<mode> <type> <blob>\t<name>" per entry; a missing directory is an empty list
+  const entries = (path) => {
+    let out;
+    try {
+      out = gitFn(['ls-tree', '-z', '--end-of-options', `${ref}:${path}`]);
+    } catch {
+      return [];
+    }
+    return out
       .split('\0')
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((line) => ({ blob: line.split('\t')[0].split(' ')[2], name: line.slice(line.indexOf('\t') + 1) }));
+  };
   const show = (path) => {
     try {
-      return gitFn(['show', `${ref}:${path}`]);
+      return gitFn(['show', '--end-of-options', `${ref}:${path}`]);
     } catch {
       return null;
     }
   };
-  let names;
-  try {
-    names = list(DIR);
-  } catch {
-    names = [];
-  }
-  let meta;
-  try {
-    meta = list(`${DIR}/meta`);
-  } catch {
-    meta = [];
-  }
-  const journalText = show(`${DIR}/meta/_journal.json`);
-  return { sqlNames: names, journal: parseJson(journalText), migrationsJs: show(`${DIR}/migrations.js`), snapshotNames: meta };
+  const top = entries(DIR);
+  return {
+    sqlNames: top.map((e) => e.name),
+    sqlBlobs: Object.fromEntries(top.filter((e) => e.name.endsWith('.sql')).map((e) => [e.name, e.blob])),
+    journal: parseJson(show(`${DIR}/meta/_journal.json`)),
+    migrationsJs: show(`${DIR}/migrations.js`),
+    snapshotNames: entries(`${DIR}/meta`).map((e) => e.name),
+  };
 }
 
 /** The migration files of a working tree. */
 export function treeFromFs(root) {
   const dir = join(root, DIR);
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null);
+  const sqlNames = existsSync(dir) ? readdirSync(dir) : [];
   return {
-    sqlNames: existsSync(dir) ? readdirSync(dir) : [],
+    sqlNames,
+    sqlBlobs: Object.fromEntries(sqlNames.filter((n) => n.endsWith('.sql')).map((n) => [n, blobId(readFileSync(join(dir, n)))])),
     journal: parseJson(read(join(dir, 'meta/_journal.json'))),
     migrationsJs: read(join(dir, 'migrations.js')),
     snapshotNames: existsSync(join(dir, 'meta')) ? readdirSync(join(dir, 'meta')) : [],
@@ -162,13 +199,17 @@ function parseJson(text) {
   }
 }
 
-/** Runs both checks; returns `{ problems, summary }`. */
-export function run({ base = 'origin/main', head = null, root = process.cwd() } = {}) {
-  const headTree = head ? treeFromGit(head) : treeFromFs(root);
-  const mainTree = treeFromGit(base);
+/** Runs every check; returns `{ problems, summary }`. */
+export function run({ base = 'origin/main', head = null, root = process.cwd(), gitFn = git } = {}) {
+  const headTree = head ? treeFromGit(head, gitFn) : treeFromFs(root);
+  const mainTree = treeFromGit(base, gitFn);
+  // Where the branch left main: tells "deleted by the branch" from "not merged yet"
+  const fork = gitFn(['merge-base', '--end-of-options', base, head ?? 'HEAD']).trim();
+  const forkTree = treeFromGit(fork, gitFn);
   const problems = [...checkTree(headTree)];
   const branch = checkBranch(mainTree.sqlNames, headTree.sqlNames);
   problems.push(...branch.problems);
+  problems.push(...checkAppendOnly(mainTree.sqlBlobs, headTree.sqlBlobs, forkTree.sqlNames));
   const summary = branch.added.length ? `${branch.added.length} new after ${pad(branch.last)} (${branch.added.join(', ')})` : `none new (main's last is ${pad(branch.last)})`;
   return { problems, summary };
 }
