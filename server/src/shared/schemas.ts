@@ -982,7 +982,6 @@ export const USER_RECIPE_LIMITS = {
   tags: 7,
   caloriesPerServing: 5_000,
   proteinPerServing: 500,
-  source: 120,
 } as const;
 const L = USER_RECIPE_LIMITS;
 const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
@@ -1019,8 +1018,6 @@ export const UserRecipeInput = z.object({
       .max(L.proteinPerServing)
       .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
   ),
-  /** Where it came from ("Imported from a photo"), editable plain text (recipe import design, A). */
-  source: Nullable(z.string().trim().max(L.source)),
 });
 export type UserRecipeInput = z.input<typeof UserRecipeInput>;
 
