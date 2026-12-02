@@ -6,7 +6,7 @@ import type { LookupAddress } from 'node:dns';
 
 import { request } from 'undici';
 
-import { recipeFromJsonLd, readPage } from '../../src/lib/recipe-page';
+import { PAGE_LIMITS, recipeFromJsonLd, readPage } from '../../src/lib/recipe-page';
 import { FETCH_LIMITS, ImportFailed, checkUrl, checkedLookup, fetchPage, importDispatcher, isPublicAddress, siteOf, type Hop, type HopFn } from '../../src/lib/safe-fetch';
 
 const OWN = new Set(['nokaru.app', 'api.nokaru.app', 'app.strapiapp.com']);
@@ -204,6 +204,18 @@ describe('§5.6: reading the page', () => {
     });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it('ingredient and step lines are cut to 500 characters, and to 200 lines, before any pattern reads them (security on #464)', () => {
+    const long = `500 g ${'x'.repeat(300_000)}`;
+    const many = Array.from({ length: 2_000 }, (_, i) => `${i} g flour`);
+    const block = JSON.stringify({ ...recipe, recipeIngredient: [long, ...many], recipeInstructions: ['y'.repeat(50_000)] });
+    expect(block.length).toBeLessThan(PAGE_LIMITS.blockBytes);
+    const out = recipeFromJsonLd([block])!;
+    expect(out.ingredients).toHaveLength(PAGE_LIMITS.lines);
+    expect(out.ingredients[0].qty).toBe('500 g');
+    expect(`${out.ingredients[0].qty} ${out.ingredients[0].name}`).toHaveLength(PAGE_LIMITS.lineChars);
+    expect(out.steps[0]).toHaveLength(PAGE_LIMITS.lineChars);
   });
 
   it('visible text only: scripts, styles and hidden tags left out; nothing is followed', () => {
