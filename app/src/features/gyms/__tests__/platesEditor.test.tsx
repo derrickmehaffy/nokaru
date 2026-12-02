@@ -6,7 +6,7 @@
  * Shown and written only with app-config `gymPlates: true`.
  */
 import { Stack } from 'expo-router';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, TextInput } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
@@ -260,6 +260,53 @@ describe('Plate-loaded and the sled', () => {
     expect(setBase(p, 'leg-press', 90.2)?.machines['leg-press']).toEqual({ base: 90 });
     // A machine that isn't on is left alone
     expect(setBase(p, 'chest-press', 90)).toBe(p);
+  });
+});
+
+describe('a drag that starts on the sled field scrolls the page (QA on #402)', () => {
+  /**
+   * The page scrolling is native (the ScrollView intercepts the move) and jest has no native
+   * touch, so this checks the two things that decide it: (1) nothing in JS between the field and
+   * the page's ScrollView claims the move or captures the touch, and (2) the field isn't centred
+   * or right-aligned. On Android, ReactEditText.onTouchEvent keeps the parent from intercepting
+   * (requestDisallowInterceptTouchEvent) for as long as the EditText can scroll in any direction,
+   * and a single-line EditText with centred gravity always can sideways (its text is laid out
+   * VERY_WIDE: TextView.computeHorizontalScrollRange).
+   */
+  it.each([1, 2])('360 dp at %s× text: no JS responder claims the drag, the field is left-aligned, and a tap on its box focuses it', async (fontScale) => {
+    setDims({ width: 360, fontScale });
+    const g = addGym(LEG_PRESS_90);
+    await openEditor(g);
+    const field = sled();
+    const fieldStyle = StyleSheet.flatten(field.props.style);
+    expect(['left', 'auto', undefined]).toContain(fieldStyle.textAlign);
+    expect(field.props.scrollEnabled).not.toBe(true);
+
+    // From the field up to the page's ScrollView: nothing captures the start or claims the move.
+    let el: typeof field | null = field;
+    let scroll: typeof field | null = null;
+    while (el) {
+      if (el.props.onScroll !== undefined || el.type === 'RCTScrollView') {
+        scroll = el;
+        break;
+      }
+      for (const k of ['onStartShouldSetResponderCapture', 'onMoveShouldSetResponderCapture', 'onMoveShouldSetResponder']) {
+        const handler = el.props[k] as ((e: unknown) => boolean) | undefined;
+        expect({ k, claims: handler ? handler({ nativeEvent: { touches: [{}] }, touchHistory: { numberActiveTouches: 1 } }) : false }).toEqual({ k, claims: false });
+      }
+      el = el.parent;
+    }
+    expect(scroll).not.toBeNull();
+    expect(scroll!.props.scrollEnabled).not.toBe(false);
+
+    // A tap on the box (not on the text itself) focuses the field; the steppers still step.
+    // (jest's TextInput is a mock whose focus() is a shared jest.fn on its prototype)
+    const focus = jest.spyOn(TextInput.prototype as { focus: () => void }, 'focus');
+    focus.mockClear();
+    await fireEvent.press(screen.getByTestId('plates-base-box-leg-press'));
+    expect(focus).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Empty weight (sled)' }));
+    expect(sled().props.value).toBe('90.5');
   });
 });
 
