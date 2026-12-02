@@ -64,7 +64,9 @@ import {
   dropStaleStartNow,
   hasLoggedSet,
   doneSetCount,
+  isOpenDraft,
   loadDraft,
+  repeatRequired,
   onDraftGymRekeyed,
   possibleSlots,
   requiredSetLeft,
@@ -131,6 +133,8 @@ import { useProfileToday } from './profileDate';
 import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
+import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
+import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
 import { syncWarmups } from './warmupSync';
@@ -148,10 +152,18 @@ const MAX_WAIT_MS = 30_000;
  * trip, the default, the most recently used), with that gym's equipment frozen into the
  * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
  */
-export function initDraft(db: Db): GymDraft {
+export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft {
   const next = nextSequenceNo(db);
   const saved = loadDraft();
-  if (saved && saved.sequenceNo >= next) return saved;
+  // A repeat keeps the plan's number, so a saved one is told apart by its clientId (a kill between
+  // its save and clearing the draft).
+  if (saved && isOpenDraft(saved, next) && !(saved.repeatOf && sessionById(db, saved.clientId))) return saved;
+  // "Do this again": built here, after the readiness gate, from the same inputs as a plan session.
+  const again = repeat ? buildRepeatDraft(db, repeat) : null;
+  if (again) {
+    saveDraft(again);
+    return again;
+  }
   // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
   const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
   const draft = createDraft({ clientId: newId(), ...inputs });
@@ -224,6 +236,8 @@ export interface GymDayScreenProps {
   onAddGym?: () => void;
   /** A skipped slot's "Change equipment": open that gym's equipment editor. */
   onOpenGymEquipment?: (gymClientId: string) => void;
+  /** "Do this again" (startRepeat): with no session open, the new session repeats this saved one. */
+  repeat?: RepeatRequest | null;
 }
 
 /** The keep-awake tag: only the gym day holds it. */
@@ -244,7 +258,7 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null }: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
       <GymDay
@@ -255,6 +269,7 @@ export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, fo
         focused={focused}
         onAddGym={onAddGym}
         onOpenGymEquipment={onOpenGymEquipment}
+        repeat={repeat}
       />
     </ReadinessGate>
   );
@@ -268,6 +283,7 @@ function GymDay({
   focused,
   onAddGym,
   onOpenGymEquipment,
+  repeat,
 }: {
   db: Db;
   onDone?: () => void;
@@ -276,6 +292,7 @@ function GymDay({
   focused: boolean;
   onAddGym?: () => void;
   onOpenGymEquipment?: (gymClientId: string) => void;
+  repeat: RepeatRequest | null;
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
@@ -435,7 +452,7 @@ function GymDay({
     };
   }, [revealWeight]);
 
-  const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db));
+  const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db, repeat));
   // The session has its gym now: a "This session" pick is consumed (after render, since the
   // Move card underneath listens to it).
   useEffect(() => useGymChoice.getState().clear(), []);
@@ -979,10 +996,13 @@ function GymDay({
       <Muted testID={textID}>{text}</Muted>
     </Pressable>
   );
+  // A repeat's header drops its date above 1.1× text (one line on the cover); the spoken label keeps it.
+  const headerSpoken = repeatHeader(draft) ?? undefined;
   const headerText =
-    week === 1
+    repeatHeader(draft, fontScale) ??
+    (week === 1
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
-      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) });
+      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) }));
 
   // The session's gym: in the scrolling content, so large text never grows the fixed header. Once a
   // set is logged the gym is fixed; from the next visit it's named in the header instead (gym
@@ -1132,6 +1152,7 @@ function GymDay({
         key={e.id}
         index={exIdx}
         week={week}
+        required={repeatRequired(draft, e.slot)}
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
@@ -1154,6 +1175,7 @@ function GymDay({
         testID={wide ? `pane-machine-${cardEx.id}` : undefined}
         index={cardIdx}
         week={week}
+        required={repeatRequired(draft, cardEx.slot)}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
@@ -1318,6 +1340,7 @@ function GymDay({
         >
           <Text
             accessibilityRole="header"
+            accessibilityLabel={headerSpoken}
             testID="gym-header"
             numberOfLines={1}
             maxFontSizeMultiplier={1.6}
@@ -2148,6 +2171,7 @@ function UpNextLine({
 function ExerciseRow({
   index,
   week,
+  required,
   draft: x,
   later,
   selected,
@@ -2158,6 +2182,8 @@ function ExerciseRow({
 }: {
   index: number;
   week: number;
+  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  required?: number;
   draft: SlotDraft;
   /** Moved by Do later and not started: "{machine} · later". */
   later: boolean;
@@ -2179,7 +2205,7 @@ function ExerciseRow({
   const variantId = x.exercise ?? e.id;
   const swap = x.exercise && x.exercise !== e.id ? (exerciseInfo(x.exercise) ?? undefined) : undefined;
   const name = swap ? swap.name : e.name;
-  const { requiredSets } = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const requiredSets = required ?? setsFor({ planWeek: week, exercise: e.id, lighterWeek: false }).requiredSets;
   const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
   const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
@@ -2427,6 +2453,7 @@ function WarmupRow({
 function MachineCard({
   index,
   week,
+  required,
   draft,
   setupSeen: seen,
   last,
@@ -2481,6 +2508,8 @@ function MachineCard({
   onWeightFocus?: (exId: string | null) => void;
   index: number;
   week: number;
+  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  required?: number;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
   setupSeen: boolean;
@@ -2503,7 +2532,10 @@ function MachineCard({
 }) {
   const { t } = useTheme();
   const e = SLOT_EXERCISES[index];
-  const plan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  const weekPlan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
+  // A repeat: its own count is required, and adding up to it is always allowed.
+  const plan =
+    required === undefined ? weekPlan : { ...weekPlan, requiredSets: required, maxSets: Math.max(weekPlan.maxSets, required) };
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));

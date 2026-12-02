@@ -7,7 +7,7 @@
  * the "10 or more" range appears. Hidden in a week with no working sets.
  */
 import { and, between, isNull } from 'drizzle-orm';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import type { Db } from '@/data/db';
@@ -79,13 +79,19 @@ export function useMuscleWeek(db: Db, today: string): WeeklyMuscleSets {
   return weeklySetsByMuscle(rows, from, to);
 }
 
-export function MuscleSets({ db, today }: { db: Db; today: string }) {
+type InfoRef = RefObject<ComponentRef<typeof View> | null>;
+
+/**
+ * "What's typical?" opens TypicalSheet, which ProgressScreen renders last in the screen so it
+ * covers the screen and not just this card (QA 2, #473). `onTypical` hands up the control that
+ * opened it, for the focus to return to.
+ */
+export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; onTypical: (from: InfoRef) => void }) {
   const { t } = useTheme();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const week = useMuscleWeek(db, today);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<MuscleGroup | null>(null);
-  const [typical, setTypical] = useState(false);
   const infoRef = useRef<ComponentRef<typeof View>>(null);
 
   const total = week.groups.reduce((a, g) => a + g.sets, 0) + week.other;
@@ -100,7 +106,7 @@ export function MuscleSets({ db, today }: { db: Db; today: string }) {
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
           {muscleCopy.title}
         </Text>
-        <Pressable ref={infoRef} testID="muscle-sets-typical" accessibilityRole="button" accessibilityLabel={muscleCopy.typical} onPress={() => setTypical(true)} style={styles.info}>
+        <Pressable ref={infoRef} testID="muscle-sets-typical" accessibilityRole="button" accessibilityLabel={muscleCopy.typical} onPress={() => onTypical(infoRef)} style={styles.info}>
           <Icon name="info" size={20} color={t.muted} />
           <Text style={[caption, { color: t.muted }]}>{muscleCopy.typical}</Text>
         </Pressable>
@@ -146,16 +152,23 @@ export function MuscleSets({ db, today }: { db: Db; today: string }) {
         </Pressable>
       ) : null}
       {week.other > 0 ? <Text style={[caption, { color: t.muted }]}>{fmt(muscleCopy.other, { n: num(week.other) })}</Text> : null}
-      <AdaptiveSheet open={typical} onClose={() => setTypical(false)} cover="bottom" inner="pane" title={muscleCopy.typical} testID="muscle-sets-sheet" returnFocusRef={infoRef}>
-        <View style={{ gap: 12 }}>
-          {muscleCopy.sheet.map((p) => (
-            <Text key={p} style={[body, { color: t.text }]}>
-              {p}
-            </Text>
-          ))}
-        </View>
-      </AdaptiveSheet>
     </View>
+  );
+}
+
+/** The research context, at screen level (cover: a bottom sheet; wide: a side sheet). */
+export function TypicalSheet({ from, onClose }: { from: InfoRef; onClose: () => void }) {
+  const { t } = useTheme();
+  return (
+    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={muscleCopy.typical} testID="muscle-sets-sheet" returnFocusRef={from}>
+      <View style={{ gap: 12 }}>
+        {muscleCopy.sheet.map((p) => (
+          <Text key={p} style={[body, { color: t.text }]}>
+            {p}
+          </Text>
+        ))}
+      </View>
+    </AdaptiveSheet>
   );
 }
 

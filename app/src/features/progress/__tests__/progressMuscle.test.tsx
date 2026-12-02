@@ -171,6 +171,24 @@ describe("Progress › This week's sets", () => {
     expect(await screen.findByText(/10 or more sets a week per muscle/)).toBeOnTheScreen();
   });
 
+  // QA 2, #473: the sheet was drawn inside the card, so low on the cover it opened under the tab bar
+  it.each([
+    ['cover, font 1.0', 360, 1],
+    ['cover, font 2.0', 360, 2],
+    ['unfolded, font 1.0', WIDE_BREAKPOINT + 100, 1],
+    ['unfolded, font 2.0', WIDE_BREAKPOINT + 100, 2],
+  ])("%s: What's typical? opens at screen level, outside the card, and closes", async (_name, width, fontScale) => {
+    setDims({ width, fontScale });
+    gymDay('2026-11-23', ['chest-press']);
+    await renderProgress();
+    await fireEvent.press(screen.getByTestId('muscle-sets-typical'));
+    const sheet = await screen.findByTestId('muscle-sets-sheet-panel');
+    const inside = (node: { parent: unknown } | null, root: unknown): boolean => (node ? node === root || inside(node.parent as { parent: unknown } | null, root) : false);
+    expect(inside(sheet as never, screen.getByTestId('muscle-sets'))).toBe(false);
+    expect(screen.getByText(/10 or more sets a week per muscle/)).toBeOnTheScreen();
+    expect(screen.getAllByTestId('muscle-sets-sheet-panel')).toHaveLength(1);
+  });
+
   it('copy: no target, goal, minimum or judgement words; the range once', () => {
     const all = JSON.stringify(muscleCopy).toLowerCase();
     expect(all).not.toMatch(/target|goal|minimum|behind|too few|too low|deficit|\bred\b|green|should/);

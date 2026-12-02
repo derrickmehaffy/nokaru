@@ -38,7 +38,7 @@ import type { Db } from '@/data/db';
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { copy, fmt } from './copy';
 import { nextSequenceNo, saveSession } from './data';
-import { loadDraft } from './draft';
+import { isOpenDraft, loadDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { inclineFeedback, type InclineFeedbackRow } from './inclineSchema';
 import { FINISHER_MINUTES } from './library';
@@ -94,7 +94,7 @@ export const MIN_WALK_SAVE_MIN = 5;
  */
 export function walkGymNow(db: Db, now: number = clockNow()): { gymClientId: string | null; equipment: EquipmentProfileValue } {
   const d = loadDraft();
-  if (d !== null && d.sequenceNo >= nextSequenceNo(db)) return { gymClientId: d.gymClientId, equipment: d.equipment };
+  if (isOpenDraft(d, nextSequenceNo(db))) return { gymClientId: d.gymClientId, equipment: d.equipment };
   const gym = gymForSession(db, profileToday(now));
   return { gymClientId: gym?.clientId ?? null, equipment: walkEquipment(gym) };
 }
