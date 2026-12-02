@@ -108,7 +108,9 @@ so the address never appears in a request or proxy log.
 
 - **200:** the same answer as §2 (a recipe trimmed to the caps, or `unknown` with `wanted: "recipe"`
   when the page holds no recipe), plus `"site": "example.com"`: the page's host, for the app to prefill
-  `source` ("Imported from example.com"). Never the path or query.
+  `source` ("Imported from example.com"). It's the **plain host, lowercase**, with no port, user name,
+  path or query, and **at most 100 characters**; a longer host answers `site: null`, so "Imported
+  from " plus it always fits `source`'s 120.
 - **422 `import_failed`:** **one code for every failure to fetch**, whatever the cause (a refused
   address or host, DNS, TLS, a timeout, a redirect, the wrong type, too big, an HTTP error). The app
   says "Couldn't read that page"; the code tells the caller nothing about the server's network.
