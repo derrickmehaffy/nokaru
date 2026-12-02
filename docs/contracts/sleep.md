@@ -43,8 +43,11 @@ Every row is Health Connect data:
 - **Export:** included, as every per-user type. **Account deletion:** hard-deleted, tombstones
   included.
 - **The connector:** no tool reads sleep in v1. The type is mapped to the **`health_connect` area**
-  (mcp-write.md §2), and its `source` is `health_connect`, so the SEC-031 filter in `lib/owned.ts`
+  (the area table in [`mcp-write.md`](mcp-write.md) §1), and its `source` is `health_connect`, so the SEC-031 filter in `lib/owned.ts`
   leaves every row out without that area. A future `list_sleep` tool comes with its own review.
+- **The check-in's sleep line** (the week's average, nights recorded, bedtime consistency) is worked
+  out on the device when it's shown, from these rows. It's **never stored in check-in `stats`**, so
+  nothing about sleep reaches Claude through the `checkins` area (security on #432).
 
 ## 3. Older apps and servers
 
