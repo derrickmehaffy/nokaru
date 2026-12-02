@@ -94,6 +94,14 @@ it('never writes through a symlink, even with --force', () => {
   expect(readFileSync(elsewhere, 'utf8')).toBe('THEIRS=1\n');
 });
 
+it('never replaces a directory named .env, even with --force (security on #405)', () => {
+  mkdirSync(join(server, '.env'));
+  const out = run('--force');
+  expect(out.status).not.toBe(0);
+  expect(out.stderr).toMatch(/not a regular file/);
+  expect(execFileSync('ls', ['-a', join(server, '.env')], { encoding: 'utf8' }).trim().split('\n')).toEqual(['.', '..']);
+});
+
 it('refuses when .env is not git-ignored, or the port is bad; leaves no temp file', () => {
   writeFileSync(join(root, '.gitignore'), '');
   expect(run().stderr).toMatch(/not git-ignored/);

@@ -35,6 +35,7 @@ example="$server/.env.example"
 target="$server/.env"
 [ -f "$example" ] || die "no .env.example in $server"
 [ -L "$target" ] && die "$target is a symlink: refusing to write through it"
+[ -e "$target" ] && [ ! -f "$target" ] && die "$target is not a regular file: refusing to replace it"
 if [ -e "$target" ] && [ "$force" != true ]; then die "$target exists: refusing to overwrite (pass --force to replace it)"; fi
 git -C "$server" check-ignore -q "$target" 2>/dev/null || die "$target is not git-ignored here: refusing to write secrets"
 command -v openssl >/dev/null || die "openssl is needed to generate the secrets"
@@ -91,8 +92,8 @@ declare -A written=()
 } >"$tmp"
 
 # Development only, checked on what was written: no placeholder secret, no remote URL, no key
-if grep -qiE '^[A-Z_]+=.*tobemodified' "$tmp"; then die "a placeholder secret survived: .env not written"; fi
-if grep -qE '^[A-Z_]+=.*https?://' "$tmp"; then die "a URL survived: .env not written"; fi
+if grep -qiE '^[A-Z][A-Z0-9_]*=.*tobemodified' "$tmp"; then die "a placeholder secret survived: .env not written"; fi
+if grep -qE '^[A-Z][A-Z0-9_]*=.*https?://' "$tmp"; then die "a URL survived: .env not written"; fi
 if grep -qE '^ANTHROPIC_API_KEY=.+' "$tmp"; then die "an Anthropic key survived: .env not written"; fi
 
 chmod 600 "$tmp"
