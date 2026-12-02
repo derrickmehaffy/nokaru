@@ -184,7 +184,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     if (!next || typeof next !== 'object' || 'totalKcal' in next) return next;
     if ((next as { activeKcal?: unknown }).activeKcal != null) return next;
     const total = stored && typeof stored === 'object' ? (stored as { totalKcal?: unknown }).totalKcal : undefined;
-    return typeof total === 'number' ? { ...(next as object), totalKcal: total } : next;
+    if (typeof total !== 'number') return next;
+    const merged = { ...(next as object), totalKcal: total } as { activeKcal?: unknown; totalKcal: number };
+    // The never-both rule on the merged object too (security on #511), not only on what was sent
+    if (merged.activeKcal != null) refuse('total_and_active_kcal', 'totalKcal', 'totalKcal only when activeKcal is null');
+    return merged;
   };
   /** Whether an `enrichment` value would take a stored total (keepTotalKcal). */
   const mayKeepTotal = (next: unknown) =>

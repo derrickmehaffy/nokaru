@@ -151,6 +151,24 @@ describe('an object without the totalKcal key keeps the stored total (1.4–1.6 
     expect(other.body.data.cardio[0].enrichment.totalKcal ?? null).toBeNull();
   });
 
+  it('never copied from another user’s row or another session’s row', async () => {
+    const mine = await newActivity();
+    const B = await createUser({ role: 'Member' });
+    // Another user's id: not theirs, so nothing is read from it and nothing changes
+    const other = await request().put(`${activity.path}/${mine}`).set(as(B.token)).send({ data: { enrichment: OLD_READ } });
+    expect([403, 404]).toContain(other.status);
+    // B's own row without a stored total takes none, though A's row has one
+    const theirs = (await request().post(activity.path).set(as(B.token)).send({ data: { ...activity.input(), enrichment: OLD_READ } })).body.data.documentId as string;
+    const res = await request().put(`${activity.path}/${theirs}`).set(as(B.token)).send({ data: { enrichment: OLD_READ } });
+    expect(res.status).toBe(200);
+    expect(res.body.data.enrichment.totalKcal ?? null).toBeNull();
+    // Another of A's own sessions with no total takes none from the first
+    const second = (await request().post(activity.path).set(as(A.token)).send({ data: { ...activity.input(), enrichment: OLD_READ } })).body.data.documentId as string;
+    expect((await put(activity.path, second, { enrichment: OLD_READ })).body.data.enrichment.totalKcal ?? null).toBeNull();
+    // A's own row still has its total
+    expect((await put(activity.path, mine, { enrichment: OLD_READ })).body.data.enrichment.totalKcal).toBe(418.5);
+  });
+
   it('a cardioEnrichment patch', async () => {
     const id = await newSession();
     const res = await put(session.path, id, { cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: OLD_READ }] });
