@@ -48,7 +48,7 @@ export interface HcState {
   sleepOrigin: string | null;
   /** The apps seen writing sleep (package names), for the Sleep-from picker. */
   sleepOrigins: string[];
-  /** The last completed sleep read (ISO): the first read takes 30 nights, later ones the last 3. */
+  /** The last completed sleep read (ISO): the first read takes 30 nights, later ones the last 14. */
   lastSleepReadAt: string | null;
 }
 
