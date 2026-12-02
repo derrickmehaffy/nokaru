@@ -516,6 +516,8 @@ export const SAMPLE_WEIGHT_PREFIX = 'nokaru-dev-sample-weight-';
 
 /** A Health Connect record id as it's stored in `externalId` (Security on P3): anything else is skipped. */
 const HC_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** A Health Connect record id as `externalId` stores it (Security on P3). */
+export const isHcId = (id: unknown): id is string => typeof id === 'string' && HC_ID.test(id);
 
 /**
  * A record as the import needs it, or null (skipped): an id that isn't a Health Connect id, no

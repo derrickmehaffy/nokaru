@@ -14,7 +14,7 @@ import { logWeight } from '@/features/progress/logic';
 import { useSession } from '@/state/session';
 import { setHcForTests, type HcWeight, type WeightChanges } from '../hc';
 import { clearHealthConnection, HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
-import { chooseOrigin, localDateOfWeight, planWeights, readWeights, type WeightRowLite } from '../readWeights';
+import { chooseOrigin, chooseWeightOrigin, confirmHeldWeighIn, isOdd, localDateOfWeight, planWeights, readWeights, rejectHeldWeighIn, type WeightRowLite } from '../readWeights';
 
 const NOW = new Date('2026-12-02T15:00:00.000Z');
 const SCALE = 'com.withings.wiscale2';
@@ -72,6 +72,30 @@ describe('the plan', () => {
     expect(plan([], [row({ externalId: 'a', source: 'health_connect' })], ['a'])).toEqual([{ kind: 'delete', clientId: 'c1' }]);
     expect(plan([], [row({ externalId: 'a', source: 'manual' })], ['a'])).toEqual([]);
     expect(plan([w('a')], [], ['a'])).toEqual([]); // upserted then deleted in one batch: nothing
+  });
+});
+
+describe('Is this you? (PR 2: the PM, 3 kg or 5%, whichever is smaller)', () => {
+  it('far from the trend: over 3 kg, or over 5% for a light trend', () => {
+    expect(isOdd(93.4, 90)).toBe(true); // 3.4 kg > min(3, 4.5)
+    expect(isOdd(92.9, 90)).toBe(false);
+    expect(isOdd(52.6, 50)).toBe(true); // 2.6 kg > min(3, 2.5)
+    expect(isOdd(70, null)).toBe(false); // no trend yet: nothing is held
+  });
+
+  it('held instead of saved; a held or rejected record is never imported; a deletion unholds it', () => {
+    const now = Date.parse('2026-12-02T15:00:00.000Z');
+    const base = { deletions: [] as string[], rows: [], origin: SCALE, now, trendKg: 80 };
+    expect(planWeights({ ...base, upserts: [w('a', { kg: 90.5 }), w('b', { kg: 80.4, time: '2026-12-02T10:00:00.000Z' })] }).map((a) => a.kind)).toEqual(['hold', 'create']);
+    expect(planWeights({ ...base, upserts: [w('a', { kg: 90.5 })], held: new Set(['a']) })).toEqual([]);
+    expect(planWeights({ ...base, upserts: [w('a', { kg: 80 })], rejected: new Set(['a']) })).toEqual([]);
+    expect(planWeights({ ...base, upserts: [], deletions: ['a'], held: new Set(['a']) })).toEqual([{ kind: 'unhold', id: 'a' }]);
+  });
+
+  it('after switching apps, the new app’s copy of a reading already in is never a second weigh-in', () => {
+    const now = Date.parse('2026-12-02T15:00:00.000Z');
+    const imported = row({ externalId: 'old', source: 'health_connect' });
+    expect(planWeights({ upserts: [w('new', { origin: SH, kg: 90.55 })], deletions: [], rows: [imported], origin: SH, now })).toEqual([]);
   });
 });
 
@@ -216,9 +240,48 @@ describe('reading', () => {
     warn.mockRestore();
   });
 
+  it('a far-off reading is held on the phone, not saved: Yes saves it, No drops it for good; held at most 10', async () => {
+    await logWeight(db, { weightKg: 80, tz: 'UTC', at: Date.parse('2026-11-30T07:00:00.000Z') });
+    records = [w('far', { kg: 95 }), ...Array.from({ length: 11 }, (_, i) => w(`x${i}`, { kg: 60, time: `2026-11-2${i % 10}T07:0${i % 10}:00.000Z` }))];
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    const s1 = readHealthState();
+    expect(s1.weightPending).toHaveLength(10);
+    expect(s1.weightPending.at(-1)?.id).toBe('far'); // the newest are kept
+    expect(listOps(db).filter((o) => o.entity === 'weight_entries').map((o) => o.op)).toEqual(['create']); // only the typed one
+    await confirmHeldWeighIn(db, 'far', 'UTC');
+    expect(db.select().from(weightEntries).all().find((r) => r.externalId === 'far')).toMatchObject({ source: 'health_connect', weightKg: 95 });
+    rejectHeldWeighIn('x9');
+    expect(readHealthState().weightRejected).toEqual(['x9']);
+    expect(readHealthState().weightPending.map((p) => p.id)).not.toContain('x9');
+    // Read again: neither comes back to be asked about
+    setHealthState({ weightToken: null });
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    expect(readHealthState().weightPending.map((p) => p.id)).not.toContain('x9');
+    expect(db.select().from(weightEntries).all().filter((r) => r.externalId === 'far')).toHaveLength(1);
+  });
+
+  it('Yes re-checks what it saves: a bad id or an impossible weight is dropped, never saved (Security on #446)', async () => {
+    setHealthState({
+      weightPending: [
+        { id: 'bad id!', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 90 },
+        { id: 'ok-1', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 12 },
+      ],
+    });
+    await confirmHeldWeighIn(db, 'bad id!', 'UTC');
+    await confirmHeldWeighIn(db, 'ok-1', 'UTC');
+    expect(db.select().from(weightEntries).all()).toEqual([]);
+    expect(readHealthState().weightPending).toEqual([]);
+  });
+
+  it('choosing another app: a fresh read of it, the held list cleared', () => {
+    setHealthState({ weightOrigin: SCALE, weightToken: 't0', weightPending: [{ id: 'a', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 99 }] });
+    chooseWeightOrigin(SH);
+    expect(readHealthState()).toMatchObject({ weightOrigin: SH, weightToken: null, weightPending: [] });
+  });
+
   it('an account wipe forgets the token, the source and the switch', () => {
     setHealthState({ weightToken: 't0', weightOrigin: SCALE, weightOrigins: [SCALE] });
     clearHealthConnection();
-    expect(readHealthState()).toMatchObject({ weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [] });
+    expect(readHealthState()).toMatchObject({ weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], weightPending: [], weightRejected: [] });
   });
 });
