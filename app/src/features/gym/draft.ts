@@ -158,9 +158,10 @@ export interface GymDraft {
    */
   startNow?: StartNow;
   /**
-   * "Do this again" (P14 phase 1): the saved session (its clientId) this one repeats. Local to this
-   * device and this draft, like startNow: toSessionInput never sends it. A repeat reuses the current
-   * highest plan sequenceNo (and so its planWeek), so saving it never advances the plan (PM).
+   * "Do this again" (P14): the saved session (its clientId) this one repeats. Saved on the row as
+   * `repeatOf` (phase 2), sent to the server only with `gymRepeats` (sync.ts FLAGGED_FIELDS). A
+   * repeat reuses the current highest plan sequenceNo (and so its planWeek), so saving it never
+   * advances the plan (PM).
    */
   repeatOf?: string;
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
@@ -766,6 +767,8 @@ export function toSessionInput(
     sets: sets.slice(0, 60),
     cardio,
     gymId: draft.gymClientId,
+    // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
+    ...(draft.repeatOf ? { repeatOf: draft.repeatOf } : {}),
   };
 }
 
