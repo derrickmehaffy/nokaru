@@ -244,6 +244,10 @@ The server can't see Health Connect, so these rules are the app's. The server en
   most. Its `hcRecordId` and `hcOrigin` are the ones stored. Any other record that meets the
   overlap rule for the same workout also gets **no row**: it's the same activity from another app,
   and a row would count it twice (a design anti-goal).
+- **Which record is kept.** When several records are one activity (under the rules above), the one
+  kept is the earliest `startedAt`, then `hcOrigin`, then the record id. So the result doesn't
+  depend on the order Health Connect returns them, and every phone keeps the same one. App tests
+  check that three orders give the same result.
 - **Between imports.** A record that overlaps an imported workout by more than half of the
   shorter one also gets **no row**, whether that workout is already stored or was created earlier
   in the same pass. So one walk recorded by both Zepp and Samsung Health counts once.
