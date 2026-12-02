@@ -378,6 +378,16 @@ describe('distanceSource (activity.md §1a)', () => {
     expect((await put(id, { distanceM: null, distanceSource: 'gps' })).status).toBe(400);
   });
 
+  it('a source alone is checked against the stored row: 200 onto a distance, 400 onto none (QA 3 on #403)', async () => {
+    const withDistance = (await create({ distanceM: 1200 })).body.data.documentId as string;
+    expect((await put(withDistance, { distanceSource: 'gps' })).body.data).toMatchObject({ distanceM: 1200, distanceSource: 'gps' });
+    const none = (await create({ distanceM: null })).body.data.documentId as string;
+    const bad = await put(none, { distanceSource: 'gps' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.code).toBe('distance_source_without_distance');
+    expect((await stored(none)).distanceSource).toBeNull();
+  });
+
   it('another user’s session: 404, unchanged', async () => {
     const id = (await create({ distanceM: 1200, distanceSource: 'gps' })).body.data.documentId as string;
     const B = await createUser({ role: 'Member' });
