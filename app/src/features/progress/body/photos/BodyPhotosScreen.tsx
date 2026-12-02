@@ -22,7 +22,7 @@ import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { BodyImage } from './BodyImage';
-import { pfmt, photoCopy } from './copy';
+import { dayText, pfmt, photoCopy } from './copy';
 import { deleteAllPhotos, deletePhoto, listPhotos, reconcilePhotos, savePhoto, setPhotosOn } from './data';
 import { BODY_POSES, type BodyPhotoRow, type BodyPose } from './schema';
 
@@ -51,6 +51,7 @@ export function BodyPhotosScreen() {
   const [viewing, setViewing] = useState<BodyPhotoRow | null>(null);
   const [comparing, setComparing] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [confirmOne, setConfirmOne] = useState(false);
   const [error, setError] = useState(false);
 
   const days = useMemo(() => {
@@ -87,10 +88,10 @@ export function BodyPhotosScreen() {
             <Button variant="secondary" icon="compare" title={photoCopy.compare} onPress={() => setComparing(true)} />
             {days.map(([date, photos]) => (
               <View key={date} style={{ gap: 8 }} testID={`body-photos-day-${date}`}>
-                <Text style={[sectionLabel, { color: t.muted }]}>{date}</Text>
+                <Text style={[sectionLabel, { color: t.muted }]}>{dayText(date)}</Text>
                 <View style={styles.row}>
                   {photos.map((p) => (
-                    <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[p.pose], date })} onPress={() => setViewing(p)} style={styles.thumbWrap}>
+                    <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[p.pose], date: dayText(date) })} onPress={() => setViewing(p)} style={styles.thumbWrap}>
                       <BodyImage file={p.file} style={[styles.thumb, { backgroundColor: t.surface2 }]} testID={`body-photo-${p.id}`} />
                       <Text style={[caption, { color: t.muted }]}>{photoCopy.pose[p.pose]}</Text>
                     </Pressable>
@@ -101,6 +102,7 @@ export function BodyPhotosScreen() {
             <Button variant="plain" icon="delete" title={photoCopy.deleteAll} onPress={() => setConfirmAll(true)} />
           </>
         )}
+        {rows.length > 0 ? <Text style={[caption, { color: t.muted }]}>{photoCopy.turnOffNote}</Text> : null}
         <Button
           variant="plain"
           title={photoCopy.turnOff}
@@ -112,18 +114,30 @@ export function BodyPhotosScreen() {
       </ScrollView>
 
       {viewing ? (
-        <AdaptiveSheet open onClose={() => setViewing(null)} cover="full" inner="pane" title={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[viewing.pose], date: viewing.localDate })} testID="body-photo-full">
+        <AdaptiveSheet open onClose={() => {
+            setConfirmOne(false);
+            setViewing(null);
+          }} cover="full" inner="pane" title={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[viewing.pose], date: dayText(viewing.localDate) })} testID="body-photo-full">
           <View style={{ gap: 12 }}>
             <BodyImage file={viewing.file} style={styles.full} />
-            <Button
-              variant="secondary"
-              icon="delete"
-              title={photoCopy.deleteOne}
-              onPress={() => {
-                deletePhoto(db, viewing.id);
-                setViewing(null);
-              }}
-            />
+            {confirmOne ? (
+              <View accessibilityRole="alert" style={{ gap: 8 }} testID="body-photo-delete-confirm">
+                <Text style={[body, { color: t.text }]}>{photoCopy.deleteOneTitle}</Text>
+                <Text style={[caption, { color: t.muted }]}>{photoCopy.deleteOneBody}</Text>
+                <Button
+                  icon="delete"
+                  title={photoCopy.deleteOne}
+                  onPress={() => {
+                    deletePhoto(db, viewing.id);
+                    setConfirmOne(false);
+                    setViewing(null);
+                  }}
+                />
+                <Button variant="plain" title={photoCopy.cancel} onPress={() => setConfirmOne(false)} />
+              </View>
+            ) : (
+              <Button variant="secondary" icon="delete" title={photoCopy.deleteOne} onPress={() => setConfirmOne(true)} />
+            )}
             <Button variant="plain" title={photoCopy.close} onPress={() => setViewing(null)} />
           </View>
         </AdaptiveSheet>
@@ -199,8 +213,8 @@ function CompareSheet({ rows, initialPose, onClose }: { rows: readonly BodyPhoto
             <View style={styles.row}>
               {[from, to].map((p, i) => (
                 <View key={i} style={{ flex: 1, gap: 4 }}>
-                  <Text style={[label, { color: t.muted }]}>{`${i === 0 ? photoCopy.from : photoCopy.to} · ${p.localDate}`}</Text>
-                  <BodyImage file={p.file} style={styles.compare} label={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[p.pose], date: p.localDate })} />
+                  <Text style={[label, { color: t.muted }]}>{`${i === 0 ? photoCopy.from : photoCopy.to} · ${dayText(p.localDate)}`}</Text>
+                  <BodyImage file={p.file} style={styles.compare} label={pfmt(photoCopy.photoLabel, { pose: photoCopy.pose[p.pose], date: dayText(p.localDate) })} />
                 </View>
               ))}
             </View>
@@ -222,7 +236,7 @@ function DateChips({ label: title, rows, selected, onPick }: { label: string; ro
       <ScrollView horizontal contentContainerStyle={styles.row}>
         {rows.map((r, i) => (
           <Pressable key={r.id} accessibilityRole="radio" accessibilityState={{ checked: r.id === selected }} onPress={() => onPick(i)} style={[styles.chip, { backgroundColor: r.id === selected ? t.surfaceHi : t.surface2 }]}>
-            <Text style={[body, { color: t.text }]}>{r.localDate}</Text>
+            <Text style={[body, { color: t.text }]}>{dayText(r.localDate)}</Text>
           </Pressable>
         ))}
       </ScrollView>

@@ -382,9 +382,11 @@ export async function signOut(notice: AuthNotice = null): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
-  // Progress photos never outlive a sign-out (P10 S5; Settings warns with the count first). Their
-  // rows go when the photos are next shown (body/photos/data.ts reconcilePhotos) or with the wipe.
-  clearBodyPhotos();
+  // Progress photos (P10 S5, PM ruling on #475): a sign-out the user chooses deletes them, after
+  // the warning with the count (Settings, Sessions, "Can't reach the server", the switch sheet).
+  // A forced one (a `notice`: two-step now required) keeps them, as a 401 does: the same person
+  // signs back in, and another account gets the switch sheet before anything is wiped.
+  if (notice == null) clearBodyPhotos();
   // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
   try {
     await post('/sign-out', {}, { withToken: true });

@@ -22,6 +22,9 @@ export const photoCopy = {
   cancel: 'Cancel',
   close: 'Close',
   turnOff: 'Turn off progress photos',
+  turnOffNote: 'Turning off keeps the photos already on this phone. Delete all removes them.',
+  deleteOneTitle: 'Delete this photo?',
+  deleteOneBody: 'It’s deleted from this phone. It can’t be undone.',
   pose: { front: 'Front', side: 'Side', back: 'Back' },
   poseHint: {
     front: 'Stand facing the camera, arms relaxed a little away from your sides.',
@@ -50,3 +53,9 @@ export const pfmt = (s: string, vars: Record<string, string | number>) => {
   const all: Record<string, string | number> = { photos: vars.count === 1 ? 'photo' : 'photos', are: vars.count === 1 ? 'is' : 'are', ...vars };
   return s.replace(/\{(\w+)\}/g, (_, k: string) => String(all[k]));
 };
+
+/** "Nov 28, 2026" for a YYYY-MM-DD (the calendar day as stored, no timezone shift). */
+export function dayText(localDate: string): string {
+  const [y, m, d] = localDate.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+}

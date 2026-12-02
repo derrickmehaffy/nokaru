@@ -5,7 +5,7 @@
  * count; Settings › Sign out warns with the count first (S5).
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { lbToKg, type Profile } from '@nokaru/shared';
 import * as ImagePicker from 'expo-image-picker';
 import Storage from 'expo-sqlite/kv-store';
@@ -178,6 +178,26 @@ it('the photos screen holds FLAG_SECURE, draws photos from the module folder onl
   await screen.findByText(photoCopy.empty);
   expect(mockFiles.size).toBe(0);
   expect(db.select().from(bodyPhotos).all()).toEqual([]);
+});
+
+it('readable day headings; Delete photo asks first; Turn off says the photos stay (QA 2 on #475)', async () => {
+  Storage.setItemSync(PHOTOS_ON_KEY, '1');
+  addPhoto('2026-11-28', 'front', 'a');
+  addPhoto('2026-11-28', 'side', 'b');
+  await render('/body-photos');
+  expect(await screen.findByText('Nov 28, 2026')).toBeOnTheScreen();
+  expect(screen.getByText(photoCopy.turnOffNote)).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Front photo, Nov 28, 2026' }));
+  await fireEvent.press(await screen.findByRole('button', { name: photoCopy.deleteOne }));
+  // Asked first: nothing deleted yet
+  expect(screen.getByTestId('body-photo-delete-confirm')).toBeOnTheScreen();
+  expect(db.select().from(bodyPhotos).all()).toHaveLength(2);
+  await fireEvent.press(screen.getByRole('button', { name: photoCopy.cancel }));
+  expect(db.select().from(bodyPhotos).all()).toHaveLength(2);
+  await fireEvent.press(screen.getByRole('button', { name: photoCopy.deleteOne }));
+  await fireEvent.press(screen.getAllByRole('button', { name: photoCopy.deleteOne }).at(-1)!);
+  await waitFor(() => expect(db.select().from(bodyPhotos).all().map((r) => r.pose)).toEqual(['side']));
+  expect(mockFiles.has(NAME('a'))).toBe(false);
 });
 
 it('a row whose file was deleted at sign-out is dropped when the photos are shown', async () => {

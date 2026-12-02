@@ -4,8 +4,10 @@
  * - the Sign out button (signOut): the files are deleted and photos are off again;
  * - an account switch (the account guard's wipe, silent or "discard"): files and rows;
  * - an account wipe (wipeLocal: server switch, account delete): files and rows.
- * A forced sign-out (a 401) keeps them, like every other local entry, until the next account's
- * check wipes them: the owner isn't asked first, so nothing is deleted without the warning.
+ * A forced sign-out keeps them (PM ruling on #475): a 401 (expired or revoked session), two-step
+ * now required, or a changed password. The same person signs back in. A different account gets the
+ * account-switch sheet whenever photos exist, even with nothing unsynced, and nothing is wiped
+ * until it's confirmed.
  */
 import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
@@ -13,7 +15,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
 import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
 import { signOut } from '@/auth/client';
-import { expireSession } from '@/auth/state';
+import { clearLocalSession, expireSession } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
 import { PHOTOS_ON_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
 import { bodyPhotos } from '@/features/progress/body/photos/schema';
@@ -21,9 +23,10 @@ import { wipeLocal } from '@/features/settings/serverSwitch';
 import { setServerUrl } from '@/state/serverUrl';
 import BodyCamera from '../../../modules/nokaru-body-camera';
 
+const mockNames: string[] = [];
 jest.mock('../../../modules/nokaru-body-camera', () => ({
   __esModule: true,
-  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: jest.fn(() => []), clear: jest.fn(() => 0) },
+  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: jest.fn(() => [...mockNames]), clear: jest.fn(() => (mockNames.length = 0)) },
   BodyCameraView: null,
 }));
 jest.mock('expo-secure-store', () => {
@@ -42,6 +45,7 @@ let db: Db;
 const addRow = () => db.insert(bodyPhotos).values({ localDate: '2026-12-02', pose: 'front', file: `${'a'.repeat(32)}.jpg` }).run();
 beforeEach(() => {
   clear.mockClear();
+  mockNames.length = 0;
   db = createDb('memory');
   secure.__store.clear();
   secure.__store.set(AUTH_TOKEN_KEY, 'test-token');
@@ -57,9 +61,40 @@ it('the Sign out button deletes the photos and turns them off', async () => {
   expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBeNull();
 });
 
-it('a forced sign-out (401) deletes nothing: the next account check does', async () => {
+describe('a forced sign-out keeps the photos', () => {
+  beforeEach(() => mockNames.push(`${'a'.repeat(32)}.jpg`));
+  it('a 401 (expired or revoked session)', async () => {
+    await expireSession();
+    expect(clear).not.toHaveBeenCalled();
+  });
+  it('two-step now required (the gate signs out with that notice)', async () => {
+    await signOut('twoFactorRequired');
+    expect(clear).not.toHaveBeenCalled();
+    expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBe('1');
+    const fs = jest.requireActual<typeof import('fs')>('fs');
+    expect(fs.readFileSync(require.resolve('@/auth/gate'), 'utf8')).toMatch(/onTwoFactorRequired\(\(\) => void signOut\('twoFactorRequired'\)\)/);
+  });
+  it('a changed password', async () => {
+    await clearLocalSession('passwordChanged');
+    expect(clear).not.toHaveBeenCalled();
+  });
+});
+
+it('401, then a different account with nothing unsynced: the switch sheet, and the photos go only on Discard', async () => {
+  Storage.setItemSync(USER_ID_KEY, 'account-a');
+  addRow();
+  mockNames.push(`${'a'.repeat(32)}.jpg`);
   await expireSession();
   expect(clear).not.toHaveBeenCalled();
+  const guard = createAccountGuard(db);
+  // Nothing unsynced, but photos on the phone: never a silent wipe
+  await expect(guard.check('account-b')).resolves.toEqual({ ok: false, reason: 'otherAccount', pending: 0 });
+  expect(clear).not.toHaveBeenCalled();
+  expect(db.select().from(bodyPhotos).all()).toHaveLength(1);
+  expect(Storage.getItemSync(USER_ID_KEY)).toBe('account-a');
+  await guard.discard('account-b');
+  expect(clear).toHaveBeenCalled();
+  expect(db.select().from(bodyPhotos).all()).toEqual([]);
 });
 
 it('an account switch deletes files and rows: a silent wipe, and "discard"', async () => {
