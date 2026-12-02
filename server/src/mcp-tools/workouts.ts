@@ -11,8 +11,16 @@ const ACTIVITY = 'api::activity-session.activity-session';
 export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'effort', 'notes', 'enrichment'];
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
-/** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
+/** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
+
+/**
+ * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
+ * last plan session saves its number again), the latest startedAt. Never by row id, which is sync
+ * order: a repeat logged offline and synced late is still the latest.
+ */
+export const latestSessionFirst = (a: Record<string, unknown>, b: Record<string, unknown>): number =>
+  Number(b.sequenceNo) - Number(a.sequenceNo) || (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
@@ -203,7 +211,7 @@ export const workoutTools = () => [
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userPrefs(ctx);
-      const sessions = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 });
+      const sessions = (await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 })).sort(latestSessionFirst);
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
       const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
