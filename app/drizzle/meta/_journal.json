@@ -159,8 +159,15 @@
     {
       "idx": 22,
       "version": "6",
-      "when": 1796199873434,
-      "tag": "0022_sleep_nights",
+      "when": 1796199123439,
+      "tag": "0022_session_effort",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796202723330,
+      "tag": "0023_sleep_nights",
       "breakpoints": true
     }
   ]

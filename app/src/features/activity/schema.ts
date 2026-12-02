@@ -47,6 +47,8 @@ export const activitySessions = sqliteTable(
     hcOrigin: text('hcOrigin'),
     enrichment: text('enrichment', { mode: 'json' }).$type<ActivityEnrichment>(),
     timeZone: text('timeZone'),
+    /** The user's 0–10 "how hard overall?" (session-effort.md, 1.6); null: not rated. */
+    effort: integer('effort'),
   },
   (t) => [index('activity_sessions_localDate_idx').on(t.localDate), index('activity_sessions_hcRecordId_idx').on(t.hcRecordId)],
 );

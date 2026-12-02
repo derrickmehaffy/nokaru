@@ -90,6 +90,9 @@ describe("History's day rows", () => {
     expect(activityRowNote(row({ hcOrigin: 'com.example.trailrunner', feel: 'hard' }))).toBe('from Trailrunner');
     expect(activityRowNote(row({ feel: 'easy' }))).toBe('Felt easy');
     expect(activityRowNote(row())).toBeNull();
+    // Session effort (P13): shown when rated, after the minutes
+    expect(activityRowText(row({ effort: 7 }), 'UTC', 'imperial')).toContain(' min · Effort 7');
+    expect(activityRowText(row(), 'UTC', 'imperial')).not.toContain('Effort');
   });
 
   it("shows the day's live workouts in order", async () => {

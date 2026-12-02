@@ -64,7 +64,7 @@ const statements = (file: string) =>
 
 const T = '2026-11-28T12:00:00.000Z';
 /** Columns later migrations add to workout_sessions, as an upgraded row holds them (0017). */
-const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null });
+const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null, effort: null });
 /** Columns later migrations add to gyms, as an upgraded row holds them (0018). */
 const laterGymColumns = (r: unknown) => ({ ...(r as object), plates: null });
 /** Columns later migrations add to meal_entries, as an upgraded row holds them (0015, 0020). */
@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0022 in order, 0022_sleep_nights last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0023 in order, 0023_sleep_nights last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -115,9 +115,10 @@ describe('migrations (append-only)', () => {
       '0019_user_recipes',
       '0020_receipt_photo_kind',
       '0021_activity_distance_source',
-      '0022_sleep_nights',
+      '0022_session_effort',
+      '0023_sleep_nights',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -126,7 +127,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_sleep_nights.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -235,15 +236,17 @@ describe('migrations (append-only)', () => {
     expect(statements('0020_receipt_photo_kind.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `photoKind` text;']);
     // GPS distance (1.6): one nullable column, nothing else
     expect(statements('0021_activity_distance_source.sql')).toEqual(['ALTER TABLE `activity_sessions` ADD `distanceSource` text;']);
+    // Session effort (P13): one nullable column on each session table, nothing else
+    expect(statements('0022_session_effort.sql')).toEqual(['ALTER TABLE `workout_sessions` ADD `effort` integer;', 'ALTER TABLE `activity_sessions` ADD `effort` integer;']);
   });
 
-  it('0022 only creates sleep_nights, its documentId index and the one-live-night-per-date index (P7)', () => {
-    expect(statements('0022_sleep_nights.sql').map((st) => st.split('(')[0].trim())).toEqual([
+  it('0023 only creates sleep_nights, its documentId index and the one-live-night-per-date index (P7)', () => {
+    expect(statements('0023_sleep_nights.sql').map((st) => st.split('(')[0].trim())).toEqual([
       'CREATE TABLE `sleep_nights`',
       'CREATE UNIQUE INDEX `sleep_nights_documentId_unique` ON `sleep_nights`',
       'CREATE UNIQUE INDEX `sleep_nights_localDate_live_unique` ON `sleep_nights`',
     ]);
-    expect(statements('0022_sleep_nights.sql')[2]).toContain('WHERE "sleep_nights"."deletedAt" IS NULL');
+    expect(statements('0023_sleep_nights.sql')[2]).toContain('WHERE "sleep_nights"."deletedAt" IS NULL');
   });
 
   it('upgrading a 0019 database to 0020 keeps every meal, none of them from a receipt', () => {
@@ -281,7 +284,7 @@ describe('migrations (append-only)', () => {
     const before = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
     h.upgrade();
     const after = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
-    expect(after).toEqual(before.map((r) => ({ ...r, enrichment: null })));
+    expect(after).toEqual(before.map((r) => ({ ...r, enrichment: null, effort: null })));
   });
 
   it('upgrading a 0015 database to 0016 keeps every meal and session, and starts with no activities', () => {
