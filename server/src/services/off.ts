@@ -115,7 +115,7 @@ const OffRecord = z.object({
 });
 
 // Control, bidirectional-override and zero-width characters (security on #404)
-const HIDDEN = /[\p{Cc}؜​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
+const HIDDEN = /[\p{Cc}\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
 /** Plain text: hidden characters removed, spaces collapsed, trimmed, cut to `max`; null if empty. */
 export const plainText = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;

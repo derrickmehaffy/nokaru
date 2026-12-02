@@ -58,10 +58,10 @@ describe('toProduct (§1)', () => {
   });
 
   it('text is plain: bidi, zero-width and control characters removed, cut to length; the first brand only', () => {
-    const product = toProduct(withProduct({ product_name: 'Ch‮eer​ios\u0007\n  Honey', brands: 'Brand A, Brand B', serving_size: 'x'.repeat(300) }));
+    const product = toProduct(withProduct({ product_name: 'Ch\u202Eeer\u200Bios\u0007\n  Honey', brands: 'Brand A, Brand B', serving_size: 'x'.repeat(300) }));
     expect(product).toMatchObject({ name: 'Cheerios Honey', brand: 'Brand A' });
     expect((product as { servingSize: string }).servingSize).toHaveLength(100);
-    expect(plainText('⁦⁧﻿', 10)).toBeNull();
+    expect(plainText('\u2066\u2067\uFEFF', 10)).toBeNull();
   });
 });
 
