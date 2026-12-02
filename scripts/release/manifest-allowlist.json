@@ -5,7 +5,7 @@
     "${applicationId} stands for the APK's package (app.nokaru for the release, app.nokaru.qa for a QA build).",
     "Seeded 2026-12-02 from the v1.4.0 QA build (the qa build type is initWith release: same manifest, debug-signed). Confirm against the first release APK it runs on.",
     "1.5 additions: android.permission.RECORD_AUDIO is voice logging (#390; the 1.5 privacy page has the microphone line). provider com.reactnativeandroidwidget.RNWidgetImageProvider is the home-screen widget (#395; Security GO'd it explicitly): re-check on every react-native-android-widget upgrade.",
-    "1.6 additions (GPS distance, #413): ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (while in use only; ACCESS_BACKGROUND_LOCATION stays blocked), FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION, and WorkoutLocationService (not exported, type location). Drafted from #413's source; confirmed with --print on #413's QA build at the 1.5 cut."
+    "1.6 additions (GPS distance, #413): ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (while in use only; ACCESS_BACKGROUND_LOCATION stays blocked), FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION, and WorkoutLocationService (not exported, type location). Drafted from #413's source; to be confirmed with --print on #413's refreshed QA build before this merges."
   ],
   "permissions": [
     "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
