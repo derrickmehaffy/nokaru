@@ -135,6 +135,25 @@ export const TYPES: TypeCase[] = [
     }),
     update: { feel: 'easy' },
   },
+  {
+    name: 'user-recipe',
+    path: '/api/user-recipes',
+    input: () => ({
+      clientId: uuid(),
+      title: 'Chicken burrito bowl',
+      ingredients: [
+        { qty: '150 g', name: 'chicken breast' },
+        { qty: '1 cup', name: 'rice' },
+      ],
+      steps: ['Cook.', 'Serve.'],
+      servings: 2,
+      prepMinutes: 25,
+      tags: ['lunch'],
+      caloriesPerServing: 520,
+      proteinPerServing: 42,
+    }),
+    update: { title: 'Chicken burrito bowl, extra beans' },
+  },
 ];
 
 let keySeq = 0;
