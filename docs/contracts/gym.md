@@ -52,6 +52,8 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |
 | `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it |
+| `repeatOf` | uuid, or null/absent | P14 phase 2: the `clientId` of the session this repeats ([`gym-repeats.md`](gym-repeats.md)). Stored without a lookup; a `PUT` that omits it keeps it |
+| `routineId`, `routineName` | uuid and string 1–60, or null/absent | P14 phase 2: the saved routine this session came from, and a snapshot of its name ([`gym-repeats.md`](gym-repeats.md)). Set together; a `PUT` that omits them keeps them |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 ### `WorkoutSet`
