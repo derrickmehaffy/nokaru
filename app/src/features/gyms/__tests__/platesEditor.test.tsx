@@ -6,9 +6,9 @@
  * Shown and written only with app-config `gymPlates: true`.
  */
 import { Stack } from 'expo-router';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { DeviceEventEmitter, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
-import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
 import { GymPlates, PLATE_FAMILIES, PRESETS } from '@nokaru/shared';
 
@@ -19,6 +19,7 @@ import GymsIndex from '@/app/settings/gyms/index';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { KEYBOARD_GAP } from '@/ui/useKeyboardAwareScroll';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { listOps } from '@/data/outbox';
@@ -307,6 +308,44 @@ describe('a drag that starts on the sled field scrolls the page (QA on #402)', (
     expect(focus).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Empty weight (sled)' }));
     expect(sled().props.value).toBe('90.5');
+  });
+});
+
+describe('the keyboard: the sled field stays above it (edge to edge, #260)', () => {
+  it('at 2× text on the cover, focusing the sled field pads the frame and scrolls the field clear', async () => {
+    setDims({ width: 360, fontScale: 2 });
+    const g = addGym();
+    await openEditor(g);
+    await fireEvent.press(legPressSwitch());
+    const scroll = () => screen.getByTestId('gym-frame-scroll');
+    const padding = () => StyleSheet.flatten(scroll().props.contentContainerStyle).paddingBottom as number;
+    const base = padding();
+    // The ScrollView mock's instance methods are one shared jest.fn each
+    const scrollTo = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+    scrollTo.mockClear();
+    const raf = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+    // The focused sled field, its bottom at window y 700 + 56, under a keyboard whose top is at 500
+    const focused = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 700, 120, 56),
+    } as never);
+    try {
+      await fireEvent(sled(), 'focus');
+      await act(async () => {
+        DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 340, screenY: 500, screenX: 0, width: 360 } });
+      });
+      expect(padding()).toBe(base + 340);
+      expect(scrollTo).toHaveBeenCalledWith({ y: 256 + KEYBOARD_GAP, animated: true });
+      await act(async () => {
+        DeviceEventEmitter.emit('keyboardDidHide', { endCoordinates: { height: 0, screenY: 840, screenX: 0, width: 360 } });
+      });
+      expect(padding()).toBe(base);
+    } finally {
+      raf.mockRestore();
+      focused.mockRestore();
+    }
   });
 });
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Release smoke test on the folded cover screen (the checks QA ran by hand for v1.4.0, #353):
 #   1. install the previous version's qa APK, sign in, log a glass of water;
-#   2. offline, install the new qa APK over it: still signed in, the water still there;
+#   2. offline (wifi, data and the adb reverse off), install the new qa APK over it: still signed in,
+#      the water still there;
 #   3. Recipes: "Fits today", favorite a recipe, "I made this" (today's kcal go up in History);
 #   4. Today: the favorite's chip logs it with Undo, and Undo takes it back;
 #   5. a walk: start, Pause/Resume, screen off (the ongoing notification, the clock keeps going),
@@ -91,6 +92,7 @@ read -r new_pkg new_code new_name <<<"$(badge "$apk")"
 [[ "$server" =~ ^http://(127\.0\.0\.1|localhost):([0-9]{1,5})/?$ ]] ||
   die "SMOKE_SERVER must be http://127.0.0.1:<port> or http://localhost:<port>, not '$server'"
 server_port="${BASH_REMATCH[2]}"
+[[ "$device_port" =~ ^[0-9]{1,5}$ ]] || die "SMOKE_DEVICE_PORT must be a port number (1-5 digits), not '$device_port'"
 server="${server%/}"
 curl -fsS --max-time 5 -o /dev/null "$server/api/health" || die "no server at $server (/api/health)"
 A() { "$adb_emu" "$@"; }
@@ -225,7 +227,17 @@ awake() {
   A shell wm dismiss-keyguard >/dev/null 2>&1 || true
   sleep 1
 }
-online() { A shell svc wifi "$1" >/dev/null 2>&1 || true; A shell svc data "$1" >/dev/null 2>&1 || true; }
+# Offline for real: the app reaches the local server through `adb reverse`, which svc wifi/data
+# don't touch, so the forward is removed too (and put back when online again).
+online() {
+  A shell svc wifi "$1" >/dev/null 2>&1 || true
+  A shell svc data "$1" >/dev/null 2>&1 || true
+  if [ "$1" = disable ]; then
+    A reverse --remove "tcp:$device_port" >/dev/null 2>&1 || true
+  elif [ -n "${server_port:-}" ]; then
+    A reverse "tcp:$device_port" "tcp:$server_port" >/dev/null || die "couldn't forward port $device_port to $server_port"
+  fi
+}
 install_apk() { # install_apk <apk> [-r]
   local res
   res="$(A install ${2:-} "$1" 2>&1)" || { echo "$res" | tail -1; return 1; }
@@ -233,12 +245,22 @@ install_apk() { # install_apk <apk> [-r]
 }
 water_line() { local h; h="$(wait_for prefix 'Water today:' 20)" && field "$h" 3; }
 recipes_left() { local h; h="$(wait_for id recipes-left 30)" && field "$h" 2; }
-eaten_today() { # History's top row (today): "Tue, Dec 1. 3,050 so far. …" -> 3050
+profile_day() { # Today's header ("Wednesday, Dec 2", the profile's day) -> "Dec 2"
+  goto /
+  wait_for id today 15 >/dev/null || return 1
+  sed -nE 's/.* text="[A-Z][a-z]+day, ([A-Z][a-z]{2} [0-9]{1,2})".*/\1/p' "$work/ui.xml" | head -1
+}
+eaten_today() { # History's row for the profile's today: "Wed, Dec 2. 3,050 so far. …" -> 3050; no row yet -> 0
+  local day
+  day="$(profile_day)" || return 1
+  [ -n "$day" ] || return 1
   goto /history
   wait_for id history 15 >/dev/null || return 1
   sleep 2
   dump
-  grep -oE 'content-desc="[^"]*\. [0-9,]+ so far\.' "$work/ui.xml" | head -1 | sed -E 's/.*\. ([0-9,]+) so far\./\1/' | tr -d ,
+  local n
+  n="$(grep -oE "content-desc=\"[A-Z][a-z]{2}, $day\. [0-9,]+ so far\." "$work/ui.xml" | head -1 | sed -E 's/.*\. ([0-9,]+) so far\./\1/' | tr -d ,)"
+  echo "${n:-0}"
 }
 workouts_today() { # Today's "Start a workout" row: "Start a workout. Today: 8 workouts · 8 min" -> 8
   local h
@@ -317,6 +339,8 @@ sleep 5 # let the outbox send it
 
 # --- 2. Offline, the new version over it: signed in, data kept ---
 online disable
+fwd="$(A reverse --list 2>/dev/null | grep -c "tcp:$device_port" || true)"
+check "offline" "$([ "$fwd" = 0 ] && echo 1 || echo 0)" "wifi and data off, no adb reverse for port $device_port ($fwd left)"
 A shell am force-stop "$PKG"
 A logcat -c -b crash >/dev/null 2>&1 || true
 if r="$(install_apk "$apk" -r)"; then
@@ -464,6 +488,7 @@ fi
 
 # --- 6. Today counts it, and History lists it ---
 workouts_after="$(workouts_today || true)"
+# Today's row counts the profile's day (#435), as the walk is filed: always exactly one more
 check "workout counted" "$([ -n "$workouts_before" ] && [ "${workouts_after:-0}" -eq $((workouts_before + 1)) ] && echo 1 || echo 0)" \
   "Today: ${workouts_before:-?} → ${workouts_after:-?} workouts"
 goto /history
