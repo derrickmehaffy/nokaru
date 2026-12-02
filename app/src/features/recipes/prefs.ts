@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { queueProfilePatch } from '@/state/profilePatch';
 import { useProfile } from '@/state/profile';
 
+import { useMyRecipes } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
 
 /** The server's cap on each list. */
@@ -50,6 +51,13 @@ export function toggleFavorite(documentId: string): boolean {
   return save({ favoriteRecipes: next });
 }
 
+/** Takes one recipe out of the favorites (a deleted user recipe, user-recipes.md §5). True when nothing was there. */
+export function dropFavorite(documentId: string): boolean {
+  const { favorites } = lists();
+  if (!favorites.includes(documentId)) return true;
+  return save({ favoriteRecipes: favorites.filter((id) => id !== documentId) });
+}
+
 /**
  * "Not for me": hides it from the library (and from the favorites, so it leaves Today too).
  * When the list is full, the oldest hidden recipe comes back. Returns whether it was saved.
@@ -73,13 +81,16 @@ export function restoreRecipe(documentId: string): boolean {
 
 /**
  * The favorites to show as Today's quick chips: in the favorites' order, only those in the cached
- * library and not hidden, at most {@link MAX_FAVORITE_CHIPS}. Reads the library when there are
+ * library or your own recipes (with numbers), and not hidden, at most {@link MAX_FAVORITE_CHIPS}. Reads the library when there are
  * favorites and it's stale.
  */
 export function useFavoriteRecipes(): Recipe[] {
   const favorites = useFavoriteIds();
   const hidden = useHiddenIds();
-  const recipes = useRecipes((s) => s.recipes);
+  const library = useRecipes((s) => s.recipes);
+  // Your own recipes too (user-recipes.md §4): only those with numbers make a chip
+  const mine = useMyRecipes();
+  const recipes = mine.length > 0 ? [...library, ...mine.filter((r) => r.mine.numbers)] : library;
   const any = favorites.length > 0;
   useEffect(() => {
     if (any) void refreshRecipes();
