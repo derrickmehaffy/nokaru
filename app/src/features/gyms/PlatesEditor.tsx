@@ -4,7 +4,8 @@
  *
  *  - PlateMachineRow, under a ticked plate-loadable family: a "Plate-loaded" switch and, when it's
  *    on, "Empty weight (sled)": a stepper of 0.5 in the plates' unit, 0–500, whose value can also be
- *    typed (a 90 lb sled is one entry, not 180 taps). 0 means unknown.
+ *    typed (a 90 lb sled is one entry, not 180 taps). 0 means unknown. A drag that starts on the
+ *    typed field scrolls the page (see SledStepper).
  *  - PlatesHaveRow, one per gym: "Plates you have" with the sizes ticked; it opens a checklist
  *    sheet with the unit (lb or kg) and the sizes, the defaults pre-ticked, at most 12.
  *
@@ -90,11 +91,22 @@ export function PlateMachineRow({ family, edit }: { family: PlateFamily; edit: P
   );
 }
 
-/** "Empty weight (sled)": − [typed value] +, 0–500 in 0.5 steps; the hint says 0 is fine. */
+/**
+ * "Empty weight (sled)": − [typed value] +, 0–500 in 0.5 steps; the hint says 0 is fine.
+ *
+ * The typed field is left-aligned and sized to its text, centred in its box. Not `textAlign:
+ * 'center'`: on Android a single-line EditText with centred gravity lays its text out VERY_WIDE
+ * (TextView.computeHorizontalScrollRange), so it always reports it can scroll sideways, and
+ * ReactEditText then keeps the ScrollView from taking a drag that starts on it: the page wouldn't
+ * scroll (QA on #402, 2× text on the cover). A left-aligned field that fits its text can't scroll,
+ * so ReactEditText hands the drag to the page. The box around it is the 48 dp tap target: a tap
+ * anywhere in it focuses the field.
+ */
 function SledStepper({ family, base, unit, onSet }: { family: PlateFamily; base: number; unit: WeightUnit; onSet: (base: number) => void }) {
   const { t } = useTheme();
   const [text, setText] = useState(formatWeight(base));
   const focused = useRef(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   // While typing, the field keeps what's typed; otherwise it follows the stored value.
   useEffect(() => {
     if (!focused.current) setText(formatWeight(base));
@@ -119,8 +131,15 @@ function SledStepper({ family, base, unit, onSet }: { family: PlateFamily; base:
       <Text style={[caption, { color: t.muted }]}>{name}</Text>
       <View style={styles.stepper}>
         {button('remove', gymsCopy['plates.base.less'], base > SLED_MIN, snapBase(base - SLED_STEP), 'less')}
-        <View style={[styles.inputBox, { backgroundColor: t.surface2 }]}>
+        <Pressable
+          testID={`plates-base-box-${family}`}
+          accessible={false}
+          importantForAccessibility="no"
+          onPress={() => input.current?.focus()}
+          style={[styles.inputBox, { backgroundColor: t.surface2 }]}
+        >
           <TextInput
+            ref={input}
             testID={`plates-base-${family}`}
             accessibilityLabel={spoken}
             accessibilityHint={gfmt('plates.base.input.a11y', { unit: spokenUnit(unit) })}
@@ -146,7 +165,7 @@ function SledStepper({ family, base, unit, onSet }: { family: PlateFamily; base:
           <Text accessible={false} importantForAccessibility="no" style={[label, { color: t.muted }]}>
             {unit}
           </Text>
-        </View>
+        </Pressable>
         {button('add', gymsCopy['plates.base.more'], base < SLED_MAX, snapBase(base + SLED_STEP), 'more')}
       </View>
       <Text style={[caption, { color: t.muted }]}>{gymsCopy['plates.base.hint']}</Text>
@@ -312,8 +331,18 @@ const styles = StyleSheet.create({
   sled: { gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   round: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
-  inputBox: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: radii.md, paddingHorizontal: 12, minHeight: 48 },
-  input: { minWidth: 64, minHeight: 48, paddingVertical: 8, textAlign: 'center' },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    minWidth: 96,
+    minHeight: 48,
+  },
+  // Left-aligned, sized to its text: never 'center' or 'right' (see SledStepper)
+  input: { minWidth: 16, minHeight: 48, paddingVertical: 8, paddingHorizontal: 4, textAlign: 'left' },
   haveRow: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: radii.lg, paddingHorizontal: 18, paddingVertical: 10, minHeight: 56 },
   card: { borderRadius: radii.lg, overflow: 'hidden' },
   check: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 10, minHeight: 52 },

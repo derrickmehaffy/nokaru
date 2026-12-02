@@ -95,19 +95,21 @@ export function createSharedLimiter(
       return (await countIn(s, scope, key, windowMs, now)) >= max;
     },
     /** Checks and counts one attempt under the key's lock: false when blocked (nothing counted). */
-    async consume(key: string, now = Date.now()): Promise<boolean> {
+    async consume(key: string, at?: number): Promise<boolean> {
       const s = live();
-      if (!s) return fallback.consume(key, now);
+      if (!s) return fallback.consume(key, at ?? Date.now());
       return locked(s, scope, key, async () => {
+        // The time is read once the lock is held, so every write under it is in order
+        const now = at ?? Date.now();
         if ((await countIn(s, scope, key, windowMs, now)) >= max) return false;
         await add(s, scope, key, windowMs, now);
         return true;
       });
     },
-    async fail(key: string, now = Date.now()): Promise<void> {
+    async fail(key: string, at?: number): Promise<void> {
       const s = live();
-      if (!s) return fallback.fail(key, now);
-      await locked(s, scope, key, () => add(s, scope, key, windowMs, now));
+      if (!s) return fallback.fail(key, at ?? Date.now());
+      await locked(s, scope, key, () => add(s, scope, key, windowMs, at ?? Date.now()));
     },
     async count(key: string, now = Date.now()): Promise<number> {
       const s = live();
@@ -125,17 +127,22 @@ export function createSharedLimiter(
 }
 export type SharedLimiter = ReturnType<typeof createSharedLimiter>;
 
+/** Seconds until `until`, at least 1 and never past the window (a caller's clock may trail another's). */
+const retryAfterOf = (until: number, now: number, windowMs: number) =>
+  Math.min(Math.ceil(windowMs / 1000), Math.max(1, Math.ceil((until - now) / 1000)));
+
 /**
  * The end-users-mcp plugin's rate limits on the shared table (its lib/rate-limit.ts store): `ok`, or
- * the seconds until the oldest counted call leaves the window.
+ * the seconds until the oldest counted call leaves the window. The time is read once the key's lock is
+ * held (QA 3: read before it, a caller that waited could see a later `at` and answer window + 1 s).
  */
-export async function consumeRate(strapi: Core.Strapi, scope: string, key: string, max: number, windowMs: number, now = Date.now()): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
+export async function consumeRate(strapi: Core.Strapi, scope: string, key: string, max: number, windowMs: number, at?: number): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
   return locked(strapi, scope, key, async () => {
+    const now = at ?? Date.now();
     const where = { scope, keyHash: hash(key), at: { $gt: since(now, windowMs) } };
     if ((await query(strapi).count({ where })) >= max) {
       const oldest = (await query(strapi).findOne({ where, select: ['at'], orderBy: { at: 'asc' } })) as { at: number | string } | null;
-      const at = Number(oldest?.at ?? now);
-      return { ok: false, retryAfter: Math.max(1, Math.ceil((at + windowMs - now) / 1000)) };
+      return { ok: false, retryAfter: retryAfterOf(Number(oldest?.at ?? now) + windowMs, now, windowMs) };
     }
     await add(strapi, scope, key, windowMs, now);
     return { ok: true };
@@ -149,8 +156,9 @@ export async function consumeRate(strapi: Core.Strapi, scope: string, key: strin
  * refused until the window has passed. `at` is the last request, `expiresAt` when its window ends
  * (the hourly purge deletes it then). Read and written under the key's lock, in one transaction.
  */
-export async function consumeCounter(strapi: Core.Strapi, scope: string, key: string, max: number, windowMs: number, now = Date.now()): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
+export async function consumeCounter(strapi: Core.Strapi, scope: string, key: string, max: number, windowMs: number, at?: number): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
   return locked(strapi, scope, key, async () => {
+    const now = at ?? Date.now();
     const keyHash = hash(key);
     const row = (await query(strapi).findOne({ where: { scope, keyHash }, select: ['id', 'count', 'at'] })) as { id: number; count: number | null; at: number | string } | null;
     const last = row ? Number(row.at) : NaN;
@@ -160,7 +168,7 @@ export async function consumeCounter(strapi: Core.Strapi, scope: string, key: st
       return { ok: true };
     }
     const count = Number(row.count ?? 0);
-    if (count >= max) return { ok: false, retryAfter: Math.max(1, Math.ceil((last + windowMs - now) / 1000)) };
+    if (count >= max) return { ok: false, retryAfter: retryAfterOf(last + windowMs, now, windowMs) };
     await query(strapi).update({ where: { id: row.id }, data: { count: count + 1, at: now, expiresAt: now + windowMs } });
     return { ok: true };
   });

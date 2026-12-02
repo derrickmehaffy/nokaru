@@ -11,6 +11,7 @@ import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { NoticesList } from '@/features/notices/NoticeBanner';
 import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { noticesCopy } from '@/features/notices/copy';
+import { DataSources } from '@/features/foods/barcode/DataSources';
 import { appVersionLabel, buildCommit } from './appInfo';
 import { Row, Section, SettingsScreen, Toast } from './ui';
 
@@ -71,6 +72,8 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
           <Row icon="code" title="Developer options" onPress={() => router.push('/settings/developer')} last />
         ) : null}
       </Section>
+      {/* Barcode lookups use Open Food Facts (ODbL attribution, barcode-lookup.md §1; Build: App 3) */}
+      <DataSources />
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
           {noticesCopy['section.title']}

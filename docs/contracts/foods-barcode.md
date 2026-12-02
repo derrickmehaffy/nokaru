@@ -127,6 +127,11 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
 - **Stored as scanned** (QA on #404): the digits the app sent, not normalised. The app compares its
   own scans, and the cache's GTIN-14 key (§2) is the server's alone.
 - Not unique: a user may keep two foods with one barcode.
+- **The app keeps them server-side only** (Build: App 3): it sends both on a scanned food's create,
+  only while `barcodeLookup` is announced, never in a `PUT`, and doesn't pull them (no local column).
+  The keep-on-omit rule above is what preserves them.
+- **Showing either on the device later** (say, "from Open Food Facts" on a food) needs local columns
+  and an app migration first.
 - **Meals** copy a food's numbers as today; neither field is copied into a meal item.
 - **Export** includes both; deleting the account deletes the foods. The cache has nothing to delete.
 - **The connector:** foods stay in their own `foods` area, at `none` in v1 (my-foods.md §2).
@@ -141,6 +146,10 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
   the endpoint answers 503 `lookup_unavailable`. Set, it must be **one email address** (no spaces,
   commas or line breaks, so nothing can be injected into the User-Agent): checked at boot, and the
   server refuses to start with anything else.
+- **`OFF_FAKE=1`** (local runs and device tests only): a fixed set of test products in place of OFF,
+  with no outside call, announced without a contact. The codes are in `server/.env.example` (GS1's
+  in-store `20` prefix, so none is a real product). Refused at startup like `AI_FAKE`: under
+  `NODE_ENV=production`, on Strapi Cloud, or behind a public https address.
 - **Older apps** (≤ 1.5): no button; their pull parsers drop `barcode` and `dataSource`; their edits
   keep them (§4).
 - **Older servers:** drop both fields as unknown keys, and don't announce the flag.

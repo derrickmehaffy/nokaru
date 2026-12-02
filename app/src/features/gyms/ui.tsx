@@ -27,6 +27,7 @@ import { body, caption, fonts, headline, sectionLabel } from '@/theme/type';
 import { SheetPane, SheetPaneContent } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 /**
  * A gym screen. On the cover screen it is a settings-style screen with its header and
@@ -191,8 +192,26 @@ export function SwitchRow({
 /** The frame's body: one ScrollView, or (two columns) a plain view whose columns scroll. */
 function Scroller({ twoColumn, contentStyle, children }: { twoColumn: boolean; contentStyle: StyleProp<ViewStyle>; children: ReactNode }) {
   if (twoColumn) return <View style={[contentStyle, styles.fixed]}>{children}</View>;
+  return <KeyboardScroller contentStyle={contentStyle}>{children}</KeyboardScroller>;
+}
+
+/**
+ * The one-column frame's ScrollView keeps the focused field above the keyboard (#260's helper): on
+ * the cover at 2× text the keypad covered the plate editor's sled weight field. Every field in the
+ * frame is covered (the equipment screen's sled weights, the add and hours screens' fields).
+ */
+function KeyboardScroller({ contentStyle, children }: { contentStyle: StyleProp<ViewStyle>; children: ReactNode }) {
+  const { scrollRef, onScroll, padding } = useKeyboardAwareScroll();
+  const base = StyleSheet.flatten(contentStyle)?.paddingBottom;
   return (
-    <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollRef}
+      testID="gym-frame-scroll"
+      onScroll={onScroll}
+      scrollEventThrottle={32}
+      contentContainerStyle={[contentStyle, padding(typeof base === 'number' ? base : 0)]}
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </ScrollView>
   );

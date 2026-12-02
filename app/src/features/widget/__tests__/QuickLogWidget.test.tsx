@@ -12,6 +12,11 @@ import { tokens } from '@/theme/tokens';
 import { widgetCopy } from '../copy';
 import {
   actionCellSize,
+  LABEL_MIN_FIT,
+  LABEL_SP,
+  labelEm,
+  labelFits,
+  MIN_TARGET_DP,
   QUICK_LOG_WIDGET,
   quickLogRows,
   renderQuickLog,
@@ -46,6 +51,10 @@ const COVER = {
   '4x2': [327, 168],
   '2x2': [156, 168],
 } as const;
+// QA 1's pre-release pass, density 624 plus the largest font, a 2-cell widget: the launcher reported
+// at least 200 dp (three buttons then), while the widget is about 120 dp on screen (WIDGETFU2 device
+// check), so the drawing was shrunk to fit and each button was about 40 dp.
+const DENSITY_624_2X1_WIDTHS = [200, 212, 242, 300, 380];
 
 function draw(size: keyof typeof COVER, mode: 'ready' | 'signedOut' = 'ready', theme: 'light' | 'dark' = 'dark') {
   const [width, height] = COVER[size];
@@ -70,13 +79,22 @@ describe('the actions at each size', () => {
     ]);
   });
 
-  it('the narrowest 3 × 1 and 4 × 1 still give 48 dp each', () => {
-    for (const w of [200, 290]) {
-      const rows = quickLogRows(w, 84);
-      expect(actionCellSize(w, 84, rows).w).toBeGreaterThanOrEqual(48);
+  it('the boundaries at normal text: 2 from 120 dp, 3 from 218, 4 from 286, each 48 dp or more', () => {
+    expect(quickLogRows(119, 84)).toEqual([['meal']]);
+    expect(quickLogRows(120, 84)).toEqual([['meal', 'water']]);
+    expect(quickLogRows(217, 84)).toEqual([['meal', 'water']]);
+    expect(quickLogRows(218, 84)).toEqual([['meal', 'water', 'start']]);
+    expect(quickLogRows(285, 84)).toEqual([['meal', 'water', 'start']]);
+    expect(quickLogRows(286, 84)).toEqual([['meal', 'weight', 'water', 'start']]);
+    for (const w of [120, 218, 286]) {
+      expect(actionCellSize(w, 84, quickLogRows(w, 84)).w).toBeGreaterThanOrEqual(MIN_TARGET_DP);
     }
-    expect(quickLogRows(199, 84)).toEqual([['meal', 'water']]);
-    expect(quickLogRows(289, 84)).toEqual([['meal', 'water', 'start']]);
+  });
+
+  it('font scale omitted, zero or not a number reads as normal text', () => {
+    for (const s of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(quickLogRows(242, 84, s)).toEqual([['meal', 'water', 'start']]);
+    }
   });
 
   it('buttons in a row are equal width (width 0, weight 1) and labels stay on one line', () => {
@@ -117,7 +135,7 @@ describe('the actions at each size', () => {
     const tree = draw('4x1');
     expect(clickables(tree).map((c) => props(c).accessibilityLabel)).toEqual([
       'Log a meal in Nokaru',
-      'Weigh in in Nokaru',
+      'Log your weight in Nokaru',
       'Add water in Nokaru',
       'Start a workout in Nokaru',
     ]);
@@ -137,6 +155,91 @@ describe('the actions at each size', () => {
     const bg = (theme: 'light' | 'dark') => props(draw('4x1', 'ready', theme)).backgroundColor?.toUpperCase();
     expect(bg('dark')).toBe(tokens.dark.surface.toUpperCase());
     expect(bg('light')).toBe(tokens.light.surface.toUpperCase());
+  });
+});
+
+describe('large text and display size: fewer, wider buttons', () => {
+  const actions = (w: number, h: number, fontScale: number) =>
+    clickables(buildWidgetTree(renderQuickLog({ mode: 'ready', width: w, height: h, token: TOKEN, fontScale }).dark)).map(
+      (c) => props(c).clickActionData?.action,
+    );
+  /** Every action is ≥ 48 dp and its label fits on one line at no less than LABEL_MIN_FIT of its size. */
+  function expectRoomy(w: number, h: number, fontScale: number) {
+    const rows = quickLogRows(w, h, fontScale);
+    const cell = actionCellSize(w, h, rows);
+    expect(cell.w).toBeGreaterThanOrEqual(MIN_TARGET_DP);
+    for (const a of rows.flat()) expect(labelFits(a, cell.w, fontScale)).toBe(true);
+  }
+
+  it('the 2 × 1, 3 × 1 and 4 × 1 results at normal text are unchanged', () => {
+    expect(actions(...COVER['2x1'], 1)).toEqual(['meal', 'water']);
+    expect(actions(...COVER['3x1'], 1)).toEqual(['meal', 'water', 'start']);
+    expect(actions(...COVER['4x1'], 1)).toEqual(['meal', 'weight', 'water', 'start']);
+    expect(actions(...COVER['4x2'], 1)).toEqual(['meal', 'weight', 'water', 'start']);
+    expect(quickLogRows(...COVER['2x2'], 1)).toEqual([
+      ['meal', 'water'],
+      ['weight', 'start'],
+    ]);
+  });
+
+  it('density 624 at font 2.0 (QA 1): a 2-cell widget reported at 200 dp or more shows Log meal · + Water, not three 40 dp buttons', () => {
+    for (const w of DENSITY_624_2X1_WIDTHS) {
+      expect(actions(w, 84, 2)).toEqual(['meal', 'water']);
+      expectRoomy(w, 84, 2);
+      // Two buttons have room to spare: each is over half again the 48 dp minimum, so even drawn
+      // at 120 / 200 of its size (the shrink QA saw) a button stays above 48 dp
+      expect(actionCellSize(w, 84, quickLogRows(w, 84, 2)).w * (120 / 200)).toBeGreaterThanOrEqual(MIN_TARGET_DP);
+    }
+    // Before (the old width-only rule) the same 200 dp got three
+    expect(actionCellSize(200, 84, [['meal', 'water', 'start']]).w * (120 / 200)).toBeLessThan(MIN_TARGET_DP);
+  });
+
+  it('font 2.0: the boundaries (one button below 195 dp, two from 195, three from 381) and 48 dp everywhere', () => {
+    expect(quickLogRows(194, 84, 2)).toEqual([['meal']]);
+    expect(quickLogRows(195, 84, 2)).toEqual([['meal', 'water']]);
+    expect(quickLogRows(380, 84, 2)).toEqual([['meal', 'water']]);
+    expect(quickLogRows(381, 84, 2)).toEqual([['meal', 'water', 'start']]);
+    // The cover's 4 × 1 at 200 %: two wide buttons
+    expect(actions(...COVER['4x1'], 2)).toEqual(['meal', 'water']);
+    // The cover's 2 × 1 at 200 %: Log meal alone, the full width
+    expect(actions(...COVER['2x1'], 2)).toEqual(['meal']);
+    // 4 × 2 at 200 %: the four, two by two, rather than one cramped row
+    expect(quickLogRows(...COVER['4x2'], 2)).toEqual([
+      ['meal', 'water'],
+      ['weight', 'start'],
+    ]);
+    for (let w = 110; w <= 420; w++) for (const h of [84, 168]) expectRoomy(w, h, 2);
+  });
+
+  it('at every font step and width, each button is ≥ 48 dp and its label fits', () => {
+    for (const s of [0.85, 1, 1.15, 1.3, 1.5, 1.8, 2]) {
+      for (let w = 110; w <= 420; w++) for (const h of [84, 168]) expectRoomy(w, h, s);
+    }
+  });
+
+  it('a label fits when, shrunk to LABEL_MIN_FIT, it is no wider than the button less its padding', () => {
+    const em = labelEm('Start workout');
+    const need = em * LABEL_SP * LABEL_MIN_FIT + 8;
+    expect(labelFits('start', Math.ceil(need), 1)).toBe(true);
+    expect(labelFits('start', Math.floor(need) - 1, 1)).toBe(false);
+    expect(labelFits('start', Math.ceil(need), 2)).toBe(false);
+  });
+
+  it('the draw task passes the font scale from the screen info', async () => {
+    Storage.setItemSync(WIDGET_MODE_KEY, 'ready');
+    const renderWidget = jest.fn();
+    const [width, height] = COVER['4x1'];
+    const screenInfo = { screenHeightDp: 0, screenWidthDp: 0, density: 3.9, densityDpi: 624, fontScale: 2 };
+    await quickLogTaskHandler({
+      widgetInfo: { widgetName: QUICK_LOG_WIDGET, widgetId: 7, width, height, screenInfo },
+      widgetAction: 'WIDGET_UPDATE',
+      renderWidget,
+    });
+    expect(clickables(buildWidgetTree(renderWidget.mock.calls[0][0].dark)).map((c) => props(c).clickActionData?.action)).toEqual([
+      'meal',
+      'water',
+    ]);
+    Storage.removeItemSync(WIDGET_MODE_KEY);
   });
 });
 

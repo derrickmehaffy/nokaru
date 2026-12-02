@@ -173,3 +173,37 @@ describe('ready-for-qa changed-file list (git diff -z)', () => {
   });
 });
 
+/** app/drizzle files for these tags, consistent the way drizzle-kit writes them. */
+function drizzle(tags) {
+  const files = {};
+  for (const t of tags) {
+    files[`app/drizzle/${t}.sql`] = 'SELECT 1;\n';
+    files[`app/drizzle/meta/${t.slice(0, 4)}_snapshot.json`] = '{}\n';
+  }
+  files['app/drizzle/meta/_journal.json'] = JSON.stringify({ version: '7', dialect: 'sqlite', entries: tags.map((tag, idx) => ({ idx, version: '6', when: idx, tag, breakpoints: true })) });
+  files['app/drizzle/migrations.js'] = `${tags.map((t) => `import m${t.slice(0, 4)} from './${t}.sql';`).join('\n')}\nexport default {\n  migrations: {\n    ${tags.map((t) => `m${t.slice(0, 4)}`).join(',\n')}\n  }\n}\n`;
+  return files;
+}
+
+describe('ready-for-qa migration-number step', () => {
+  it('fails fast with "renumber to" when the branch reuses a number main has', () => {
+    const r = run(fixture({ main: drizzle(['0000_a', '0001_plates']), branch: drizzle(['0000_a', '0001_plates', '0001_recipes']) }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0001_recipes\.sql: main already has 0001 \(0001_plates\): renumber to 0002/);
+    assert.match(r.out, /ready-for-qa: FAIL .*migration numbers: renumber to 0002/);
+    assert.doesNotMatch(r.out, /app\/node_modules missing/);
+  });
+
+  it("passes the next number (then reaches the app step, which needs node_modules)", () => {
+    const r = run(fixture({ main: drizzle(['0000_a', '0001_b']), branch: drizzle(['0000_a', '0001_b', '0002_c']) }));
+    assert.match(r.out, /migrations: ok, 1 new after 0001 \(0002_c\)/);
+    assert.match(r.out, /app\/node_modules missing/);
+  });
+
+  it('skips a branch that leaves app/drizzle alone, even if main has migrations', () => {
+    const r = run(fixture({ main: drizzle(['0000_a']), branch: { 'docs/x.md': 'x\n' } }));
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /migrations: skipped \(unchanged\)/);
+  });
+});
+
