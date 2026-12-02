@@ -342,6 +342,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
         checkItemNutrients(created.items);
       }
+      // effort is in the shared schema ahead of the server (session-effort.md): dropped, as an
+      // unknown key was, until the effort server PR stores it
+      if (config.uid === ACTIVITY || config.uid === SESSION) delete created.effort;
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
@@ -354,6 +357,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
+      if ((config.uid === ACTIVITY || config.uid === SESSION) && parsed.data) delete (parsed.data as Record<string, unknown>).effort;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))

@@ -4,7 +4,7 @@ const path = require('path');
 
 const withHealthConnect = require('react-native-health-connect/app.plugin');
 const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
-const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_STEPS } =
+const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_STEPS, WRITE_WEIGHT } =
   withHealthPrivacyRationale;
 
 const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
@@ -148,11 +148,19 @@ describe('withHealthPrivacyRationale', () => {
       'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
       'android.permission.health.READ_DISTANCE',
       'android.permission.health.READ_HEALTH_DATA_HISTORY',
+      // Scale weigh-ins (P3). Release gate: no APK with this before the privacy page names it
+      'android.permission.health.READ_WEIGHT',
     ]);
     expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
   });
 
-  describe('the plugin adds the reads and adds WRITE_STEPS only when NOKARU_HC_DEV_WRITE is set', () => {
+  it('weight is read only: never WRITE_WEIGHT, never body fat (Security on P3)', () => {
+    expect(HEALTH_READS).not.toContain('android.permission.health.WRITE_WEIGHT');
+    expect(HEALTH_READS).not.toContain('android.permission.health.READ_BODY_FAT');
+    expect(HEALTH_READS.filter((p) => /WEIGHT|BODY_FAT/.test(p))).toEqual(['android.permission.health.READ_WEIGHT']);
+  });
+
+  describe('the plugin adds the reads and adds WRITE_STEPS and WRITE_WEIGHT only when NOKARU_HC_DEV_WRITE is set', () => {
     const debugManifest = () => fs.readFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), 'utf8');
 
     it('opt-in is exactly NOKARU_HC_DEV_WRITE=1', () => {
@@ -167,6 +175,9 @@ describe('withHealthPrivacyRationale', () => {
       expect(perms(out)).toContain('android.permission.INTERNET');
       expect(debugManifest()).toBe(DEBUG_TEMPLATE);
       expect(debugManifest()).not.toContain(WRITE_STEPS);
+      expect(debugManifest()).not.toContain(WRITE_WEIGHT);
+      // Never any health write in the main manifest (Security on P3)
+      expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
     });
 
     it('with NOKARU_HC_DEV_WRITE=1: WRITE_STEPS goes into the debug manifest only', async () => {
@@ -174,12 +185,19 @@ describe('withHealthPrivacyRationale', () => {
       const out = await runMods(root);
       expect(perms(out).filter((p) => p.startsWith('android.permission.health.'))).toEqual(HEALTH_READS);
       expect(debugManifest().match(new RegExp(WRITE_STEPS.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
+      // The sample weigh-ins writer (P3): the same opt-in, the debug manifest only, exactly once
+      expect(debugManifest().match(new RegExp(WRITE_WEIGHT.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
+      expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
       expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
     });
 
-    it('a later prebuild without the flag removes WRITE_STEPS again', async () => {
+    it('a later prebuild without the flag removes WRITE_STEPS and WRITE_WEIGHT again', async () => {
       const devXml = applyDebugManifest(DEBUG_TEMPLATE, { devWrite: true });
       expect(devXml).toContain(WRITE_STEPS);
+      expect(devXml).toContain(WRITE_WEIGHT);
+      // An older prebuild's WRITE_STEPS-only block is cleaned up too
+      const olderBlock = `    <!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
+      expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: false })).toBe(DEBUG_TEMPLATE);
       expect(applyDebugManifest(applyDebugManifest(devXml, { devWrite: true }), { devWrite: true })).toBe(devXml);
       fs.writeFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), devXml);
       await runMods(root);

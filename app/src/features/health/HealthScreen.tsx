@@ -26,6 +26,7 @@ import { ConnectScreen } from './ConnectScreen';
 import { healthCopy } from './copy';
 import { stepsForDay } from './data';
 import { openHcSettings } from './hc';
+import { WeightFromScale } from './WeightFromScale';
 
 export function HealthScreen() {
   const { t } = useTheme();
@@ -143,6 +144,7 @@ export function HealthScreen() {
         ) : null}
         <Button variant="plain" icon="open_in_new" title={healthCopy['health.manage']} onPress={() => void openHcSettings()} />
       </View>
+      {connected ? <WeightFromScale /> : null}
       <ImportCard />
     </SettingsScreen>
   );

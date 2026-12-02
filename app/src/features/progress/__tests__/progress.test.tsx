@@ -223,6 +223,15 @@ describe('Progress: weight', () => {
     expect(rows[6]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 21: 219\.5 lb/));
   });
 
+  it('a weigh-in from Health Connect is labelled as one (P3)', async () => {
+    db.insert(weightEntries)
+      .values({ clientId: 'hc1', documentId: 'w-hc1', updatedAt: '2026-11-27T15:00:00.000Z', measuredAt: '2026-11-27T15:00:00.000Z', localDate: '2026-11-27', weightKg: 99, source: 'health_connect', externalId: 'rec-1' })
+      .run();
+    await renderProgress();
+    expect(screen.getByText('via Health Connect')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('weigh-in')[0]).toHaveProp('accessibilityLabel', expect.stringContaining('via Health Connect'));
+  });
+
   it('refuses a weight that is not a number in range, and writes nothing', async () => {
     await renderProgress();
     await logTyped('12');
