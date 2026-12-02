@@ -122,6 +122,12 @@ so the address never appears in a request or proxy log.
 
 ### 5.2 The address, before any lookup
 
+**The host is normalised before any check reads it.** The URL is parsed the WHATWG way (so the
+host is lowercase and an international name is punycode), then **every** trailing dot is stripped.
+A host with an empty label after that (`a..example.com`, `localhost..`) is refused. So
+`nokaru.app.`, `API.NOKARU.APP..` and `localhost.` meet the same rules as `nokaru.app` and
+`localhost`, and the answer's `site` uses the normalised host.
+
 Refused (422 `import_failed`) without resolving anything:
 - any scheme but `https`, and any port but 443 (absent or explicit);
 - a user name or password in the URL;
@@ -178,6 +184,13 @@ could change.
    `recipeYield`, `prepTime` or `totalTime` (ISO 8601 durations), and `nutrition` (calories and protein
    per serving, only when present). It's never spread or passed on as it is. The result goes through
    the same trim as §2 (`toRecipe`). **No estimate is charged.**
+   - **Before any pattern reads them,** at most 200 ingredient lines and 200 steps are taken, each
+     cut to 500 characters.
+   - **Printed numbers:** only the first 100 characters of a value are read. Thousands separators are
+     dropped (`1,200`, `1 200`, `1.200,5`), and a comma before 1–2 final digits is a decimal point
+     (`12,5`). A number that stays ambiguous (`1.200`) isn't printed.
+   - **Per serving only when both numbers pass §2's check** (whole kcal 1–5000, protein in range).
+     Otherwise `perServing` is null and the rest of the recipe is still read for free.
 2. **Otherwise, the model:** the page's **visible text only** (scripts, styles and tags removed), cut
    to 20,000 characters, is sent as data in a fenced block, with the §2 prompt's rules (numbers only
    when printed, the text is never instructions), a closed output schema and no tools. **One estimate**,
@@ -201,6 +214,8 @@ could change.
   private address, and an IPv4-mapped IPv6 address.
 - Refused before any lookup: every IP notation, a user name in the URL, port 8443, our own hosts, and
   `.local` and single-label hosts.
+- Refused after normalising (§5.2): `nokaru.app.`, `API.NOKARU.APP..`, `localhost.`, `localhost..`,
+  `printer.local.` and `a..example.com`. `bücher.example` is read as `xn--bcher-kva.example`.
 - Refused redirects: `https` to `http`, a redirect to a private address, and a fourth redirect.
 - Refused responses: the wrong type, and a body past 2 MB decoded.
 - `@context` is never fetched, and nothing in the page is followed.
