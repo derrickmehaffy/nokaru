@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Release smoke test on the folded cover screen (the checks QA ran by hand for v1.4.0, #353):
 #   1. install the previous version's qa APK, sign in, log a glass of water;
-#   2. offline, install the new qa APK over it: still signed in, the water still there;
+#   2. offline (wifi, data and the adb reverse off), install the new qa APK over it: still signed in,
+#      the water still there;
 #   3. Recipes: "Fits today", favorite a recipe, "I made this" (today's kcal go up in History);
 #   4. Today: the favorite's chip logs it with Undo, and Undo takes it back;
 #   5. a walk: start, Pause/Resume, screen off (the ongoing notification, the clock keeps going),
@@ -225,7 +226,17 @@ awake() {
   A shell wm dismiss-keyguard >/dev/null 2>&1 || true
   sleep 1
 }
-online() { A shell svc wifi "$1" >/dev/null 2>&1 || true; A shell svc data "$1" >/dev/null 2>&1 || true; }
+# Offline for real: the app reaches the local server through `adb reverse`, which svc wifi/data
+# don't touch, so the forward is removed too (and put back when online again).
+online() {
+  A shell svc wifi "$1" >/dev/null 2>&1 || true
+  A shell svc data "$1" >/dev/null 2>&1 || true
+  if [ "$1" = disable ]; then
+    A reverse --remove "tcp:$device_port" >/dev/null 2>&1 || true
+  elif [ -n "${server_port:-}" ]; then
+    A reverse "tcp:$device_port" "tcp:$server_port" >/dev/null || die "couldn't forward port $device_port to $server_port"
+  fi
+}
 install_apk() { # install_apk <apk> [-r]
   local res
   res="$(A install ${2:-} "$1" 2>&1)" || { echo "$res" | tail -1; return 1; }
@@ -317,6 +328,8 @@ sleep 5 # let the outbox send it
 
 # --- 2. Offline, the new version over it: signed in, data kept ---
 online disable
+fwd="$(A reverse --list 2>/dev/null | grep -c "tcp:$device_port" || true)"
+check "offline" "$([ "$fwd" = 0 ] && echo 1 || echo 0)" "wifi and data off, no adb reverse for port $device_port ($fwd left)"
 A shell am force-stop "$PKG"
 A logcat -c -b crash >/dev/null 2>&1 || true
 if r="$(install_apk "$apk" -r)"; then
