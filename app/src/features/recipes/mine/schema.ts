@@ -34,6 +34,8 @@ export const userRecipes = sqliteTable('user_recipes', {
   /** Null until known: typed by the user, or estimated by the server on create (§3, §4). */
   caloriesPerServing: integer('caloriesPerServing'),
   proteinPerServing: real('proteinPerServing'),
+  /** Where it came from ("Imported from a photo"), the user's own editable text; sent only with `recipeImportPhoto`. */
+  source: text('source'),
   /** Server-owned (SERVER_OWNED): never sent. */
   estimate: text('estimate', { mode: 'json' }).$type<RecipeEstimate>(),
 });

@@ -19,6 +19,8 @@ export interface RecipeFields {
   /** Blank: the server estimates it (§3). */
   calories: string;
   protein: string;
+  /** Where it came from ("Imported from a photo"): the user's own text, blank for none. */
+  source: string;
 }
 
 export type FieldKey = 'title' | 'servings' | 'prepMinutes' | 'ingredients' | 'steps' | 'calories' | 'protein';
@@ -33,6 +35,7 @@ export const EMPTY_FIELDS: RecipeFields = {
   steps: [''],
   calories: '',
   protein: '',
+  source: '',
 };
 
 export function fieldsOf(row: UserRecipeRow): RecipeFields {
@@ -46,6 +49,7 @@ export function fieldsOf(row: UserRecipeRow): RecipeFields {
     steps: row.steps.length ? [...row.steps] : [''],
     calories: row.caloriesPerServing != null ? String(row.caloriesPerServing) : '',
     protein: row.proteinPerServing != null ? String(row.proteinPerServing) : '',
+    source: row.source ?? '',
   };
 }
 
@@ -104,6 +108,7 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
     tags: [...new Set(f.tags)].slice(0, C.tags),
     caloriesPerServing: both ? kcal : null,
     proteinPerServing: both ? Math.round(protein! * 10) / 10 : null,
+    source: f.source.trim().slice(0, C.source) || null,
   };
   // The same rules the outbox applies (and the server): never queue what would be refused
   const ok = UserRecipeInput.omit({ clientId: true }).safeParse(draft);

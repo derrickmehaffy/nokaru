@@ -156,6 +156,11 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </View>
         ) : null}
         {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
+        {own?.source ? (
+          <Text testID="recipe-source-line" style={[caption, { color: t.muted }]}>
+            {own.source}
+          </Text>
+        ) : null}
 
         {own && !own.numbers ? (
           <View testID="recipe-no-numbers" style={[styles.card, { backgroundColor: t.surface }]}>
