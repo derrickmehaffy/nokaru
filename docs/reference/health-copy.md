@@ -111,12 +111,12 @@ Every health surface has one "How this works" sheet, in this shape:
 ## 10. Review checklist (QA and authors)
 
 For any PR that adds or changes health copy, charts or notifications:
-- [ ] No word from the §2 "avoid" column, in UI, notifications, accessibility labels or the CHANGELOG.
+- [ ] No word from the §2 "avoid" column **used about the user's health or body values**, in UI, notifications, accessibility labels or the CHANGELOG. The existing §5 safety copy is exempt (for example `stop.soreness`'s "Some soreness … is normal"), and so is ordinary use of a word that isn't about a value.
 - [ ] Every imported number names its source; every estimate says so.
 - [ ] No red/amber/green, gauge or target line on a health metric (§3).
 - [ ] Choices, not instructions (§1.5); comparisons only with the user's own past.
 - [ ] Symptoms only through the §5 copy.
-- [ ] An info sheet in the §8 shape.
+- [ ] For a **new** health surface: an info sheet in the §8 shape.
 - [ ] No notification about a health value (§7).
 - [ ] Reference figures only in the info sheet, attributed (§6).
 - [ ] Privacy text says "Nokaru's server".
@@ -125,7 +125,7 @@ For any PR that adds or changes health copy, charts or notifications:
 - [ ] No health values on the lock screen, in notifications or on the home or cover-screen widget. Widgets show actions, and a numbers line only where the user turned it on.
 - [ ] Health lines (sleep, recovery, effort, muscle balance) are computed at display time, never written into check-in `stats` or other synced fields.
 - [ ] No health values, notes or tags in logs, crash reports or analytics.
-- [ ] FLAG_SECURE on screens that show progress photos or other sensitive body data.
+- [ ] FLAG_SECURE on screens that show progress photos or other sensitive body data. **To check** on the emulator or a device: open the screen and try a screenshot; Android should refuse it or save a black image. Then open Recents: the app's thumbnail should be blank while that screen was on top.
 - [ ] Connector (MCP) output uses the stored facts only (for example `eased: true`), never inferred labels such as "sore", "unwell" or "overtrained".
 - [ ] The privacy page line for a new data type is live, merged and deployed, before the build that collects it ships.
 

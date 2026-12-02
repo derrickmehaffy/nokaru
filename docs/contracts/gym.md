@@ -129,7 +129,7 @@ slot.
 | `reason` | see below, or null/absent | **required** for `skipped` and `swapped`; **refused** for `done` and `done_later` |
 
 `reason` is one of:
-- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy` or `other`;
+- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy`, `sore` (1.7, [`eased-sets.md`](eased-sets.md) §1; only with `easedSets`) or `other`;
 - for `swapped`: `equipment_busy`, `equipment_missing`, `pain`, `preference` or `other`.
 
 There is no free text on a slot: `other` is enough for v1.3.
