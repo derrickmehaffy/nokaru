@@ -571,8 +571,11 @@ export function bodyIssues(
   if (Number.isFinite(day) && ((row.localDate as string) < BODY_EARLIEST || day > now + 86_400_000)) {
     out.push({ path: ['localDate'], message: `From ${BODY_EARLIEST} to a day from now`, code: 'body_date_out_of_range' });
   }
+  // Within a day of measuredAt's UTC date, the same looseness as an activity's localDate: a 9 pm
+  // reading in UTC-8 is the next UTC day, a 7 am one in UTC+14 the day before
   const at = typeof row.measuredAt === 'string' || row.measuredAt instanceof Date ? new Date(row.measuredAt).getTime() : NaN;
-  if (Number.isFinite(day) && Number.isFinite(at) && Math.abs(at - day) > 86_400_000) {
+  const utcDay = Number.isFinite(at) ? Date.parse(`${new Date(at).toISOString().slice(0, 10)}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && Number.isFinite(utcDay) && Math.abs(utcDay - day) > 86_400_000) {
     out.push({ path: ['measuredAt'], message: 'Within a day of localDate', code: 'body_measured_at_out_of_range' });
   }
   return out;
