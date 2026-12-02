@@ -53,11 +53,14 @@ export function useRecoveryHint(today: string): RecoveryHint {
   return recoveryHintFor(nights, today, { medicationMode });
 }
 
-/** The "Why?" sheet. App 1 renders it last in its screen (COMMON §3: sheets at screen level). */
-export function RecoveryInfoSheet({ hint, onClose }: { hint: Extract<RecoveryHint, { show: true }>; onClose: () => void }) {
+/**
+ * The "Why?" sheet. App 1 renders it last in its screen (COMMON §3: sheets at screen level), either
+ * only while open, or always with `visible`.
+ */
+export function RecoveryInfoSheet({ hint, onClose, visible = true }: { hint: Extract<RecoveryHint, { show: true }>; onClose: () => void; visible?: boolean }) {
   const { t } = useTheme();
   return (
-    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={recoveryCopy.sheetTitle} testID="recovery-sheet">
+    <AdaptiveSheet open={visible} onClose={onClose} cover="bottom" inner="side" title={recoveryCopy.sheetTitle} testID="recovery-sheet">
       <View style={{ gap: 10 }}>
         {recoveryCopy.sheet.map((line) => (
           <Text key={line} style={[line.startsWith('It’s a hint') ? caption : body, { color: line.startsWith('It’s a hint') ? t.muted : t.text }]}>
