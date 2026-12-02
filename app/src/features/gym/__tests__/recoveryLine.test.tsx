@@ -164,7 +164,7 @@ it("the setup: the profile's day is Dec 2 whatever the phone's zone", () => {
 
 describe('when the line shows (recoveryLineShows, from recoveryHintFor fixtures)', () => {
   const opts = { medicationMode: false };
-  const base = { notToday: false, workingSetDone: false, lighterChanges: true };
+  const base = { notToday: false, workingSetDone: false, lighterChanges: true, startLight: false };
 
   it('raised nights: shown; steady nights, or nights ending another day: not', () => {
     const raised = recoveryHintFor(nights(RAISED), TODAY, opts);
@@ -179,6 +179,8 @@ describe('when the line shows (recoveryLineShows, from recoveryHintFor fixtures)
     expect(recoveryLineShows({ ...base, hint, notToday: true })).toBeNull();
     expect(recoveryLineShows({ ...base, hint, workingSetDone: true })).toBeNull();
     expect(recoveryLineShows({ ...base, hint, lighterChanges: false })).toBeNull();
+    // The readiness check said start light: one calm message a day, not two (PM).
+    expect(recoveryLineShows({ ...base, hint, startLight: true })).toBeNull();
   });
 
   it('week 1 (one set each, the easy start) and a repeat are already as light as the plan goes', () => {
@@ -363,6 +365,22 @@ describe('the gym day: above the first exercise', () => {
     expect(screen.queryByTestId('recovery-line')).toBeNull();
   });
 
+  it('not when the readiness check said start light (the hold), nor in a session started under it', async () => {
+    resetReadinessCache();
+    setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    await openGymDay();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+    expect(loadDraft()!.holdIncrease).toBe(true);
+    expect(screen.queryByTestId('recovery-line')).toBeNull();
+  });
+
+  it('a session started under the hold stays without it after a clear recheck', async () => {
+    saveDraft({ ...initDraft(db), holdIncrease: true });
+    await openGymDay();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+    expect(screen.queryByTestId('recovery-line')).toBeNull();
+  });
+
   it('not in week 1 (the easy start)', async () => {
     db = createDb('memory');
     await openGymDay();
@@ -423,6 +441,28 @@ describe("Today's gym card: when a plan session is next", () => {
     await openCard();
     expect(screen.getByTestId('today-workout')).toBeOnTheScreen();
     expect(screen.queryByTestId('recovery-line')).toBeNull();
+  });
+
+  it('not in week 1 (the easy start): the plan session is next, the line is not', async () => {
+    db = createDb('memory');
+    await openCard();
+    expect(screen.getByTestId('today-next-title')).toBeOnTheScreen();
+    expect(screen.queryByTestId('recovery-line')).toBeNull();
+  });
+
+  it('not when the readiness check said start light (caution, or a joint note on refer)', async () => {
+    for (const r of [
+      { tier: 'caution' as const, date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } },
+      { tier: 'refer' as const, date: '2026-11-29', cleared: true, notes: { disease: false, joint: true } },
+    ]) {
+      resetReadinessCache();
+      setReadiness(r);
+      const view = await render(wrap(<TodayWorkoutCard db={db} onOpen={jest.fn()} onPlan={jest.fn()} onRecoveryWhy={jest.fn()} />));
+      await flush();
+      expect(screen.getByTestId('today-next-title')).toBeOnTheScreen();
+      expect(screen.queryByTestId('recovery-line')).toBeNull();
+      await view.unmount();
+    }
   });
 
   it('not while the readiness check is unanswered (the card opens Move, no plan)', async () => {

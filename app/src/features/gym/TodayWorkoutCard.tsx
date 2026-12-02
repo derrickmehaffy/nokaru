@@ -45,7 +45,7 @@ import { RecoveryLine, recoveryLineShows, recoveryLineText, workingSetDoneOn, ty
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { exerciseInfo } from './library';
 import { useProfileToday } from './profileDate';
-import { isCleared, useReadiness } from './readiness';
+import { holdsIncrease, isCleared, useReadiness } from './readiness';
 import { MIN_TARGET } from './ui';
 
 /** Lifts named on line 3 before "+N" (the owner's mock: two). */
@@ -248,6 +248,7 @@ export function TodayWorkoutCard({
       notToday: recoveryDay.notToday,
       workingSetDone: doneToday,
       lighterChanges: lighterChanges(preview.draft),
+      startLight: holdsIncrease(readiness),
     });
     const lighter = preview.draft.lighter === true;
     const spoken = [

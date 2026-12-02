@@ -13,8 +13,9 @@
  *   - **Not today**: hides the line until the profile's next day (recoveryDay.ts).
  *
  * When it shows (recoveryLineShows): the hint says so, "Not today" wasn't chosen today, no working
- * set has been done today, and the lighter version would change the session (week 1's easy start
- * and a repeat are already as light as the plan goes). Words only: no numbers, no colour.
+ * set has been done today, the readiness check didn't say start light (PM: one calm message a day,
+ * not two), and the lighter version would change the session (week 1's easy start and a repeat
+ * are already as light as the plan goes). Words only: no numbers, no colour.
  */
 import { Pressable, Text, View } from 'react-native';
 
@@ -41,8 +42,10 @@ export function recoveryLineShows(a: {
   workingSetDone: boolean;
   /** The lighter version would change this session (lighterChanges). */
   lighterChanges: boolean;
+  /** The readiness check said start light (holdsIncrease, or the session started under it). */
+  startLight: boolean;
 }): ShownHint | null {
-  return a.hint.show && !a.notToday && !a.workingSetDone && a.lighterChanges ? a.hint : null;
+  return a.hint.show && !a.notToday && !a.workingSetDone && a.lighterChanges && !a.startLight ? a.hint : null;
 }
 
 /** The words the line says: the hint's, or once lighter is chosen, what that does. */

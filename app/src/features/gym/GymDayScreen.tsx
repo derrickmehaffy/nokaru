@@ -134,7 +134,7 @@ import {
   StopSignsSheet,
 } from './ui';
 import { useProfileToday } from './profileDate';
-import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
@@ -1067,6 +1067,7 @@ function GymDay({
     notToday: recoveryDay.notToday,
     workingSetDone: doneEarlierToday || hasDoneWorkingSet(draft),
     lighterChanges: draft.localDate === today && lighterChanges(draft),
+    startLight: holdsIncrease(readiness) || draft.holdIncrease === true,
   });
   const recoveryLine = recoveryShown ? (
     <RecoveryLine
