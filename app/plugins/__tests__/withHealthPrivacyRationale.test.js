@@ -146,6 +146,7 @@ describe('withHealthPrivacyRationale', () => {
       'android.permission.health.READ_EXERCISE',
       'android.permission.health.READ_HEART_RATE',
       'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+      'android.permission.health.READ_TOTAL_CALORIES_BURNED',
       'android.permission.health.READ_DISTANCE',
       'android.permission.health.READ_HEALTH_DATA_HISTORY',
       // Scale weigh-ins (P3). Release gate: no APK with this before the privacy page names it

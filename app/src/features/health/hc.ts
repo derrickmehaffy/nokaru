@@ -193,8 +193,12 @@ export function zonedMidnightIso(localDate: string, tz: string): string {
 // ── Workout reads (1.4.0, docs/contracts/activity.md §2 and §4) ────────────────────────────────
 
 /** The Health Connect record types a workout's numbers come from. */
-export type WorkoutRead = 'HeartRate' | 'ActiveCaloriesBurned' | 'Distance';
-export const WORKOUT_READS: readonly WorkoutRead[] = ['HeartRate', 'ActiveCaloriesBurned', 'Distance'];
+export type WorkoutRead = 'HeartRate' | 'ActiveCaloriesBurned' | 'Distance' | 'TotalCaloriesBurned';
+/**
+ * TotalCaloriesBurned (1.7, Research #496): a fallback for watches that write only a total. Read
+ * only over a workout's own window, never a whole day, and only when active calories came back empty.
+ */
+export const WORKOUT_READS: readonly WorkoutRead[] = ['HeartRate', 'ActiveCaloriesBurned', 'Distance', 'TotalCaloriesBurned'];
 
 const readOf = (recordType: WorkoutRead) => ({ accessType: 'read', recordType }) as const;
 const grantedReads = (ps: readonly unknown[]): Set<WorkoutRead> => {
@@ -217,14 +221,15 @@ export async function grantedWorkoutReads(): Promise<Set<WorkoutRead>> {
 }
 
 /**
- * Health Connect's sheet for the workout reads (heart rate, active calories, distance). Each is
- * optional: resolves to the ones granted (empty when HC is missing, the sheet fails or all are declined).
+ * Health Connect's sheet for the workout reads (heart rate, active and total calories, distance), or
+ * just `only` of them. Each is optional: resolves to the ones granted (empty when HC is missing, the
+ * sheet fails or all are declined).
  */
-export async function requestWorkoutReads(): Promise<Set<WorkoutRead>> {
-  if (fake?.requestWorkoutReads) return fake.requestWorkoutReads();
+export async function requestWorkoutReads(only?: readonly WorkoutRead[]): Promise<Set<WorkoutRead>> {
+  if (fake?.requestWorkoutReads) return fake.requestWorkoutReads(only);
   try {
     if (!(await usable())) return new Set();
-    return grantedReads(await requestPermission(WORKOUT_READS.map(readOf)));
+    return grantedReads(await requestPermission((only ?? WORKOUT_READS).map(readOf)));
   } catch {
     return new Set();
   }
@@ -235,6 +240,11 @@ export interface WindowTotals {
   avgHr: number | null;
   maxHr: number | null;
   activeKcal: number | null;
+  /**
+   * Total calories (resting included) over the window: read only when activeKcal is null, and kept
+   * only when an app wrote them (Health Connect can fill a total from resting-rate estimates alone).
+   */
+  totalKcal: number | null;
   distanceM: number | null;
   /** Package names of the apps that wrote the data, as Health Connect reports them. */
   origins: string[];
@@ -250,7 +260,7 @@ const positive = (n: unknown): number | null => (typeof n === 'number' && Number
  */
 export async function workoutWindowTotals(startIso: string, endIso: string, reads: ReadonlySet<WorkoutRead>): Promise<WindowTotals> {
   if (fake?.workoutWindowTotals) return fake.workoutWindowTotals(startIso, endIso, reads);
-  const out: WindowTotals = { avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] };
+  const out: WindowTotals = { avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] };
   if (reads.size === 0 || !(await usable())) return out;
   const timeRangeFilter = { operator: 'between', startTime: startIso, endTime: endIso } as const;
   const origins = new Set<string>();
@@ -272,6 +282,17 @@ export async function workoutWindowTotals(startIso: string, endIso: string, read
       const r = await aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter });
       out.activeKcal = positive(r.ACTIVE_CALORIES_TOTAL?.inKilocalories);
       if (out.activeKcal != null) note(r);
+    } catch {
+      // stays null
+    }
+  }
+  // The fallback (#496): only this window, only without active calories, only with a writing app
+  if (out.activeKcal == null && reads.has('TotalCaloriesBurned')) {
+    try {
+      const r = await aggregateRecord({ recordType: 'TotalCaloriesBurned', timeRangeFilter });
+      const writers = Array.isArray(r.dataOrigins) ? r.dataOrigins.filter((o: unknown) => typeof o === 'string' && o !== '') : [];
+      out.totalKcal = writers.length > 0 ? positive(r.ENERGY_TOTAL?.inKilocalories) : null;
+      if (out.totalKcal != null) note(r);
     } catch {
       // stays null
     }

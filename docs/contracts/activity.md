@@ -274,6 +274,7 @@ the import setting**, never before. Each is optional, and the feature degrades w
 | `android.permission.health.READ_EXERCISE` | importing other apps' workouts, and the merge | no import; Nokaru's own workouts still save |
 | `android.permission.health.READ_HEART_RATE` | `avgHr`, `maxHr`, per-set heart rate | those stay null |
 | `android.permission.health.READ_ACTIVE_CALORIES_BURNED` | `activeKcal` | null |
+| `android.permission.health.READ_TOTAL_CALORIES_BURNED` (1.7) | `totalKcal`, read over the workout's own window only, and only when `activeKcal` is null (a watch that writes only a total); shown as "kcal total, includes resting" | null |
 | `android.permission.health.READ_DISTANCE` | `enrichment.distanceM` | null; a typed distance still works |
 | `android.permission.health.READ_HEALTH_DATA_HISTORY` (Android 14+) | only if the import setting reaches back more than 30 days | the import covers the last 30 days |
 

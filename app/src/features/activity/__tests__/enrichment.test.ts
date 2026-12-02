@@ -10,16 +10,17 @@ import { createMemoryDb } from '@/data/db.memory';
 import { outbox } from '@/data/schema';
 import { setHcForTests, type WindowTotals, type WorkoutRead } from '@/features/health/hc';
 import { activitySessions } from '../schema';
-import { askWorkoutReadsOnce, enrichmentEmpty, readEnrichment, sourceNames, toEnrichment, WORKOUT_READS_ASKED_KEY } from '../enrichment';
+import { askWorkoutReadsOnce, enrichmentEmpty, readEnrichment, sourceNames, toEnrichment, TOTAL_KCAL_ASKED_KEY, WORKOUT_READS_ASKED_KEY } from '../enrichment';
 import { REREAD_AT_KEY, REREAD_EVERY_MS, rereadWorkoutEnrichment } from '../rereads';
 
 const ZEPP = 'com.huami.watch.hmwatchmanager';
 const T = Date.parse('2026-12-01T18:00:00.000Z');
-const totals = (t: Partial<WindowTotals>): WindowTotals => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [], ...t });
+const totals = (t: Partial<WindowTotals>): WindowTotals => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [], ...t });
 
 afterEach(() => {
   setHcForTests(null);
   Storage.removeItemSync(WORKOUT_READS_ASKED_KEY);
+  Storage.removeItemSync(TOTAL_KCAL_ASKED_KEY);
   Storage.removeItemSync(REREAD_AT_KEY);
 });
 
@@ -38,6 +39,13 @@ describe('toEnrichment: only what the server accepts', () => {
     expect(toEnrichment(totals({ avgHr: 12, maxHr: 255 }), T)).toMatchObject({ avgHr: null, maxHr: null });
     expect(toEnrichment(totals({ avgHr: 140, maxHr: 130 }), T)).toMatchObject({ avgHr: 140, maxHr: null });
     expect(toEnrichment(totals({ activeKcal: 12_000, distanceM: 2_000_000 }), T)).toMatchObject({ activeKcal: null, distanceM: null });
+  });
+
+  it('total calories stand in only without active calories: never both, same range', () => {
+    expect(toEnrichment(totals({ totalKcal: 312.44 }), T)).toMatchObject({ activeKcal: null, totalKcal: 312.4 });
+    expect(toEnrichment(totals({ activeKcal: 200, totalKcal: 312 }), T)).toMatchObject({ activeKcal: 200, totalKcal: null });
+    expect(toEnrichment(totals({ totalKcal: 12_000 }), T)).toMatchObject({ totalKcal: null });
+    expect(enrichmentEmpty(toEnrichment(totals({ totalKcal: 300 }), T))).toBe(false);
   });
 
   it('`from` keeps real package names only, once each, at most 10', () => {
@@ -83,11 +91,30 @@ describe('asking for the workout reads', () => {
     await askWorkoutReadsOnce();
     setHcForTests({
       hcStatus: async () => 'available',
-      grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate', 'ActiveCaloriesBurned', 'Distance']),
+      grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate', 'ActiveCaloriesBurned', 'Distance', 'TotalCaloriesBurned']),
       requestWorkoutReads: request,
     });
     await askWorkoutReadsOnce();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('someone asked before total calories (1.7) is asked for that one alone, once', async () => {
+    Storage.setItemSync(WORKOUT_READS_ASKED_KEY, '1');
+    const request = jest.fn(async () => new Set<WorkoutRead>());
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']), requestWorkoutReads: request });
+    await askWorkoutReadsOnce();
+    await askWorkoutReadsOnce();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(['TotalCaloriesBurned']);
+  });
+
+  it('a first ask covers total calories too, so it never asks a second time', async () => {
+    const request = jest.fn(async () => new Set<WorkoutRead>());
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set(), requestWorkoutReads: request });
+    await askWorkoutReadsOnce();
+    await askWorkoutReadsOnce();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toEqual([]);
   });
 
   it('reading with nothing granted is null (not an empty read); with reads, the window is read', async () => {
