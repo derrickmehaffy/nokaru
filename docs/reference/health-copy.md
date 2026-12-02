@@ -121,6 +121,14 @@ For any PR that adds or changes health copy, charts or notifications:
 - [ ] Reference figures only in the info sheet, attributed (§6).
 - [ ] Privacy text says "Nokaru's server".
 
+**Data-handling checks** (security, on #491):
+- [ ] No health values on the lock screen, in notifications or on the home or cover-screen widget. Widgets show actions, and a numbers line only where the user turned it on.
+- [ ] Health lines (sleep, recovery, effort, muscle balance) are computed at display time, never written into check-in `stats` or other synced fields.
+- [ ] No health values, notes or tags in logs, crash reports or analytics.
+- [ ] FLAG_SECURE on screens that show progress photos or other sensitive body data.
+- [ ] Connector (MCP) output uses the stored facts only (for example `eased: true`), never inferred labels such as "sore", "unwell" or "overtrained".
+- [ ] The privacy page line for a new data type is live, merged and deployed, before the build that collects it ships.
+
 ## Sources
 
 | Kind | Source |
