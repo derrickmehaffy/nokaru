@@ -124,6 +124,8 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
 - Checked on the row as it will be stored (an update merges with the stored row).
 - **A `PUT` that omits them keeps them**, so an older app's edit can't erase them; `null` clears.
   **Turning the food `manual`** clears both, with its nutrients.
+- **Stored as scanned** (QA on #404): the digits the app sent, not normalised. The app compares its
+  own scans, and the cache's GTIN-14 key (§2) is the server's alone.
 - Not unique: a user may keep two foods with one barcode.
 - **Meals** copy a food's numbers as today; neither field is copied into a meal item.
 - **Export** includes both; deleting the account deletes the foods. The cache has nothing to delete.
