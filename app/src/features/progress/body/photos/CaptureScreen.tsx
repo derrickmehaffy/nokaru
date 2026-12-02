@@ -59,6 +59,14 @@ export function CaptureScreen() {
   }, []);
 
   const last = latestOfPose(db, pose);
+  const [noFront, setNoFront] = useState(false);
+  // No front camera (QA 1 on #475): stay on the back one instead of losing the whole view
+  const onCameraError = (error: 'unavailable' | 'no_camera') => {
+    if (error === 'no_camera' && facing === 'front') {
+      setNoFront(true);
+      setFacing('back');
+    } else setCamera('unavailable');
+  };
 
   const shoot = async () => {
     if (busy || !ref.current) return;
@@ -66,7 +74,7 @@ export function CaptureScreen() {
     setError(false);
     try {
       const shot = await ref.current.takePhoto();
-      if ('uri' in shot && (await savePhoto(db, { uri: shot.uri }, today, pose))) {
+      if ('uri' in shot && (await savePhoto(db, { uri: shot.uri, width: shot.width, height: shot.height }, today, pose))) {
         router.back();
         return;
       }
@@ -83,7 +91,7 @@ export function CaptureScreen() {
     <View style={{ flex: 1, backgroundColor: '#000' }} testID="body-capture">
       {camera === 'ready' && Camera ? (
         <View style={StyleSheet.absoluteFill}>
-          <Camera ref={ref} style={StyleSheet.absoluteFill} facing={facing} onCameraError={() => setCamera('unavailable')} />
+          <Camera ref={ref} style={StyleSheet.absoluteFill} facing={facing} onCameraError={(e) => onCameraError(e.nativeEvent.error)} />
           {outline && last ? <BodyImage file={last.file} style={[StyleSheet.absoluteFill, { opacity: 0.3 }]} /> : null}
         </View>
       ) : (
@@ -96,13 +104,14 @@ export function CaptureScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel={photoCopy.close} onPress={() => router.back()} style={[styles.round, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
           <Icon name="close" color="#fff" />
         </Pressable>
-        <View style={{ flex: 1, gap: 4 }}>
+        <View style={{ flex: 1, gap: 6 }}>
           <PosePicker pose={pose} onChange={setPose} />
+          <Text style={[caption, styles.hint]}>{photoCopy.poseHint[pose]}</Text>
+          {noFront ? <Text style={[caption, styles.hint]}>{photoCopy.noFront}</Text> : null}
         </View>
       </View>
 
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
-        <Text style={[caption, styles.hint]}>{photoCopy.poseHint[pose]}</Text>
         {error ? (
           <Text accessibilityLiveRegion="polite" style={[caption, styles.hint]}>
             {photoCopy.saveFailed}
@@ -134,7 +143,7 @@ export function CaptureScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={photoCopy.flip}
-            disabled={camera !== 'ready'}
+            disabled={camera !== 'ready' || noFront}
             onPress={() => setFacing((f) => (f === 'back' ? 'front' : 'back'))}
             style={[styles.round, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
           >
@@ -151,7 +160,7 @@ const styles = StyleSheet.create({
   message: { flex: 1, padding: 24, alignItems: 'center' },
   top: { position: 'absolute', left: 0, right: 0, top: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, gap: 10, paddingHorizontal: 16, alignItems: 'center' },
-  hint: { color: '#fff', textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: radii.md, paddingHorizontal: 10, paddingVertical: 4 },
+  hint: { color: '#fff', textAlign: 'center', alignSelf: 'flex-start', backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: radii.md, paddingHorizontal: 10, paddingVertical: 4 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 24 },
   round: { width: 48, height: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
   shutter: { width: 72, height: 72, borderRadius: 36, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },

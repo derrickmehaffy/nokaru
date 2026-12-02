@@ -67,6 +67,17 @@ it('keeps a photo: re-encoded to JPEG at most 1600 px, moved by the module, one 
   expect(mockDeleted.sort()).toEqual([SHOT.uri, 'file:///cache/ImageManipulator/out.jpg'].sort());
 });
 
+it('a capture with no size given is measured first, then resized to 1600 px; every cache file deleted (QA 1 on #475)', async () => {
+  manipulate
+    .mockResolvedValueOnce({ uri: 'file:///cache/ImageManipulator/measured.jpg', width: 3000, height: 4000 })
+    .mockResolvedValueOnce({ uri: 'file:///cache/ImageManipulator/out.jpg', width: 1200, height: 1600 });
+  await expect(savePhoto(db, { uri: SHOT.uri }, '2026-12-02', 'front')).resolves.toBe(true);
+  expect(manipulate).toHaveBeenNthCalledWith(1, SHOT.uri, [], { compress: 0.85, format: 'jpeg' });
+  expect(manipulate).toHaveBeenNthCalledWith(2, 'file:///cache/ImageManipulator/measured.jpg', [{ resize: { height: 1600 } }], { compress: 0.85, format: 'jpeg' });
+  expect(cam.keep).toHaveBeenCalledWith('file:///cache/ImageManipulator/out.jpg');
+  expect(mockDeleted.sort()).toEqual([SHOT.uri, 'file:///cache/ImageManipulator/measured.jpg', 'file:///cache/ImageManipulator/out.jpg'].sort());
+});
+
 it('S1: the re-encode throws → the original is still deleted, nothing kept, no row', async () => {
   manipulate.mockRejectedValueOnce(new Error('decode failed'));
   await expect(savePhoto(db, SHOT, '2026-12-02', 'side')).resolves.toBe(false);

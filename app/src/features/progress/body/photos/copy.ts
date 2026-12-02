@@ -30,6 +30,7 @@ export const photoCopy = {
   },
   outline: 'Show last photo',
   flip: 'Switch camera',
+  noFront: 'No front camera on this phone.',
   shutter: 'Take photo',
   saving: 'Saving…',
   saveFailed: 'Couldn’t save that photo · try again',

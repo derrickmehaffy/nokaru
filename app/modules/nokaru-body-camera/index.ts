@@ -25,7 +25,7 @@ export interface NokaruBodyCameraModule {
 
 export interface BodyCameraViewRef {
   /** A still in the app's cache, or an error. Never rejects. */
-  takePhoto(): Promise<{ uri: string } | { error: BodyCameraError }>;
+  takePhoto(): Promise<{ uri: string; width: number; height: number } | { error: BodyCameraError }>;
 }
 
 export interface BodyCameraViewProps extends ViewProps {

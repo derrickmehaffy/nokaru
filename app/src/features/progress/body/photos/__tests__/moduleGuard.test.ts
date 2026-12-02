@@ -75,3 +75,26 @@ it('C3: the camera is unbound on unmount and on background', () => {
   const mod = code(fs.readFileSync(path.join(KT, 'BodyCameraModule.kt'), 'utf8'));
   expect(mod).toMatch(/OnViewDestroys \{ view: BodyCameraView ->\s*view\.release\(\)/);
 });
+
+it('S4: keep() takes only a regular file:// file inside cacheDir, at most 20 MB (QA 1 on #475: these lines were unpinned)', () => {
+  const mod = code(fs.readFileSync(path.join(KT, 'BodyCameraModule.kt'), 'utf8'));
+  // The scheme: file only
+  expect(mod).toMatch(/if \(parsed\.scheme != "file"\) return null/);
+  // Inside the cache folder, after resolving `..` and links
+  expect(mod).toMatch(/val file = File\(path\)\.canonicalFile/);
+  expect(mod).toMatch(/val cache = context\.cacheDir\.canonicalFile/);
+  expect(mod).toMatch(/return if \(file\.path\.startsWith\(cache\.path \+ File\.separator\) && file\.isFile\) file else null/);
+  // The size cap, checked before the copy
+  expect(mod).toMatch(/private const val MAX_BYTES = 20L \* 1024 \* 1024/);
+  expect(mod).toMatch(/file\.length\(\) > MAX_BYTES -> promise\.resolve\(mapOf\("error" to "too_big"\)\)/);
+  expect(mod.indexOf('file.length() > MAX_BYTES')).toBeLessThan(mod.indexOf('file.copyTo('));
+  // Refused before anything is read
+  expect(mod).toMatch(/file == null -> promise\.resolve\(mapOf\("error" to "not_allowed"\)\)/);
+});
+
+it('the capture answers its upright size, so the app can resize it (QA 1 on #475)', () => {
+  const view = code(fs.readFileSync(path.join(KT, 'BodyCameraView.kt'), 'utf8'));
+  expect(view).toMatch(/"width" to w, "height" to h/);
+  expect(view).toMatch(/ORIENTATION_ROTATE_90, ExifInterface\.ORIENTATION_ROTATE_270/);
+  expect(view).toMatch(/inJustDecodeBounds = true/);
+});

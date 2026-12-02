@@ -539,6 +539,7 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
 
   it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
     mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
+    for (const f of mockPhotoNames) mockDb.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${f})`);
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
@@ -548,6 +549,8 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
     await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
     await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
     expect(mockPhotoNames).toEqual([]);
+    // The rows (day and pose) go too, not only the files (Security on #475)
+    expect(rowCount(mockDb, 'body_photos')).toBe(0);
   });
 
   it('no photos: no photo line', async () => {

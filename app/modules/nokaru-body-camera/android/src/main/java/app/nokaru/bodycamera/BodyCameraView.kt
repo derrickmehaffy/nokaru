@@ -1,9 +1,11 @@
 package app.nokaru.bodycamera
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Size
 import android.view.Surface
@@ -105,7 +107,8 @@ class BodyCameraView(context: Context, appContext: AppContext) : ExpoView(contex
     val next = if (facing == "front") CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
     if (next == lens) return
     lens = next
-    if (preview != null) {
+    // Rebind on the new lens, also after a failed one (no front camera: the app switches back)
+    if (!released && isAttachedToWindow) {
       stop()
       start()
     }
@@ -244,7 +247,8 @@ class BodyCameraView(context: Context, appContext: AppContext) : ExpoView(contex
       mainExecutor,
       object : ImageCapture.OnImageSavedCallback {
         override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-          promise.resolve(mapOf("uri" to Uri.fromFile(file).toString()))
+          val (w, h) = uprightSize(file)
+          promise.resolve(mapOf("uri" to Uri.fromFile(file).toString(), "width" to w, "height" to h))
         }
 
         override fun onError(exception: ImageCaptureException) {
@@ -258,6 +262,24 @@ class BodyCameraView(context: Context, appContext: AppContext) : ExpoView(contex
       },
     )
   }
+
+  /**
+   * The still's size as it will look upright (its EXIF orientation applied), so the app can resize
+   * it (QA 1 on #475: camera photos were kept at full size). 0 × 0 when unreadable: the app then
+   * measures it itself.
+   */
+  private fun uprightSize(file: File): Pair<Int, Int> =
+    try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeFile(file.path, bounds)
+      val turned = when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+        ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE -> true
+        else -> false
+      }
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) 0 to 0 else if (turned) bounds.outHeight to bounds.outWidth else bounds.outWidth to bounds.outHeight
+    } catch (_: Throwable) {
+      0 to 0
+    }
 
   companion object {
     const val CAPTURE_DIR = "body-capture"

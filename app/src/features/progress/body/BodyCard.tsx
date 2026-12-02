@@ -23,7 +23,7 @@ import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { averageOf, measurementsBetween, needsThird, saveMeasurement } from './data';
 import { pfmt, photoCopy } from './photos/copy';
-import { photosOn, photosSupported, setPhotosOn } from './photos/data';
+import { photosOn, photosSupported, reconcilePhotos, setPhotosOn } from './photos/data';
 import { bodyPhotos } from './photos/schema';
 import type { BodyMeasurementRow } from './schema';
 import { BODY_FIELDS, type BodyField } from './sites';
@@ -103,7 +103,13 @@ function PhotosEntry({ db, onSetup }: { db: Db; onSetup: () => void }) {
   const router = useRouter();
   const [on, setOn] = useState(photosOn);
   // Turned on in the setup sheet, off on the photos screen, or by a sign-out: read again on focus
-  useFocusEffect(useCallback(() => setOn(photosOn()), []));
+  useFocusEffect(
+    useCallback(() => {
+      // A sign-out elsewhere may have deleted the files: drop their rows before counting
+      reconcilePhotos(db);
+      setOn(photosOn());
+    }, [db]),
+  );
   const photos = useLive(() => (on ? (db.select({ n: count() }).from(bodyPhotos).get()?.n ?? 0) : 0), [db, on], ['body_photos']);
   if (!photosSupported()) return null;
   const title = on && photos > 0 ? pfmt(photoCopy.entryOn, { count: photos }) : photoCopy.entry;

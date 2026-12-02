@@ -4,6 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 
 import { getMe, signOut } from '@/auth/client';
 import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
+import { forgetPhotoRows } from '@/features/progress/body/photos/data';
 import { bodyPhotoCount } from '@/features/progress/body/photos/files';
 import type { MeResponse } from '@/auth/schemas';
 import { useOptionalDb } from '@/data/DbProvider';
@@ -137,6 +138,7 @@ export function SettingsHome() {
   const doSignOut = async () => {
     setBusy(true);
     try {
+      forgetPhotoRows(db);
       await signOut();
     } finally {
       setBusy(false);

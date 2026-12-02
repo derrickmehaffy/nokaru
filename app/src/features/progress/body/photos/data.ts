@@ -11,10 +11,10 @@
  * - Never logged: no names, paths, dates or poses (S6).
  */
 import { asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
+import { File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 
 import type { Db } from '@/data/db';
-import { discardCachedPhoto } from '@/features/meal/labelPhoto';
 import BodyCamera from '../../../../../modules/nokaru-body-camera';
 import { deletePhotoFiles } from './files';
 import { bodyPhotos, type BodyPhotoRow, type BodyPose } from './schema';
@@ -32,6 +32,21 @@ export const photosSupported = () => BodyCamera != null;
 export function photoUri(file: string): string | null {
   if (!BodyCamera || !/^[0-9a-f]{32}\.jpg$/.test(file)) return null;
   return `${BodyCamera.photosUri()}/${file}`;
+}
+
+/**
+ * Deletes a photo the camera, the picker or the re-encode left in the app's cache. Only files
+ * under the cache folder; never logged (S6: not even the error, which can carry the path).
+ */
+function discardCached(uri: string | undefined): void {
+  if (!uri) return;
+  try {
+    if (!uri.startsWith(Paths.cache.uri)) return;
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch {
+    // The capture folder is cleared with every wipe and sign-out.
+  }
 }
 
 function resizeFor(width: number, height: number): ImageManipulator.Action[] {
@@ -52,14 +67,19 @@ export interface TakenPhoto {
  * The given photo and the re-encode are deleted from the cache whatever happens.
  */
 export async function savePhoto(db: Db, photo: TakenPhoto, localDate: string, pose: BodyPose): Promise<boolean> {
-  let encoded: string | undefined;
+  const made: string[] = [];
   try {
     if (!BodyCamera) return false;
-    const out = await ImageManipulator.manipulateAsync(photo.uri, resizeFor(photo.width ?? 0, photo.height ?? 0), {
-      compress: BODY_PHOTO_QUALITY,
-      format: ImageManipulator.SaveFormat.JPEG,
-    });
-    encoded = out.uri;
+    const jpeg = { compress: BODY_PHOTO_QUALITY, format: ImageManipulator.SaveFormat.JPEG };
+    let { uri: source, width = 0, height = 0 } = photo;
+    // No size given (QA 1 on #475: camera photos were never resized): one pass to measure it upright
+    if (!(width > 0 && height > 0)) {
+      const measured = await ImageManipulator.manipulateAsync(source, [], jpeg);
+      made.push(measured.uri);
+      ({ uri: source, width, height } = measured);
+    }
+    const out = await ImageManipulator.manipulateAsync(source, resizeFor(width, height), jpeg);
+    made.push(out.uri);
     const kept = await BodyCamera.keep(out.uri);
     if (!('name' in kept)) return false;
     db.insert(bodyPhotos).values({ localDate, pose, file: kept.name }).run();
@@ -67,8 +87,8 @@ export async function savePhoto(db: Db, photo: TakenPhoto, localDate: string, po
   } catch {
     return false;
   } finally {
-    discardCachedPhoto(photo.uri);
-    discardCachedPhoto(encoded);
+    discardCached(photo.uri);
+    for (const uri of made) discardCached(uri);
   }
 }
 
@@ -91,6 +111,19 @@ export function deletePhoto(db: Db, id: number): void {
     // The file goes with the next wipe or sweep.
   }
   db.delete(bodyPhotos).where(eq(bodyPhotos.id, id)).run();
+}
+
+/**
+ * A sign-out (Settings, Sessions): the rows go with the files (Security on #475), so nothing about
+ * the photos (day or pose) is left either. signOut() deletes the files; the other sign-out paths
+ * drop the rows with reconcilePhotos the next time photos are counted or shown.
+ */
+export function forgetPhotoRows(db: Db | null): void {
+  try {
+    db?.delete(bodyPhotos).run();
+  } catch {
+    // reconcilePhotos drops them next time.
+  }
 }
 
 /** Delete all: every file and every row. */

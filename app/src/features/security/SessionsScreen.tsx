@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { ApiError } from '@/api/client';
 import { signOut } from '@/auth/client';
 import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
+import { forgetPhotoRows } from '@/features/progress/body/photos/data';
 import { bodyPhotoCount } from '@/features/progress/body/photos/files';
 import { Button } from '@/auth/ui/kit';
 import { relativeWhen } from '@/features/claudeAccess/copy';
@@ -75,6 +76,7 @@ export function SessionsScreen() {
   const signOutSelf = async () => {
     setBusy(true);
     try {
+      forgetPhotoRows(db);
       await signOut();
       // The gate routes to sign-in.
     } finally {
