@@ -33,6 +33,7 @@ import {
 } from './draft';
 import { addFood, foodById, MAX_MY_FOODS, TooManyFoods, updateFood, usePendingFoodDelete } from './logic';
 import type { MyFoodRow } from './schema';
+import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
 
 /** Routes `/foods/new` and `/foods/[clientId]`: one food of the user's own (my-foods.md §2). */
 export function FoodEditScreen({ clientId }: { clientId: string | null }) {
@@ -147,6 +148,8 @@ function Editor({ food }: { food: MyFoodRow | null }) {
                 <PhotoAction icon="photo_camera" title="Photograph the label" disabled={photo.busy || offline} onPress={() => readLabel('camera')} />
                 <PhotoAction icon="photo_library" title="Choose a photo" disabled={photo.busy || offline} onPress={() => readLabel('library')} />
               </View>
+              {/* A new food only: a scanned one opens its own result screen (#384 P9) */}
+              {food == null ? <ScanBarcodeButton /> : null}
               {photo.busy ? (
                 <View testID="food-reading" style={styles.reading}>
                   <ActivityIndicator color={t.accent} />
