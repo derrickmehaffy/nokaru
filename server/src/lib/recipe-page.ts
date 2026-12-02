@@ -112,7 +112,9 @@ const firstNumber = (value: unknown): number | null => {
   const text = Array.isArray(value) ? value[0] : value;
   if (typeof text === 'number') return Number.isFinite(text) ? text : null;
   if (typeof text !== 'string') return null;
-  const m = /\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,])|\d[\d.,]*/.exec(text);
+  // A nutrition value is short: only its first 100 characters are read, and the token is bounded,
+  // so a long run of digits or separators can't make the patterns below quadratic
+  const m = /\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,6}(?![\d.,])|\d[\d.,]{0,30}/.exec(text.slice(0, 100));
   if (!m) return null;
   const token = m[0].replace(/[ \u00a0\u202f]/g, '').replace(/[.,]+$/, '');
   let plain: string | null = null;

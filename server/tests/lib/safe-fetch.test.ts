@@ -238,6 +238,14 @@ describe('§5.6: reading the page', () => {
     }
   });
 
+  it('a huge run of digits or separators in a number is read in bounded time (security review)', () => {
+    const started = Date.now();
+    for (const calories of [`1${','.repeat(100_000)}1`, `1${'.,'.repeat(50_000)}5 kcal`, `1${' 000'.repeat(60_000)}.`, '9'.repeat(300_000)]) {
+      recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })]);
+    }
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it('per serving only when the page states both', () => {
     expect(recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories: '520 kcal' } })])).toMatchObject({ perServing: null });
   });
