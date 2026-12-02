@@ -16,9 +16,11 @@ training display choices, not medical advice; pain stays on the existing "Someth
 |---|---|---|
 | `eased` | boolean, or absent | `true`: the user chose "Lighter today" for this set. Absent and `false` mean the same: a normal set. Only on a working set (not a warm-up) |
 
-- **The rule:** `eased: true` on a set with `warmup: true` is **400 `eased_warmup`**
-  (`error.details.code`). The message names the field. A warm-up is already left out of progression,
-  and a set that's both would be ambiguous.
+- **On a warm-up, `eased` is cleared, not refused.** A set with `warmup: true` is stored without
+  `eased`, on create and on a `PUT`. There's no 400, because older apps send `eased` back unchanged
+  (§4). If one of their users marks that set as a warm-up, a 400 would refuse every push of the
+  session. A warm-up is already left out of progression, so nothing is lost. The app never sends
+  both.
 - **No other field changes.** The lighter weight is just the set's `weight`; the server stores no
   percentage and no "intended" weight.
 - **Skipping because sore** uses the existing slot outcome `skipped` with reason **`energy`**. **No new
@@ -47,6 +49,8 @@ An eased set is treated like a warm-up **for progression only**:
 | **"Last time"** (shared, the app and `get_next_session`) | The last session where the exercise had at least one completed working set **that isn't eased**. A session where every working set for that exercise was eased is skipped. The previous top weight comes from the session before that one, by the same rule. |
 | **Personal records and estimated 1RM** (app, #386) | Eased sets are never a record and never feed e1RM. |
 | **Weekly sets per muscle** (P5, shared) | **Counted.** The work was done; the app labels them as eased in the tap-through list. The PM confirmed this, following Research's recommendation. |
+| **"Do this again" with "Same as last time"** (#472, app) | Copies the source session's last **non-eased** working weight for each exercise. If every working set of an exercise was eased, it uses "Suggest next" for that exercise, never the eased weight. |
+| **Warm-up ramp** (#466, app) | On an eased lift, the warm-ups ramp from the eased weight. This is app-only. |
 | **The plan's sequence** | Unchanged. A session with eased sets is still a gym session. |
 | **Session effort** (P13) | Unchanged. The user rates the whole session. |
 
@@ -55,12 +59,21 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 
 ## 4. Older apps and servers
 
-- **Older apps** (≤ 1.6) parse `WorkoutSet` without `.strict()`, so they drop `eased` on pull and see a
-  normal working set. Their next hint may hold for one session. That's acceptable, since the owner
-  uses the current app. Their edits keep `eased` (§2).
-- **Older servers** don't know `eased`. The app sends it, and offers "Lighter today", only when the
-  server announces `easedSets` (§6). Without the flag it offers only "Skip it today", which needs
-  nothing new.
+- **Older apps (1.3 to 1.6) keep `eased` and send it back.** They never parse a pulled session: they
+  store the server's `sets` JSON as it is, so `eased` stays on the phone.
+  - **They ignore it:** their progression, "last time" and records treat an eased set as a normal
+    working set, so their next hint may hold for one session. That's acceptable, since the owner uses
+    the current app.
+  - **They send it back unchanged** when they push whole sets, such as the heart-rate re-read
+    fallback. So the server accepts `eased` from any app version once the shared schema has it.
+  - **Omit keeps** (§2) covers a push that leaves it out.
+- **Older servers** don't know `eased`. Since it sits inside `sets`, the app can't gate it as a
+  top-level field.
+  - **The app strips it from pushed sets** unless the server announces `easedSets` (§6), the same way
+    it strips a meal item's food and nutrients.
+  - **"Lighter today" is offered only with the flag.** Without it, the app offers only "Skip it
+    today", which needs nothing new.
+  - **An older server** would drop `eased` anyway (its `WorkoutSet` isn't strict), not answer 400.
 
 ## 5. The connector
 
@@ -78,7 +91,7 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 ## 7. The tests
 
 - **Shared:**
-  - `eased` parses as an optional boolean, and `eased` with `warmup` is refused;
+  - `eased` parses as an optional boolean;
   - `progressionHint` with fixtures:
     - a lighter session followed by a normal one;
     - lighter right after a weight increase;
@@ -87,7 +100,8 @@ the lighter weight, and the step back up is never read as a jump that triggers a
   - "last time" skips a session whose working sets for the exercise were all eased.
 - **Server:**
   - `eased` stored and returned;
-  - `eased_warmup` 400 on create and on `PUT`;
+  - `eased` on a warm-up is cleared, with 201 or 200 (no 400), on create and on `PUT`;
+  - a whole-set push that echoes `eased` unchanged, as older apps do, keeps it;
   - **omit keeps**, on a done and an undone set, through the plain `PUT` and the heart-rate patch;
   - `false` clears it;
   - the connector's `eased` on each set;
@@ -98,7 +112,7 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 
 1. This contract, with QA 3 and Security.
 2. **Shared:**
-   - `eased` on `WorkoutSet`, and the `eased_warmup` rule;
+   - `eased` on `WorkoutSet`, and clearing it on a warm-up;
    - `LoggedSet.eased`, with `progressionHint`'s working sets excluding it;
    - a shared "last normal sets" helper for "last time".
 
@@ -113,7 +127,8 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 1. **What the server can't tell apart:** a set the user eased because they were sore from one they
    just did lighter. `eased` is the user's own choice, stored as a fact about the set. Nothing infers
    soreness.
-2. **Older apps:** unaffected. They drop `eased` on pull and keep it through their edits (§2, §4).
+2. **Older apps:** unaffected. They keep `eased` on the phone, ignore it, and send it back unchanged.
+   The server accepts it from any version, and never answers 400 for it (§1, §4).
 3. **Offline:** a boolean inside the session's sets, written with the session; nothing waits on the
    server.
 4. **Abuse:** one boolean per set, under the existing caps of 60 sets per session.
