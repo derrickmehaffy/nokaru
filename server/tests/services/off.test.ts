@@ -102,6 +102,28 @@ describe('the client (§3)', () => {
     expect(await client(thrown.impl).fetch('0016000275287')).toEqual({ kind: 'unavailable' });
   });
 
+  it('a valid JSON answer streamed past 256 KB is cut off: unavailable, and the rest is never read (QA 3 on #416)', async () => {
+    // 8 MB of valid JSON in 64 KB chunks, produced only as they're read
+    const chunk = 'x'.repeat(64 * 1024);
+    const chunks = 128;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const enc = new TextEncoder();
+        if (pulled === 0) controller.enqueue(enc.encode('{"product":{"product_name":"'));
+        if (pulled < chunks) controller.enqueue(enc.encode(chunk));
+        else {
+          controller.enqueue(enc.encode('"}}'));
+          controller.close();
+        }
+        pulled++;
+      },
+    });
+    const out = await client(fakeFetch(() => new Response(body, { status: 200 })).impl).fetch('0016000275287');
+    expect(out).toEqual({ kind: 'unavailable' });
+    expect(pulled).toBeLessThan(16);
+  });
+
   it('an answer over 256 KB, or not JSON, is unavailable; a code that is not digits never leaves', async () => {
     expect(await client(fakeFetch(() => new Response('x'.repeat(300 * 1024), { status: 200 })).impl).fetch('0016000275287')).toEqual({ kind: 'unavailable' });
     expect(await client(fakeFetch(() => new Response('<html>', { status: 200 })).impl).fetch('0016000275287')).toEqual({ kind: 'unavailable' });

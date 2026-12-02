@@ -4,6 +4,7 @@
  */
 import fixture from '../fixtures/off/cheerios-v3.4.json';
 import { OFF_FAKE_CODES } from '../../src/lib/off-fake';
+import { consumeRate } from '../../src/lib/shared-attempts';
 import type { OffClient, OffFetch } from '../../src/services/off';
 import { BarcodeLookupResult } from '../../src/shared/schemas';
 import { uuid } from '../helpers/fixtures';
@@ -182,6 +183,18 @@ describe('limits (§3)', () => {
     expect(over.body.error.details.code).toBe('too_many_lookups');
     expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
     expect(calls).toHaveLength(1);
+    expect((await lookup(CHEERIOS)).status).toBe(200);
+  });
+
+  it('200 a day per user: past it, 429 even with the minute fresh; another user is unaffected (QA 3 on #416)', async () => {
+    const user = await createUser({ role: 'Member' });
+    // The day's count at 200, through the same shared store the endpoint counts in
+    for (let i = 0; i < 200; i++) await consumeRate(getStrapi(), 'barcode-day', user.documentId, 200, 86_400_000);
+    const over = await lookup(CHEERIOS, user);
+    expect(over.status).toBe(429);
+    expect(over.body.error.details.code).toBe('too_many_lookups');
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(60);
+    expect(calls).toHaveLength(0);
     expect((await lookup(CHEERIOS)).status).toBe(200);
   });
 
