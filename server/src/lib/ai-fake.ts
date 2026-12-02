@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { fakeEstimator, fakePhotoEstimator } from '../services/estimator/fake';
+import { fakeRecipePhotoEstimator } from '../services/estimator/recipe-photo';
 import { publicUrlFrom } from './public-url';
 
 type Env = Record<string, string | undefined>;
@@ -51,8 +52,9 @@ export const aiFakeOn = (env: Env = process.env): boolean => aiFakeRequested(env
 
 /** Installs the fake text and photo estimators (bootstrap), with a warning. Never a network client. */
 export function installAiFake(strapi: Core.Strapi): void {
-  const service = strapi.service('api::estimator.estimator') as unknown as { use(e: unknown): void; usePhoto(e: unknown): void };
+  const service = strapi.service('api::estimator.estimator') as unknown as { use(e: unknown): void; usePhoto(e: unknown): void; useRecipe(e: unknown): void };
   service.use(fakeEstimator());
   service.usePhoto(fakePhotoEstimator());
+  service.useRecipe(fakeRecipePhotoEstimator());
   strapi.log.warn('[estimator] AI_FAKE is on: every estimate is a canned answer (local runs and e2e only).');
 }

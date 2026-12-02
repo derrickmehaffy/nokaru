@@ -561,14 +561,3 @@ describe('a receipt meal moved to its label (App 3: "Use the label numbers")', (
   });
 });
 
-describe('recipe photos before the server has them (shared schemas first, recipe-import.md §2)', () => {
-  it('mode=recipe is still 400 invalid_mode, with no model call and no ledger row', async () => {
-    const calls = fake.calls.length;
-    const rows = await usageRows().count();
-    const res = await estimatePhoto(A.token, { mode: 'recipe' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.details.code).toBe('invalid_mode');
-    expect(fake.calls.length).toBe(calls);
-    expect(await usageRows().count()).toBe(rows);
-  });
-});

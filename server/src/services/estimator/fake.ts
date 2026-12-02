@@ -47,7 +47,7 @@ export const FAKE_PHOTO: Record<PhotoEstimate['kind'], PhotoEstimate> = {
  */
 export const fakePhotoEstimator = (): PhotoEstimator => ({
   async estimate(input: PhotoEstimateInput) {
-    // recipe-import.md §2: refused by the endpoint until the recipe-import server PR, so never here
+    // recipe-import.md §2: mode=recipe has its own reader (recipe-photo.ts), so never here
     if (input.mode === 'recipe') return { status: 'ok', estimate: structuredClone(FAKE_PHOTO.unknown), usage: { ...ZERO } };
     const asked = input.mode;
     // X-Fake-Kind picks what the photo shows; with a mode other than auto, another kind reads as
