@@ -1,5 +1,7 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
+import { offFakeOn } from '../../../lib/off-fake';
+import { offContact } from '../../../services/off';
 
 /**
  * GET /api/app-config: what every app build reads, signed in or not. The same for everyone, so
@@ -19,6 +21,9 @@ import { connectorUrl } from '../../../lib/connector-url';
  *   offer plate math;
  * - `receiptPhoto`: this server reads order receipts (photo.md "Receipt photos": `mode=receipt`,
  *   `allowReceipt`, `photoKind`), so the app may offer the Receipt toggle;
+ * - `barcodeLookup`: this server looks foods up by barcode at Open Food Facts (foods-barcode.md), so
+ *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT (or, locally, OFF_FAKE) is set;
+ *   absent otherwise;
  * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
  *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
  */
@@ -35,6 +40,7 @@ export default {
       gymPlates: true,
       receiptPhoto: true,
       gpsDistance: true,
+      ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
