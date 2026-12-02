@@ -93,6 +93,7 @@ read -r new_pkg new_code new_name <<<"$(badge "$apk")"
 [[ "$server" =~ ^http://(127\.0\.0\.1|localhost):([0-9]{1,5})/?$ ]] ||
   die "SMOKE_SERVER must be http://127.0.0.1:<port> or http://localhost:<port>, not '$server'"
 server_port="${BASH_REMATCH[2]}"
+[[ "$device_port" =~ ^[0-9]{1,5}$ ]] || die "SMOKE_DEVICE_PORT must be a port number (1-5 digits), not '$device_port'"
 server="${server%/}"
 curl -fsS --max-time 5 -o /dev/null "$server/api/health" || die "no server at $server (/api/health)"
 A() { "$adb_emu" "$@"; }
