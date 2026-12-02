@@ -93,6 +93,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::photo.photo.thumbnail'),
   // Barcode lookup (docs/contracts/foods-barcode.md); counted per caller, nothing of theirs stored
   route('api::food-lookup.food-lookup.lookup'),
+  // Recipe import from a link (recipe-import.md §5); counted per caller, nothing stored
+  route('api::recipe-import.recipe-import.import'),
   // Developer options: the model and tokens of the user's own estimate (spec §8.8)
   route('api::meal-entry.estimate-info.find'),
   read('api::recipe.recipe', 'find'),
