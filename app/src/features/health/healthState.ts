@@ -3,7 +3,8 @@
  * the permission belongs to this install, not to the account. `lastSyncAt` is the last time
  * readSteps read Health Connect; `priorityHintSeen` stops the "Samsung Health first" ask after
  * it was shown once; `written` is the total this phone last wrote for each recent day, so a
- * re-total from this phone may lower its own day (readSteps).
+ * re-total from this phone may lower its own day (readSteps). The weight fields (P3) are the
+ * import's: on/off, Health Connect's changes token, the chosen app and the apps seen.
  *
  * The connection belongs to the account that connected (`userId`, the account's documentId, as
  * the account guard records it): another account on the same phone is never connected through it
@@ -23,9 +24,19 @@ export interface HcState {
   userId: string | null;
   /** localDate → the Health Connect total this phone last wrote for it (recent days only). */
   written: Record<string, number>;
+  /** Weight from your scale is on (P3): the user turned it on and READ_WEIGHT was granted. */
+  weightOn: boolean;
+  /** Health Connect's changes token for Weight, after the first read. */
+  weightToken: string | null;
+  /** The one app weigh-ins are taken from (a package name); null until the first read picks it. */
+  weightOrigin: string | null;
+  /** The apps seen writing weight (package names), for the Weight-from picker. */
+  weightOrigins: string[];
+  /** The last completed weight read (ISO). */
+  lastWeightReadAt: string | null;
 }
 
-const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} };
+const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function readWritten(v: unknown): Record<string, number> {
@@ -46,6 +57,11 @@ function load(): HcState {
       priorityHintSeen: v.priorityHintSeen === true,
       userId: typeof v.userId === 'string' ? v.userId : null,
       written: readWritten(v.written),
+      weightOn: v.weightOn === true,
+      weightToken: typeof v.weightToken === 'string' && v.weightToken !== '' ? v.weightToken : null,
+      weightOrigin: typeof v.weightOrigin === 'string' && v.weightOrigin !== '' ? v.weightOrigin : null,
+      weightOrigins: Array.isArray(v.weightOrigins) ? v.weightOrigins.filter((o): o is string => typeof o === 'string' && o !== '').slice(0, 20) : [],
+      lastWeightReadAt: typeof v.lastWeightReadAt === 'string' ? v.lastWeightReadAt : null,
     };
   } catch {
     return { ...EMPTY };
@@ -55,8 +71,8 @@ function load(): HcState {
 export const useHealthState = create<HcState>()(() => load());
 
 export function readHealthState(): HcState {
-  const { connectedAt, lastSyncAt, priorityHintSeen, userId, written } = useHealthState.getState();
-  return { connectedAt, lastSyncAt, priorityHintSeen, userId, written };
+  const { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt } = useHealthState.getState();
+  return { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt };
 }
 
 export function setHealthState(patch: Partial<HcState>): void {

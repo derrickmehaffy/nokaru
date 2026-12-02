@@ -244,7 +244,63 @@ describe('connect Health Connect', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
     expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
     expect(hc.calls).not.toContain('requestStepsPermission');
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null });
     expect(listOps(mockDb)).toEqual([]);
+  });
+});
+
+describe('Weight from your scale (P3)', () => {
+  const weightFake = (grant: boolean) => {
+    const asked: string[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      stepsByLocalDay: async () => [],
+      hasWeightPermission: async () => grant,
+      requestWeightPermission: async () => {
+        asked.push('weight');
+        return grant;
+      },
+      weightChanges: async () => ({ upserts: [], deletions: [], nextToken: 't0', expired: false, hasMore: false }),
+      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 90.5, automatic: true }],
+      openHcSettings: async () => {
+        asked.push('settings');
+      },
+    });
+    return asked;
+  };
+  const connected = () => setHealthState({ connectedAt: '2026-11-28T10:00:00.000Z', userId: 'sam1', lastSyncAt: '2026-11-28T10:00:00.000Z' });
+
+  it('off until turned on; on asks for weight read there and then, reads, and names the app', async () => {
+    connected();
+    const asked = weightFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    const sw = await screen.findByRole('switch', { name: 'Weight from your scale' });
+    expect(sw.props.accessibilityState).toMatchObject({ checked: false });
+    expect(asked).toEqual([]); // never asked at connect time or on opening the screen
+    await fireEvent.press(sw);
+    await waitFor(() => expect(readHealthState().weightOn).toBe(true));
+    expect(asked).toEqual(['weight']);
+    expect(await screen.findByText('Weight from: Withings')).toBeOnTheScreen();
+  });
+
+  it('denied: stays off, says so, offers Health Connect’s settings; no re-ask loop', async () => {
+    connected();
+    const asked = weightFake(false);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Weight from your scale' }));
+    expect(await screen.findByText(healthCopy['health.weight.denied'])).toBeOnTheScreen();
+    expect(readHealthState().weightOn).toBe(false);
+    expect(asked).toEqual(['weight']);
+  });
+
+  it('turning it off stops reading; nothing is asked', async () => {
+    connected();
+    setHealthState({ weightOn: true, weightOrigin: 'com.withings.wiscale2' });
+    const asked = weightFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Weight from your scale' }));
+    expect(readHealthState().weightOn).toBe(false);
+    expect(asked).toEqual([]);
   });
 });
