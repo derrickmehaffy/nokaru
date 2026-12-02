@@ -21,6 +21,8 @@ import {
 } from '@/auth/ui/kit';
 import { AUTH_MESSAGES } from '@/auth/ui/messages';
 import { formatSeconds, useCountdown } from '@/auth/ui/useCountdown';
+import { photoCopy } from '@/features/progress/body/photos/copy';
+import { photosRemovedNotice } from '@/features/progress/body/photos/files';
 import { useSession } from '@/state/session';
 import { KeepAboveKeyboard, KeyboardGroup } from '@/ui/keyboard';
 
@@ -118,6 +120,9 @@ export default function Login() {
     banner = <Banner tone="info" icon="schedule">Session expired, sign in again</Banner>;
   }
 
+  // A 401 or a reset password removed this phone's progress photos (PM ruling on #475): said once
+  const [photosRemoved] = useState(photosRemovedNotice);
+
   return (
     <AuthScreen
       aside={<LoginAside />}
@@ -130,6 +135,11 @@ export default function Login() {
         <Title sub="Sign in to pick up where you left off.">Welcome back</Title>
       </View>
       {banner}
+      {photosRemoved ? (
+        <Banner tone="info" icon="photo_library">
+          {photoCopy.removedNotice}
+        </Banner>
+      ) : null}
       <KeyboardGroup testID="login-form" style={{ gap: 18 }}>
         <Field
           // Stable handles for the release smoke flows (e2e/smoke)

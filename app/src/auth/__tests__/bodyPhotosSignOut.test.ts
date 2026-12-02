@@ -4,20 +4,22 @@
  * - the Sign out button (signOut): the files are deleted and photos are off again;
  * - an account switch (the account guard's wipe, silent or "discard"): files and rows;
  * - an account wipe (wipeLocal: server switch, account delete): files and rows.
- * A forced sign-out keeps them (PM ruling on #475): a 401 (expired or revoked session), two-step
- * now required, or a changed password. The same person signs back in. A different account gets the
- * account-switch sheet whenever photos exist, even with nothing unsynced, and nothing is wiped
- * until it's confirmed.
+ * The PM's final rule on #475 (with Security):
+ * - two-step now required (a 403) keeps them: the same person signs back in;
+ * - any 401 deletes them (it can't tell an expired session from a revoke, the lost-phone case), and
+ *   so does a reset password (every session ends); the sign-in screen then says they were removed;
+ * - a different account gets the account-switch sheet whenever photos exist, even with nothing
+ *   unsynced, and nothing is wiped until it's confirmed.
  */
 import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
 
 import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
 import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
-import { signOut } from '@/auth/client';
-import { clearLocalSession, expireSession } from '@/auth/state';
+import { resetPassword, signOut } from '@/auth/client';
+import { expireSession } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
-import { PHOTOS_ON_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
+import { PHOTOS_ON_KEY, PHOTOS_REMOVED_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
 import { bodyPhotos } from '@/features/progress/body/photos/schema';
 import { wipeLocal } from '@/features/settings/serverSwitch';
 import { setServerUrl } from '@/state/serverUrl';
@@ -61,30 +63,46 @@ it('the Sign out button deletes the photos and turns them off', async () => {
   expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBeNull();
 });
 
-describe('a forced sign-out keeps the photos', () => {
-  beforeEach(() => mockNames.push(`${'a'.repeat(32)}.jpg`));
-  it('a 401 (expired or revoked session)', async () => {
-    await expireSession();
-    expect(clear).not.toHaveBeenCalled();
+describe('forced sign-outs', () => {
+  beforeEach(() => {
+    mockNames.push(`${'a'.repeat(32)}.jpg`);
+    Storage.removeItemSync(PHOTOS_REMOVED_KEY);
   });
-  it('two-step now required (the gate signs out with that notice)', async () => {
+
+  it('two-step now required (the gate signs out with that notice) keeps them', async () => {
     await signOut('twoFactorRequired');
     expect(clear).not.toHaveBeenCalled();
     expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBe('1');
+    expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBeNull();
     const fs = jest.requireActual<typeof import('fs')>('fs');
     expect(fs.readFileSync(require.resolve('@/auth/gate'), 'utf8')).toMatch(/onTwoFactorRequired\(\(\) => void signOut\('twoFactorRequired'\)\)/);
   });
-  it('a changed password', async () => {
-    await clearLocalSession('passwordChanged');
-    expect(clear).not.toHaveBeenCalled();
+
+  it('a 401 (expired, or revoked on another device or by the server) deletes them and leaves the sign-in notice', async () => {
+    await expireSession();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBeNull();
+    expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+  });
+
+  it('a reset password (every session ends) deletes them and leaves the notice', async () => {
+    await resetPassword('reset-token', 'a-new-long-password');
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+  });
+
+  it('a 401 with no photos on the phone leaves no notice', async () => {
+    mockNames.length = 0;
+    await expireSession();
+    expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBeNull();
   });
 });
 
-it('401, then a different account with nothing unsynced: the switch sheet, and the photos go only on Discard', async () => {
+it('two-step required, then a different account with nothing unsynced: the switch sheet, and the photos go only on Discard', async () => {
   Storage.setItemSync(USER_ID_KEY, 'account-a');
   addRow();
   mockNames.push(`${'a'.repeat(32)}.jpg`);
-  await expireSession();
+  await signOut('twoFactorRequired');
   expect(clear).not.toHaveBeenCalled();
   const guard = createAccountGuard(db);
   // Nothing unsynced, but photos on the phone: never a silent wipe

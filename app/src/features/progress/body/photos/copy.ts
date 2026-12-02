@@ -45,6 +45,7 @@ export const photoCopy = {
   to: 'To',
   signOutWarning: 'Signing out deletes your {count} progress {photos} from this phone.',
   signOutAnyway: 'Sign out and delete them',
+  removedNotice: 'You were signed out, so the progress photos on this phone were removed.',
   switchWarning: 'Either way, the {count} progress {photos} on this phone {are} deleted.',
 } as const;
 

@@ -44,3 +44,34 @@ export function clearBodyPhotos(): void {
     // The kv store is cleared with the account anyway.
   }
 }
+
+/**
+ * Set when photos were removed by a sign-out the app couldn't ask about (a 401, a reset password),
+ * so the sign-in screen can say so once. Cleared on the next sign-in.
+ */
+export const PHOTOS_REMOVED_KEY = 'body.photosRemoved';
+
+/**
+ * A 401 or a reset password (PM ruling on #475, from Security): a 401 can't tell an expired session
+ * from one ended on another device or by the server (the lost-phone case), and a reset password ends
+ * every session, so both delete the photos. The sign-in screen then says they were removed.
+ */
+export function clearBodyPhotosForced(): void {
+  const had = bodyPhotoCount() > 0;
+  clearBodyPhotos();
+  if (!had) return;
+  try {
+    Storage.setItemSync(PHOTOS_REMOVED_KEY, '1');
+  } catch {
+    // Only the notice is lost.
+  }
+}
+
+export const photosRemovedNotice = () => Storage.getItemSync(PHOTOS_REMOVED_KEY) === '1';
+export function clearPhotosRemovedNotice(): void {
+  try {
+    Storage.removeItemSync(PHOTOS_REMOVED_KEY);
+  } catch {
+    // Shown once more at worst.
+  }
+}
