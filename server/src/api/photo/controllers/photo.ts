@@ -10,7 +10,7 @@ import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
-import { isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
 import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
 
@@ -48,6 +48,9 @@ const fakeKindOf = (ctx: Ctx) => {
   return parsed.success ? parsed.data : undefined;
 };
 const UnitHint = z.enum(['lb', 'kg']);
+
+/** A retried create whose first request saved nothing: stored like a failed estimate. */
+const UNESTIMATED: PhotoEstimateResult = { status: 'failed', error: 'model' };
 
 export default ({ strapi }: { strapi: Core.Strapi }) => {
   const photoEstimator = (): PhotoEstimator =>
@@ -92,6 +95,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     await settle(strapi, reservation as Reservation, model, result.usage);
     return result;
   };
+
+  /**
+   * Whether a create's ledger answer means its meal exists (409). `in_flight` waits for the first
+   * request's row (sync.md "A 409 means the row exists"); without one, the retry is saved
+   * unestimated instead of a 409 that would make the app regenerate the clientId and pay again.
+   */
+  const alreadySaved = async (result: PhotoEstimateResult | Refusal, clientId: string): Promise<boolean> =>
+    result === 'saved' || (result === 'in_flight' && (await awaitInFlight(strapi, MEAL, clientId)) === 'saved');
 
   /** A preview call: limits are 429, a failed estimate 502. */
   const preview = async (ctx: Ctx, mode: PhotoEstimateInput['mode']): Promise<PhotoEstimate> => {
@@ -212,9 +223,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           applyLabel(data, data.label as LabelValues, String(data.description));
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'label', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
-          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           if (r === 'daily_limit' || r === 'budget') {
             Object.assign(data, { source: 'label', estimateStatus: 'failed', estimateError: r, items: [], calories: null, proteinG: null });
           } else if (r.status === 'failed') {
@@ -248,9 +260,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             Number.isFinite(hint) && hint > MIN_PHOTO_MEAL_FACTOR && hint <= MAX_PHOTO_MEAL_FACTOR && consistent && !noteStatesAmount(String(data.description)) ? hint : null;
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1)
-          const r = (result === 'user_budget' ? 'budget' : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
           const own = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
           if (r === 'daily_limit' || r === 'budget') {

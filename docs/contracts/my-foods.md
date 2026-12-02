@@ -60,6 +60,8 @@ keyset pulls by `updatedAt`.
 | `proteinPerServing` | client | 0–500 |
 | `nutrients` | client | `Nutrients` per serving, only with `source: "label"` |
 | `source` | client | `label` (read or typed from a label) or `manual` (the user's own numbers) |
+| `barcode` | client | v1.6, optional: the scanned GTIN, only with `source: "label"` ([`foods-barcode.md`](foods-barcode.md) §4) |
+| `dataSource` | client | v1.6, optional: `"openfoodfacts"`, only with a `barcode` (foods-barcode.md §4) |
 | `lastUsedAt`, `useCount` | **server** | as saved meals (§3) |
 | `deletedAt` | client | the tombstone |
 
@@ -67,7 +69,8 @@ keyset pulls by `updatedAt`.
   `too_many_foods`**, the same shape as the saved-meal cap. A tombstone frees its place.
 - **Changing a food changes no meal.** A meal item copies the food's numbers when it is added;
   editing or deleting the food later never touches meals already logged.
-- **A manual food has no nutrients**, and turning a label food into `manual` clears them.
+- **A manual food has no nutrients**, and turning a label food into `manual` clears them, and its
+  `barcode` and `dataSource` (foods-barcode.md §4).
 - **The connector:** not in v1. No MCP tool reads or writes foods. They have their **own area**,
   `foods`, never `meals` (security):
   - a legacy grant never covers it (`NOT_IN_LEGACY`);
