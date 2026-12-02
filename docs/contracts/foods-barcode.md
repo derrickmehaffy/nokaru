@@ -127,6 +127,11 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
 - **Stored as scanned** (QA on #404): the digits the app sent, not normalised. The app compares its
   own scans, and the cache's GTIN-14 key (§2) is the server's alone.
 - Not unique: a user may keep two foods with one barcode.
+- **The app keeps them server-side only** (Build: App 3): it sends both on a scanned food's create,
+  only while `barcodeLookup` is announced, never in a `PUT`, and doesn't pull them (no local column).
+  The keep-on-omit rule above is what preserves them.
+- **Showing either on the device later** (say, "from Open Food Facts" on a food) needs local columns
+  and an app migration first.
 - **Meals** copy a food's numbers as today; neither field is copied into a meal item.
 - **Export** includes both; deleting the account deletes the foods. The cache has nothing to delete.
 - **The connector:** foods stay in their own `foods` area, at `none` in v1 (my-foods.md §2).
