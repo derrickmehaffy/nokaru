@@ -245,7 +245,9 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
   additive, so no migration is needed.
 - **The logged weight is the total**, including the sled (PM, 2026-12-01). Per side =
   `(total − base) / 2`. Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable,
-  the app shows "Closest you can load" at or below it, and never snaps silently.
+  the app shows "Closest you can load" at or below it, and never snaps silently. **Exception:**
+  when the target is below the sled itself, the app shows "Lightest you can load: {sled} ({n}
+  over)", and Use sets the sled weight (PM ruling; app display only, with no server effect).
 - **Not in v1:** barbells (the library has no barbell lifts), and plate counts per size.
 
 **Design review.**
