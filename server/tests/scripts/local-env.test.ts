@@ -126,6 +126,27 @@ describe('the guards for a future .env.example (QA 3 on #405)', () => {
     expect(execFileSync('ls', ['-a', server], { encoding: 'utf8' })).not.toMatch(/\.env\.local-env\./);
   });
 
+  it.each([
+    ['a URL', 'NEW_WEBHOOK = https://hooks.example.org/x', /URL survived/],
+    ['a placeholder', '  export NEW_SALT = tobemodified', /placeholder secret survived/],
+  ])('%s written as dotenv also reads it (spaces, export) is refused too (QA 3 on #405)', (_n, line, message) => {
+    withExample(line);
+    const out = run();
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toMatch(message);
+    expect(existsSync(join(server, '.env'))).toBe(false);
+  });
+
+  it('a key it owns, or one it drops, written with spaces or export: replaced once, or dropped', () => {
+    withExample(['PORT = 9999', 'export ANTHROPIC_API_KEY = sk-ant-not-a-real-key', ' CLOUD_APP_URL = x', 'export DATABASE_PASSWORD=x'].join('\n'));
+    expect(run('--port', '1345').status).toBe(0);
+    const text = readFileSync(join(server, '.env'), 'utf8');
+    expect(text.match(/^PORT\b.*$/gm)).toEqual(['PORT=1345']);
+    expect(text.match(/ANTHROPIC_API_KEY.*$/gm)).toEqual(['ANTHROPIC_API_KEY=']);
+    const settings = text.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
+    expect(settings).not.toMatch(/CLOUD_APP_URL|DATABASE_PASSWORD|sk-ant|9999/);
+  });
+
   it('an Anthropic key in the example never survives: the script always writes its own, empty', () => {
     withExample('ANTHROPIC_API_KEY=sk-ant-not-a-real-key');
     expect(run().status).toBe(0);

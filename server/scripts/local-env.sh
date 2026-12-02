@@ -67,7 +67,9 @@ declare -A set_to=(
   [ANDROID_CERT_SHA256]=""
 )
 # Never written, even if a later .env.example adds them uncommented
-drop='^(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY)='
+# A key as dotenv reads it: leading spaces, an optional `export`, spaces around `=` (QA 3 on #405)
+KEY_AT='^[[:space:]]*(export[[:space:]]+)?'
+drop="${KEY_AT}(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY)[[:space:]]*="
 
 umask 077
 tmp="$(mktemp "$server/.env.local-env.XXXXXX")"
@@ -77,7 +79,7 @@ declare -A written=()
   echo "# Written by server/scripts/local-env.sh: development only, this worktree only. Never commit."
   while IFS= read -r line || [ -n "$line" ]; do
     # `# AI_FAKE=1` in the example is a commented-out key this script sets
-    key="$(sed -nE 's/^#? ?([A-Z][A-Z0-9_]*)=.*/\1/p' <<<"$line")"
+    key="$(sed -nE 's/^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?([A-Z][A-Z0-9_]*)[[:space:]]*=.*/\2/p' <<<"$line")"
     if [ -n "$key" ] && [ -n "${set_to[$key]+x}" ]; then
       [ -n "${written[$key]+x}" ] && continue
       echo "$key=${set_to[$key]}"
@@ -92,8 +94,8 @@ declare -A written=()
 } >"$tmp"
 
 # Development only, checked on what was written: no placeholder secret, no remote URL, no key
-if grep -qiE '^[A-Z][A-Z0-9_]*=.*tobemodified' "$tmp"; then die "a placeholder secret survived: .env not written"; fi
-if grep -qE '^[A-Z][A-Z0-9_]*=.*https?://' "$tmp"; then die "a URL survived: .env not written"; fi
+if grep -qiE "${KEY_AT}[A-Z][A-Z0-9_]*[[:space:]]*=.*tobemodified" "$tmp"; then die "a placeholder secret survived: .env not written"; fi
+if grep -qE "${KEY_AT}[A-Z][A-Z0-9_]*[[:space:]]*=.*https?://" "$tmp"; then die "a URL survived: .env not written"; fi
 # (No Anthropic-key check: ANTHROPIC_API_KEY is in set_to, so it's always written empty, once.)
 
 chmod 600 "$tmp"
