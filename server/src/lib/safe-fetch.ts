@@ -118,6 +118,9 @@ export function ownHosts(env: NodeJS.ProcessEnv = process.env): Set<string> {
   return hosts;
 }
 
+/** A URL's host as the checks compare it: lowercase, punycode (the WHATWG parse does both), no trailing dots. */
+const normalHost = (url: URL) => url.hostname.toLowerCase().replace(/\.+$/, '');
+
 /** A host written as a number: dotted, a single decimal, octal or hex (`2130706433`, `0x7f.1`, `0177.0.0.1`). */
 const numericHost = (host: string) => host.split('.').every((label) => /^(0x[0-9a-f]*|[0-9]+)$/i.test(label));
 
@@ -136,7 +139,10 @@ export function checkUrl(input: string, own = ownHosts()): URL {
   if (url.protocol !== 'https:') throw new ImportFailed('scheme');
   if (url.port !== '' && url.port !== '443') throw new ImportFailed('port');
   if (url.username || url.password) throw new ImportFailed('userinfo');
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  // Normalised before any string check: the WHATWG parse has already lowercased it and turned an
+  // internationalised name into punycode; every trailing dot goes too (`nokaru.app.`, `localhost..`)
+  const host = normalHost(url);
+  if (host.split('.').some((label) => label === '')) throw new ImportFailed('host');
   if (host.startsWith('[') || isIP(host) || numericHost(host)) throw new ImportFailed('ip literal');
   if (host.length > 253 || !host.includes('.')) throw new ImportFailed('host');
   if (host === 'localhost' || BLOCKED_SUFFIXES.some((s) => host.endsWith(s))) throw new ImportFailed('local host');
@@ -146,7 +152,7 @@ export function checkUrl(input: string, own = ownHosts()): URL {
 
 /** The host of the URL the user sent, for `site` (§5.1): plain, lowercase, at most 100, else null. */
 export function siteOf(url: URL): string | null {
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const host = normalHost(url);
   return host.length <= 100 ? host : null;
 }
 

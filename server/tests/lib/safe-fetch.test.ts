@@ -84,6 +84,13 @@ describe('§5.2: refused before any lookup', () => {
     ['.home.arpa', 'https://router.home.arpa/r'],
     ['our own host', 'https://api.nokaru.app/api/health'],
     ['our Cloud host', 'https://app.strapiapp.com/'],
+    // Normalised before the string checks (QA on #457): case, trailing dots, an empty label
+    ['our own host, trailing dot', 'https://nokaru.app./r'],
+    ['our own host, upper case and dots', 'https://API.NOKARU.APP../r'],
+    ['localhost, trailing dot', 'https://localhost./r'],
+    ['localhost, two trailing dots', 'https://localhost../r'],
+    ['.local, trailing dot', 'https://printer.local./r'],
+    ['an empty label', 'https://a..example.com/r'],
     ['over 253 characters', `https://${'a'.repeat(250)}.com/`],
     ['not a URL', 'example.com'],
   ])('%s', (_n, url) => {
@@ -94,6 +101,9 @@ describe('§5.2: refused before any lookup', () => {
     expect(checkUrl('https://Example.com/recipes/1?x=1', OWN).hostname).toBe('example.com');
     expect(checkUrl('https://example.com:443/r', OWN).hostname).toBe('example.com');
     expect(siteOf(new URL('https://WWW.Example.com:443/a?b'))).toBe('www.example.com');
+    // An internationalised name is checked and shown as punycode; a trailing dot is dropped
+    expect(checkUrl('https://bücher.example/r', OWN).hostname).toBe('xn--bcher-kva.example');
+    expect(siteOf(new URL('https://Example.com./r'))).toBe('example.com');
     expect(siteOf(new URL(`https://${'a'.repeat(95)}.example.com/`))).toBeNull();
   });
 });
