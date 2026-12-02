@@ -14,6 +14,7 @@ const updated = '2026-12-01';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>1 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* HELD: barcode scanning (security's release condition). Cherry-pick this commit onto the release that ships barcode; match the contract and code as merged. */}
     {/* This policy describes the app and server as of v1.4.0 (2026-12-01). */}
 
     <section class="short" aria-labelledby="short">
@@ -107,6 +108,13 @@ const updated = '2026-12-01';
       <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
     </ul>
 
+    <h3 id="barcode">Scanning a barcode</h3>
+    <ul>
+      <li><strong>The barcode is read on your phone</strong> from the photo you take, with no Google component. Only the barcode's digits go to Nokaru's server.</li>
+      <li><strong>The server looks the digits up at <a href="https://world.openfoodfacts.org/">Open Food Facts</a></strong>, an open food database, and sends it nothing about you. Results are cached on the server by barcode only, with no link to you or your account.</li>
+      <li>Food data from Open Food Facts is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL)</a>. You review the food before it's saved, and what you save is stored like any other food you log.</li>
+    </ul>
+
     <h2 id="connector">The Claude connector</h2>
     <p>
       You can connect Claude to your Nokaru account, so you can ask it about your progress (for
@@ -165,6 +173,7 @@ const updated = '2026-12-01';
       <li><strong>GitHub</strong> hosts the app's releases and this website. When you download an APK, or Obtainium checks for a new release, GitHub sees your IP address, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
       <li><strong>Your server's update check:</strong> the app asks your server, now and then, which app version is the oldest still supported. The answer is the same for everyone and the request carries no personal data. If an update is available, tapping it opens the release page on GitHub.</li>
       <li><strong>DuckDuckGo</strong>, only if you tap <em>What it looks like</em> on an exercise. It opens a DuckDuckGo image search in your browser, with a fixed search for that exercise, such as "lat pulldown machine". Nokaru sends no personal data with it: nothing about your account, workouts, gym or weights. DuckDuckGo sees the search like any website visit, under the <a href="https://duckduckgo.com/privacy">DuckDuckGo Privacy Policy</a>.</li>
+      <li><strong>Open Food Facts</strong>, for barcode lookups: the server sends only a barcode's digits, never anything about you (see <a href="#barcode">Scanning a barcode</a>).</li>
       <li><strong>Anthropic</strong>, for meal estimates, and, if you connect it, through your own Claude account, as described above.</li>
     </ul>
 
