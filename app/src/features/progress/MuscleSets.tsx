@@ -21,7 +21,7 @@ import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
-import { muscleMapFor, weeklySetsByMuscle, type MuscleGroup, type MuscleWeek } from './muscleSets';
+import { muscleMapFor, weeklySetsByMuscle, type MuscleGroup, type WeeklyMuscleSets } from '@nokaru/shared';
 
 export const COVER_GROUPS = 6;
 
@@ -63,7 +63,7 @@ const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** This Monday–Sunday week's sets per muscle, from the live gym sessions. */
-export function useMuscleWeek(db: Db, today: string): MuscleWeek {
+export function useMuscleWeek(db: Db, today: string): WeeklyMuscleSets {
   const from = mondayOf(today);
   const to = addDays(from, 6);
   const rows = useLive(
