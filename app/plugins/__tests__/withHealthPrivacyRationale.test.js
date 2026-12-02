@@ -4,7 +4,7 @@ const path = require('path');
 
 const withHealthConnect = require('react-native-health-connect/app.plugin');
 const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
-const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_STEPS, WRITE_WEIGHT } =
+const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_SLEEP, WRITE_STEPS, WRITE_WEIGHT } =
   withHealthPrivacyRationale;
 
 const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
@@ -150,6 +150,8 @@ describe('withHealthPrivacyRationale', () => {
       'android.permission.health.READ_HEALTH_DATA_HISTORY',
       // Scale weigh-ins (P3). Release gate: no APK with this before the privacy page names it
       'android.permission.health.READ_WEIGHT',
+      // Sleep nights (P7). Release gate: no APK with this before the privacy page names it
+      'android.permission.health.READ_SLEEP',
     ]);
     expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
   });
@@ -158,6 +160,10 @@ describe('withHealthPrivacyRationale', () => {
     expect(HEALTH_READS).not.toContain('android.permission.health.WRITE_WEIGHT');
     expect(HEALTH_READS).not.toContain('android.permission.health.READ_BODY_FAT');
     expect(HEALTH_READS.filter((p) => /WEIGHT|BODY_FAT/.test(p))).toEqual(['android.permission.health.READ_WEIGHT']);
+  });
+
+  it('sleep is read only: never WRITE_SLEEP in the reads (P7)', () => {
+    expect(HEALTH_READS.filter((p) => /SLEEP/.test(p))).toEqual(['android.permission.health.READ_SLEEP']);
   });
 
   describe('the plugin adds the reads and adds WRITE_STEPS and WRITE_WEIGHT only when NOKARU_HC_DEV_WRITE is set', () => {
@@ -176,6 +182,7 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest()).toBe(DEBUG_TEMPLATE);
       expect(debugManifest()).not.toContain(WRITE_STEPS);
       expect(debugManifest()).not.toContain(WRITE_WEIGHT);
+      expect(debugManifest()).not.toContain(WRITE_SLEEP);
       // Never any health write in the main manifest (Security on P3)
       expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
     });
@@ -187,17 +194,24 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest().match(new RegExp(WRITE_STEPS.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       // The sample weigh-ins writer (P3): the same opt-in, the debug manifest only, exactly once
       expect(debugManifest().match(new RegExp(WRITE_WEIGHT.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
+      // The sample nights writer (P7): the same opt-in, the debug manifest only, exactly once
+      expect(debugManifest().match(new RegExp(WRITE_SLEEP.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
       expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
     });
 
-    it('a later prebuild without the flag removes WRITE_STEPS and WRITE_WEIGHT again', async () => {
+    it('a later prebuild without the flag removes the dev writes again', async () => {
       const devXml = applyDebugManifest(DEBUG_TEMPLATE, { devWrite: true });
       expect(devXml).toContain(WRITE_STEPS);
       expect(devXml).toContain(WRITE_WEIGHT);
-      // An older prebuild's WRITE_STEPS-only block is cleaned up too
-      const olderBlock = `    <!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
-      expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: false })).toBe(DEBUG_TEMPLATE);
+      expect(devXml).toContain(WRITE_SLEEP);
+      // Older prebuilds' blocks (WRITE_STEPS alone; then with WRITE_WEIGHT) are cleaned up too
+      const marker = '    <!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->\n';
+      const line = (p) => `    <uses-permission android:name="${p}"/>\n`;
+      for (const olderBlock of [marker + line(WRITE_STEPS), marker + line(WRITE_STEPS) + line(WRITE_WEIGHT)]) {
+        expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: false })).toBe(DEBUG_TEMPLATE);
+        expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: true })).toBe(devXml);
+      }
       expect(applyDebugManifest(applyDebugManifest(devXml, { devWrite: true }), { devWrite: true })).toBe(devXml);
       fs.writeFileSync(path.join(root, 'android/app/src/debug/AndroidManifest.xml'), devXml);
       await runMods(root);

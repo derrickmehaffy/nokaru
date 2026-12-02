@@ -29,6 +29,8 @@ export interface HcSleepSession {
   startOffsetSeconds: number | null;
   endOffsetSeconds: number | null;
   stages: { start: string; end: string; stage: number }[];
+  /** A developer sample (__DEV__ builds only): written by Nokaru itself, so read despite its origin. */
+  devSample?: boolean;
 }
 
 export interface SleepNightRow {
@@ -95,10 +97,10 @@ export function mergeBlocks(sessions: readonly HcSleepSession[]): Block[] {
 
 /** The night's app (design §2). */
 export function pickOrigin(sessions: readonly HcSleepSession[], aggregateOrigins: readonly string[], pinned: string | null): string | null {
-  const theirs = sessions.filter((s) => !isOwnPackage(s.origin));
+  const theirs = sessions.filter((s) => !isOwnPackage(s.origin) || s.devSample === true);
   const has = (o: string) => theirs.some((s) => s.origin === o);
   if (pinned && has(pinned)) return pinned;
-  const fromAggregate = aggregateOrigins.find((o) => !isOwnPackage(o) && has(o));
+  const fromAggregate = aggregateOrigins.find((o) => has(o));
   if (fromAggregate) return fromAggregate;
   let best: HcSleepSession | null = null;
   for (const s of theirs) if (!best || Date.parse(s.end) - Date.parse(s.start) > Date.parse(best.end) - Date.parse(best.start)) best = s;

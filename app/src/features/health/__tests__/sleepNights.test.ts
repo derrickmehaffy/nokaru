@@ -59,6 +59,10 @@ describe('which app', () => {
     expect(pickOrigin([own], ['app.nokaru'], 'app.nokaru')).toBeNull();
     expect(pickOrigin([own, w], ['app.nokaru'], null)).toBe(WATCH);
   });
+  it("a __DEV__ sample night of ours is read (the emulator's only sleep)", () => {
+    const sample = s('2026-12-01T23:00', '2026-12-02T06:30', { origin: 'app.nokaru', devSample: true });
+    expect(pickOrigin([sample], ['app.nokaru'], null)).toBe('app.nokaru');
+  });
 });
 
 describe('time asleep', () => {
