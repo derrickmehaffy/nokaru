@@ -13,6 +13,8 @@ import { connectorUrl } from '../../../lib/connector-url';
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
+ * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
+ *   offer plate math;
  * - `receiptPhoto`: this server reads order receipts (photo.md "Receipt photos": `mode=receipt`,
  *   `allowReceipt`, `photoKind`), so the app may offer the Receipt toggle;
  * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
@@ -28,6 +30,7 @@ export default {
       activities: true,
       gymHrPatch: true,
       userRecipes: true,
+      gymPlates: true,
       receiptPhoto: true,
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
