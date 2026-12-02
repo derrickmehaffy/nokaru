@@ -275,18 +275,29 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
-    let source = kept.source as string | undefined;
-    if (source === undefined) {
-      const user = ctx.state?.user?.documentId;
-      const row = ctx.params?.id && typeof user === 'string'
-        ? ((await strapi.db.query(MY_FOOD).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select: ['source'] })) as { source?: string } | null)
-        : null;
-      source = row?.source;
-    }
+    const user = ctx.state?.user?.documentId;
+    const row = ctx.params?.id && typeof user === 'string'
+      ? ((await strapi.db.query(MY_FOOD).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select: ['source', 'barcode', 'dataSource'] })) as { source?: string; barcode?: string | null; dataSource?: string | null } | null)
+      : null;
+    const source = (kept.source as string | undefined) ?? row?.source;
     if (source === 'manual') {
       if (kept.nutrients) refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
       kept.nutrients = null;
+      // foods-barcode.md §4: a manual food has no barcode either
+      if (kept.barcode) refuse('barcode_without_label', 'barcode', 'A barcode only on a label food');
+      if (kept.dataSource) refuse('data_source_without_barcode', 'dataSource', 'dataSource only with a barcode');
+      if (row?.barcode != null || 'barcode' in kept) kept.barcode = null;
+      if (row?.dataSource != null || 'dataSource' in kept) kept.dataSource = null;
+      return;
     }
+    // On the row as it will be stored: omitted fields keep their stored values
+    checkFoodBarcode({ source, barcode: 'barcode' in kept ? kept.barcode : row?.barcode, dataSource: 'dataSource' in kept ? kept.dataSource : row?.dataSource });
+  };
+
+  /** foods-barcode.md §4: a barcode only on a label food, a data source only with a barcode. */
+  const checkFoodBarcode = (row: Record<string, unknown>) => {
+    if (row.barcode != null && row.source !== 'label') refuse('barcode_without_label', 'barcode', 'A barcode only on a label food');
+    if (row.dataSource != null && row.barcode == null) refuse('data_source_without_barcode', 'dataSource', 'dataSource only with a barcode');
   };
 
   return async (ctx: Ctx, next: () => Promise<void>) => {
@@ -315,22 +326,15 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
-        // barcode and dataSource are in the shared schema ahead of the server (foods-barcode.md §4):
-        // dropped, as unknown keys were, until the barcode server PR stores them
-        delete created.barcode;
-        delete created.dataSource;
         if (isEmpty(created.nutrients)) created.nutrients = null;
         if (created.nutrients && created.source !== 'label') refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
+        checkFoodBarcode(created);
       }
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
-      if (config.uid === MY_FOOD && parsed.data) {
-        delete (parsed.data as Record<string, unknown>).barcode;
-        delete (parsed.data as Record<string, unknown>).dataSource;
-      }
       if (config.uid === ACTIVITY && parsed.data) delete (parsed.data as Record<string, unknown>).distanceSource;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
@@ -356,7 +360,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         // §C addendum). Server-owned, never sent back in reads
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
-      if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
+      if (config.uid === MY_FOOD && ['nutrients', 'source', 'barcode', 'dataSource'].some((key) => key in kept)) await foodRules(ctx, kept);
       if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment'))) {
         return lockedRow(ctx, 'plates', async () => {
           await gymPlatesRules(ctx, kept, sent);

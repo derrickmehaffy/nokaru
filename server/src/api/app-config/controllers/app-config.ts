@@ -1,5 +1,6 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
+import { offContact } from '../../../services/off';
 
 /**
  * GET /api/app-config: what every app build reads, signed in or not. The same for everyone, so
@@ -15,6 +16,8 @@ import { connectorUrl } from '../../../lib/connector-url';
  *   offer "New recipe";
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
  *   offer plate math;
+ * - `barcodeLookup`: this server looks foods up by barcode at Open Food Facts (foods-barcode.md), so
+ *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT is set; absent otherwise;
  * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
  *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
  */
@@ -29,6 +32,7 @@ export default {
       gymHrPatch: true,
       userRecipes: true,
       gymPlates: true,
+      ...(offContact() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },

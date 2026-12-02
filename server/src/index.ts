@@ -18,6 +18,7 @@ import { toolVisible } from './lib/mcp-tool-areas';
 import { CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
+import { offContact } from './services/off';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
@@ -49,6 +50,8 @@ export default {
     assertEmailConfig();
     // AI_FAKE (camera contract S3): refused at startup in production and on Strapi Cloud
     assertAiFakeAllowed();
+    // Barcode lookup (foods-barcode.md §5): NOKARU_OFF_CONTACT, when set, must be one email address
+    offContact();
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
