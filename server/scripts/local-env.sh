@@ -5,7 +5,8 @@
 #
 # - Every secret (APP_KEYS, the salts, the JWT, encryption and end-users secrets) is newly generated
 #   from the OS CSPRNG (openssl rand). Nothing is read or copied from another .env or worktree.
-# - Development only: NODE_ENV=development, AI_FAKE=1 with an empty ANTHROPIC_API_KEY, a SQLite
+# - Development only: NODE_ENV=development, AI_FAKE=1 with an empty ANTHROPIC_API_KEY, OFF_FAKE=1
+#   (fixed barcode test products, foods-barcode.md §5) with no NOKARU_OFF_CONTACT, a SQLite
 #   database inside this worktree (server/.tmp/data.db), emails written to files (server/.tmp/emails),
 #   HOST=127.0.0.1, and no public URL, trusted origins or Cloud values.
 # - The local admin stays blank, as in .env.example: set DEV_ADMIN_EMAIL / DEV_ADMIN_PASSWORD in the
@@ -24,7 +25,7 @@ while [ $# -gt 0 ]; do
     --port) [ $# -ge 2 ] || die "--port needs a value"; port="$2"; shift 2 ;;
     --port=*) port="${1#--port=}"; shift ;;
     --force) force=true; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -64,6 +65,7 @@ declare -A set_to=(
   [EMAIL_PROVIDER]=file
   [ANTHROPIC_API_KEY]=""
   [AI_FAKE]=1
+  [OFF_FAKE]=1
   [ANDROID_CERT_SHA256]=""
 )
 # Never written, even if a later .env.example adds them uncommented

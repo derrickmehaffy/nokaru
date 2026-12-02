@@ -62,6 +62,7 @@ it('development only: AI_FAKE, no Anthropic key, SQLite in the worktree, file em
     HOST: '127.0.0.1',
     PORT: '1341',
     AI_FAKE: '1',
+    OFF_FAKE: '1',
     ANTHROPIC_API_KEY: '',
     DATABASE_CLIENT: 'sqlite',
     DATABASE_FILENAME: '.tmp/data.db',
@@ -72,7 +73,7 @@ it('development only: AI_FAKE, no Anthropic key, SQLite in the worktree, file em
     DEV_ADMIN_EMAIL: '',
     DEV_ADMIN_PASSWORD: '',
   });
-  for (const key of Object.keys(env)) expect(key).not.toMatch(/^(CLOUD_|DATABASE_(HOST|PASSWORD|URL)|EMAIL_SMTP_|RESEND_)/);
+  for (const key of Object.keys(env)) expect(key).not.toMatch(/^(CLOUD_|DATABASE_(HOST|PASSWORD|URL)|EMAIL_SMTP_|RESEND_|NOKARU_OFF_CONTACT)/);
   for (const value of Object.values(env)) expect(value).not.toMatch(/https?:\/\//);
 });
 
