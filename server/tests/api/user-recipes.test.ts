@@ -283,4 +283,10 @@ describe('source (recipe-import.md §1)', () => {
     expect((await put(id, { source: null })).body.data.source).toBeNull();
     expect((await create({ source: 'x'.repeat(121) })).status).toBe(400);
   });
+
+  it('plain text: control, bidi and zero-width characters are removed, on a create and a PUT (security on #455)', async () => {
+    const res = await create({ source: 'Gran\u202Ed\u200Bma\u0007 ' });
+    expect(res.body.data.source).toBe('Grandma');
+    expect((await put(res.body.data.documentId, { source: '\u2066\uFEFF' })).body.data.source).toBeNull();
+  });
 });
