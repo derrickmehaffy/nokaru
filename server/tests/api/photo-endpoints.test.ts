@@ -367,6 +367,39 @@ describe('POST /api/meal-entries/photo', () => {
     }
   });
 
+  it('a retry while the first is still estimating waits for its meal and answers 409: one call, one ledger row (QA 3 on #401)', async () => {
+    // The first request's estimate is held until the retry is waiting
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const calls: PhotoEstimateInput[] = [];
+    getStrapi()
+      .service('api::estimator.estimator')
+      .usePhoto({
+        model: 'claude-haiku-5-5',
+        async estimate(input: PhotoEstimateInput) {
+          calls.push(input);
+          await held;
+          return ok(mealEstimate);
+        },
+      });
+    const data = entry();
+    const before = await usageRows().count();
+    // supertest starts a request only once it's awaited or then'd
+    const first = createWithPhoto(A.token, data).then((r) => r);
+    while (calls.length === 0) await new Promise((r) => setTimeout(r, 20));
+    const retry = createWithPhoto(A.token, data).then((r) => r);
+    // The retry is now in its wait (no meal yet); let the first save
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    const [one, two] = await Promise.all([first, retry]);
+    expect(one.status).toBe(201);
+    expect(one.body.data.estimateStatus).toBe('done');
+    expect(two.status).toBe(409);
+    expect(calls).toHaveLength(1);
+    expect(await usageRows().count()).toBe(before + 1);
+    expect(await getStrapi().db.query(MEAL_UID).count({ where: { clientId: data.clientId } })).toBe(1);
+  });
+
   it("another user's clientId → 409 too, and nothing of theirs changes", async () => {
     const data = entry();
     await createWithPhoto(A.token, data);
