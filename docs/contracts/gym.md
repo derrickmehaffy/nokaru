@@ -69,6 +69,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
 | `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
+| `eased` | boolean, or absent | 1.7: a lighter set the user chose on a sore day ([`eased-sets.md`](eased-sets.md)). Progression, "last time", records and e1RM ignore it. Cleared on a warm-up. A `PUT` that omits it keeps it |
 
 ### `CardioBlock`
 
