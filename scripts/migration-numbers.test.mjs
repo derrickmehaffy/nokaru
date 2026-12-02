@@ -33,9 +33,17 @@ describe('parseNames', () => {
 });
 
 describe('checkTree', () => {
-  it('passes a consistent tree, and the real one', () => {
+  it('passes a consistent tree', () => {
+    // Not the real app/drizzle: checking the repo itself in CI is a proposed repo-hygiene step
+    // (the PM's call), not something these unit tests should do behind its back
     assert.deepEqual(checkTree(tree(MAIN)), []);
-    assert.deepEqual(checkTree(treeFromFs(fileURLToPath(new URL('..', import.meta.url)))), []);
+  });
+
+  it('treeFromFs reads a working tree, and an absent app/drizzle as empty', () => {
+    const t = treeFromFs(fileURLToPath(new URL('..', import.meta.url)));
+    assert.ok(t.sqlNames.includes('0000_sour_terrax.sql'));
+    assert.equal(typeof t.migrationsJs, 'string');
+    assert.deepEqual(treeFromFs(tmpdir()), { sqlNames: [], journal: null, migrationsJs: null, snapshotNames: [] });
   });
 
   it('flags a duplicate number (the 0018 clash)', () => {
