@@ -16,7 +16,24 @@ export const IMPORT_COPY = {
   tooManyImports: "That's today's 20 recipe imports · type the recipe or import tomorrow",
   unavailable: "Your server can't read recipe photos yet.",
   sourcePhoto: 'Imported from a photo',
-  banner: 'Imported from a photo · check everything before saving',
+  /** Where it came from, for Source and the banner: "a photo", the page's site, or "a link". */
+  source: (from: string) => `Imported from ${from}`,
+  banner: (from: string) => `Imported from ${from} · check everything before saving`,
+  fromPhoto: 'a photo',
+  fromLink: 'a link',
+  linkLabel: 'Or paste a link to a recipe page',
+  linkA11y: 'Link to a recipe page',
+  linkPlaceholder: 'https://…',
+  linkImport: 'Import from link',
+  linkHint: 'Your Nokaru server reads the page; the link isn’t kept.',
+  linkReading: 'Reading the page…',
+  linkOffline: 'Needs a connection: the page is read by your Nokaru server. Your link stays here.',
+  linkNotHttps: 'Paste the full address of a web page, starting with https://',
+  linkNoRecipe: "No recipe found on that page · try another link or type it",
+  linkFailed: "Couldn't read that page · check the link or try another",
+  linkInvalid: "That doesn't look like a web address · paste the full link",
+  linkBusy: 'Link imports are busy right now · try again in a few minutes',
+  linkTooFast: 'A few imports at once · wait a minute, then try again',
   cut: (ingredients: number, steps: number) =>
     [ingredients ? `${ingredients} more ingredient${ingredients === 1 ? '' : 's'}` : null, steps ? `${steps} more step${steps === 1 ? '' : 's'}` : null]
       .filter(Boolean)
