@@ -142,16 +142,28 @@ the same on an activity session and on a gym session's cardio block.
 - Unknown keys are dropped. An object with every number null is allowed; it means "read, nothing
   there yet".
 - **`totalKcal`** (Research #496, PM 2026-12-02):
-  - **Never with `activeKcal`.** The rule runs on the object as sent. A read always replaces the
-    whole object (`readAt`), so a later read that finds active calories sends `activeKcal` and no
-    `totalKcal`, and nothing merges the two.
+  - **Never with `activeKcal`.** The rule runs on the object as sent: both together is 400 on
+    `totalKcal`.
   - **The phone reads it only for the workout's own window** and only when there's no active
     calories record: never a whole day.
+  - **Omit keeps the total** (QA 3 on #511). An `enrichment` object that leaves out the `totalKcal`
+    **key**, and whose `activeKcal` is null, keeps the stored `totalKcal`. This holds wherever the
+    object is written: an activity session's `enrichment`, a gym session's own `enrichment`, a
+    `cardio[]` block sent whole (matched by index and `kind`) and a `cardioEnrichment` patch.
+    - **Why:** apps 1.4–1.6 store a pulled `enrichment` as it is, so they keep `totalKcal`, but
+      their "is it empty?" check ignores it. So they re-read a total-only workout for 48 hours, and
+      a read that finds heart rate or distance sends a whole new object without the key. A current
+      app never re-reads an object that has heart rate, so without this rule the total would be
+      lost for good.
+    - **Current apps always send the key**, `null` when there's no total, so their read still
+      replaces it. `totalKcal: null` clears it.
+    - An object with `activeKcal` set never keeps a stored total, so the two never meet.
+  - **For the app (App 2):** the current app's "is it empty?" check counts `totalKcal` as a
+    number, so a total-only workout isn't re-read for 48 hours.
+  - **Older apps (1.4–1.6) show a total-only workout as "Waiting for strap data"** for those 48
+    hours, because their line has nothing to show. This is display only and accepted.
   - **No flag.** An older server drops the unknown key, so the app keeps working, just without the
     total.
-  - **Older apps (1.4–1.6)** drop it when they parse a pulled session. If one sends an enrichment
-    object back, the total is gone until the next read on a current app. It's a display value,
-    read again from Health Connect, so this is accepted.
 - **Gym sessions gain optional fields** (App B and the app session, for design goal 6). All are
   additive, and all **keep the stored value when a `PUT` omits them**, because 1.3.0 replaces
   `sets` and `cardio` whole and doesn't know them:
