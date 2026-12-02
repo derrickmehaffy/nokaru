@@ -245,16 +245,19 @@ jobs:
           echo "Gate scripts from ${WORKFLOW_SHA:-unknown}"
 
       # Security's release condition (#424): the merged manifest's permissions, declared permissions,
-      # exported components and foreground-service types must match the allow-list, both ways. The
-      # checker comes from the workflow's commit (like the gate scripts); the allow-list from the
-      # RELEASE ref, because it is the list reviewed with the code being shipped (a hotfix from an
-      # older tag keeps its own). Signing doesn't change the manifest, so the unsigned APK is the
-      # one to read. aapt2: the runner SDK's newest build-tools. A failure here means sign never runs.
+      # exported components and foreground-service types must match the allow-list, both ways.
+      # Trust: the checker AND the trusted list come from the workflow's commit (main, like the gate
+      # scripts). The APK is matched against the RELEASE ref's own list (a hotfix from an older tag
+      # keeps its narrower one), and that list must sit --within main's: a release ref can never
+      # allow anything main's reviewed list doesn't. Signing doesn't change the manifest, so the
+      # unsigned APK is the one to read. aapt2: the runner SDK's newest build-tools. Any failure,
+      # including a missing list (exit 2), fails this job, so sign never runs.
       - name: Manifest matches the allow-list
         working-directory: .
         run: |
           node .gate-tools/scripts/release/manifest-check.mjs "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" \
-            --allowlist scripts/release/manifest-allowlist.json
+            --allowlist scripts/release/manifest-allowlist.json \
+            --within .gate-tools/scripts/release/manifest-allowlist.json
 
       - name: Enable KVM for the emulator
         working-directory: .
